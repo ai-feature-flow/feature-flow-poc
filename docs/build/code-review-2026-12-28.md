@@ -126,26 +126,27 @@ Not yet reviewed by the product owner:
 - What counts as over-engineered, in section 3, and the suggested changes in
   section 2, apart from those settled in section 8.
 - The order of work in section 6, and the priorities given to the issues.
-- Which unused features to keep. Two engine actions stay, because a corporate
-  trial is likely to want them: `wait.condition`, to wait for something outside
-  the run, and `tracker.update`, to create, link or comment on tickets. The
-  others are deleted (`docs/LOG.md`, entry 590).
+- Which unused features to delete (`docs/LOG.md`, entry 590). Few: today's
+  workflows are a first guess, so being unused by them is not a reason to go.
+- That a plan a person wrote or agreed in an interactive session needs approval
+  to change whatever the level's setting (entry 591).
 
 ## 8. Open questions
 
-None open on intent. The product owner answered all four on 2026-12-28
-(`docs/LOG.md`, entries 586 to 589):
+None open. The product owner answered them all on 2026-12-28 (`docs/LOG.md`,
+entries 586 to 589, 591 and 592):
 
 | # | Question | Answer |
 |---|---|---|
 | 1 | Should Approve make the engine merge, even into the default branch? | Yes. Branch protection on the code host prevents it where that is needed |
 | 2 | Should any rule be impossible for an administrator to override? | Only three: agents never hold credentials, the audit record cannot be faked, and secrets are never stored in configuration |
-| 3 | Does anyone outside this repository use its workflow language? | No. Delete unused features, unless they are likely to be used soon |
+| 3 | Does anyone outside this repository use its workflow language? | No. Delete unused features, but use judgement: the workflows will change, and a feature they do not use yet may still be wanted |
 | 4 | Is corporate use by several teams needed soon? | No. A trial by a single team is likely soon, and more development is expected then. Until then the team and multiple-approver features are frozen: faults are fixed, nothing is added |
+| 5 | When does an agent's plan change need approval? | It is set per level. The top-level plan, made interactively, does not change without approval. Below it, agents may plan, carry out and revise an epic with nobody present, once people trust them to. Until then a person approves every change |
+| 6 | May a small library replace the hand-written Markdown parser? | Yes |
 
-Two narrower decisions are still open, each in an issue labelled
-`needs-decision`: whether every plan change by an agent needs approval by
-default, and whether to replace the hand-written Markdown parser.
+The fifth answer replaces the suggestion in section 3 that every agent patch
+needs approval unless the workflow opts out.
 
 [artifacts]: https://github.com/ai-feature-flow/feature-flow-poc/blob/67207a0394c5d5f7339a4c9a97d8df5d75124b34/src/FeatureFlow.Interpreter/Artifacts.cs#L88
 [merge]: https://github.com/ai-feature-flow/feature-flow-poc/blob/67207a0394c5d5f7339a4c9a97d8df5d75124b34/library/std/fragments/merge_into_parent.yaml#L58-L65
