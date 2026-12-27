@@ -175,7 +175,7 @@ public abstract class TranscriptReader
 
     protected static bool? Flag(JsonNode? node) => node is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
 
-    static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>A tool's arguments as indented JSON text; shown as text, so nothing in them needs escaping beyond JSON's own.</summary>
     protected static string? Pretty(JsonNode? node) => node?.ToJsonString(Indented);

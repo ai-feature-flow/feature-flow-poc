@@ -204,8 +204,9 @@ public sealed class RunNotifierTests : IDisposable
         var started = DateTime.UtcNow;
         await Notifier(provider: hanging, budget: TimeSpan.FromMilliseconds(1200)).NotifyAsync(batch, Ct);
 
-        // Each send gives up after 500 ms; the budget ends the batch after three, not eight.
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(3), $"the batch took {DateTime.UtcNow - started}");
+        // Each send gives up after 500 ms; the budget ends the batch after three, not eight. The calls show that; the time,
+        // with room for a loaded machine, shows that no send was waited out.
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(10), $"the batch took {DateTime.UtcNow - started}");
         Assert.InRange(hanging.Calls, 1, 3);
     }
 

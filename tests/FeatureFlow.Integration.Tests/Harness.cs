@@ -170,13 +170,13 @@ public sealed class Harness : IAsyncDisposable
             {{validator}}
             {{sessions}}
             {{providers}}
-            agent_worker: { sandbox_client: "{{client}}" }
+            agent_worker: { sandbox_client: "{{TestFolders.InYaml(client)}}" }
             {{installation}}
             api:
               auth: { mode: local_token, token_ref: secrets/api_token, actor: tester, roles: [viewer, approver, steerer, admin] }
             """);
         var sources = string.Join("\n", (libraries ?? []).Prepend(IOPath.Combine(Repository.Root, "library", "std"))
-            .Select(p => $"  - {{ name: {IOPath.GetFileName(p)}, source: directory, path: \"{p}\" }}").Concat((librarySources ?? []).Select(l => "  - " + l)));
+            .Select(p => $"  - {{ name: {IOPath.GetFileName(p)}, source: directory, path: \"{TestFolders.InYaml(p)}\" }}").Concat((librarySources ?? []).Select(l => "  - " + l)));
         await File.WriteAllTextAsync(IOPath.Combine(folder, "organisation.yaml"), $$"""
             api_version: feature-flow/v1
             kind: organisation

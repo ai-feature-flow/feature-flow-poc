@@ -22,8 +22,7 @@ public sealed class GitVcsContract : VcsContract, IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(root))
-            Directory.Delete(root, recursive: true);
+        TestFolders.Delete(root);
     }
 
     protected override IVcsProvider Vcs { get; }

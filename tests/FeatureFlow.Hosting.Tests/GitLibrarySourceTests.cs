@@ -31,9 +31,7 @@ public sealed class GitLibrarySourceTests : IDisposable
 
     public void Dispose()
     {
-        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
-            File.SetAttributes(file, FileAttributes.Normal);
-        Directory.Delete(folder, recursive: true);
+        TestFolders.Delete(folder);
     }
 
     LibrarySourceConfig Source(string? reference) => new("acme", "git", "", bare, reference);
@@ -132,7 +130,7 @@ public sealed class GitLibrarySourceTests : IDisposable
             api_version: feature-flow/v1
             kind: organisation
             name: acme
-            libraries: [{ name: acme, source: git, repository: "{{bare}}", ref: {{reference}} }]
+            libraries: [{ name: acme, source: git, repository: "{{TestFolders.InYaml(bare)}}", ref: {{reference}} }]
             """);
 
         var thrown = Record.Exception(() => FeatureFlowConfiguration.Load(Path.Combine(folder, "installation.yaml"), Organisation));
@@ -140,7 +138,7 @@ public sealed class GitLibrarySourceTests : IDisposable
         if (error is null)
             Assert.Null(thrown);
         else
-            Assert.Contains(error + $"{bare} at {reference} does not clone", Assert.IsType<StartupRefusal>(thrown).Message);
+            Assert.Contains(error + $"{TestFolders.InYaml(bare)} at {reference} does not clone", Assert.IsType<StartupRefusal>(thrown).Message);
     }
 
     static void CopyTree(string from, string to)

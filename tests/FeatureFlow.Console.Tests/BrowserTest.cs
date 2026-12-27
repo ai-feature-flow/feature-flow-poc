@@ -85,7 +85,8 @@ public abstract class BrowserTest(BrowserFixture browser) : IAsyncLifetime
     /// Waits until the console follows the change stream and its first re-read has settled, so a record appended after this
     /// reaches the page only over <c>GET /events</c>. <see cref="OpenAtAsync"/> waits for it with no sign-in; after a sign-in, call it.
     /// </summary>
-    protected Task LiveAsync() => Assertions.Expect(Page.Locator("html")).ToHaveAttributeAsync("data-live", "connected");
+    /// <remarks>The first pages all open at once, on a cold browser and API, so this waits longer than an assertion does.</remarks>
+    protected Task LiveAsync() => Assertions.Expect(Page.Locator("html")).ToHaveAttributeAsync("data-live", "connected", new() { Timeout = 30_000 });
 
     /// <summary>Moves the open console to <paramref name="hash"/> (such as <c>#/runs/run-1</c>) as a link inside it does: a hash change, no reload.</summary>
     protected Task GoAsync(string hash) => Page.EvaluateAsync("hash => { location.hash = hash; }", hash);

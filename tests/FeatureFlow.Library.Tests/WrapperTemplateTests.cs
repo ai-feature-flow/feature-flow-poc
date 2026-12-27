@@ -38,7 +38,7 @@ public class WrapperTemplateTests
         Assert.Equal("acme:templates/epic_delivery", ChildTemplate(Acme("project_delivery"), "epics.expand"));
 
         // Wrapped, not copied: acme holds only its task and three wrappers, none with steps of its own.
-        var files = Directory.GetFiles(AcmeRoot, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(AcmeRoot, f)).Order(StringComparer.Ordinal);
+        var files = Directory.GetFiles(AcmeRoot, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(AcmeRoot, f).Replace('\\', '/')).Order(StringComparer.Ordinal);
         Assert.Equal(["library.yaml", "tasks/review_change.md", "templates/epic_delivery.yaml", "templates/project_delivery.yaml", "templates/ticket_delivery.yaml"], files);
         foreach (var template in Directory.GetFiles(Path.Combine(AcmeRoot, "templates")))
             Assert.False(((YMap)YamlText.Parse(File.ReadAllText(template), template, new DiagnosticBag())!).Has("steps"), template);

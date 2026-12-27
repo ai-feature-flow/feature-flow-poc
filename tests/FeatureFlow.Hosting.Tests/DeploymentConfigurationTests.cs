@@ -32,7 +32,7 @@ public class DeploymentConfigurationTests
                     Serve(repository, Path.Combine(served, Path.GetRelativePath(repositories, repository) + ".git"));
             foreach (var file in Directory.GetFiles(Path.Combine(root, folder)))
                 File.WriteAllText(Path.Combine(copy, Path.GetFileName(file)),
-                    File.ReadAllText(file).Replace("/opt/feature-flow/library/std", Path.Combine(root, "library", "std"))
+                    File.ReadAllText(file).Replace("/opt/feature-flow/library/std", TestFolders.InYaml(Path.Combine(root, "library", "std")))
                         .Replace("git://git.feature-flow.svc/", new Uri(served + "/").AbsoluteUri));
             var configuration = FeatureFlowConfiguration.Load(Path.Combine(copy, "installation.yaml"), Path.Combine(copy, "organisation.yaml"));
             var set = ProviderComposer.Compose(configuration.Installation,
@@ -42,7 +42,7 @@ public class DeploymentConfigurationTests
         }
         finally
         {
-            Directory.Delete(copy, recursive: true);
+            TestFolders.Delete(copy);
         }
     }
 
@@ -63,7 +63,7 @@ public class DeploymentConfigurationTests
         {
             File.Copy(Path.Combine(folder, installationFile), Path.Combine(copy, "installation.yaml"));
             File.WriteAllText(Path.Combine(copy, "organisation.yaml"),
-                File.ReadAllText(Path.Combine(folder, "organisation.yaml")).Replace("<CHECKOUT>", root));
+                File.ReadAllText(Path.Combine(folder, "organisation.yaml")).Replace("<CHECKOUT>", TestFolders.InYaml(root)));
             var configuration = FeatureFlowConfiguration.Load(Path.Combine(copy, "installation.yaml"), Path.Combine(copy, "organisation.yaml"));
             var set = ProviderComposer.Compose(configuration.Installation,
                 HostFactories.Select(f => f with { Create = _ => new DescribedOnlyProvider(f.Type) }));
@@ -78,7 +78,7 @@ public class DeploymentConfigurationTests
         }
         finally
         {
-            Directory.Delete(copy, recursive: true);
+            TestFolders.Delete(copy);
         }
     }
 
