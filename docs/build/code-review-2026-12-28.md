@@ -124,20 +124,28 @@ larger cost is the number of concepts, not the amount of code.
 Not yet reviewed by the product owner:
 
 - What counts as over-engineered, in section 3, and the suggested changes in
-  section 2.
-- The order of work in section 6.
-- The priorities given to the issues.
+  section 2, apart from those settled in section 8.
+- The order of work in section 6, and the priorities given to the issues.
+- Which unused features to keep. Two engine actions stay, because a corporate
+  trial is likely to want them: `wait.condition`, to wait for something outside
+  the run, and `tracker.update`, to create, link or comment on tickets. The
+  others are deleted (`docs/LOG.md`, entry 590).
 
 ## 8. Open questions
 
-Each is an issue labelled `needs-decision`, or is asked in one.
+None open on intent. The product owner answered all four on 2026-12-28
+(`docs/LOG.md`, entries 586 to 589):
 
-| # | Question | Recommendation |
+| # | Question | Answer |
 |---|---|---|
-| 1 | Should Approve make the engine merge, even into the default branch? | Yes |
+| 1 | Should Approve make the engine merge, even into the default branch? | Yes. Branch protection on the code host prevents it where that is needed |
 | 2 | Should any rule be impossible for an administrator to override? | Only three: agents never hold credentials, the audit record cannot be faked, and secrets are never stored in configuration |
-| 3 | Does anyone outside this repository use its workflow language? | If not, delete the unused features outright |
-| 4 | Is corporate use by several teams needed soon? | If not, freeze the team and multiple-approver features rather than extend them |
+| 3 | Does anyone outside this repository use its workflow language? | No. Delete unused features, unless they are likely to be used soon |
+| 4 | Is corporate use by several teams needed soon? | No. A trial by a single team is likely soon, and more development is expected then. Until then the team and multiple-approver features are frozen: faults are fixed, nothing is added |
+
+Two narrower decisions are still open, each in an issue labelled
+`needs-decision`: whether every plan change by an agent needs approval by
+default, and whether to replace the hand-written Markdown parser.
 
 [artifacts]: https://github.com/ai-feature-flow/feature-flow-poc/blob/67207a0394c5d5f7339a4c9a97d8df5d75124b34/src/FeatureFlow.Interpreter/Artifacts.cs#L88
 [merge]: https://github.com/ai-feature-flow/feature-flow-poc/blob/67207a0394c5d5f7339a4c9a97d8df5d75124b34/library/std/fragments/merge_into_parent.yaml#L58-L65
