@@ -124,7 +124,7 @@ public sealed class ApiWorld : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await app.DisposeAsync();
-        Directory.Delete(folder, recursive: true);
+        TestFolders.Delete(folder);
     }
 
     sealed class HeaderAuthenticator : IAuthenticator

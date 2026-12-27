@@ -19,8 +19,7 @@ public sealed class GitIsolationTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(root))
-            Directory.Delete(root, recursive: true);
+        TestFolders.Delete(root);
     }
 
     [Fact]
@@ -30,7 +29,9 @@ public sealed class GitIsolationTests : IDisposable
         var remotes = Path.Combine(root, "remotes");
         var remote = new BareRepository(remotes, repo.FullName);
         var global = Path.Combine(root, "global.gitconfig");
-        File.WriteAllText(global, $"[url \"{Path.Combine(root, "nowhere")}/\"]\n\tinsteadOf = {remotes}/\n");
+        // As the provider spells the remote, or the rewrite would not match it; a backslash is escaped in git's configuration.
+        string InGitConfig(string folder) => (folder + Path.DirectorySeparatorChar).Replace("\\", "\\\\");
+        File.WriteAllText(global, $"[url \"{InGitConfig(Path.Combine(root, "nowhere"))}\"]\n\tinsteadOf = {InGitConfig(remotes)}\n");
         var before = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL");
         Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", global);
         try

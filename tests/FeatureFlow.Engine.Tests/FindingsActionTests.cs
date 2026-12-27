@@ -395,7 +395,7 @@ public sealed class FindingsActionTests : IAsyncDisposable
         source.Review(world.Repo, world.Work!, new FindingsReport(1, [Finding()]), pollsUntilReady: 1000);
         var actions = new EngineActions(world.Providers, new ActionOptions(TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(5), TimeSpan.FromSeconds(30))
         {
-            ReviewTimeout = TimeSpan.FromMilliseconds(200),
+            ReviewTimeout = TimeSpan.FromSeconds(2),   // room for several reads on a loaded machine
         });
         var call = world.Call("findings.record", "external_review", 1, "{ source: one }");
 

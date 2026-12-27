@@ -38,7 +38,7 @@ public class HostProcessTests
             kind: organisation
             name: host-test
             libraries:
-              - { name: std, source: directory, path: "{{IOPath.Combine(Repository.Root, "library", "std")}}" }
+              - { name: std, source: directory, path: "{{TestFolders.InYaml(IOPath.Combine(Repository.Root, "library", "std"))}}" }
             """, TestContext.Current.CancellationToken);
         var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = folder };
         start.ArgumentList.Add(HostDll(host));

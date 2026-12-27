@@ -207,14 +207,14 @@ public sealed class AgentHarness : IAsyncDisposable
             var app = JsonSerializer.Deserialize<Dictionary<string, string>>(await File.ReadAllTextAsync(secretsFile!))!;
             h.Repository = FixtureRepository;
             vcs = "{ default: git, instances: { git: { cache: clones } } }";
-            broker = $$"""  credential_broker: { default: github_app, instances: { github_app: { app_id: "{{app["github-app-id"]}}", installation_id: "{{app["github-installation-id"]}}", key_path: "{{app["github-app-key"]}}", repositories: [{{FixtureRepository}}] } } }""";
+            broker = $$"""  credential_broker: { default: github_app, instances: { github_app: { app_id: "{{app["github-app-id"]}}", installation_id: "{{app["github-installation-id"]}}", key_path: "{{TestFolders.InYaml(app["github-app-key"])}}", repositories: [{{FixtureRepository}}] } } }""";
             modelAccess = access;
             secretsFromEnvironment = $", from_environment: [{keyName}]";
         }
         else
         {
             await h.CreateRemoteAsync();
-            vcs = $$"""{ default: git, instances: { git: { remote: "file://{{folder}}/remotes/{repo}.git", cache: clones } } }""";
+            vcs = $$"""{ default: git, instances: { git: { remote: "file://{{TestFolders.InYaml(folder)}}/remotes/{repo}.git", cache: clones } } }""";
             modelAccess = $$"""{ mode: proxy, key_ref: secrets/model_key, upstream: "{{options.ModelUpstream ?? model!.Url}}", auth: {{options.Auth}} }""";
         }
 
@@ -240,7 +240,7 @@ public sealed class AgentHarness : IAsyncDisposable
               listen: "http://0.0.0.0:{{h.AgentPort}}"
               urls: ["http://host.docker.internal:{{h.AgentPort}}"]
               token_key_ref: secrets/step_token_key
-              sandbox_client: "{{client}}"
+              sandbox_client: "{{TestFolders.InYaml(client)}}"
             providers:
               artifact_store: { default: filesystem, instances: { filesystem: { root: artifacts } } }
               record_store: { default: sqlite, instances: { sqlite: { path: records.db } } }
@@ -264,8 +264,8 @@ public sealed class AgentHarness : IAsyncDisposable
             kind: organisation
             name: integration
             libraries:
-              - { name: std, source: directory, path: "{{IOPath.Combine(Testing.Support.Repository.Root, "library", "std")}}" }
-              - { name: m4, source: directory, path: "{{IOPath.Combine(Harness.TestLibraries, "m4")}}" }
+              - { name: std, source: directory, path: "{{TestFolders.InYaml(IOPath.Combine(Testing.Support.Repository.Root, "library", "std"))}}" }
+              - { name: m4, source: directory, path: "{{TestFolders.InYaml(IOPath.Combine(Harness.TestLibraries, "m4"))}}" }
             policy:
               approval:
                 - { match: "*", roles: [approver], auto: false }

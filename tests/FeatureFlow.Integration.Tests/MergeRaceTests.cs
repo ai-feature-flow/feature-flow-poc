@@ -21,8 +21,7 @@ public sealed class MergeRaceTests(ITestOutputHelper output) : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(root))
-            Directory.Delete(root, recursive: true);
+        TestFolders.Delete(root);
     }
 
     static CancellationToken Ct => TestContext.Current.CancellationToken;

@@ -159,6 +159,6 @@ public sealed class ConsoleWorld : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await app.DisposeAsync();
-        Directory.Delete(folder, recursive: true);
+        TestFolders.Delete(folder);
     }
 }

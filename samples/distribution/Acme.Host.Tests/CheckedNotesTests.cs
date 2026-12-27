@@ -45,7 +45,7 @@ public sealed class CheckedNotesTests
             kind: organisation
             name: acme
             libraries:
-              - { name: acme, source: directory, path: "{{Library()}}" }
+              - { name: acme, source: directory, path: "{{Library().Replace('\\', '/')}}" }
             policy:
               approval:
                 - { match: "*", roles: [approver], auto: false, from_chat: false }

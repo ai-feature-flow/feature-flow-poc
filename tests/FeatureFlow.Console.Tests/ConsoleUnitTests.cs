@@ -15,7 +15,9 @@ public sealed class ConsoleUnitTests
     public async Task The_consoles_unit_tests_pass()
     {
         var console = Path.Combine(Repository.Root, "src", "FeatureFlow.Console");
-        var (exit, output) = await RunAsync(OperatingSystem.IsWindows() ? "npm.cmd" : "npm", console, "test");
+        var (exit, output) = OperatingSystem.IsWindows()
+            ? await RunAsync("cmd.exe", console, "/c", "npm", "test")   // npm.cmd started by name alone looks for npm in the working folder
+            : await RunAsync("npm", console, "test");
         Assert.True(exit == 0, $"npm test in {console} exited {exit}:\n{output}");
     }
 

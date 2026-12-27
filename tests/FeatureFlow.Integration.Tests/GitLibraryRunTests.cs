@@ -18,9 +18,7 @@ public sealed class GitLibraryRunTests : IDisposable
 
     public void Dispose()
     {
-        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
-            File.SetAttributes(file, FileAttributes.Normal);
-        Directory.Delete(folder, recursive: true);
+        TestFolders.Delete(folder);
     }
 
     [Fact]
@@ -39,7 +37,7 @@ public sealed class GitLibraryRunTests : IDisposable
         Git(work, "add", "-A");
         Git(work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "m7steer");
         Git(folder, "clone", "-q", "--bare", work, bare);
-        await using var h = await Harness.StartAsync("gitlib", librarySources: [$"{{ name: m7steer, source: git, repository: \"{bare}\", ref: main }}"]);
+        await using var h = await Harness.StartAsync("gitlib", librarySources: [$"{{ name: m7steer, source: git, repository: \"{TestFolders.InYaml(bare)}\", ref: main }}"]);
 
         var first = h.Start("m7steer:templates/steer_gate");
         Assert.NotNull(await h.WaitForWaitAsync(first, TimeSpan.FromMinutes(2)));

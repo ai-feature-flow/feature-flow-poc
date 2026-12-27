@@ -38,10 +38,11 @@ public class ReferenceRuleTests
         var solution = File.ReadAllText(Path.Combine(Root, "FeatureFlow.slnx"));
 
         var missing = ReferenceRules.AllProjects.Where(p => !onDisk.Contains(p)).ToList();
-        // spikes/ keeps its own settings; samples/ builds against the packages, not the solution (docs/06 section 4).
+        // A dot folder holds local state, not projects (.gitignore); spikes/ keeps its own settings; samples/ builds against the packages, not the solution (docs/06 section 4).
         var notInSolution = Directory.EnumerateFiles(Root, "*.csproj", SearchOption.AllDirectories)
             .Where(p => !IsUnder(p, "spikes") && !IsUnder(p, "samples"))
             .Select(p => Path.GetRelativePath(Root, p).Replace('\\', '/'))
+            .Where(p => !p.StartsWith('.'))
             .Where(p => !solution.Contains(p, StringComparison.Ordinal))
             .ToList();
 

@@ -84,7 +84,7 @@ public sealed class NoSignInTests : IDisposable
             api_version: feature-flow/v1
             kind: organisation
             name: acme
-            libraries: [{ name: std, source: directory, path: "{{Path.Combine(Repository.Root, "library", "std")}}" }]
+            libraries: [{ name: std, source: directory, path: "{{TestFolders.InYaml(Path.Combine(Repository.Root, "library", "std"))}}" }]
             """);
         return ["--installation", Path.Combine(folder, "installation.yaml"), "--organisation", Path.Combine(folder, "organisation.yaml")];
     }

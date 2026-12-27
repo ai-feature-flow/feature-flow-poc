@@ -13,15 +13,14 @@ public sealed class GitVcsTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(root))
-            Directory.Delete(root, recursive: true);
+        TestFolders.Delete(root);
     }
 
     static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>A worker of its own: the provider with its own clone cache.</summary>
-    GitVcs Worker(string name) => new(BareRepository.Template(Path.Combine(root, "remotes")), Path.Combine(root, "cache-" + name),
-        () => throw new InvalidOperationException(), () => throw new InvalidOperationException(), () => null);
+    GitVcs Worker(string name, Func<string, Task>? beforePush = null) => new(BareRepository.Template(Path.Combine(root, "remotes")), Path.Combine(root, "cache-" + name),
+        () => throw new InvalidOperationException(), () => throw new InvalidOperationException(), () => null) { BeforePushForTests = beforePush };
 
     /// <summary>
     /// DR18. Two workers run the same merge at once (a retried activity): the remote holds each push in a hook, so the
@@ -38,8 +37,12 @@ public sealed class GitVcsTests : IDisposable
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-        var first = Worker("a").MergeAsync(repo, tested, "refs/heads/main", target, MergeMethods.Merge, "merge", "key-race", Ct);
-        // Over a second apart, so the two merge commits differ in their timestamps; identical commits would land as one push.
+        var committed = new TaskCompletionSource();
+        var first = Worker("a", _ => { committed.TrySetResult(); return Task.CompletedTask; })
+            .MergeAsync(repo, tested, "refs/heads/main", target, MergeMethods.Merge, "merge", "key-race", Ct);
+        // The second starts over a second after the first's commit, so the two merge commits differ in their timestamps;
+        // identical commits would land as one push.
+        await Task.WhenAny(committed.Task, first);
         await Task.Delay(TimeSpan.FromMilliseconds(1100), Ct);
         var second = Worker("b").MergeAsync(repo, tested, "refs/heads/main", target, MergeMethods.Merge, "merge", "key-race", Ct);
         var results = await Task.WhenAll(first, second);

@@ -28,7 +28,7 @@ public sealed class StartupCheckTests : IDisposable
             api_version: feature-flow/v1
             kind: organisation
             name: acme
-            libraries: [{ name: std, source: directory, path: "{{Std}}" }]
+            libraries: [{ name: std, source: directory, path: "{{TestFolders.InYaml(Std)}}" }]
             {{organisation}}
             """);
         try
@@ -65,7 +65,7 @@ public sealed class StartupCheckTests : IDisposable
     {
         var missing = Path.Combine(folder, "no-such-library");
         File.WriteAllText(Path.Combine(folder, "installation.yaml"), "api_version: feature-flow/v1\nkind: installation\napi:\n  auth: " + LocalToken + "\n");
-        File.WriteAllText(Path.Combine(folder, "organisation.yaml"), $"api_version: feature-flow/v1\nkind: organisation\nname: a\nlibraries: [{{ name: mine, source: directory, path: \"{missing}\" }}]\n");
+        File.WriteAllText(Path.Combine(folder, "organisation.yaml"), $"api_version: feature-flow/v1\nkind: organisation\nname: a\nlibraries: [{{ name: mine, source: directory, path: \"{TestFolders.InYaml(missing)}\" }}]\n");
         var e = Assert.Throws<StartupRefusal>(() => FeatureFlowConfiguration.Load(Path.Combine(folder, "installation.yaml"), Path.Combine(folder, "organisation.yaml")));
         Assert.Contains("organisation: libraries.mine: the directory", e.Message, StringComparison.Ordinal);
     }

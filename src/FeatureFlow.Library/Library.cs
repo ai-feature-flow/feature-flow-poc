@@ -11,6 +11,11 @@ namespace FeatureFlow.Library;
 public sealed class Library
 {
     readonly Dictionary<(string Type, string Name), string> items = [];
+
+    /// <summary>
+    /// Items as they are first read. The API reads one library from many requests at once, so each read locks this; the lock
+    /// also covers <see cref="Diagnostics"/>, which a first read writes.
+    /// </summary>
     readonly Dictionary<string, object?> parsed = [];
 
     Library(string root, LibraryFiles files, Manifest manifest)
@@ -133,13 +138,16 @@ public sealed class Library
     /// <summary>Parses a YAML item once; its diagnostics go to <see cref="Diagnostics"/>.</summary>
     public YNode? Yaml(string type, string name)
     {
-        var key = $"yaml:{type}/{name}";
-        if (parsed.TryGetValue(key, out var cached))
-            return (YNode?)cached;
-        var path = PathOf(type, name);
-        var node = path is null ? null : YamlText.Parse(Files.TextOf(path) ?? "", Relative(path), Diagnostics);
-        parsed[key] = node;
-        return node;
+        lock (parsed)
+        {
+            var key = $"yaml:{type}/{name}";
+            if (parsed.TryGetValue(key, out var cached))
+                return (YNode?)cached;
+            var path = PathOf(type, name);
+            var node = path is null ? null : YamlText.Parse(Files.TextOf(path) ?? "", Relative(path), Diagnostics);
+            parsed[key] = node;
+            return node;
+        }
     }
 
     public string? Text(string type, string name) => PathOf(type, name) is { } path ? Files.TextOf(path) : null;
@@ -151,13 +159,16 @@ public sealed class Library
 
     T? Item<T>((string Type, string Name) key, Func<YNode, T?> read) where T : class
     {
-        var cacheKey = $"item:{key.Type}/{key.Name}";
-        if (parsed.TryGetValue(cacheKey, out var cached))
-            return (T?)cached;
-        var node = Yaml(key.Type, key.Name);
-        var item = node is null ? null : read(node);
-        parsed[cacheKey] = item;
-        return item;
+        lock (parsed)
+        {
+            var cacheKey = $"item:{key.Type}/{key.Name}";
+            if (parsed.TryGetValue(cacheKey, out var cached))
+                return (T?)cached;
+            var node = Yaml(key.Type, key.Name);
+            var item = node is null ? null : read(node);
+            parsed[cacheKey] = item;
+            return item;
+        }
     }
 }
 
