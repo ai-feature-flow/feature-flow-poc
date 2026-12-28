@@ -381,14 +381,15 @@ number (`docs/06` section 3.10).
 The API authenticates the person, checks organisation policy for the decision
 type, records the answer, then delivers it to the workflow. The workflow trusts
 the API (`docs/02`). A decision may be answered from chat where policy allows
-that type.
+that type. An answer gives an outcome or an action; the API refuses one with
+both (400), so what it authorises is what the workflow acts on.
 
 Every answer may carry the person's **reason** (a comment), and an abort must:
 the API refuses one without (400), not the core, which trusts the API (LOG
-391). A reason is required only where the choice routes the step as a failure
-or ends the run; the core names those choices on the
+391). A reason is required only where the choice routes the step as a failure,
+merges without evidence or ends the run; the core names those choices on the
 wait record (`reason_required`: a gate's outcomes of class `failure`, `reject`
-on an action's `merge_action` gate, `end` at an intervention or a breakpoint;
+and `merge_anyway` on an action's `merge_action` gate, `end` at an intervention or a breakpoint;
 none at a patch approval or a question), so the API and the console read
 the rule rather than repeat it (LOG 502). A grant beyond the hard ceiling also
 needs a reason, which the core checks, since only it knows the ceilings (`docs/05`

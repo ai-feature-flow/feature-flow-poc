@@ -56,6 +56,26 @@ public sealed class ApprovalTests
         Assert.Empty(await world.QueryAsync<AnswerRecord>(Queries.Answers, Run));
     }
 
+    /// <summary>
+    /// At an intervention the engine acts on the action. An outcome beside it must not be what the role and reason checks
+    /// judge: a grant needs <c>grant_attempts</c>, and ending the run a reason.
+    /// </summary>
+    [Theory]
+    [InlineData("grant_attempts", """, "attempts": 2, "reason": "more" """)]
+    [InlineData("end", """, "status": "failed" """)]
+    public async Task An_answer_that_gives_both_an_outcome_and_an_action_is_refused_and_nothing_is_recorded(string action, string rest)
+    {
+        var organisation = Organisation(Rule("*"));
+        organisation = organisation with { Policy = organisation.Policy with { Overrides = new Dictionary<string, IReadOnlyList<string>> { [Overrides.GrantAttempts] = ["admin"] } } };
+        await using var world = await WorldAsync(organisation, "ticket.escalation", "intervention", "end");
+        var (status, text) = await ApiWorld.PostAsync(world.As("sam", "steerer"), $"runs/{Run}/answers", $$"""{ "wait_id": "w1", "outcome": "retry", "action": "{{action}}"{{rest}} }""");
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Contains("an outcome or an action, not both", text, StringComparison.Ordinal);
+        Assert.Empty(world.Temporal.Updates);
+        Assert.Empty(await world.QueryAsync<AnswerRecord>(Queries.Answers, Run));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(""", "reason": "  " """)]

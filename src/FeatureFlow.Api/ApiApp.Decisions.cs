@@ -75,8 +75,8 @@ public static partial class ApiApp
         }
 
         /// <summary>
-        /// Every way a person answers a wait goes through here (docs/04 section 4.1), so approval applies to all of them: a
-        /// reason where the choice needs one (<see cref="WaitRecord.ReasonRequired"/>, LOG 502), then
+        /// Every way a person answers a wait goes through here (docs/04 section 4.1), so approval applies to all of them: one
+        /// choice, an outcome or an action, a reason where the choice needs one (<see cref="WaitRecord.ReasonRequired"/>, LOG 502), then
         /// <see cref="CheckAnswer"/> (roles, <c>from_chat</c>, the local token and <c>min_count</c>), then <c>min_count</c>
         /// itself, distinct people whose latest answers are the same before the answer is delivered, each recorded as given. The
         /// answer is recorded with the authenticated actor, then delivered as the <c>answer</c> update.
@@ -84,6 +84,9 @@ public static partial class ApiApp
         public async Task<IResult> SubmitAnswerAsync(HttpContext context, Caller caller, RunRecord run, WaitRecord wait, AnswerArgs args)
         {
             var ct = context.RequestAborted;
+            // The engine acts on one of them, by the kind of wait; with both, the checks here could judge the other.
+            if (args.Outcome is not null && args.Action is not null)
+                return Error(400, "an answer gives an outcome or an action, not both");
             if (ReasonRefused(args.Reason, required: wait.ReasonRequired?.Contains(args.Outcome ?? args.Action) == true) is { } refusedReason)
                 return refusedReason;
             args = args with { Reason = string.IsNullOrWhiteSpace(args.Reason) ? null : args.Reason };

@@ -5,8 +5,8 @@ namespace FeatureFlow.Api.Contracts;
 /// text as <see cref="Outcome"/>; for a patch approval, <see cref="Action"/> <c>approve</c> or <c>reject</c>; for an
 /// intervention or breakpoint, a recovery <see cref="Action"/> with its <see cref="StepId"/>, <see cref="CleanUp"/>,
 /// <see cref="Attempts"/> or <see cref="Status"/>. <see cref="Artifacts"/> is what the person produced, by declared name,
-/// each as text. <see cref="Reason"/> is the person's comment: required for a choice that routes the step as a failure
-/// (the wait's <c>reason_required</c>), optional otherwise. The actor is the authenticated caller, never the body (F8).
+/// each as text. An answer that gives both an outcome and an action is refused. <see cref="Reason"/> is the person's comment:
+/// required for a choice that routes the step as a failure or merges without evidence (the wait's <c>reason_required</c>), optional otherwise. The actor is the authenticated caller, never the body (F8).
 /// </summary>
 public sealed record AnswerRequest(
     string WaitId,
