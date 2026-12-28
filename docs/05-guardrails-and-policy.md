@@ -134,7 +134,7 @@ abandonment and checks) and for the `can_answer` a read shows (`GET /runs/{id}`,
 
 | Wait | May answer |
 |---|---|
-| Gate, agent question, patch approval, breakpoint | The governing rule's `roles` in the run's scope (a steerer's rule admits an administrator) |
+| Gate, agent question, patch approval, breakpoint | The governing rule's `roles` in the run's scope (an administrator holds the other roles, section 3.3) |
 | Intervention | The `recover` override's roles; a grant of attempts needs `grant_attempts`'s as well |
 | `stalled`, `stuck` | No one: they are the engine's status (409) |
 
@@ -150,7 +150,14 @@ is also false for a closed wait and for a run no longer `starting` or `running`.
 | `viewer` | Read runs, artifacts, findings, decisions |
 | `approver` | Answer decisions where approval rules name the role |
 | `steerer` | The run-time overrides in section 5, except those reserved for `admin` |
-| `admin` | Everything `steerer` may do, plus changes to protected steps, role changes, library overrides affecting protected steps, and attempt grants beyond the hard ceiling |
+| `admin` | Everything `steerer` and `approver` may do, plus changes to protected steps, role changes, library overrides affecting protected steps, and attempt grants beyond the hard ceiling |
+
+So an administrator can answer any decision, and a senior person can always step
+in. They count as one person towards a rule's `min_count`, and its `from_chat`
+still applies. An organisation that keeps the two apart sets
+`policy.admin_includes_approver: false`: an administrator then answers an
+approver's decision only when their groups give them `approver` too. A steerer
+is never an approver by that role alone.
 
 Roles map to identity-provider groups and may be scoped by team or repository.
 These are people's roles, distinct from the library's agent roles (planner,
@@ -290,9 +297,9 @@ caller holds it, and the attempt limits (`docs/02` section 7, LOG 578).
 
 | Kind of setting | Takes effect | Why |
 |---|---|---|
-| Checked by the API at the moment of use: who may answer a decision, who may perform an override, chat permissions | Immediately, for running runs too. A read's `can_answer` and `GET /attention` may use library decision types up to a minute old (LOG 395); the answer itself reads them now | The API reads current configuration on every request |
+| Checked by the API at the moment of use: the organisation's rules for who may answer a decision, who may perform an override, chat permissions | Immediately, for running runs too | The API reads current configuration on every request |
 | Enforced inside the run: attempt ceilings, locked caps, F1, budgets, `notifications.reminder_interval` | Fixed for the run when it starts and carried in its state (`RunPolicy`, the run start activity's result, passed on at each hand-over). F1 and the locked merge caps are also listed in the run start record as the effective policy view (section 7); the ceilings, budgets and reminder interval are not (LOG 431) | Workflow code cannot read configuration (it would break deterministic replay), so these values are carried in the run's state |
-| Library content | Pinned in the run's lock at start (`docs/08` section 5.1) | Reproducibility |
+| Library content, a decision type's `default_approval` included | Pinned in the run's lock at start (`docs/08` section 5.1). A later change to a library's approval defaults does not reach a running run; a change to the organisation's own rules does, and they win over the library's | Reproducibility; and a library whose source is down does not block an answer |
 
 To change an in-run value for a running run, a person uses an override: for
 ceilings, an attempt grant (section 5). There is no mechanism that pushes new

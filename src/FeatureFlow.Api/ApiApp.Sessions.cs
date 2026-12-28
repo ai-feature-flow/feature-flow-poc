@@ -164,9 +164,8 @@ public static partial class ApiApp
                 .FirstOrDefault(w => w.WaitId == session.WaitId);
             if (session.Status != SessionStatuses.Prepared || wait is not { Open: true })
                 return (null, null, null, Error(409, $"session {sid} is {(session.Status == SessionStatuses.Prepared ? "no longer open" : session.Status)}"));
-            var (types, unreadable) = await DecisionTypesAsync(wait, ct);
-            if (types is null)
-                return (null, null, null, unreadable);
+            if (await DecisionTypesAsync(run, wait, ct) is not { } types)
+                return (null, null, null, NoLibraryRules(run, wait));
             if (CheckAnswer(caller, run, wait, types, action: null).Refusal is { } refused)
                 return (null, null, null, refused);
             return (session, run, wait, null);

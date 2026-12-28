@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text;
@@ -119,6 +120,9 @@ public abstract class ShellSandbox(string user, Func<IArtifactStoreProvider> sto
         var newline = Array.IndexOf(bytes, (byte)'\n');
         var head = Encoding.ASCII.GetString(bytes, 0, newline < 0 ? bytes.Length : newline);
         var body = newline < 0 ? [] : bytes[(newline + 1)..];
+        // While the command runs, a read can end inside a character: its first bytes are left for the next read, which starts at the cursor.
+        if (head == "R" && Rune.DecodeLastFromUtf8(body, out _, out var partial) == OperationStatus.NeedMoreData)
+            body = body[..^partial];
         var output = Encoding.UTF8.GetString(body);
         var next = cursor + body.Length;
         return head switch

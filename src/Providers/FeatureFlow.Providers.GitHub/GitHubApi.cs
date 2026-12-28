@@ -8,12 +8,14 @@ using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.GitHub;
 
-/// <summary>A GitHub answer: its status, its body (parsed when JSON), and where a redirect points.</summary>
-public sealed record GitHubResponse(HttpStatusCode Status, string Text, Uri? Location)
+/// <summary>A GitHub answer: its status, its body (as sent, as text, and parsed when JSON), and where a redirect points.</summary>
+public sealed record GitHubResponse(HttpStatusCode Status, byte[] Body, Uri? Location)
 {
     public int Code => (int)Status;
 
-    public JsonNode? Json => Text.Length == 0 ? null : JsonNode.Parse(Text);
+    public string Text => Encoding.UTF8.GetString(Body);
+
+    public JsonNode? Json => Body.Length == 0 ? null : JsonNode.Parse(Body);
 }
 
 /// <summary>
@@ -108,10 +110,10 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
         try
         {
             using var response = await http.SendAsync(request, cancellationToken);
-            var text = await response.Content.ReadAsStringAsync(cancellationToken);
-            if ((int)response.StatusCode >= 400)
-                return new ProviderResult<GitHubResponse>(null, Classify(response, text, method, path));
-            return ProviderResult<GitHubResponse>.Success(new GitHubResponse(response.StatusCode, text, response.Headers.Location));
+            var answer = new GitHubResponse(response.StatusCode, await response.Content.ReadAsByteArrayAsync(cancellationToken), response.Headers.Location);
+            if (answer.Code >= 400)
+                return new ProviderResult<GitHubResponse>(null, Classify(response, answer.Text, method, path));
+            return ProviderResult<GitHubResponse>.Success(answer);
         }
         catch (Exception e) when (e is HttpRequestException or IOException or System.Net.Sockets.SocketException)
         {

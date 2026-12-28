@@ -156,6 +156,8 @@ abbreviated: every method also takes a cancellation token, and `..X` stands for
   agent.
 - Commands are started and polled; `AttachCommandAsync` re-attaches to a running
   command after a worker restart (Spike 1, `archive/docs/15` section 3.4).
+  A read of a running command's output never ends inside a character: the cursor
+  stops before one that is not yet fully written, and the next read returns it whole.
 - Every sandbox has the engine's hook client and MCP endpoint configured, with
   the per-step token (`docs/02` section 4.2).
 - Network policy, CPU and memory limits are applied by every built sandbox; no
