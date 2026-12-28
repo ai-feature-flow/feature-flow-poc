@@ -228,7 +228,7 @@ documents, which differ in places from the plan in section 1.
 | Breakpoints | `docs/04` section 4.5; `docs/05` section 5 |
 | Protected and mandatory steps | `docs/01` section 2.3; mandatory dropped (RW10) |
 | Produces per outcome, consumes with `from: parent` | `docs/03` section 7 |
-| Artifact sets, revisions, review verdicts, ratification | `docs/01` section 5; `docs/03` section 7.4; `docs/04` section 12 |
+| Artifact revisions, review verdicts, ratification (artifact sets dropped: a step or validator takes several artifacts) | `docs/01` section 5; `docs/03` section 7.4; `docs/04` section 12 |
 | Engine-only evidence definitions | `docs/01` section 5.2; `docs/05` floor F7 |
 | Validators and `validateArtifacts` | `docs/04` section 10; `docs/06` section 3.8 |
 | Requirement trace: VRs, ACs, `supports`, `owner`, evidence claims, trace report | `docs/01` section 8; `docs/04` section 10.2; `docs/08` sections 6.2 and 6.3 |

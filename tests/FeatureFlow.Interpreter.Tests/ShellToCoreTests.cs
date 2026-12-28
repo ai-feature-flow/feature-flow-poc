@@ -29,10 +29,9 @@ public class ShellToCoreTests
             outcomes: { planned: success, blocked: blocked }
             routes: { planned: ship }
           - id: ship
-            action: artifact.compose
-            with: { name: release, members: [team] }
+            action: artifact.import
             consumes: [{ name: notes }]
-            routes: { composed: { end: completed } }
+            routes: { imported: { end: completed } }
         """;
 
     const string Child = """
@@ -41,9 +40,8 @@ public class ShellToCoreTests
         metadata: { name: child, level: ticket }
         steps:
           - id: only
-            action: artifact.compose
-            with: { name: x, members: [team] }
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     const string Parent = """
@@ -203,9 +201,8 @@ public class ShellToCoreTests
               on_other: done
               step: { action: test.run, with: { tier_tags: ["$.tier"] } }
           - id: done
-            action: artifact.compose
-            with: { name: x, members: [team] }
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     /// <summary>
@@ -312,9 +309,8 @@ public class ShellToCoreTests
             with: { repository: acme/docs, folder: docs, files: [] }
             routes: { published: ship }
           - id: ship
-            action: artifact.compose
-            with: { name: release, members: [team] }
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     [Fact]
@@ -396,7 +392,7 @@ public class ShellToCoreTests
         Assert.Contains(new StartStep("ship", 1), core.Advance());
 
         var (spec, _) = core.StepSpec("ship");
-        Assert.Equal((StepActivity.Engine, "artifact.compose"), (spec!.Activity, spec.What));
+        Assert.Equal((StepActivity.Engine, "artifact.import"), (spec!.Activity, spec.What));
         var scope = core.ScopeFacts("ship");
         Assert.Equal([new HeldArtifact("plan", "notes", Plan, "sha256:notes", null, false)], scope.Artifacts);
         Assert.Equal(new Dictionary<string, string> { ["notes"] = "sha256:notes" }, scope.Consumed);

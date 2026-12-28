@@ -38,7 +38,7 @@ public sealed class AcmeValidators(Func<IArtifactStoreProvider?> artifacts) : IV
 
         var max = request.Options.TryGetValue("max_lines", out var m) ? JsonSerializer.Deserialize<int>(m) : 20;
         var issues = new List<ValidationIssue>();
-        foreach (var subject in request.Subjects.SelectMany(s => s.Members ?? [s]).Where(s => !s.Absent))
+        foreach (var subject in request.Subjects.Where(s => !s.Absent))
         {
             var read = await store.GetAsync(subject.Artifact!, cancellationToken);
             if (!read.Ok)

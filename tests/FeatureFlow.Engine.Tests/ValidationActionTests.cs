@@ -344,23 +344,6 @@ public sealed class ValidationActionTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_set_made_by_artifact_compose_is_passed_with_its_members()
-    {
-        Work();
-        var plan = Produce("plan", "delivery_plan", "delivery_plan", Plan());
-        var requirements = Produce("plan", "requirements", "requirements", Requirements);
-        var set = new ArtifactSet("spec", [new ArtifactSetMember("delivery_plan", "std:artifact_types/delivery_plan", plan),
-            new ArtifactSetMember("requirements", "std:artifact_types/requirements", requirements)]);
-        artifacts.Add(new ArtifactEntry("compose", "spec", null, Put(JsonSerializer.Serialize(set, ArtifactShapes.Engine)), "artifact.compose"));
-
-        var result = await ValidateAsync("  - { validator: spy, subjects: [spec] }\n", "plan_validation");
-
-        Assert.Equal("valid", result.Report?.Outcome);
-        var subject = Assert.Single(Assert.Single(seen).Subjects);
-        Assert.Equal([("delivery_plan", plan), ("requirements", requirements)], subject.Members!.Select(m => (m.Name, m.Artifact!.Id)));
-    }
-
-    [Fact]
     public async Task A_validators_infrastructure_error_is_retried_not_an_intervention()
     {
         Work();

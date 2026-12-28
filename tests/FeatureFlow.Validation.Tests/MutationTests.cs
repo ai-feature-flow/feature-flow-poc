@@ -97,7 +97,7 @@ public class MutationTests
         ["unreachable_step"] = new(9, "no route reaches this step", "a step after the last fragment, which every exit routes past", [
             new(Ticket,
                 "      reverify: verify\n",
-                "      reverify: verify\n\n  - id: announce\n    action: artifact.compose\n    with: { members: [requirements] }\n    routes: { composed: { exit: merged } }\n")]),
+                "      reverify: verify\n\n  - id: announce\n    action: artifact.import\n    routes: { imported: { exit: merged } }\n")]),
 
         ["cycle_without_exit"] = new(10, "has no route out", "the fix loop's validated tests go back to the fixer instead of leaving", [
             new(FixLoop, "      valid: { exit: fixed }\n      invalid: fix", "      valid: fix\n      invalid: fix")]),

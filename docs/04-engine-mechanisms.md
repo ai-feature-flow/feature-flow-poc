@@ -50,13 +50,12 @@ the standard library's templates set it.
 | Findings | `findings.record` | `recorded` (success), `unavailable` (blocked) |
 | | `findings.triage` | `applied` (success), `invalid` (failure) |
 | Repository | `repo.inspect` | `inspected` (success) |
-| Artifacts | `artifact.compose` | `composed` (success) |
-| | `artifact.import` | `imported` (success) |
+| Artifacts | `artifact.import` | `imported` (success) |
 | | `artifact.publish` | `published` (success), `conflict` (blocked) |
 | Tracker | `tracker.update` | `done` (success), `not_found` (failure) |
 | Delivery | `delivery.report` | `complete` (success), `partial` (failure) |
 
-Twenty actions, down from forty step kinds in the first design. A plan naming
+Nineteen actions, down from forty step kinds in the first design. A plan naming
 any other action, `notify.send` included (never built; removed, LOG 342), is
 refused at load as an unknown action.
 
@@ -76,7 +75,6 @@ other table is keyed by action name (F10). An entry holds:
 | Raises gate | The type suffix of the decision it raises while it runs: `scm.merge`'s `<level>.merge_action` (section 4.5) | Check 16, the effective policy view, the core |
 | Counts races | Whether a lost race counts against `limits.races` rather than attempts: `scm.merge` (LOG 61) | The core, check 22 |
 | Opens pull request | The pull request it opens, as its `pull_request` output: the run's work in a repository (`scm.pull_request`), which later actions there act on, or a publication (`artifact.publish`) (LOG 385) | An action's scope (work only); closing the run's pull requests on abort (both) |
-| Makes set | Whether the artifact it makes is an artifact set: `artifact.compose` (LOG 385) | `artifact.validate`, which passes a set's members to validators |
 
 An outcome a plan leaves unrouted is refused at load whatever the action
 (check 7); none escalates by default but `attempts_exhausted` (L6, LOG 263).
@@ -95,7 +93,7 @@ What went:
 | `test.run_tiers`, `test.run_composition` | `test.run`, `test.integration` |
 | `delivery.deploy_order`, `delivery.deploy`, `delivery.gate` | A `for_each` chain of `scm.merge` steps (`docs/03` section 8.2), a decision, and `delivery.report` (RW15) |
 | `tracker.create`, `.update`, `.transition`, `.link`, `.comment` | `tracker.update`, plus declarative `tracker` on any step |
-| `artifact.bundle` | `artifact.compose` |
+| `artifact.bundle` | Nothing: a step consumes several artifacts, and a validator takes several subjects |
 
 ---
 
@@ -719,7 +717,7 @@ The standard set, from FF's validators:
 
 | Element | Detail |
 |---|---|
-| Inputs | `validation`: a list of validators, each with `subjects` (consumed artifacts or sets) and `options` |
+| Inputs | `validation`: a list of validators, each with `subjects` (consumed artifacts) and `options` |
 | Outcomes | `valid`; `invalid` |
 | Evidence | A validation report, and any report a validator offers (a trace report) |
 | Behaviour | Freezes every repository the run has prepared at its work branch head, so a validator can compare evidence against those commits. A missing validator or unreadable subject raises an intervention. A subject marked `optional` that does not exist is passed to the validator as absent, so `requirement_inheritance` passes for a ticket with no parent plan (LOG 63) |
@@ -761,11 +759,93 @@ run holds are ignored (LOG 169).
 | Action | Inputs | Behaviour |
 |---|---|---|
 | `repo.inspect` | `repository` | Reads the manifest and publishes facts as outputs: `tiers` and `tags` (lists), `ci` (a tier targets CI), `analyser` (its name, or `none`), `integration_environment` (whether the manifest declares one), `manifest_hash`. A reference to any other output is refused at load (check 5; LOG 490), as for `tracker.update` and `delivery.report` |
-| `artifact.compose` | `name`, `members` | Groups artifacts into a set. Copies and approves nothing |
 | `artifact.import` | `repository`, `folder`, `files` (each `{ path, name, type }`), `commit` (a full commit id) | Registers files as artifacts at that commit, validated against their types like an agent's artifacts (LOG 246); an evidence type is refused (section 10.1) |
-| `artifact.publish` | `repository`, `folder`, `files`, `previous` (an earlier publication to supersede), `title`, `body` | Copies artifacts into a repository in one commit and opens a pull request. `conflict` if the destination changed in a way the earlier publication did not expect; nothing is written (from FF; branch, record and superseding, LOG 182) |
+| `artifact.publish` | `repository`, `folder`, `files` (each `{ artifact, path }`), `title`, `body` | Commits artifacts to a branch of the step's own (`ff/publish/<run>/<step>`) and opens a pull request into the default branch, publishing `pull_request` and `commit`. Section 12.1 says what running it again does |
 | `tracker.update` | `op` (`create`, `update`, `transition`, `link`, `comment`), its fields (LOG 183) | One tracker operation, publishing `issue`. Field mapping is provider configuration. Agents have no tracker write identity; this action and declarative `tracker` on steps are the only write paths |
 | `delivery.report` | `repositories` | Reads the merge records and states, per repository, whether a merge actually happened: the merge is of the work branch's current head, the parent branch still contains it, and no revert the run opened of it is merged or open (LOG 180). Publishes `merged` and `not_merged`. `complete` only if every one merged, so a run redirected past a merge cannot report success (from FF) |
+
+### 12.1 Running `artifact.publish` again
+
+A step that runs again, as in a loop back from a review, replaces its branch
+with one new commit on the default branch as it is now. It compares no file
+contents: the pull request shows what would change, and any conflict.
+
+| When it runs again | What it does |
+|---|---|
+| Its pull request is open | Updates that pull request |
+| Its pull request was merged or closed | Opens another. A closed one is not reopened |
+| The default branch already holds the files | `published`, with empty `pull_request` and `commit`. The branch, and a pull request still open from it, are left as they were |
+| The branch holds a commit the step did not make, or moves while it writes | `conflict` (blocked), and the branch is left alone, so nobody's edit is overwritten. The step's summary and its record say why. Keep the edit elsewhere and delete the branch, and the step can run again |
+| The code host refuses the push or the pull request | The step fails, or asks a person, with the code host's reason, as any action does |
+
+### 12.2 Examples of the actions no standard workflow uses
+
+The standard library uses the other actions, and is their example. These five
+are for a team's own workflows.
+
+`wait.condition`: hold the run until the ticket reaches a status, such as one a
+deployment sets.
+
+```yaml
+- id: wait_for_release
+  action: wait.condition
+  with:
+    tracker: { statuses: [done], unmet: [cancelled] }
+    timeout: 14d
+  routes: { met: announce, unmet: { end: rejected } }
+```
+
+`repo.inspect`: skip the wait for CI in a repository that has none.
+
+```yaml
+- id: inspect
+  action: repo.inspect
+  routes:
+    inspected:
+      - when: "steps.inspect.outputs.ci"
+        to: checks
+      - to: merge
+```
+
+`artifact.import`: start from a plan already in a repository, at an exact commit.
+
+```yaml
+- id: import_plan
+  action: artifact.import
+  with:
+    folder: plans
+    commit: { expr: "params.plan_commit" }
+    files: [{ path: requirements.yaml, name: requirements, type: std:artifact_types/requirements }]
+  produces: { imported: [{ name: requirements, type: std:artifact_types/requirements }] }
+  routes: { imported: publish_plan }
+```
+
+`artifact.publish`: put the plan in a documentation repository for people to
+read. On `conflict` a person is asked.
+
+```yaml
+- id: publish_plan
+  action: artifact.publish
+  with:
+    repository: acme/docs
+    folder: plans
+    files: [{ artifact: requirements, path: requirements.yaml }]
+    title: The plan for review
+  consumes: [{ name: requirements }]
+  routes: { published: comment, conflict: { escalate: true } }
+```
+
+`tracker.update`: tell the ticket where the plan is.
+
+```yaml
+- id: comment
+  action: tracker.update
+  with:
+    op: comment
+    issue: { expr: "run.tracker_issue" }
+    body: { expr: "'The plan is in ' + steps.publish_plan.outputs.pull_request" }
+  routes: { done: { end: completed }, not_found: { escalate: true } }
+```
 
 ---
 

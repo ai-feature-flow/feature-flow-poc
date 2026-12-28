@@ -79,7 +79,6 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
         ["findings.record"] = FindingsActions.RecordAsync,
         ["findings.triage"] = FindingsActions.TriageAsync,
         ["delivery.report"] = Delivery.ReportAsync,
-        ["artifact.compose"] = Artifacts.ComposeAsync,
         ["artifact.import"] = Artifacts.ImportAsync,
         ["artifact.publish"] = Artifacts.PublishAsync,
         ["tracker.update"] = Tracker.UpdateAsync,
@@ -400,6 +399,15 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
         Must(await Records.AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(Key, kind, detail, DateTimeOffset.UtcNow)]), ct), "record an event");
 
     public Task<IReadOnlyList<AgentEventRecord>> EventsAsync() => owner.EventsOfAsync(Key, ct);
+
+    /// <summary>Whether this execution of the step or an earlier one recorded <paramref name="kind"/> with <paramref name="detail"/>.</summary>
+    public async Task<bool> RecordedAsync(string kind, string detail)
+    {
+        for (var n = call.Step.Execution; n >= 1; n--)
+            if ((await owner.EventsOfAsync($"{call.Step.RunId}/{call.Step.StepId}/{n}", ct)).Any(e => e.Kind == kind && e.Detail == detail))
+                return true;
+        return false;
+    }
 
     /// <summary>
     /// The first time this execution of the step recorded <paramref name="kind"/>, recording <paramref name="detail"/> now if
