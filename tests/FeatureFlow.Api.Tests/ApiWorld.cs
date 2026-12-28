@@ -214,6 +214,14 @@ public sealed class ApiWorld : IAsyncDisposable
     public async Task<IReadOnlyList<T>> QueryAsync<T>(string query, string runId) =>
         (await Records.QueryAsync<T>(query, new Dictionary<string, string> { ["run_id"] = runId }, TestContext.Current.CancellationToken)).Unwrap();
 
+    /// <summary>The text the API's artifact store holds under <paramref name="reference"/>.</summary>
+    public async Task<string> ReadAsync(string reference)
+    {
+        await using var stream = (await new FileSystemArtifactStore(Path.Combine(folder, "artifacts")).GetAsync(new ArtifactRef(reference), TestContext.Current.CancellationToken)).Unwrap();
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
+    }
+
     /// <summary>Stores <paramref name="text"/> in the API's artifact store; its reference.</summary>
     public async Task<string> StoreAsync(string text) =>
         (await new FileSystemArtifactStore(Path.Combine(folder, "artifacts")).PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), TestContext.Current.CancellationToken))

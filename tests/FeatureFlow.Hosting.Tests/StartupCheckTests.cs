@@ -57,6 +57,8 @@ public sealed class StartupCheckTests : IDisposable
     [InlineData(LocalToken, "notifications: { events: [failed, exploded] }", "organisation: notifications: 'exploded' is not a notification event")]
     [InlineData(LocalToken, "notifications: { routing: { stuk: { channel: \"#ops\" } } }", "organisation: notifications: 'stuk' is not a notification event")]
     [InlineData("{ mode: oidc, issuer: \"https://idp.example\", audience: ff }", "", "organisation: roles: api.auth.mode is oidc")]
+    [InlineData(LocalToken, "library_overrides: { \"std:tasks/reviw\": \"std:tasks/verify_fix\" }", "organisation: library_overrides: std:tasks/reviw is to be replaced by std:tasks/verify_fix, but the organisation's libraries have no std:tasks/reviw")]
+    [InlineData(LocalToken, "library_overrides: { \"std:tasks/review_change\": \"acme:tasks/review\" }", "have no acme:tasks/review")]
     public void A_failure_names_the_layer_the_key_and_the_reason(string auth, string organisation, string message) =>
         Assert.Contains(Errors(auth, organisation), e => e.Contains(message, StringComparison.Ordinal));
 

@@ -428,9 +428,14 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
         var result = await services.RecordStore.AppendAsync(batch, ct);
         if (!result.Ok)
             throw new ApplicationFailureException($"record store: {result.Error!.Message}");
-        // M7: notifications follow what was recorded, here and never in workflow code; a failed send never fails this.
-        await new RunNotifier(services, ActivityExecutionContext.Current.Logger).NotifyAsync(batch, ct);
+        // Notifications follow what was recorded; they are sent beside the run, which never waits for the chat.
+        await new RunNotifier(services).StartAsync(client, batch, ct);
     }
+
+    /// <summary>Sends one notification, for <see cref="NotifyWorkflow"/>.</summary>
+    [Activity]
+    public Task NotifyAsync(Notice notice) =>
+        new RunNotifier(services).SendAsync(notice, ActivityExecutionContext.Current.CancellationToken);
 
     /// <summary>How long a run record waits for its tracker issue's title.</summary>
     internal static readonly TimeSpan TrackerTitleTimeout = TimeSpan.FromSeconds(5);

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using FeatureFlow.Api.Contracts;
+using FeatureFlow.Library;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Testing;
@@ -158,6 +159,87 @@ public sealed class StartRunTests : IAsyncDisposable
         Assert.Equal(["acme/api"], guarded.Temporal.Starts[0].AcceptedUnprotected);
         Assert.Equal("eve", guarded.Temporal.Starts[0].Requester);
         Assert.All(guarded.Temporal.Starts.Skip(1), s => Assert.Null(s.AcceptedUnprotected));
+    }
+
+    static readonly string[] StdTemplates = ["ticket_delivery", "epic_delivery", "project_delivery", "quick_ticket"];
+
+    /// <summary>
+    /// One line of <c>library_overrides</c> replaces a std role, task or prompt in every std template, protected steps included,
+    /// and the lock says so: std's file has the replacement's content hash.
+    /// </summary>
+    [Fact]
+    public async Task A_run_is_locked_to_the_organisations_replacements_of_std_items()
+    {
+        const string task = "Review it our way.\n", prompt = "Approve it our way.\n";
+        const string role = "api_version: feature-flow/v1\nkind: role\nmetadata: { name: our_reviewer }\nwrite_access: none\ntools: [read]\n";
+        foreach (var (path, text) in new[] { ("tasks/our_review.md", task), ("prompts/our_approval.md", prompt), ("roles/our_reviewer.yaml", role) })
+        {
+            Directory.CreateDirectory(Path.Combine(root, Path.GetDirectoryName(path)!));
+            File.WriteAllText(Path.Combine(root, path), text);
+        }
+
+        static LibraryReference Ref(string text) => LibraryReference.TryParse(text)!;
+        await using var replaced = new ApiWorld(world.Organisation with
+        {
+            Libraries = [new LibrarySourceConfig("std", "directory", Path.Combine(Repository.Root, "library", "std")), .. world.Organisation.Libraries],
+            LibraryOverrides = new Dictionary<LibraryReference, LibraryReference>
+            {
+                [Ref("std:tasks/review_change")] = Ref("probe:tasks/our_review"),
+                [Ref("std:prompts/spec_approval")] = Ref("probe:prompts/our_approval"),
+                [Ref("std:roles/reviewer")] = Ref("probe:roles/our_reviewer"),
+            },
+        });
+
+        var (status, body) = await ApiWorld.PostAsync(replaced.As("eve", "steerer"), "runs",
+            """{ "template": "std:templates/ticket_delivery", "repositories": ["acme/api"], "parameters": { "ticket_id": "\"ACME-1\"" } }""");
+
+        Assert.True(status == HttpStatusCode.Created, body);
+        var locked = JsonSerializer.Deserialize<LibraryLock>(await replaced.ReadAsync(Assert.Single(replaced.Temporal.Starts).LockRef), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var std = locked.Libraries.Single(l => l.Name == "std").Files;
+        Assert.Equal((LibraryFiles.Hash(task), LibraryFiles.Hash(prompt), LibraryFiles.Hash(role)),
+            (std["tasks/review_change.md"], std["prompts/spec_approval.md"], std["roles/reviewer.yaml"]));
+        Assert.Equal("probe:tasks/our_review", locked.Replaced!["std:tasks/review_change"]);
+        Assert.Equal(3, locked.Replaced.Count);
+
+        // What a run of any std template resolves from that lock: the replacements where it names std's items, and std's own elsewhere.
+        var d = new DiagnosticBag();
+        var libraries = new List<Library.Library>();
+        foreach (var library in locked.Libraries)
+        {
+            var files = new Dictionary<string, string>();
+            foreach (var (path, hash) in library.Files)
+                files[path] = await replaced.ReadAsync(hash);
+            libraries.Add(Library.Library.FromFiles(new LibraryFiles(files), d)!);
+        }
+
+        var set = new LibrarySet(libraries);
+        foreach (var template in StdTemplates)
+        {
+            var plan = PlanLoader.LoadTemplate(set, new LibraryReference("std", "templates", template), d)!;
+            Assert.All(plan.AllSteps.Where(s => s.Agent is not null), s => Assert.Equal("std", s.Agent!.Task!.Reference!.Library));
+        }
+
+        Assert.Empty(d);
+        Assert.Equal(task, set["std"]!.Text("tasks", "review_change"));
+        Assert.Equal(["read"], set["std"]!.Role("reviewer")!.Tools);
+        Assert.NotEqual(task, set["std"]!.Text("tasks", "verify_fix"));
+    }
+
+    [Fact]
+    public async Task A_start_whose_replacement_no_library_has_is_refused_naming_the_setting_and_the_item()
+    {
+        // Startup checks this too; a git library may have changed since.
+        await using var broken = new ApiWorld(world.Organisation with
+        {
+            LibraryOverrides = new Dictionary<LibraryReference, LibraryReference> { [new("probe", "tasks", "a")] = new("probe", "tasks", "gone") },
+        });
+
+        var (status, body) = await ApiWorld.PostAsync(broken.As("eve", "steerer"), "runs", """{ "template": "probe:templates/one" }""");
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Contains("library_overrides: probe:tasks/a is to be replaced by probe:tasks/gone, but the organisation's libraries have no probe:tasks/gone",
+            JsonSerializer.Deserialize<ErrorResponse>(body, ApiJson.Options)!.Error, StringComparison.Ordinal);
+        Assert.Empty(broken.Temporal.Starts);
     }
 
     [Fact]

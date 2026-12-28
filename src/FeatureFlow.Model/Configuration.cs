@@ -182,6 +182,9 @@ public sealed record OrganisationConfig(string Name, IReadOnlyList<LibrarySource
     /// <summary><c>roles</c>: people roles to identity-provider groups. Empty: only the local token's own roles exist.</summary>
     public IReadOnlyDictionary<string, PeopleRoleConfig> Roles { get; init; } = new Dictionary<string, PeopleRoleConfig>();
 
+    /// <summary><c>library_overrides</c>: a library's role, task or prompt to the one every run uses in its place (docs/08 section 4.1).</summary>
+    public IReadOnlyDictionary<LibraryReference, LibraryReference> LibraryOverrides { get; init; } = new Dictionary<LibraryReference, LibraryReference>();
+
     /// <summary><c>role_mapping</c>: library agent roles to runtime and model.</summary>
     public IReadOnlyDictionary<string, AgentRoleMapping> RoleMapping { get; init; } = new Dictionary<string, AgentRoleMapping>();
 
@@ -200,7 +203,7 @@ public static class ConfigurationReader
     public static readonly IReadOnlyList<string> ProviderTypes =
     [
         "sandbox", "agent_runtime", "vcs", "code_host", "ci", "tracker", "findings_source", "validator",
-        "notifications", "session_surface", "artifact_store", "record_store", "secrets", "credential_broker",
+        "notifications", "artifact_store", "record_store", "secrets", "credential_broker",
     ];
 
     const long DefaultHandOverEvents = 5120;
@@ -254,6 +257,12 @@ public static class ConfigurationReader
                 if (key.Text == "toolset")
                 {
                     p.Error("providers.toolset is not supported in version 1; remove it", key.Location);
+                    continue;
+                }
+
+                if (key.Text == "session_surface")
+                {
+                    p.Error("providers.session_surface is no longer a setting: every session hands off to the person's own agent tool; remove it", key.Location);
                     continue;
                 }
 
@@ -570,16 +579,57 @@ public static class ConfigurationReader
                     teams[key.Text] = team;
             }
 
-        foreach (var key in new[] { "library_overrides", "library_inputs", "timeouts" })
+        var libraryOverrides = ReadLibraryOverrides(r.Node("library_overrides"), d);
+        foreach (var key in new[] { "library_inputs", "timeouts" })
             NotInVersion1(r, key, key);
         r.Finish();
         return new OrganisationConfig(name, libraries, policy, file)
         {
             Roles = people,
+            LibraryOverrides = libraryOverrides,
             RoleMapping = roleMapping,
             Notifications = notifications,
             Teams = teams,
         };
+    }
+
+    static readonly IReadOnlyList<string> ReplaceableTypes = ["roles", "tasks", "prompts"];
+
+    /// <summary>
+    /// <c>library_overrides</c>: each item to its replacement, of the same type. A replacement is not itself replaced, so a run's
+    /// content is found in one step. Whether both items exist is checked where the libraries are read.
+    /// </summary>
+    static Dictionary<LibraryReference, LibraryReference> ReadLibraryOverrides(YNode? node, DiagnosticBag d)
+    {
+        var overrides = new Dictionary<LibraryReference, LibraryReference>();
+        if (MapReader.Of(node, d, "library_overrides") is not { } r)
+            return overrides;
+        LibraryReference? Item(string text, SourceLocation at)
+        {
+            if (LibraryReference.TryParse(text) is not { } item)
+                r.Error("library_overrides: " + (LibraryReference.ConstraintRefusal(text) ?? $"'{text}' is not a library reference, such as std:tasks/review_change"), at);
+            else if (!ReplaceableTypes.Contains(item.Type))
+                r.Error($"library_overrides: {item}: only {string.Join(", ", ReplaceableTypes)} can be replaced, not {item.Type}", at);
+            else
+                return item;
+            return null;
+        }
+
+        foreach (var (key, value) in r.Map.Entries)
+        {
+            r.Node(key.Text);
+            if (Item(key.Text, key.Location) is not { } item || Item(value.ScalarText() ?? "", value.Location) is not { } replacement)
+                continue;
+            if (item.Type != replacement.Type)
+                r.Error($"library_overrides: {item} cannot be replaced by {replacement}, which is of another type", value.Location);
+            else
+                overrides[item] = replacement;
+        }
+
+        foreach (var (item, replacement) in overrides)
+            if (overrides.ContainsKey(replacement))
+                r.Error($"library_overrides: {item} is replaced by {replacement}, which is itself replaced; name the item to use", r.Map[item.ToString()]!.Location);
+        return overrides;
     }
 
     /// <summary>The people roles of docs/05 section 3.3. No other name is a people role.</summary>

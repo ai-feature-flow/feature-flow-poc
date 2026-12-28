@@ -66,9 +66,10 @@ public sealed record LockedLibrary(string Name, string? Version, IReadOnlyDictio
 
 /// <summary>
 /// A run's library lock: every library and content file the run may use, pinned by content hash. A child run
-/// uses its root's lock. Workers resolve content only by hash from the lock.
+/// uses its root's lock. Workers resolve content only by hash from the lock. <paramref name="Replaced"/> says which items the
+/// organisation's <c>library_overrides</c> replaced as the run started, and by which: such an item's file has the replacement's hash.
 /// </summary>
-public sealed record LibraryLock(IReadOnlyList<LockedLibrary> Libraries)
+public sealed record LibraryLock(IReadOnlyList<LockedLibrary> Libraries, IReadOnlyDictionary<string, string>? Replaced = null)
 {
     public static LockedLibrary Pin(Library library) =>
         new(library.Name, library.Manifest.Version,

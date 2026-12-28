@@ -28,8 +28,8 @@ public sealed class Harness : IAsyncDisposable
     public static string TestLibraries => IOPath.Combine(Repository.Root, "tests", "FeatureFlow.Integration.Tests", "libraries");
 
     /// <summary>
-    /// The provider types the harness configures on its worlds, besides <c>validator</c> (std) and <c>session_surface</c> (the
-    /// local hand-off, and in a dry run the dry world's memory surface); <c>without:</c> leaves any of them out.
+    /// The provider types the harness configures on its worlds, besides <c>validator</c> (std); <c>without:</c>
+    /// leaves any of them out.
     /// </summary>
     public static readonly string[] MemoryTypes = ["vcs", "code_host", "ci", "sandbox", "tracker", "notifications"];
 
@@ -98,9 +98,6 @@ public sealed class Harness : IAsyncDisposable
     public MemorySandbox Sandbox => MemorySandbox.Named(World, () => throw new InvalidOperationException("created by the host"));
     public InMemoryTracker Tracker => InMemoryTracker.Named(World);
 
-    /// <summary>The dry world's session surface, where a dry run's sessions are prepared.</summary>
-    public InMemorySessionSurface DrySessions => InMemorySessionSurface.Named(DryWorld);
-
     Harness(string folder, string world)
     {
         Folder = folder;
@@ -151,8 +148,6 @@ public sealed class Harness : IAsyncDisposable
         var memory = string.Join("\n", MemoryTypes.Except(left).Select(t =>
             $"  {t}: {{ default: memory, dry_run: dry, instances: {{ memory: {{ world: {harness.World} }}, dry: {{ provider: memory, world: {harness.DryWorld} }} }} }}"));
         var validator = left.Contains("validator") ? "" : "  validator: { default: std, dry_run: std, instances: { std: {} } }";
-        var sessions = left.Contains("session_surface") ? ""
-            : $"  session_surface: {{ default: local, dry_run: dry, instances: {{ local: {{}}, dry: {{ provider: memory, world: {harness.DryWorld} }} }} }}";
         var edits = $"[{string.Join(", ", noEdits ?? [])}]";
         agentRuntime ??= $"{{ default: scripted, dry_run: recording, instances: {{ scripted: {{ script: script.yaml, world: {harness.World}, no_edits: {edits} }}, "
                          + $"recording: {{ folder: recorded, script: script.yaml, world: {harness.DryWorld}, no_edits: {edits} }} }} }}";
@@ -169,7 +164,6 @@ public sealed class Harness : IAsyncDisposable
               agent_runtime: {{agentRuntime}}
             {{memory}}
             {{validator}}
-            {{sessions}}
             {{providers}}
             agent_worker: { sandbox_client: "{{TestFolders.InYaml(client)}}" }
             {{installation}}

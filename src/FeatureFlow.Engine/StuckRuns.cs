@@ -28,8 +28,9 @@ public sealed record StuckFinding(string Kind, string Reason);
 /// task failing or an activity no worker takes is <c>stuck</c>. Each shows as an open wait of that kind on the run, its
 /// notification sent when it opens; the wait closes, sending <c>resumed</c>, only when the run moves again (a new timeline
 /// entry) or ends. At most one wait opens per stretch without progress, so a check that sees an activity between attempts
-/// neither closes it nor posts again. Each orchestration replica runs its own check: with several, each may post its own
-/// message for the same stretch (LOG 307).
+/// neither closes it nor posts again. Each orchestration replica runs its own check: with several, two may
+/// find the same stretch, and its message is still sent once, since one <see cref="NotifyWorkflow"/> sends them all and
+/// knows a message by its wait.
 /// </summary>
 /// <para><paramref name="find"/> replaces the look-up in Temporal (tests of the record-store side).</para>
 public sealed class StuckRuns(EngineServices services, ITemporalClient? client, ILogger logger, StuckRunTimings? timings = null,
@@ -112,7 +113,7 @@ public sealed class StuckRuns(EngineServices services, ITemporalClient? client, 
         (await Records.AppendAsync(records, ct)).Unwrap();
         foreach (var wait in batch)
             logger.LogWarning("stuck runs: {RunId} {Change} {Kind}: {Prompt}", run.RunId, wait.Open ? "is" : "is no longer", wait.Kind, wait.Prompt);
-        await new RunNotifier(services, logger).NotifyAsync(records, ct);
+        await new RunNotifier(services).StartAsync(client, records, ct);
     }
 
     static string StretchOf(string waitId) => waitId[(waitId.LastIndexOf('-') + 1)..];

@@ -85,12 +85,11 @@ public sealed class MemoryProviderTests
     }
 
     [Fact]
-    public void Notifications_and_the_session_surface_compose_by_world()
+    public void Notifications_compose_by_world()
     {
         var world = "test-" + Guid.NewGuid().ToString("N");
 
         Assert.Same(InMemoryNotifications.Named(world), Create("notifications", world));
-        Assert.Same(InMemorySessionSurface.Named(world), Create("session_surface", world));
         Assert.NotSame(InMemoryNotifications.Named(world), Create("notifications", world + "-other"));
     }
 

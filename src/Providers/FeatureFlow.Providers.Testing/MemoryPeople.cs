@@ -61,31 +61,3 @@ public sealed class InMemoryNotifications : INotificationsProvider
             return posted.Where(p => p.Ref.Channel == channel && p.Thread == thread).ToList();
     }
 }
-
-/// <summary>
-/// The session surface in memory, for engine tests (docs/06 section 3.11): it keeps each workspace prepared and answers
-/// with the CLI command a person would run. Preparing a session again returns the same handle.
-/// </summary>
-public sealed class InMemorySessionSurface : ISessionSurfaceProvider
-{
-    static readonly ConcurrentDictionary<string, InMemorySessionSurface> Worlds = new(StringComparer.Ordinal);
-
-    readonly ConcurrentDictionary<string, (SessionWorkspace Workspace, SessionHandle Handle)> prepared = new(StringComparer.Ordinal);
-
-    public static InMemorySessionSurface Named(string world) => Worlds.GetOrAdd(world, _ => new InMemorySessionSurface());
-
-    public ProviderDescription Describe() => new("session_surface", "memory", "0.1.0");
-
-    public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
-
-    public Task<ProviderResult<SessionHandle>> PrepareAsync(SessionWorkspace workspace, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(workspace.SessionId))
-            return Task.FromResult(ProviderResult<SessionHandle>.Failure("validation_failed", "a session needs an id"));
-        var entry = prepared.GetOrAdd(workspace.SessionId, id => (workspace, new SessionHandle(id, $"ff session fetch {id}")));
-        return Task.FromResult(ProviderResult<SessionHandle>.Success(entry.Handle));
-    }
-
-    /// <summary>The workspace a session was first prepared with, or null.</summary>
-    public SessionWorkspace? Workspace(string sessionId) => prepared.TryGetValue(sessionId, out var entry) ? entry.Workspace : null;
-}
