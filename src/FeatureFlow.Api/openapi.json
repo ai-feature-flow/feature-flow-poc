@@ -2304,8 +2304,7 @@
           "run_changed",
           "wait_opened",
           "wait_closed",
-          "step_changed",
-          "reset"
+          "step_changed"
         ]
       },
       "CheckView": {

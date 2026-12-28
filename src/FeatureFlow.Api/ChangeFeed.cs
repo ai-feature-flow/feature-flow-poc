@@ -8,16 +8,12 @@ namespace FeatureFlow.Api;
 /// The change notifications <c>GET /events</c> streams (docs/02 section 7, LOG 397, 398): one feed per API process
 /// polls the record store's changes (<see cref="Queries.Changes"/>) and fans each out to every subscriber. It reads the
 /// store, never memory shared with the workers, since the API may run apart from them. Each subscriber has a bounded
-/// channel; one that is full is closed rather than waited for, and its client reconnects. The last
-/// <see cref="RingSize"/> changes serve a reconnection's <c>Last-Event-ID</c>; one older than those is told to re-read
-/// (<see cref="Subscription.ResetTo"/>). A heartbeat goes to every subscriber at its interval. Polling and the heartbeat
-/// run on <see cref="ApiServices.Time"/>, so tests drive both (<see cref="PollAsync"/>, a fake clock).
+/// channel; one that is full is closed rather than waited for, and its client reconnects. The feed keeps no past changes: a
+/// client reads everything again whenever it connects. A heartbeat goes to every subscriber at its interval. Polling and the
+/// heartbeat run on <see cref="ApiServices.Time"/>, so tests drive both (<see cref="PollAsync"/>, a fake clock).
 /// </summary>
 public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger) : IAsyncDisposable
 {
-    /// <summary>How many of the latest changes a reconnection can be given.</summary>
-    public const int RingSize = 1024;
-
     /// <summary>How many frames wait for one subscriber before it is closed.</summary>
     public const int SubscriberCapacity = 256;
 
@@ -31,7 +27,6 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
 
     readonly SemaphoreSlim polling = new(1, 1);
     readonly Lock gate = new();
-    readonly Queue<ChangeRecord> ring = new();
     readonly List<Channel<ChangeRecord?>> subscribers = [];
     readonly RunRepositories repositories = new(RepositoryCacheSize);
     readonly CancellationTokenSource stopping = new();
@@ -43,9 +38,6 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
 
     /// <summary>The last change read.</summary>
     long last;
-
-    /// <summary>The change after which the ring holds every change read: a reconnection from here on can be replayed.</summary>
-    long floor;
 
     IRecordStoreProvider Records => services.Providers.Required<IRecordStoreProvider>("record_store");
 
@@ -116,12 +108,8 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
             if (!started)
             {
                 var latest = (await Records.QueryAsync<ChangeRecord>(Queries.LatestChange, NoParameters, ct)).Unwrap().SingleOrDefault();
-                lock (gate)
-                {
-                    last = floor = latest?.Sequence ?? 0;
-                    started = true;
-                }
-
+                last = latest?.Sequence ?? 0;
+                started = true;
                 return;
             }
 
@@ -132,7 +120,11 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
                     ct)).Unwrap();
                 lock (gate)
                     foreach (var change in page)
-                        Publish(change);
+                    {
+                        last = change.Sequence;
+                        Send(change);
+                    }
+
                 if (page.Count < PageSize)
                     return;
             }
@@ -141,15 +133,6 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
         {
             polling.Release();
         }
-    }
-
-    void Publish(ChangeRecord change)
-    {
-        ring.Enqueue(change);
-        if (ring.Count > RingSize)
-            floor = ring.Dequeue().Sequence;
-        last = change.Sequence;
-        Send(change);
     }
 
     /// <summary>A heartbeat: a null frame to every subscriber.</summary>
@@ -171,11 +154,10 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
     }
 
     /// <summary>
-    /// A new subscriber. With <paramref name="lastEventId"/> (a reconnection's <c>Last-Event-ID</c>), the changes after it
-    /// if the ring still holds them all, else a reset to the latest change; -1 means an id that could not be read. The
-    /// subscriber is registered in the same step, so no change falls between what it is given and what it is sent.
+    /// A new subscriber, sent every change read from now on. The feed has its position before this returns, so a change
+    /// appended after it is sent, and a client that then reads everything misses nothing.
     /// </summary>
-    public async Task<Subscription> SubscribeAsync(long? lastEventId, CancellationToken ct)
+    public async Task<Subscription> SubscribeAsync(CancellationToken ct)
     {
         if (!started)
             await PollAsync(ct);
@@ -186,12 +168,9 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
                 channel.Writer.TryComplete();
             else
                 subscribers.Add(channel);
-            if (lastEventId is not { } id)
-                return new Subscription(this, channel, [], null);
-            return id >= floor && id <= last
-                ? new Subscription(this, channel, ring.Where(c => c.Sequence > id).ToList(), null)
-                : new Subscription(this, channel, [], last);
         }
+
+        return new Subscription(this, channel);
     }
 
     void Unsubscribe(Channel<ChangeRecord?> channel)
@@ -260,16 +239,10 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
     }
 
     /// <summary>
-    /// One subscriber's frames: <see cref="Replay"/> first, then <see cref="Frames"/>, where null is a heartbeat. The
-    /// frames end when the subscriber falls behind or the feed stops. <see cref="ResetTo"/>, when set, is the latest
-    /// change: the client was told to re-read everything as of it.
+    /// One subscriber's frames, where null is a heartbeat. They end when the subscriber falls behind or the feed stops.
     /// </summary>
-    public sealed class Subscription(ChangeFeed feed, Channel<ChangeRecord?> channel, IReadOnlyList<ChangeRecord> replay, long? resetTo) : IDisposable
+    public sealed class Subscription(ChangeFeed feed, Channel<ChangeRecord?> channel) : IDisposable
     {
-        public IReadOnlyList<ChangeRecord> Replay { get; } = replay;
-
-        public long? ResetTo { get; } = resetTo;
-
         public ChannelReader<ChangeRecord?> Frames => channel.Reader;
 
         public void Dispose() => feed.Unsubscribe(channel);
