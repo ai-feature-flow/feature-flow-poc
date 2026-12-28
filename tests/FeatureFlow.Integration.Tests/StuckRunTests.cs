@@ -65,16 +65,16 @@ public class StuckRunTests
     [Fact]
     public async Task A_provider_unreachable_shows_stalled_once_and_resumed_when_it_answers_and_the_run_completes()
     {
-        // The VCS is unreachable on the tests action's first four pushes (of the work branch), then answers: Temporal retries it (1, 2, 4, 8 s apart).
+        // The VCS is unreachable on the catch-up's first four pushes (of the work branch), then answers: Temporal retries it (1, 2, 4, 8 s apart).
         await using var h = await StartAsync("stalled");
         h.Forge.Fail("vcs.Push", new ProviderError("unreachable", "scripted: the forge cannot be reached"), times: 4);
         var id = h.Start("std:templates/ticket_delivery", ["--param", "ticket_id=FF-12", .. Ticket]);
         var check = Check(h, TimeSpan.FromHours(1));
         // The action is scheduled with the run's first record write, and can fail before that write lands: a check then sees
         // a run with no timeline yet, and the write, when it lands, is progress (a CI race). The stretch is fixed once the
-        // tests action's start is recorded; nothing is recorded again until it ends.
+        // catch-up's start is recorded; nothing is recorded again until it ends.
         await UntilAsync(async () => (await PendingAsync(h, id)).Any(a => a.Attempt >= 2 && a.LastFailure?.ApplicationFailureInfo?.Type == "infrastructure")
-            && Harness.StartedSteps(await h.ShowAsync(id)).Contains("baseline.tests"), "the tests action to fail, its start recorded");
+            && Harness.StartedSteps(await h.ShowAsync(id)).Contains("baseline.catch_up"), "the catch-up to fail, its start recorded");
 
         await check.CheckAsync(Ct);
         await check.CheckAsync(Ct);
@@ -86,7 +86,7 @@ public class StuckRunTests
         Assert.Equal("running", view["run"]!["status"]!.ToString());
         Assert.Equal([NotificationEvents.Stalled], await EventsAsync(h, id, NotificationEvents.Stalled));
 
-        await UntilAsync(async () => Harness.StartedSteps(await h.ShowAsync(id)).Contains("plan.plan"), "the run to move past the tests action");
+        await UntilAsync(async () => Harness.StartedSteps(await h.ShowAsync(id)).Contains("plan.plan"), "the run to move past the catch-up");
         await check.CheckAsync(Ct);
 
         Assert.DoesNotContain(NotificationEvents.Stalled, await OpenWaitsAsync(h, id));

@@ -163,7 +163,7 @@ public class MutationTests
         ["undeclared_decision_type"] = new(16, "'ticket.spec_approvel' is not declared", "the spec approval's decision type is misspelt", [
             new(Ticket, "      type: ticket.spec_approval\n", "      type: ticket.spec_approvel\n")]),
 
-        ["plan_too_large"] = new(17, "the plan has 2029 steps", "a review over 1,000 angles", [
+        ["plan_too_large"] = new(17, "the plan has 2030 steps", "a review over 1,000 angles", [
             new(Ticket, "      spec_refs: { expr: \"[steps.plan.plan.artifacts.requirements, steps.plan.plan.artifacts.delivery_plan]\" }\n",
                 "      spec_refs: { expr: \"[steps.plan.plan.artifacts.requirements, steps.plan.plan.artifacts.delivery_plan]\" }\n      angles: ["
                 + string.Join(", ", Enumerable.Range(0, 1000).Select(i => $"angle_{i}")) + "]\n")]),
@@ -303,6 +303,51 @@ public class MutationTests
         var error = Assert.Single(found);
         Assert.Equal(("retest", Severity.Error), (error.StepId, error.Severity));
         Assert.Contains("routes 'failed' to fix, which consumes 'fix_test_results', but this step keeps 'fix_test_results' only for passed", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{ id: a, name: x, action: test.run }, { id: b, action: test.run, depends_on: [x] }, { id: c, action: test.run, depends_on: [x] }", null)]
+    [InlineData("{ id: a, name: x, action: test.run }, { id: b, action: test.run, depends_on: [y] }", "'y', which is the name of no branch")]
+    [InlineData("{ id: a, name: x, action: test.run }, { id: b, name: x, action: test.run }, { id: c, action: test.run, depends_on: [x] }", "'x', which is the name of 2 branches")]
+    [InlineData("{ id: a, name: x, action: test.run, depends_on: [y] }, { id: b, name: y, action: test.run, depends_on: [x] }, { id: c, action: test.run }", "a cycle among the branches of fan: a, b")]
+    [InlineData("{ id: a, name: x, action: test.run, depends_on: [x] }", "a cycle among the branches of fan: a")]
+    public void A_branchs_dependencies_name_its_siblings_without_a_cycle(string branches, string? message)
+    {
+        var (_, _, d) = Probe($$"""
+            api_version: feature-flow/v1
+            kind: template
+            metadata: { name: probe, level: ticket }
+            steps:
+              - id: fan
+                parallel: { branches: [{{branches}}] }
+                routes: { completed: { end: completed }, any_failed: { end: failed } }
+            """);
+
+        if (message is null)
+            Assert.False(d.HasErrors, string.Join("\n", d));
+        else
+            Assert.Contains(message, Assert.Single(d, x => x.Check == Checks.BranchDependencies).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Depends_on_outside_a_parallel_blocks()
+    {
+        var (_, _, d) = Probe("""
+            api_version: feature-flow/v1
+            kind: template
+            metadata: { name: probe, level: ticket }
+            steps:
+              - id: a
+                name: x
+                action: analysis.run
+                routes: { failed: { end: failed } }
+              - id: b
+                action: analysis.run
+                depends_on: [x]
+                routes: { passed: { end: completed }, failed: { end: failed } }
+            """);
+
+        Assert.Equal("b", Assert.Single(d, x => x.Check == Checks.BranchDependencies).StepId);
     }
 
     [Fact]

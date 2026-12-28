@@ -355,7 +355,8 @@ sequenceDiagram
 1. The epic's planner writes a ticket list; `plan.expand` adds one `run.child`
    per ticket to a `parallel`.
 2. Tickets run, at most `max_concurrency` at once, each on its own branch from
-   the epic branch.
+   the epic branch, and each only once the tickets it depends on have merged
+   into it.
 3. When every ticket has ended, the epic reviews its branch against its parent,
    with the tickets' ledgers as prior findings, then traces its requirements and
    merges as its workflow says.
