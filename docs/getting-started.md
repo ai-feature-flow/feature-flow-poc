@@ -217,6 +217,7 @@ your decision wherever the organisation file requires an approval, and the conso
    | Template | `std:templates/ticket_delivery` |
    | `ticket_id` | the issue number, for example `12`, or `ai-feature-flow/feature-flow-example#12` |
    | `engine_can_merge` | off. A person merges |
+   | `ticket_angles` | leave the default: three reviewers, for correctness, tests and specification. Add `design` or `security` for a change that needs them (`docs/08` section 6.4) |
    | Repositories | `ai-feature-flow/feature-flow-example` (or your fork) |
 
 4. Choose **Start**. The run page opens with the plan and its timeline.

@@ -54,13 +54,30 @@ public class PlanLoaderTests
     [Fact]
     public void A_list_reached_through_literal_defaults_is_expanded_in_full()
     {
-        // verify_and_review passes its angles default to standard_review, whose for_each reads params.angles.
-        var (plan, _) = Load("ticket_delivery");
+        // Each template passes its angles default down to standard_review, whose for_each reads params.angles. A ticket has
+        // fewer reviewers than an epic, which judges design and security on the combined branch.
+        Assert.Equal(["correctness", "tests", "specification"], Angles(Load("ticket_delivery").Plan));
+        Assert.Equal(["correctness", "design", "tests", "security", "specification"], Angles(Load("epic_delivery").Plan));
+    }
 
-        var review = plan.AllSteps.Single(s => s.Id == "verify.review.review");
-        Assert.True(review.Container!.ItemsKnown);
-        Assert.Equal(5, review.Container.Branches.Count);
-        Assert.Equal("security", ((YScalar)review.Container.Branches[3].Scope.Item!).Text);
+    [Theory]
+    [InlineData("ticket_delivery", "ticket_angles")]
+    [InlineData("epic_delivery", "epic_angles")]
+    public void The_review_angles_given_at_run_start_are_the_reviewers_of_the_plan(string template, string parameter)
+    {
+        var given = new Dictionary<string, YNode> { [parameter] = YamlWriter.Read("[security, performance]") };
+
+        var (plan, d) = Load(template, new LoadOptions(given));
+
+        Assert.Empty(d);
+        Assert.Equal(["security", "performance"], Angles(plan));
+    }
+
+    static IEnumerable<string> Angles(Plan plan)
+    {
+        var review = plan.AllSteps.Single(s => s.Id == "verify.review.review").Container!;
+        Assert.True(review.ItemsKnown);
+        return review.Branches.Select(b => ((YScalar)b.Scope.Item!).Text);
     }
 
     [Fact]

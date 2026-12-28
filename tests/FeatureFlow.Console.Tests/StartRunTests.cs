@@ -59,8 +59,13 @@ public sealed partial class StartRunTests(BrowserFixture browser) : BrowserTest(
         await Expect(merge).Not.ToBeCheckedAsync();
         await Expect(page.Locator("[data-parameter='ticket_id']")).ToContainTextAsync("The tracker key");
 
+        // The review angles are a list, given as JSON text; the field holds the template's default.
+        var angles = page.GetByLabel("ticket_angles");
+        await Expect(angles).ToHaveValueAsync("[\"correctness\",\"tests\",\"specification\"]");
+
         await ticket.FillAsync("ACME-12");
         await merge.CheckAsync();
+        await angles.FillAsync("[\"correctness\",\"security\"]");
         await Repository(page, "acme/web").CheckAsync();
         // The template takes its tracker issue from ticket_id (LOG 501), so the form does not ask for it separately.
         await Expect(page.GetByLabel("Tracker issue")).ToHaveCountAsync(0);
@@ -72,7 +77,8 @@ public sealed partial class StartRunTests(BrowserFixture browser) : BrowserTest(
         var start = Assert.Single(Engine.Starts);
         Assert.Equal("std:templates/ticket_delivery", start.Template);
         // Each value is JSON text, so the string is quoted and the boolean is not.
-        Assert.Equal(2, start.Parameters.Count);
+        Assert.Equal(3, start.Parameters.Count);
+        Assert.Equal("[\"correctness\",\"security\"]", start.Parameters["ticket_angles"]);
         Assert.Equal("\"ACME-12\"", start.Parameters["ticket_id"]);
         Assert.Equal("true", start.Parameters["engine_can_merge"]);
         Assert.Equal(["acme/web"], start.Repositories);
@@ -113,7 +119,7 @@ public sealed partial class StartRunTests(BrowserFixture browser) : BrowserTest(
         }
 
         Assert.Collection(Engine.Starts,
-            untouched => Assert.Equal(["ticket_id"], untouched.Parameters.Keys),
+            untouched => Assert.DoesNotContain("engine_can_merge", untouched.Parameters.Keys),
             ticked => Assert.Equal("true", ticked.Parameters["engine_can_merge"]));
     }
 

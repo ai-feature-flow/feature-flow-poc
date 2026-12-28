@@ -13,6 +13,7 @@ metadata:
 parameters:
   epic_name: { type: string, required: true, description: "The epic's scope id; in a project, its name in the project's work list" }
   engine_can_merge: { type: boolean, default: false, description: Whether the engine may merge the epic into its parent branch }
+  epic_angles: { type: array, default: [correctness, design, tests, security, specification], description: "The angles of the epic's own review, one reviewer each" }
   designer_role: { type: reference, default: std:roles/designer }
   design_task: { type: reference, default: std:tasks/design_epic }
   planner_role: { type: reference, default: std:roles/planner }
@@ -107,6 +108,7 @@ steps:
     use: std:fragments/verify_and_review
     with:
       spec_refs: { expr: "[steps.design.artifacts.contract, steps.design.artifacts.requirements]" }
+      angles: { expr: "params.epic_angles" }
       check_satisfaction: false   # the tickets prove their criteria; trace checks the whole chain
       reviewer_role: { param: reviewer_role }
       reviewer_task: { param: reviewer_task }

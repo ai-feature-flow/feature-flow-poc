@@ -62,7 +62,7 @@ other documents cite them.
 | 31 | Step inputs satisfy the action's input schema (`docs/04` section 2): every `with` key is an input of the action, and a value has the input's kind and allowed values. Literals are checked at load, expressions when evaluated at step start (LOG 359), for every action, `run.child` and `plan.expand` included (LOG 488). An input marked literal (`findings.triage`'s `complete` and `person_decides`) is refused at load when written as an expression, null or empty (LOG 556) | Load, Step start | Yes |
 | 32 | Consumed artifacts exist and validate | Step start | Yes |
 | 33 | Every `tier_tags` tag matches a tier in the manifest read at this step | Step start | Yes |
-| 34 | Unused parameter | Load | No |
+| 34 | Unused parameter: neither the plan nor the template of a child it starts takes it (`docs/03` section 9.2) | Load | No |
 | 35 | Deprecated library reference with a replacement | Load | No |
 | 36 | The run's work branch is neither a repository's default branch nor the run's parent branch (`metadata.branch_pattern` is free text). Checked once: the work branch is fixed when the run starts (LOG 147) | Run start | Yes |
 | 37 | A route on a failure outcome, from step A to step B, where B consumes (optionally or not) an artifact A declares but not for that outcome: B would start without A's evidence, or with an earlier execution's. A list-form `produces` keeps its artifacts for success outcomes only. A `blocked` outcome is not checked: it gives a reason, which reaches B (LOG 513, 515) | Load | Yes |
@@ -222,7 +222,7 @@ Template ticket_delivery (level ticket)
   7  verify.tests                   action    test.run              -       pending  failed->verify.repair  [protected]
  10  verify.review.review_0.assess  agent     reviewer              none    pending  reviewed->[...]  [protected]
  ...
- 37  deliver.merge                  action    scm.merge             -       pending  base_moved->deliver.catch_up  [protected]
+ 35  deliver.merge                  action    scm.merge             -       pending  base_moved->deliver.catch_up  [protected]
 
 Protected: verify.*, deliver.*
 Defaults: blocked, failure -> escalate; success -> next; attempts_exhausted -> escalate; in a branch, other outcomes -> join
