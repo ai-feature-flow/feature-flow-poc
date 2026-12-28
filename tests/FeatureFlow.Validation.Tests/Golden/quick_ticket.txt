@@ -1,0 +1,37 @@
+Template quick_ticket (level ticket)
+  policy: deliver.merge engine_can_merge = params.engine_can_merge (default false)
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+  #  id                              form      role / action      access  status   routes (non-default)
+  1  baseline.catch_up               action    scm.catch_up       -       pending
+  2  baseline.tests                  action    test.run           -       pending  failed->escalate(std:prompts/baseline_failed)  baseline_failed->escalate(std:prompts/baseline_failed)
+  3  baseline.analysis               action    analysis.run       -       pending  failed->escalate(std:prompts/baseline_failed)
+  4  implement                       agent     implementer        branch  pending
+  5  verify.tests                    action    test.run           -       pending  failed->verify.repair  baseline_failed->escalate(std:prompts/baseline_failed)  [protected]
+  6  verify.analysis                 action    analysis.run       -       pending  failed->verify.repair  [protected]
+  7  verify.review.review            for_each  join all           -       pending  completed->[if findings.repeat_fixes > 0: escalate; if findings.open_blocking == 0 && params.check_satisfaction: verify.satisfaction; if findings.open_blocking == 0: deliver.open_pr; else verify.fix.triage]  any_failed->escalate  [protected]
+  8  verify.review.review_0.assess   agent     reviewer           none    pending  reviewed->[if steps.assess.outputs.changed_files_unread > 0: verify.review.review_0.assess; else verify.review.review_0.record]  [protected]
+  9  verify.review.review_0.record   action    findings.record    -       pending  [protected]
+ 10  verify.fix.triage               agent     triager            none    pending  [protected]
+ 11  verify.fix.apply_triage         action    findings.triage    -       pending  applied->[if steps.apply_triage.outputs.escalated > 0 || steps.apply_triage.outputs.declined_blocking > 0 || steps.apply_triage.outputs.declined_demonstrated > 0: verify.fix.person_triage; if findings.open == 0: [if findings.repeat_fixes > 0: escalate; if params.check_satisfaction: verify.satisfaction; else deliver.open_pr]; else verify.fix.fix]  invalid->verify.fix.triage  [protected]
+ 12  verify.fix.person_triage        decision  findings.triage    -       pending  [protected]
+ 13  verify.fix.apply_person_triage  action    findings.triage    -       pending  applied->[if steps.apply_person_triage.outputs.escalated > 0: escalate; if findings.open == 0: [if findings.repeat_fixes > 0: escalate; if params.check_satisfaction: verify.satisfaction; else deliver.open_pr]; else verify.fix.fix]  invalid->verify.fix.person_triage  [protected]
+ 14  verify.fix.fix                  agent     fixer              branch  pending  fixed->[if steps.fix.outputs.commits == 0: escalate; if findings.open == 0: verify.fix.retest; else verify.fix.verify_fix]  [protected]
+ 15  verify.fix.verify_fix           agent     reviewer           none    pending  not_fixed->verify.fix.fix  [protected]
+ 16  verify.fix.record_fixes         action    findings.triage    -       pending  invalid->verify.fix.verify_fix  [protected]
+ 17  verify.fix.retest               action    test.run           -       pending  failed->verify.fix.fix  [protected]
+ 18  verify.fix.tests_added          action    artifact.validate  -       pending  valid->verify.tests  invalid->verify.fix.fix  [protected]
+ 19  verify.satisfaction             action    artifact.validate  -       pending  valid->deliver.open_pr  invalid->verify.repair  [protected]
+ 20  verify.repair                   agent     fixer              branch  pending  repaired->verify.tests  [protected]
+ 21  deliver.open_pr                 action    scm.pull_request   -       pending  ready->[if params.external_findings != '': deliver.external_review; else deliver.checks]  [protected]
+ 22  deliver.external_review         action    findings.record    -       pending  recorded->[if findings.open_blocking > 0: verify.tests; else deliver.checks]  unavailable->deliver.checks  [protected]
+ 23  deliver.checks                  action    ci.checks          -       pending  passed->deliver.catch_up  failed->deliver.repair  [protected]
+ 24  deliver.repair                  agent     fixer              branch  pending  repaired->[if steps.repair.outputs.commits == 0: escalate; else verify.tests]  [protected]
+ 25  deliver.catch_up                action    scm.catch_up       -       pending  updated->[if steps.catch_up.outputs.changed: deliver.retest; else deliver.merge]  conflict->deliver.resolve_conflict  [protected]
+ 26  deliver.retest                  action    test.run           -       pending  passed->deliver.checks  failed->verify.tests  [protected]
+ 27  deliver.resolve_conflict        agent     conflict_resolver  branch  pending  resolved->verify.tests  [protected]
+ 28  deliver.merge                   action    scm.merge          -       pending  base_moved->deliver.catch_up  checks_failed->verify.tests  declined->end(rejected)  [protected]
+
+Protected: verify.*, deliver.*
+Defaults: blocked -> escalate; success -> next; attempts_exhausted -> escalate; in a branch, other outcomes -> join
+Fragments: baseline = std:fragments/baseline; verify = std:fragments/verify_and_review; verify.review = std:fragments/standard_review; verify.fix = std:fragments/fix_loop; deliver = std:fragments/merge_into_parent
+for_each verify.review.review: 1 item(s) from params.angles, parallel

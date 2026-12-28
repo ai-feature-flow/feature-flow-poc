@@ -1,0 +1,64 @@
+api_version: feature-flow/v1
+kind: template
+metadata:
+  name: quick_ticket
+  level: ticket
+  description: >-
+    One small ticket, delivered on its own: implement it from its tracker issue,
+    run the engine's tests, review it once and merge its pull request. It writes
+    no plan, so nothing is traced from requirements to tests; use ticket_delivery
+    for larger work and for an epic's tickets.
+  branch_pattern: "ff/ticket/{{ params.ticket_id }}"
+  tracker_parameter: ticket_id
+  multi_repository_template: std:templates/project_delivery
+
+parameters:
+  ticket_id: { type: string, required: true, description: The tracker key }
+  engine_can_merge:
+    type: boolean
+    default: false              # passes F1 in a default organisation, as ticket_delivery does
+    description: Whether the engine may merge the ticket into its parent branch
+  ticket_angles:
+    type: array
+    default: [correctness]
+    description: >-
+      The ticket's review angles, one reviewer each: correctness, design, tests, security, specification
+
+defaults:
+  routes:
+    by_class: { blocked: { escalate: true } }
+
+steps:
+  - id: baseline
+    use: std:fragments/baseline
+
+  - id: implement
+    agent:
+      role: std:roles/implementer
+      task: std:tasks/implement_quick_ticket
+    with: { ticket_id: { expr: "params.ticket_id" } }
+    outcomes: { implemented: success, blocked: blocked }
+    limits: { questions: { max: 3, timeout: 24h } }
+    tracker: { on_start: in_progress }
+
+  - id: verify
+    use: std:fragments/verify_and_review
+    with:
+      spec_refs: []               # no plan: the reviewer judges against the ticket, staged for every agent
+      angles: { expr: "params.ticket_angles" }
+      check_satisfaction: false   # no criteria, so no claims to check
+    protected: true
+    routes:
+      ready: deliver
+
+  - id: deliver
+    use: std:fragments/merge_into_parent
+    with:
+      squash: true
+      engine_can_merge: { expr: "params.engine_can_merge" }
+    protected: true
+    tracker: { on_start: code_review, on: { merged: done } }
+    routes:
+      merged: { end: completed }
+      declined: { end: rejected }
+      reverify: verify
