@@ -52,6 +52,8 @@ public sealed class NoSignInTests
     [Fact]
     public async Task The_API_stops_and_refuses_when_it_binds_an_address_other_than_loopback()
     {
+        // Binding all addresses makes Windows Firewall ask the user, once for every folder the tests are built in. CI runs this on Linux.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows Firewall would ask the user to allow it");
         await using var app = ApiApp.Build(Services(), "http://127.0.0.1:0");
         // As Kestrel's own configuration can: an address the configured URLs never named.
         app.Urls.Add("http://0.0.0.0:0");
