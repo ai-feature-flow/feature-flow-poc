@@ -31,6 +31,9 @@ public static class Overrides
     /// <summary>A person's instructions, added to an agent step's next prompt until the step next succeeds.</summary>
     public const string Instruct = "instruct";
 
+    /// <summary>Merges a commit that lacks the evidence its merge step requires: an answer to the step's decision.</summary>
+    public const string MergeAnyway = "merge_anyway";
+
     public const string SkipProtected = "skip_protected";
     public const string AmendProtected = "amend_protected";
     public const string OverrideLibraryProtected = "override_library_protected";
@@ -60,6 +63,7 @@ public static class Overrides
         [OverrideLibrary] = [Steerer],
         [OverrideLibraryProtected] = [Admin],
         [Abort] = [Steerer],
+        [MergeAnyway] = [Admin],
         [GoTo] = [Steerer],
         [Replan] = [Steerer],
         [Restart] = [Steerer],

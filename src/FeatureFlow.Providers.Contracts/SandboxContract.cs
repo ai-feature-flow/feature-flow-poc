@@ -11,7 +11,8 @@ namespace FeatureFlow.Providers.Contracts;
 /// <para>
 /// The network checks (M4 follow-up 12): a sandbox reaches the engine's endpoint (<see cref="Reachable"/>, standing for
 /// the agent worker's <c>urls</c> and model proxy) and the public internet, and never <see cref="Forbidden"/>: the
-/// worker's host's other ports, the stores, Temporal and other services of its host or cluster. The agent cannot lift
+/// worker's host's other ports, the stores, Temporal and other services of its host or cluster. With <c>network_access</c>
+/// <c>allowlist</c> it reaches only <see cref="Listed"/> of the internet, with <c>none</c> nothing. The agent cannot lift
 /// the restriction. A sandbox provider's test project subclasses it; each test creates and disposes of its own sandbox.
 /// </para>
 /// </summary>
@@ -31,6 +32,15 @@ public abstract class SandboxContract : ContractBase, IAsyncLifetime
     /// <summary>An endpoint on the public internet: a code host or package registry.</summary>
     protected virtual Uri Public => new("https://github.com");
 
+    /// <summary>The internet endpoint <see cref="WithNetworkAccess"/>'s allowlist names; its addresses do not change.</summary>
+    protected static Uri Listed => new("https://one.one.one.one");
+
+    /// <summary>An internet endpoint no allowlist names, by its address, so that a refused name lookup is not what stops it.</summary>
+    static Uri Unlisted => new("https://8.8.8.8");
+
+    /// <summary>The provider with this <c>network_access</c>, whose allowlist, where it is that, names <see cref="Listed"/>.</summary>
+    protected abstract ISandboxProvider WithNetworkAccess(string networkAccess);
+
     protected readonly string Key = "contract/" + Guid.NewGuid().ToString("N");
     protected const string Home = "/ff/home";
     protected SandboxHandle Sandbox { get; private set; } = null!;
@@ -47,13 +57,13 @@ public abstract class SandboxContract : ContractBase, IAsyncLifetime
     int commands;
 
     /// <summary>Runs a command to its end, as the agent's user unless <paramref name="root"/>.</summary>
-    protected async Task<(int Exit, string Output)> RunAsync(string script, bool root = false) =>
-        Ok(await Sandboxes.RunAsync(Sandbox, new SandboxCommand(["sh", "-c", script], AsRoot: root), $"{Key}/cmd-{++commands}", Ct, TimeSpan.FromMinutes(2)));
+    protected async Task<(int Exit, string Output)> RunAsync(string script, bool root = false, SandboxHandle? sandbox = null) =>
+        Ok(await Sandboxes.RunAsync(sandbox ?? Sandbox, new SandboxCommand(["sh", "-c", script], AsRoot: root), $"{Key}/cmd-{++commands}", Ct, TimeSpan.FromMinutes(2)));
 
     /// <summary>Whether the agent's user opens a TCP connection to the endpoint within a few seconds.</summary>
-    protected async Task<bool> ConnectsAsync(Uri endpoint)
+    protected async Task<bool> ConnectsAsync(Uri endpoint, SandboxHandle? sandbox = null)
     {
-        var (exit, _) = await RunAsync($"timeout 8 bash -c '</dev/tcp/{endpoint.IdnHost.Trim('[', ']')}/{endpoint.Port}'");
+        var (exit, _) = await RunAsync($"timeout 8 bash -c '</dev/tcp/{endpoint.IdnHost.Trim('[', ']')}/{endpoint.Port}'", sandbox: sandbox);
         return exit == 0;
     }
 
@@ -251,6 +261,36 @@ public abstract class SandboxContract : ContractBase, IAsyncLifetime
     {
         Assert.True(await ConnectsAsync(Reachable), $"the sandbox does not reach {Reachable}");
         Assert.True(await ConnectsAsync(Public), $"the sandbox does not reach {Public}");
+    }
+
+    /// <summary>The engine's endpoint, which serves the model proxy, is reached in every mode; the internet only as far as the mode says.</summary>
+    [Theory]
+    [InlineData(NetworkAccessModes.Internet, true, true)]
+    [InlineData(NetworkAccessModes.Allowlist, true, false)]
+    [InlineData(NetworkAccessModes.None, false, false)]
+    public async Task Each_network_access_reaches_the_engine_and_only_its_part_of_the_internet(string networkAccess, bool listed, bool unlisted)
+    {
+        var sandboxes = WithNetworkAccess(networkAccess);
+        Assert.Equal(networkAccess, sandboxes.NetworkAccess);
+        Ok(await sandboxes.CheckAsync(Ct));
+        var key = $"{Key}/{networkAccess}";
+        var sandbox = Ok(await sandboxes.CreateAsync(new SandboxSpec(key, Home, new Dictionary<string, string>(), []), Ct));
+        try
+        {
+            await RunAsync("iptables -F OUTPUT; ip6tables -F OUTPUT; echo '8.8.8.8 github.com' >> /etc/hosts; true", sandbox: sandbox);
+            // Attaching again, as a new worker does, changes nothing.
+            Ok(await sandboxes.AttachAsync(key, Ct));
+
+            Assert.True(await ConnectsAsync(Reachable, sandbox), $"the sandbox does not reach {Reachable}");
+            Assert.Equal((listed, unlisted, unlisted),
+                (await ConnectsAsync(Listed, sandbox), await ConnectsAsync(Unlisted, sandbox), await ConnectsAsync(Public, sandbox)));
+            foreach (var endpoint in Forbidden)
+                Assert.False(await ConnectsAsync(endpoint, sandbox), $"the sandbox reaches {endpoint}");
+        }
+        finally
+        {
+            await sandboxes.DisposeAsync(sandbox, CancellationToken.None);
+        }
     }
 
     [Fact]

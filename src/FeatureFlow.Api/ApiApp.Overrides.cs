@@ -27,6 +27,7 @@ public static partial class ApiApp
         [Overrides.Answer] = "answer a decision with POST /runs/{id}/answers",
         [Overrides.AnswerQuestion] = "answer an agent's question with POST /runs/{id}/answers",
         [Overrides.Recover] = "recover at an intervention with POST /runs/{id}/answers",
+        [Overrides.MergeAnyway] = "merge without evidence by answering the merge decision with POST /runs/{id}/answers",
         [Overrides.Abort] = "abort a run with POST /runs/{id}/abort",
         [Overrides.Restart] = "restart an ended run with POST /runs/{id}/restart",
     };

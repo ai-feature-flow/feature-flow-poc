@@ -211,9 +211,9 @@ public sealed record DecisionAnswered(string StepId, string Outcome, IReadOnlyDi
 /// <summary>
 /// A running engine action needs a person's decision before it acts (docs/04 section 4.5): <c>scm.merge</c>, when the engine
 /// may not merge without asking or an earlier answer did not merge, raises <c>&lt;level&gt;.merge_action</c>. The step keeps watching the code host while the
-/// decision is open (<see cref="ActionDecisions"/>).
+/// decision is open (<see cref="ActionDecisions"/>). <see cref="Choices"/> are its choices where they are not <see cref="ActionDecisions.Choices"/>.
 /// </summary>
-public sealed record ActionDecisionRequested(string StepId, string Reason) : RunInput;
+public sealed record ActionDecisionRequested(string StepId, string Reason, IReadOnlyList<string>? Choices = null) : RunInput;
 
 /// <summary>
 /// A patch from outside a step: a person through the API, or the engine. <see cref="By"/> is set by the shell
@@ -456,7 +456,8 @@ public static class WaitKinds
 /// A durable wait for a person. A breakpoint keeps its entry's <see cref="CleanUp"/>, for the step it paused; a patch approval
 /// of an agent's library override holds <see cref="LibraryItem"/> and <see cref="LibraryContent"/> instead of a patch; a
 /// question holds the agent's text as its <see cref="Reason"/>, its <see cref="Options"/>, the execution that asked it
-/// (<see cref="StepKey"/>) and when it times out (<see cref="Deadline"/>); a gate with an open interactive session is
+/// (<see cref="StepKey"/>) and when it times out (<see cref="Deadline"/>); an action's decision holds its choices as
+/// <see cref="Options"/> where they are not the usual ones; a gate with an open interactive session is
 /// <see cref="Session"/>. <see cref="Reminders"/> counts the reminders sent while it is open.
 /// </summary>
 public sealed record OpenWait(string Id, WaitKind Kind, string StepId, string? Outcome, string Reason, PatchDocument? Patch = null, bool FromChild = false)

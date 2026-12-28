@@ -36,6 +36,33 @@ public static class SandboxImages
             $"the repository's environment.image {wanted} is not the sandbox's image {image} and matches none of its allowed_images");
 }
 
+/// <summary>
+/// What a sandbox reaches besides the engine's endpoints (the agent worker and its model proxy), which it always reaches:
+/// a sandbox instance's <c>network_access</c> setting. The worker's own host, network or cluster is
+/// reached only where an allowlist names a part of it, such as an internal package mirror.
+/// </summary>
+public static class NetworkAccessModes
+{
+    /// <summary>The whole public internet; the default.</summary>
+    public const string Internet = "internet";
+
+    /// <summary>Only what the installation names.</summary>
+    public const string Allowlist = "allowlist";
+
+    /// <summary>Nothing else.</summary>
+    public const string None = "none";
+
+    /// <summary>The instance's setting; anything but the three modes is refused, so a mistyped one never leaves a sandbox open.</summary>
+    public static string Read(ProviderContext context) => context.Instance.Settings["network_access"] is null ? Internet : context.Setting("network_access") switch
+    {
+        Internet => Internet,
+        Allowlist => Allowlist,
+        None => None,
+        var other => throw new InvalidOperationException(
+            $"providers.{context.Instance.Type}.instances.{context.Instance.Name}.network_access must be {Internet}, {Allowlist} or {None}, not '{other}'"),
+    };
+}
+
 /// <summary>A command to run in a sandbox: argument vector, extra environment, working directory, and whether it runs as the agent's user.</summary>
 public sealed record SandboxCommand(IReadOnlyList<string> Arguments, IReadOnlyDictionary<string, string>? Environment = null, string? WorkingDirectory = null,
     bool AsRoot = false);
@@ -51,6 +78,9 @@ public sealed record CommandStatus(bool Running, int? ExitCode, string Output, l
 /// </summary>
 public interface ISandboxProvider : IProvider
 {
+    /// <summary>The network access of the sandboxes it creates, one of <see cref="NetworkAccessModes"/>; null for a test double that names none.</summary>
+    string? NetworkAccess { get; }
+
     Task<ProviderResult<SandboxHandle>> CreateAsync(SandboxSpec spec, CancellationToken cancellationToken);
 
     /// <summary>Finds the sandbox created with this key; <c>not_found</c> when it is gone.</summary>

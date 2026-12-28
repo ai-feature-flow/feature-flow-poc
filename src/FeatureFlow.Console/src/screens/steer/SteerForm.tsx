@@ -4,7 +4,7 @@ import { api, read, type Schema } from "../../api/client";
 import { runKey, useLive } from "../../api/live";
 import { usePopup } from "../../app/popup";
 import { ErrorBox } from "../../ui/ErrorBox";
-import { hasReason } from "../../ui/Reason";
+import { hasReason, reasonLabel, reasonOf } from "../../ui/Reason";
 import { StepPicker } from "../decision/StepPicker";
 import { override } from "./override";
 
@@ -137,13 +137,15 @@ export const titleOf = (kind: SteerKind, step: Step): string =>
             : `Edit ${step.id}`;
 
 /**
- * The common part of every steer form: the consequence, a required reason, the engine's refusal in place, Apply and Cancel.
- * `onApplied` receives the engine's reply; without it the popup closes.
+ * The common part of every steer form: the consequence, a reason, the engine's refusal in place, Apply and Cancel. The API
+ * needs the reason only where the steer cancels the work in flight (`reasonRequired`: a go to or re-plan). `onApplied`
+ * receives the engine's reply; without it the popup closes.
  */
-function Steer({ runId, request, consequence, onApplied, children }: {
+function Steer({ runId, request, consequence, reasonRequired = false, onApplied, children }: {
   runId: string;
   request: Request | null;
   consequence: ComponentChildren;
+  reasonRequired?: boolean;
   onApplied?: (result: string) => void;
   children: ComponentChildren;
 }) {
@@ -153,15 +155,16 @@ function Steer({ runId, request, consequence, onApplied, children }: {
   const [error, setError] = useState<Error>();
   const first = useRef<HTMLFormElement>(null);
   const id = useId();
+  const ready = request !== null && (!reasonRequired || hasReason(reason));
   useEffect(() => first.current?.querySelector<HTMLElement>("select, input, textarea")?.focus(), []);
 
   const apply = async (e: Event) => {
     e.preventDefault();
-    if (request === null || !hasReason(reason)) return;
+    if (!ready) return;
     setSending(true);
     setError(undefined);
     try {
-      const result = await override(runId, { ...request, reason: reason.trim() });
+      const result = await override(runId, { ...request, reason: reasonOf(reason.trim()) });
       if (onApplied) onApplied(result);
       else popups.close();
     } catch (failure) {
@@ -178,12 +181,12 @@ function Steer({ runId, request, consequence, onApplied, children }: {
         {consequence}
       </div>
       <div class="ff-steer-field">
-        <label for={id}>Reason (required)</label>
+        <label for={id}>{reasonLabel(reasonRequired)}</label>
         <textarea id={id} rows={2} value={reason} placeholder="recorded with the change, and shown to the next agent" onInput={e => setReason(e.currentTarget.value)} />
       </div>
       {error && <ErrorBox error={error} />}
       <p>
-        <button type="submit" class="ff-btn ff-btn-primary" disabled={sending || request === null || !hasReason(reason)}>
+        <button type="submit" class="ff-btn ff-btn-primary" disabled={sending || !ready}>
           Apply
         </button>{" "}
         <button type="button" class="ff-btn ff-btn-ghost" onClick={() => popups.close()}>
@@ -244,6 +247,7 @@ function MoveForm({ runId, plan: opened, step, kind }: { runId: string; plan: Sc
     <Steer
       runId={runId}
       request={target ? { key: kind, step_id: target, change: { clean_up: cleanUp && !decision ? "true" : "false" } } : null}
+      reasonRequired
       onApplied={setResult}
       consequence={
         <>
@@ -306,9 +310,9 @@ function PromptPreview({ text }: { text: string }) {
 }
 
 /**
- * One steer on a step, in a popup (design-v2 s4.4): its value, a preview of its consequence, and a reason, which every
- * steer needs here (Q4: steering changes this run only, with a recorded reason). Applied with POST /runs/{id}/overrides;
- * the engine's refusal is shown in place. `roles` says whether Edit step offers a role change.
+ * One steer on a step, in a popup (design-v2 s4.4): its value, a preview of its consequence, and a reason, recorded
+ * with the change and needed only to go to a step or re-plan. Steering changes this run only.
+ * Applied with POST /runs/{id}/overrides; the engine's refusal is shown in place. `roles` says whether Edit step offers a role change.
  */
 export function SteerForm({ runId, plan, step, kind, roles, instruct }: {
   runId: string;
@@ -381,7 +385,7 @@ function ChangeForm({ runId, plan, step, kind, roles, instruct }: {
           {field === "instructions" && step.protected && (
             <p class="ff-steer-protected" role="note" aria-label="Protected step">
               {step.id} is protected. Instructions could weaken what it checks, so they need instruct_protected, which you hold; they are recorded with your name
-              and reason.
+              and any reason.
             </p>
           )}
           <div class="ff-steer-field">

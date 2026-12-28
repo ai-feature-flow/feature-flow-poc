@@ -59,6 +59,32 @@ public class MergeActionDecisionTests
     }
 
     [Fact]
+    public async Task A_merge_whose_checks_a_person_skipped_lists_them_and_merging_anyway_completes_the_run()
+    {
+        var (h, forge, repo) = await ForgeTicketTests.StartAsync("merge-anyway", policy: Policy);
+        await using var _ = h;
+        var id = h.Start("std:templates/ticket_delivery", "--param", "ticket_id=T-6", "--repo", "acme/api");
+        var (skipped, _, refusal) = h.Cli("override", id, "skip", "--step", "deliver.checks", "--reason", "CI is down", "--change", "outcome=passed");
+        Assert.True(skipped == 0, refusal);
+        var waitId = (await h.WaitForWaitAsync(id, TimeSpan.FromMinutes(3)))!;
+        var wait = (await h.ShowAsync(id))["waits"]!.AsArray().Single(w => w!["wait_id"]!.ToString() == waitId)!;
+        Assert.Equal(["check_again", "merge_anyway", "reject"], wait["choices"]!.AsArray().Select(c => c!.ToString()));
+        Assert.Contains("Missing: require_checks: no passing ci.checks result for acme/api", wait["prompt"]!.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("require_tested", wait["prompt"]!.ToString(), StringComparison.Ordinal);
+
+        Assert.Equal(0, h.Cli("answer", id, waitId, "merge_anyway").Exit);
+        var (exit, end, error) = h.Cli("wait", id, "--timeout", "120");
+
+        var view = await h.ShowAsync(id);
+        Assert.True(exit == 0, end + error + view.ToJsonString());
+        var timeline = Timeline(view);
+        Assert.Contains(timeline, t => t.Kind == "answered" && t.StepId == waitId && t.Detail == "merge_anyway by tester: the integration test");
+        Assert.Contains(timeline, t => t.Kind == "agent" && t.Detail.Contains("approved by tester) without evidence: require_checks", StringComparison.Ordinal));
+        Assert.Contains($"Squashed into main as {forge.Resolve(repo, "main")}", forge.Comments(new PullRequestRef(repo, 1)).Single(c => c.StartsWith("Squashed", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Empty(await h.WorkflowTaskFailuresAsync(id));
+    }
+
+    [Fact]
     public async Task A_merge_on_the_code_host_before_the_answer_closes_the_decision_records_who_merged_and_the_run_continues()
     {
         var (h, forge, repo) = await ForgeTicketTests.StartAsync("merge-bypass", policy: Policy);

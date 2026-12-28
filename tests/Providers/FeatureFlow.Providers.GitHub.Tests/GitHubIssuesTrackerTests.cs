@@ -3,11 +3,10 @@ using FeatureFlow.Providers.Contracts;
 
 namespace FeatureFlow.Providers.GitHub.Tests;
 
-/// <summary>The tracker contract for the GitHub Issues provider, against GitHub Issues in memory (<see cref="FakeGitHubIssues"/>), whose lists lag.</summary>
+/// <summary>The tracker contract for the GitHub Issues provider, against GitHub Issues in memory (<see cref="FakeGitHubIssues"/>).</summary>
 public sealed class GitHubIssuesTrackerContract : TrackerContract
 {
-    // The newest issue is left out of every list, as GitHub's lists lag a create.
-    readonly FakeGitHubIssues github = new() { Unlisted = 1 };
+    readonly FakeGitHubIssues github = new();
 
     public GitHubIssuesTrackerContract() => Tracker = new GitHubIssuesTracker(github.Api(), "o/r", GitHubIssuesTrackerTests.Map);
 
@@ -65,7 +64,6 @@ public sealed class GitHubIssuesTrackerTests
     {
         var github = new FakeGitHub()
             .On(HttpMethod.Get, "~/issues?state=all", 200, "[]")
-            .On(HttpMethod.Get, "~/issues/1", 404, """{ "message": "Not Found" }""")
             .On(HttpMethod.Post, "~/issues", 202, "{}");
 
         var created = await new GitHubIssuesTracker(github.Api(), "o/r").CreateAsync(new IssueSpec("T"), "k", Ct);
@@ -156,29 +154,18 @@ public sealed class GitHubIssuesTrackerTests
     }
 
     [Fact]
-    public async Task A_create_retried_before_GitHubs_lists_show_the_first_adopts_it()
+    public async Task A_create_makes_one_search_and_one_create_call_however_many_issues_there_are()
     {
-        var github = new FakeGitHubIssues { Unlisted = 2 };
+        var github = new FakeGitHubIssues();
         var tracker = new GitHubIssuesTracker(github.Api(), "o/r");
+        for (var n = 0; n < 100; n++)
+            (await tracker.CreateAsync(new IssueSpec("Earlier"), $"earlier-{n}", Ct)).Unwrap();
+        var before = github.Calls.Count;
 
-        var first = (await tracker.CreateAsync(new IssueSpec("T", Labels: ["x"]), "k", Ct)).Unwrap();
-        var retried = (await tracker.CreateAsync(new IssueSpec("T", Labels: ["x"]), "k", Ct)).Unwrap();
+        (await tracker.CreateAsync(new IssueSpec("T"), "k", Ct)).Unwrap();
 
-        Assert.Equal(first, retried);
-        Assert.Single((await tracker.SearchAsync(new IssueQuery(Label: "x"), Ct)).Unwrap());
-    }
-
-    [Fact]
-    public async Task A_deleted_number_among_the_unlisted_ones_is_passed_over()
-    {
-        var github = new FakeGitHubIssues { Unlisted = 5 };
-        var tracker = new GitHubIssuesTracker(github.Api(), "o/r");
-        github.Delete(int.Parse((await tracker.CreateAsync(new IssueSpec("Gone"), "gone", Ct)).Unwrap().Key.Split('#')[1]));
-
-        var first = (await tracker.CreateAsync(new IssueSpec("T"), "k", Ct)).Unwrap();
-        var retried = (await tracker.CreateAsync(new IssueSpec("T"), "k", Ct)).Unwrap();
-
-        Assert.Equal(first, retried);
+        Assert.Equal([(HttpMethod.Get, "/repos/o/r/issues"), (HttpMethod.Post, "/repos/o/r/issues")],
+            github.Calls.Skip(before).Select(c => (c.Method, c.Path.Split('?')[0])));
     }
 
     [Fact]

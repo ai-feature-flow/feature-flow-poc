@@ -35,6 +35,7 @@ public sealed class RunPageTests(BrowserFixture browser) : BrowserTest(browser)
         await OpenAsync("#/runs/run-new");
 
         await Expect(Middle.Locator(".ff-run-id")).ToHaveTextAsync("run-new");
+        await Expect(Middle.Locator(".ff-facts")).ToContainTextAsync("Network accessallowlist");
         await Expect(Page.Locator(".ff-row-ghost[data-run='run-new']")).ToContainTextAsync("has no plan yet");
     }
 
@@ -49,6 +50,7 @@ public sealed class RunPageTests(BrowserFixture browser) : BrowserTest(browser)
 
         // Started three hours ago and ended one hour ago: it took two, not three.
         await Expect(Middle.Locator(".ff-facts")).ToContainTextAsync("by local · 2 h 0 m");
+        await Expect(Middle.Locator(".ff-facts")).Not.ToContainTextAsync("Network access");
         await RunActions.ClickAsync();
         await Expect(Item("Policy in force")).ToBeEnabledAsync();
     }

@@ -63,11 +63,12 @@ static class SourceControl
     }
 
     /// <summary>
-    /// <c>scm.merge</c> (section 7.3). Evidence first: with <c>require_tested</c> and <c>require_checks</c> (both default on)
-    /// a passing <c>test.run</c> and <c>ci.checks</c> result for the exact head must exist, else <c>checks_failed</c>. Then
-    /// who decides: the engine merges without asking where the step's <c>engine_can_merge</c> and F1 let it
-    /// (<see cref="MayMergeUnaskedAsync"/>), else once a person approves the step's <c>&lt;level&gt;.merge_action</c> decision,
-    /// and then only the commit the decision named. It merges through the VCS's expected-revision path, so a parent that
+    /// <c>scm.merge</c> (section 7.3). Who decides: the engine merges without asking where the step's <c>engine_can_merge</c>
+    /// and F1 let it (<see cref="MayMergeUnaskedAsync"/>), else once a person approves the step's
+    /// <c>&lt;level&gt;.merge_action</c> decision, and then only the commit the decision named. With <c>require_tested</c> and
+    /// <c>require_checks</c> (both default on) a passing <c>test.run</c> and <c>ci.checks</c> result for the exact head must
+    /// exist. Without one an unasked merge is <c>checks_failed</c>, and a decision lists what is missing: only an
+    /// administrator's <c>merge_anyway</c> then merges, and the merge record says what was missing. It merges through the VCS's expected-revision path, so a parent that
     /// moved since the catch-up is <c>base_moved</c>; a change that already landed (DR18) or a person's merge on the code
     /// host is <c>merged</c>. A merge the code host refuses is not tried again until a person says so: they are asked, with the
     /// reason (<see cref="AskAsync"/>).
@@ -86,26 +87,33 @@ static class SourceControl
         // The commit the step's decision is about, and whether the engine has begun merging it.
         var asked = decision is null ? null : (await run.EventsAsync()).LastOrDefault(e => e.Kind is AskedEvent or MergingEvent);
         var state = pr is null ? null : await ReadAsync(run, pr);
+        var anyway = decision is { State: ActionDecisions.MergeAnyway };
+        var approved = anyway || decision is { State: ActionDecisions.Approve };
 
         // Idempotency (section 7.3): a person's merge on the code host, or a merge this step already made, is merged.
         if (pr is not null && state is { State: PullRequestStates.Merged } merged)
         {
             NoteDecisionBypassed(run, pr, merged);
             return await RecordAsync(run, repo, target, method, merged.HeadRevision, null, merged.MergeRevision ?? "",
-                merged.MergedBy ?? "unknown", ApproverOf(merged.HeadRevision), alreadyMerged: true, pr);
+                merged.MergedBy ?? "unknown", ApproverOf(merged.HeadRevision), alreadyMerged: true, pr,
+                anyway && asked?.Detail == merged.HeadRevision ? await MissingEvidenceAsync(run, repo, merged.HeadRevision) : []);
         }
 
-        if (await MissingEvidenceAsync(run, repo, head) is { } missing)
+        var unasked = decision is null && await MayMergeUnaskedAsync(run, repo, target);
+        var missing = await MissingEvidenceAsync(run, repo, head);
+        // Only a decision about this very commit lets it past without evidence. A branch that moved after the question is new work to check.
+        var askable = decision is null ? !unasked : asked?.Detail == head && (anyway || decision.State == StepDecision.Open);
+        if (missing.Count > 0 && !askable)
         {
-            run.Events.Add(missing);
+            foreach (var m in missing)
+                run.Events.Add(m);
             return run.Report("checks_failed");
         }
 
         // The engine closes the pull request itself after a squash, so one found closed once it began merging is not a person's no.
         var closed = state is { State: PullRequestStates.Closed } && asked?.Kind != MergingEvent;
-        var approved = decision is { State: ActionDecisions.Approve };
         string? why = null;
-        if (decision is null ? await MayMergeUnaskedAsync(run, repo, target) : approved && !closed && asked?.Detail == head)
+        if (unasked || approved && !closed && asked?.Detail == head)
         {
             if (approved)
                 await run.EventAsync(MergingEvent, head);
@@ -129,7 +137,7 @@ static class SourceControl
                     ActionRun.Must(await run.CodeHost.ClosePullRequestAsync(pr, $"Squashed into {target} as {result.Revision} by Feature Flow.", run.Ct), "close the pull request");
                 if (pr is not null)
                     await ReadAsync(run, pr);
-                return await RecordAsync(run, repo, target, result.Method, head, result.TargetBefore, result.Revision, EngineActor, ApproverOf(head), result.AlreadyMerged, pr);
+                return await RecordAsync(run, repo, target, result.Method, head, result.TargetBefore, result.Revision, EngineActor, ApproverOf(head), result.AlreadyMerged, pr, missing);
             }
 
             if (landed.Error!.Class == ProviderErrorClass.Infrastructure)
@@ -141,10 +149,10 @@ static class SourceControl
         else if (approved && asked is not null && asked.Detail != head)
             why = $"the approval was for commit {Revisions.Short(asked.Detail)}, and {run.Scope.WorkBranch} has moved since; ";
 
-        return await AskAsync(run, target, head, pr, closed, why);
+        return await AskAsync(run, target, head, pr, closed, why, missing);
 
         // Who approved merging this commit through the step's decision, if anyone did.
-        string? ApproverOf(string revision) => decision is { State: ActionDecisions.Approve } && asked?.Detail == revision ? decision.Actor : null;
+        string? ApproverOf(string revision) => approved && asked?.Detail == revision ? decision!.Actor : null;
     }
 
     /// <summary>The identity the engine merges as, as the merge record names it.</summary>
@@ -179,35 +187,45 @@ static class SourceControl
         return state;
     }
 
-    /// <summary>Why the head may not merge for want of evidence (require_tested, require_checks), or null.</summary>
-    static async Task<string?> MissingEvidenceAsync(ActionRun run, RepoRef repo, string head)
+    /// <summary>
+    /// Each kind of evidence the step requires (require_tested, require_checks) and the head lacks, with the results the run
+    /// does hold for the repository; empty when nothing is missing.
+    /// </summary>
+    static async Task<IReadOnlyList<string>> MissingEvidenceAsync(ActionRun run, RepoRef repo, string head)
     {
+        var missing = new List<string>();
         if (run.Bool("require_tested", true))
         {
             // docs/04 section 7.3: a passing test.run result; test.integration's does not count.
-            var tests = await run.EvidenceAsync<TestEvidence>("test_results", "test.run");
-            if (!tests.Any(t => t.Value.Repository == repo.FullName && t.Value.Revision == head && t.Value.Passed))
-                return $"require_tested: no passing test.run result for {repo.FullName} at {Revisions.Short(head)}, the head being merged" +
-                       (tests.Count == 0 ? "" : $" (results exist for {string.Join(", ", tests.Select(t => $"{t.Entry.StepId} at {Revisions.Short(t.Value.Revision)}{(t.Value.Passed ? "" : " failed")}"))})");
+            var tests = (await run.EvidenceAsync<TestEvidence>("test_results", "test.run")).Where(t => t.Value.Repository == repo.FullName).ToList();
+            if (!tests.Any(t => t.Value.Revision == head && t.Value.Passed))
+                missing.Add(Lacks("require_tested", "test.run", tests.Select(t => $"{t.Entry.StepId} at {Revisions.Short(t.Value.Revision)}{(t.Value.Passed ? "" : " failed")}")));
         }
 
         if (run.Bool("require_checks", true))
         {
-            var checks = await run.EvidenceAsync<CheckEvidence>("check_results", "ci.checks");
-            if (!checks.Any(c => c.Value.Repository == repo.FullName && c.Value.Revision == head && c.Value.Passed))
-                return $"require_checks: no passing ci.checks result for {repo.FullName} at {Revisions.Short(head)}, the head being merged";
+            var checks = (await run.EvidenceAsync<CheckEvidence>("check_results", "ci.checks")).Where(c => c.Value.Repository == repo.FullName).ToList();
+            if (!checks.Any(c => c.Value.Revision == head && c.Value.Passed))
+                missing.Add(Lacks("require_checks", "ci.checks", checks.Select(c => $"{c.Entry.StepId} at {Revisions.Short(c.Value.Revision)}" +
+                    (c.Value.Passed ? "" : $" failed: {string.Join(", ", Waiting.NotPassing(c.Value.Checks).Select(n => n.Name))}"))));
         }
 
-        return null;
+        return missing;
+
+        string Lacks(string input, string action, IEnumerable<string> held) =>
+            $"{input}: no passing {action} result for {repo.FullName} at {Revisions.Short(head)}, the head being merged" +
+            (string.Join("; ", held) is { Length: > 0 } results ? $" (results exist for {results})" : "");
     }
 
     /// <summary>
     /// Asks a person to decide the merge (docs/04 section 4.5), through the step's <c>&lt;level&gt;.merge_action</c> decision,
     /// which the run opens when this returns <see cref="ActionResult.Decide"/>. It names the commit, and first
-    /// <paramref name="why"/> an earlier try did not merge. While it is open the step reads the pull request every poll
+    /// <paramref name="why"/> an earlier try did not merge. With evidence <paramref name="missing"/> it lists it, and offers
+    /// <see cref="ActionDecisions.WithoutEvidence"/> in place of an ordinary approval. While it is open the step reads the pull request every poll
     /// interval, holding no worker slot in between, so a merge or close on the code host ends the step and closes the decision.
     /// </summary>
-    static async Task<ActionResult> AskAsync(ActionRun run, string target, string head, PullRequestRef? pr, bool closed, string? why)
+    static async Task<ActionResult> AskAsync(ActionRun run, string target, string head, PullRequestRef? pr, bool closed, string? why,
+        IReadOnlyList<string> missing)
     {
         if (pr is null)
             throw ActionStop.CannotAnswer($"{why}a person must decide the merge of {run.Scope.WorkBranch} into {target}, and this run has opened no pull request for it: open one with scm.pull_request first");
@@ -221,6 +239,12 @@ static class SourceControl
             return ActionResult.Waiting($"waiting for {open.Type} on merging {ActionRun.Format(pr)} into {target}, or for a merge on the code host",
                 run.Options.PollInterval, run.Events);
         await run.EventAsync(AskedEvent, head);
+        if (missing.Count > 0)
+            return ActionResult.Decide($"{why}may {ActionRun.Format(pr)} be merged into {target} at commit {Revisions.Short(head)} without the evidence it needs? " +
+                                       $"Missing: {string.Join("; ", missing)}. " +
+                                       $"{ActionDecisions.MergeAnyway} (an administrator, with a reason) and the engine merges that commit as it is; " +
+                                       $"{ActionDecisions.CheckAgain} and the run goes where its workflow sends failed checks; {ActionDecisions.Reject} to decline",
+                run.Events, ActionDecisions.WithoutEvidence);
         return ActionResult.Decide($"{why}may {ActionRun.Format(pr)} be merged into {target} at commit {Revisions.Short(head)}? Approve and the engine merges that commit; reject to decline", run.Events);
     }
 
@@ -236,10 +260,12 @@ static class SourceControl
     }
 
     static async Task<ActionResult> RecordAsync(ActionRun run, RepoRef repo, string target, string method, string head, string? before, string revision,
-        string mergedBy, string? approvedBy, bool alreadyMerged, PullRequestRef? pr)
+        string mergedBy, string? approvedBy, bool alreadyMerged, PullRequestRef? pr, IReadOnlyList<string> missing)
     {
-        var record = new MergeEvidence(repo.FullName, target, method, head, before, revision, mergedBy, alreadyMerged, pr is null ? null : ActionRun.Format(pr), approvedBy);
-        run.Events.Add($"merged {Revisions.Short(head)} into {target} as {Revisions.Short(revision)} ({method}, by {mergedBy}{(approvedBy is null ? "" : $", approved by {approvedBy}")}{(alreadyMerged ? ", already merged" : "")})");
+        var record = new MergeEvidence(repo.FullName, target, method, head, before, revision, mergedBy, alreadyMerged, pr is null ? null : ActionRun.Format(pr), approvedBy,
+            missing.Count == 0 ? null : missing);
+        run.Events.Add($"merged {Revisions.Short(head)} into {target} as {Revisions.Short(revision)} ({method}, by {mergedBy}{(approvedBy is null ? "" : $", approved by {approvedBy}")}{(alreadyMerged ? ", already merged" : "")})" +
+                       (missing.Count == 0 ? "" : $" without evidence: {string.Join("; ", missing)}"));
         return run.Report("merged", evidence: await run.PutJsonAsync(record));
     }
 

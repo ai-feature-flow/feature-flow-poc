@@ -3,8 +3,8 @@ import "./Reason.css";
 
 /**
  * A person's comment on an answer or override, sent as its reason (docs/05 section 5; LOG 502). It is optional, and
- * shown to the next agent, except where the choice routes the step as a failure, ends the run or aborts it: there the
- * form says so on the button, keeps it disabled until there is one, and the server refuses one without.
+ * shown to the next agent, except where the server refuses one without: a choice that routes the step as a failure or
+ * ends the run, an abort, and a go to or re-plan. There the form says so and keeps its button disabled until there is one.
  */
 export function Reason({ value, onInput, required = false }: { value: string; onInput: (text: string) => void; required?: boolean }) {
   const id = useId();
@@ -24,6 +24,9 @@ export const hasReason = (text: string): boolean => text.trim().length > 0;
 
 /** The comment to send: the text, or null when there is none, so none is recorded. */
 export const reasonOf = (text: string): string | null => (hasReason(text) ? text : null);
+
+/** The label of a form's reason, saying whether the server needs one. */
+export const reasonLabel = (required: boolean): string => (required ? "Reason (required)" : "Reason (optional)");
 
 /** A choice's label: its name, and that it needs a comment where it does. */
 export const labelOf = (choice: string, required: boolean): string => (required ? `${choice} (comment required)` : choice);

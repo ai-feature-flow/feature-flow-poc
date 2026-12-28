@@ -4,7 +4,7 @@ using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.Docker.Tests;
 
-/// <summary>The limits a container is created with, from the instance's settings as the installation file gives them (docs/07 section 2).</summary>
+/// <summary>The limits and network access of a container, from the instance's settings as the installation file gives them (docs/07 section 2).</summary>
 public sealed class DockerSandboxLimitsTests
 {
     const string Image = DockerSandboxContractTests.Image;
@@ -37,6 +37,28 @@ public sealed class DockerSandboxLimitsTests
             await sandboxes.DisposeAsync(new SandboxHandle(DockerSandbox.NameOf(key), "docker"), CancellationToken.None);
         }
     }
+
+    [Theory]
+    [InlineData("", NetworkAccessModes.Internet)]
+    [InlineData(", network_access: internet", NetworkAccessModes.Internet)]
+    [InlineData(", network_access: allowlist, allowed_hosts: [registry.npmjs.org, \"nuget.internal:8443\", 10.1.2.3]", NetworkAccessModes.Allowlist)]
+    [InlineData(", network_access: none", NetworkAccessModes.None)]
+    public void The_network_access_is_the_installations(string settings, string networkAccess) =>
+        Assert.Equal(networkAccess, ((ISandboxProvider)Create($$"""{ image: base:1{{settings}} }""")).NetworkAccess);
+
+    [Theory]
+    [InlineData("network_access: None", "network_access must be internet, allowlist or none, not 'None'")]
+    [InlineData("network_access: [none]", "network_access must be internet, allowlist or none")]
+    [InlineData("network_access: null", "network_access must be internet, allowlist or none")]
+    [InlineData("network_access: allowlist", "allowed_hosts must name at least one host")]
+    [InlineData("network_access: none, allowed_hosts: [github.com]", "allowed_hosts must name at least one host")]
+    [InlineData("allowed_hosts: [github.com]", "allowed_hosts must name at least one host")]
+    [InlineData("network_access: allowlist, allowed_hosts: [\"*.github.com\"]", "allowed_hosts: '*.github.com' is not a host name")]
+    [InlineData("network_access: allowlist, allowed_hosts: [\"https://github.com\"]", "allowed_hosts: 'https://github.com' is not a host name")]
+    [InlineData("network_access: allowlist, allowed_hosts: [github.com/acme]", "allowed_hosts: 'github.com/acme' is not a host name")]
+    public void A_network_access_that_does_not_hold_together_is_refused(string settings, string message) =>
+        Assert.StartsWith("providers.sandbox.instances.docker." + message,
+            Assert.Throws<InvalidOperationException>(() => Create($$"""{ image: base:1, {{settings}} }""")).Message, StringComparison.Ordinal);
 
     [Theory]
     [InlineData("two")]

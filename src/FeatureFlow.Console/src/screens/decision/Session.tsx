@@ -7,7 +7,7 @@ import { type Answer, AnswerBar, clock, ReasonForm } from "./AnswerBar";
 import type { DecisionProps } from "./kinds";
 
 /** A full commit id, as the API takes one (SessionNames.IsCommit). */
-const isCommit = (text: string) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(text.trim());
+const isCommit = (text: string) => /^[0-9a-f]{40}([0-9a-f]{24})?$/i.test(text.trim());
 
 /** Submit's commit: prefilled with `latest` (the newest check's revision, plan risk 11), editable. */
 function Commit({ label, verb, busy, latest, onSend }: { label: string; verb: string; busy: boolean; latest?: string; onSend: (revision: string) => void }) {
@@ -122,8 +122,9 @@ export function Session({ runId, wait, context }: DecisionProps) {
         <ReasonForm
           does={`Ends the session without a submission${workspace?.abandon_outcome ? `; ${wait.step_id} ends ${workspace.abandon_outcome}` : ""}.`}
           verb="Abandon"
+          required={wait.reason_required.includes(workspace?.abandon_outcome ?? "")}
           busy={busy}
-          onSend={reason => act(() => read(api.POST("/sessions/{sid}/abandon", { params: { path: { sid } }, body: { reason } })))}
+          onSend={reason => act(comment => read(api.POST("/sessions/{sid}/abandon", { params: { path: { sid } }, body: { reason: reason ?? comment } })))}
         />
       ),
     },

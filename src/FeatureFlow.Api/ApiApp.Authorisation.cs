@@ -43,16 +43,19 @@ public static partial class ApiApp
         /// Whether the caller may answer the wait now, and if not the refusal; the one rule for the answer path and for
         /// <c>can_answer</c> on reads (docs/05 section 3.2). A gate, question, patch approval or breakpoint needs the approval
         /// rule's roles in the run's scope; an intervention the <c>recover</c> override's, and <c>grant_attempts</c>'s as well
-        /// for a grant (<paramref name="action"/>; reads pass none). Then <c>from_chat</c>, and beside OIDC, a credential with
+        /// for a grant (<paramref name="choice"/>; reads pass none). Merging without evidence needs the <c>merge_anyway</c>
+        /// override's roles as well as the rule's, and is not given from chat, whose buttons carry no reason. Then
+        /// <c>from_chat</c>, and beside OIDC, a credential with
         /// no identity-provider groups (the local token) is not a person who can be counted among several for <c>min_count</c>
         /// (LOG 221). <c>stalled</c> and <c>stuck</c> are the engine's status, which no one answers.
         /// </summary>
-        AnswerCheck CheckAnswer(Caller caller, RunRecord run, WaitRecord wait, IReadOnlyList<DecisionTypeItem> types, string? action)
+        AnswerCheck CheckAnswer(Caller caller, RunRecord run, WaitRecord wait, IReadOnlyList<DecisionTypeItem> types, string? choice)
         {
             var scope = ScopeOf(run.Repositories);
             var team = TeamOf(scope);
             var approval = Approval.For(wait.DecisionType, services.Organisation.Policy, team, types, wait.Kind);
             var intervention = wait.Kind == "intervention";
+            var mergeAnyway = choice == Overrides.MergeAnyway && wait.Kind == "gate" && wait.DecisionType.EndsWith(".merge_action", StringComparison.Ordinal);
             var minCount = intervention ? 1 : (int)Math.Max(1, approval.Rule.MinCount);
             return new AnswerCheck(Refusal(), approval, minCount);
 
@@ -64,9 +67,13 @@ public static partial class ApiApp
                 var needed = intervention ? RolesForKey(Overrides.Recover) : RolesToAnswer(services.Organisation.Policy, types, wait, team);
                 if (Refuse(caller, scope, needed, intervention ? $"recover at {wait.DecisionType} (recover)" : $"answer {wait.DecisionType} (approval: {approval.Source})") is { } refused)
                     return refused;
-                if (intervention && action == Overrides.GrantAttempts
+                if (intervention && choice == Overrides.GrantAttempts
                     && Refuse(caller, scope, RolesForKey(Overrides.GrantAttempts), $"grant attempts at {wait.DecisionType} (grant_attempts)") is { } refusedGrant)
                     return refusedGrant;
+                if (mergeAnyway && Refuse(caller, scope, RolesForKey(Overrides.MergeAnyway), $"merge without evidence at {wait.DecisionType} (merge_anyway)") is { } refusedMerge)
+                    return refusedMerge;
+                if (mergeAnyway && caller.FromChat)
+                    return Error(403, "merging without evidence needs a person's reason, so it may not be answered from chat; answer it in the console or the CLI");
                 if (caller.FromChat && !approval.Rule.FromChat)
                     return Error(403, $"{wait.DecisionType} may not be answered from chat ({approval.Source}); answer it in the console or the CLI");
                 if (minCount > 1 && caller.Groups is null && services.Installation.ApiAuth.Mode == "oidc")
@@ -104,7 +111,7 @@ public static partial class ApiApp
         {
             if (!wait.Open || wait.Kind is "stalled" or "stuck" || await DecisionTypesAsync(run, wait, ct) is not { } types)
                 return (false, 1);
-            var check = CheckAnswer(caller, run, wait, types, action: null);
+            var check = CheckAnswer(caller, run, wait, types, choice: null);
             return (check.Refusal is null && run.Status is "starting" or "running", check.MinCount);
         }
     }

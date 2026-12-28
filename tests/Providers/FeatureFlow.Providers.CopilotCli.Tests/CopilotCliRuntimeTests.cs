@@ -195,6 +195,8 @@ public sealed class CopilotCliRuntimeTests
 
         public List<(string Script, bool AsRoot)> Prepared { get; } = [];
 
+        public string? NetworkAccess => null;
+
         public ProviderDescription Describe() => new("sandbox", "test", "0", new object());
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Done(ProviderResult<Unit>.Success(default));

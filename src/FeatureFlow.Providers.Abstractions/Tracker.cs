@@ -56,7 +56,10 @@ public interface ITrackerProvider : IProvider
 
     Task<ProviderResult<IReadOnlyList<Issue>>> SearchAsync(IssueQuery query, CancellationToken cancellationToken);
 
-    /// <summary>Creates an issue; one created earlier with the same <paramref name="key"/> is returned instead. A title is required.</summary>
+    /// <summary>
+    /// Creates an issue; one created earlier with the same <paramref name="key"/> is returned instead, if the tracker's search
+    /// shows it by then. A title is required.
+    /// </summary>
     Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken);
 
     /// <summary>Sets the fields <paramref name="spec"/> gives; the rest are left as they are.</summary>

@@ -61,8 +61,9 @@ public sealed class ConsoleWorld : IAsyncDisposable
                 ["artifact_store"] = new Dictionary<string, IProvider> { ["fs"] = artifacts },
                 ["secrets"] = new Dictionary<string, IProvider> { ["file"] = new FileSecrets(Path.Combine(folder, "secrets.json")) },
                 ["code_host"] = new Dictionary<string, IProvider> { ["memory"] = new InMemoryCodeHost(Forge) },
+                ["sandbox"] = new Dictionary<string, IProvider> { ["memory"] = new MemorySandbox(() => artifacts) { NetworkAccess = NetworkAccessModes.Allowlist } },
             },
-            new Dictionary<string, string> { ["record_store"] = "sqlite", ["artifact_store"] = "fs", ["secrets"] = "file", ["code_host"] = "memory" },
+            new Dictionary<string, string> { ["record_store"] = "sqlite", ["artifact_store"] = "fs", ["secrets"] = "file", ["code_host"] = "memory", ["sandbox"] = "memory" },
             new Dictionary<string, string>());
         roles ??= ["viewer", "approver", "steerer", "admin"];
         Auth = authMode switch
