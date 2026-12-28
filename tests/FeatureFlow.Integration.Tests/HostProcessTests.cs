@@ -6,7 +6,8 @@ namespace FeatureFlow.Integration.Tests;
 
 /// <summary>
 /// The three hosts as the processes an image runs (M6 follow-up 7): each starts against the Temporal dev server and, on
-/// SIGTERM, stops its workers and endpoints and exits 0, as a pod's container must when Kubernetes stops it.
+/// SIGTERM, stops its workers and endpoints and exits 0, as a pod's container must when Kubernetes stops it. A host whose
+/// worker fails exits 1, so that Kubernetes restarts it.
 /// </summary>
 [Trait("Category", "Integration")]
 public class HostProcessTests
@@ -18,13 +19,39 @@ public class HostProcessTests
     public async Task A_host_stops_cleanly_on_SIGTERM(string host)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "SIGTERM is a POSIX signal");
+        var (exit, output) = await RunAsync(host, "default", async process =>
+        {
+            var (sent, _) = await AgentWorld.RunAsync("kill", ["-TERM", process.Id.ToString()]);
+            Assert.Equal(0, sent);
+        });
+
+        Assert.True(exit == 0, $"exit {exit}\n{output}");
+        Assert.Contains("Stopped", output);
+    }
+
+    /// <summary>Connecting does not check the namespace, so one that does not exist fails the worker once the host is up.</summary>
+    [Theory]
+    [InlineData("OrchestrationWorker")]
+    [InlineData("AgentWorker")]
+    public async Task A_host_whose_worker_fails_says_so_and_exits_1(string host)
+    {
+        var (exit, output) = await RunAsync(host, "no-such-namespace", _ => Task.CompletedTask);
+
+        Assert.True(exit == 1, $"exit {exit}\n{output}");
+        Assert.Matches("a Temporal worker failed, so this host is stopping: .*no-such-namespace", output);
+        Assert.DoesNotContain("Unhandled exception", output);
+    }
+
+    /// <summary>Runs a built host, calls <paramref name="act"/> once it has started, and waits for it to exit.</summary>
+    static async Task<(int Exit, string Output)> RunAsync(string host, string temporalNamespace, Func<Process, Task> act)
+    {
         var folder = IOPath.Combine(IOPath.GetTempPath(), $"ff-it-host-{Guid.NewGuid():N}"[..32]);
         Directory.CreateDirectory(folder);
         await File.WriteAllTextAsync(IOPath.Combine(folder, "secrets.json"), """{ "api_token": "host-test", "step_tokens": "host-test-key" }""", TestContext.Current.CancellationToken);
         await File.WriteAllTextAsync(IOPath.Combine(folder, "installation.yaml"), $$"""
             api_version: feature-flow/v1
             kind: installation
-            temporal: { address: "{{Harness.TemporalAddress}}", namespace: default, task_queue: ff-host-{{Guid.NewGuid():N}} }
+            temporal: { address: "{{Harness.TemporalAddress}}", namespace: {{temporalNamespace}}, task_queue: ff-host-{{Guid.NewGuid():N}} }
             providers:
               artifact_store: { default: filesystem, instances: { filesystem: { root: artifacts } } }
               record_store: { default: sqlite, instances: { sqlite: { path: records.db } } }
@@ -67,18 +94,17 @@ public class HostProcessTests
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
-            var (sent, _) = await AgentWorld.RunAsync("kill", ["-TERM", process.Id.ToString()]);
-            Assert.Equal(0, sent);
+            await act(process);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             await process.WaitForExitAsync(timeout.Token);
-            Assert.Equal(0, process.ExitCode);
             lock (output)
-                Assert.Contains("Stopped", output.ToString());
+                return (process.ExitCode, output.ToString());
         }
         catch (Exception e) when (e is OperationCanceledException or TimeoutException)
         {
             lock (output)
-                Assert.Fail($"the {host} host did not start, or did not stop on SIGTERM:\n{output}");
+                Assert.Fail($"the {host} host did not start, or did not exit:\n{output}");
+            throw;
         }
         finally
         {

@@ -549,9 +549,7 @@ public sealed partial class RunCore
             Summarise(step, recordParent, c);
             foreach (var (name, value) in outputs)
                 recordParent.Current!.Outputs[name] = value;
-            foreach (var (name, reference) in c.Artifacts ?? new Dictionary<string, string>())
-                recordParent.Current!.Artifacts[name] = reference;
-            Produce(step, recordParent, c.Artifacts);
+            Hold(step, recordParent, c.Artifacts);
             Trace("patch_to_parent", step.Id, toParent.Reason);
             outbox.Add(new SendPatchToParent(step.Id, toParent, step.Agent?.Planning?.Review == "required"));
             Finish(step, recordParent, c.Outcome, c.Summary);
@@ -579,9 +577,7 @@ public sealed partial class RunCore
         CloseActionDecision(step.Id, c.Outcome);
         foreach (var (name, value) in outputs)
             record.Current!.Outputs[name] = value;
-        foreach (var (name, reference) in c.Artifacts ?? new Dictionary<string, string>())
-            record.Current!.Artifacts[name] = reference;
-        Produce(step, record, c.Artifacts);
+        Hold(step, record, c.Artifacts);
         if (CountsRaces(step))
         {
             // LOG 61: an execution that lost a race counts against limits.races, any other against attempts.
@@ -732,9 +728,7 @@ public sealed partial class RunCore
         RemoveWait(wait!, WaitEnds.Answered);
         var record = Record(step.Id);
         record.Current ??= new Execution { Number = record.Executions };
-        foreach (var (name, reference) in a.Artifacts ?? new Dictionary<string, string>())
-            record.Current.Artifacts[name] = reference;
-        Produce(step, record, a.Artifacts);
+        Hold(step, record, a.Artifacts);
         Finish(step, record, a.Outcome);
         return ApplyResult.Ok;
     }

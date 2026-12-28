@@ -328,10 +328,12 @@ public sealed class FindingsActionTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_recorder_in_a_for_each_branch_reads_its_own_branchs_report()
+    public async Task A_recorder_reads_the_report_the_workflow_ranked_first_not_the_first_step_by_id()
     {
         await Reviewed("verify.review.review_0.assess", Finding("from-0"));
         await Produced("verify.review.review_1.assess", "findings_report", ArtifactShapes.WriteLibrary(new FindingsReport(1, [Finding("from-1")])), keepOthers: true);
+        // As the workflow ranks them for the second branch's recorder: its own branch's first.
+        world.Artifacts[0] = world.Artifacts[0] with { Rank = 1 };
 
         await Record(stepId: "verify.review.review_1.record");
 

@@ -14,6 +14,9 @@ public sealed class Execution
 
     public Dictionary<string, object?> Outputs { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> Artifacts { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>When <see cref="Artifacts"/> were last added to, in the run's order of production (<see cref="RunState.ArtifactsProduced"/>); 0 when it holds none.</summary>
+    public long ArtifactsAt { get; set; }
 }
 
 /// <summary>A step's counters and its current and previous executions.</summary>
@@ -43,11 +46,17 @@ public sealed class StepRecord
     /// </summary>
     public SortedDictionary<string, string> EarlierArtifacts { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>When each of <see cref="EarlierArtifacts"/> was produced (<see cref="Execution.ArtifactsAt"/>), by name.</summary>
+    public SortedDictionary<string, long> EarlierArtifactsAt { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Moves the current execution aside to <see cref="Previous"/>, before a new one becomes current.</summary>
     public void MoveAside()
     {
         foreach (var (name, reference) in Current?.Artifacts ?? [])
+        {
             EarlierArtifacts[name] = reference;
+            EarlierArtifactsAt[name] = Current!.ArtifactsAt;
+        }
         Previous = Current;
     }
 }
@@ -110,6 +119,9 @@ public sealed class RunState
 
     /// <summary>Artifacts steps produced since the shell last recorded them, for the artifact index; the shell drains it (not carried).</summary>
     public List<ProducedArtifact> Produced { get; } = [];
+
+    /// <summary>How many times the run's steps and answers have added artifacts: the stamp that orders them (<see cref="Execution.ArtifactsAt"/>).</summary>
+    public long ArtifactsProduced { get; set; }
 
     /// <summary>Attempts used by every step of the run, against the run ceiling (F4).</summary>
     public long RunAttempts { get; set; }

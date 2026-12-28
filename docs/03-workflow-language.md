@@ -393,7 +393,7 @@ consumes:
 
 | `from` | The artifact | Its key in the inputs and sandbox |
 |---|---|---|
-| `current` | The latest of its name in this run, nearest the consuming step's scope, from each step's current execution | `<name>` |
+| `current` | The latest of its name in this run, from each step's current execution: the newest produced in the consuming step's own scope (its branch or fragment, with what is nested in it), else the newest in the run, whatever the steps are called. Engine actions read the same one (LOG 594) | `<name>` |
 | `previous` | As `current`, but from each step's earlier executions: the latest of its name from any execution before the step's current one, so what a step that ran again, such as a planner sent back, last produced, even with an execution that produced nothing (an exhausted attempt, a `blocked` report) in between. None until a producer has run twice, so it is usually `optional`. `steps.<id>.previous` (section 4.2) is still only the one previous execution (LOG 505) | `previous/<name>` |
 | `parent`, `root` | The parent's or root run's, as it was when this run started (section 9.2) | `parent/<name>`, `root/<name>` |
 | `{ child: <step id> }` | The child run's, as it ended (section 9.3) | `child/<step id>/<name>` |

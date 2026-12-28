@@ -6,9 +6,10 @@ namespace FeatureFlow.Engine.Actions;
 /// <summary>
 /// An artifact the run holds now: the step and name it was produced under, its declared type, its reference, the
 /// engine action that produced it (null for an agent step or decision), and whether its type is marked
-/// <c>evidence: true</c> (F7: only engine actions may produce such types, check 12).
+/// <c>evidence: true</c> (F7: only engine actions may produce such types, check 12). Of several of one name, the step reads the
+/// one of lowest <see cref="Rank"/>, which the workflow's rule gave it (<see cref="ActionScope.Latest"/>).
 /// </summary>
-public sealed record ArtifactEntry(string StepId, string Name, string? Type, string Ref, string? Action = null, bool Evidence = false);
+public sealed record ArtifactEntry(string StepId, string Name, string? Type, string Ref, string? Action = null, bool Evidence = false, int Rank = 0);
 
 /// <summary>
 /// What an engine action knows of its run beyond its inputs, as the workflow computed it when the step started: the
@@ -39,6 +40,13 @@ public sealed record ActionScope(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StepDecision? Decision = null)
 {
     public static readonly ActionScope None = new([], null, "", null, [], [], []);
+
+    /// <summary>
+    /// The artifact of a name the step reads, as the workflow resolves <c>consumes</c>. With <paramref name="action"/>, only one
+    /// that action produced.
+    /// </summary>
+    public ArtifactEntry? Latest(string name, string? action = null) =>
+        Artifacts.Where(a => a.Name == name && (action is null || a.Action == action)).MinBy(a => a.Rank);
 }
 
 /// <summary>
