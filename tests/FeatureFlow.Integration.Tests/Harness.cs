@@ -65,7 +65,8 @@ public sealed class Harness : IAsyncDisposable
 
     /// <summary>
     /// The fake script's <c>defaults</c>, the visits of steps a test's script does not name (M6): a plan the standard
-    /// validators accept, a claim of a test the TRX reports passing, and std's five reviewers each reporting no findings.
+    /// validators accept, a claim of a test the TRX reports passing, and std's reviewers (an epic's
+    /// five, of which a ticket has the first three) each reporting no findings.
     /// </summary>
     static readonly string DefaultVisits = $$"""
         {

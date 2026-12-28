@@ -11,6 +11,7 @@ metadata:
 parameters:
   ticket_id: { type: string, required: true }
   engine_can_merge: { type: boolean, default: false }
+  ticket_angles: { type: array, default: [correctness, tests, specification] }
 
 use: std:fragments/ticket_flow
 with:

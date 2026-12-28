@@ -135,6 +135,8 @@ metadata:
 parameters:
   epic_name: { type: string, required: true }
   engine_can_merge: { type: boolean, default: false }
+  epic_angles: { type: array, default: [correctness, design, tests, security, specification] }
+  ticket_angles: { type: array }                            # passed down to its tickets; not given, their template's default
 use: std:fragments/epic_flow
 with:
   reviewer_task: acme_delivery:tasks/review_change
@@ -228,8 +230,8 @@ person to check it (LOG 508).
 | `plan_children` | Planner producing a `work_list` and child-level requirements, revising its previous ones (`from: previous`) when re-entered (LOG 508); validation; an approval decision that ratifies them; `plan.expand` into a `parallel` of `run.child`, which runs each child once those it depends on have merged (`docs/03` section 8.1). Expanding again adds only new or changed items, and re-runs only children that have not succeeded (`docs/03` section 10.4) | `planner_task`, `planner_role`, `child_template`, `child_requirements_type`, `approval_type`, `child_parameters`, `max_concurrency` | `completed`, `any_failed` |
 | `trace` | `artifact.validate` with `requirement_trace`, producing a `trace_report` | `requirements` (the artifact to trace) | `traced` |
 | `deliver_in_order` | A `for_each` chain of `merge_into_parent` per repository; `delivery.report`; on `partial`, a decision offering retry, fix forward or revert | `repositories`, `squash`, `engine_can_merge`, `tier_tags`, `conflict_resolver_role`, `conflict_resolver_task`, `fixer_role`, `repair_task` | `delivered`, `partial` |
-| `ticket_flow` | The body of `ticket_delivery` (section 6.4) | `ticket_id`, `engine_can_merge`, and with std's defaults the role and task of each agent step it reaches: `planner_role`, `planner_task`, `implementer_role`, `implementer_task`, `reviewer_role`, `reviewer_task`, `verifier_task`, `triager_role`, `triager_task`, `fixer_role`, `fixer_task`, `repair_task`, `conflict_resolver_role`, `conflict_resolver_task` | `merged`, `declined` |
-| `epic_flow` | The body of `epic_delivery` | `epic_name`, `engine_can_merge`, `designer_role`, `design_task`, `planner_role`, `planner_task`, `child_template` (default `std:templates/ticket_delivery`), and the review, fix and conflict parameters of `ticket_flow` | `merged`, `declined` |
+| `ticket_flow` | The body of `ticket_delivery` (section 6.4) | `ticket_id`, `engine_can_merge`, `ticket_angles`, and with std's defaults the role and task of each agent step it reaches: `planner_role`, `planner_task`, `implementer_role`, `implementer_task`, `reviewer_role`, `reviewer_task`, `verifier_task`, `triager_role`, `triager_task`, `fixer_role`, `fixer_task`, `repair_task`, `conflict_resolver_role`, `conflict_resolver_task` | `merged`, `declined` |
+| `epic_flow` | The body of `epic_delivery` | `epic_name`, `engine_can_merge`, `epic_angles`, `designer_role`, `design_task`, `planner_role`, `planner_task`, `child_template` (default `std:templates/ticket_delivery`), and the review, fix and conflict parameters of `ticket_flow` | `merged`, `declined` |
 | `project_flow` | The body of `project_delivery` | `project_name`, `planning_repository`, `planner_role`, `planner_task`, `child_template` (default `std:templates/epic_delivery`), `conflict_resolver_role`, `conflict_resolver_task`, `fixer_role`, `repair_task` | `delivered`, `partial`, `abandoned` |
 
 Every role and task a fragment's agent steps name is a `reference` parameter defaulting to std's item, and a
@@ -247,6 +249,22 @@ are the fragments' steps, whose ids the templates keep.
 | `ticket_delivery` | ticket | `baseline`; `plan_and_validate`; spec approval (auto-resolvable); implement; `verify_and_review`; `trace`, a top-level `artifact.validate` step with `requirement_trace` on `requirements` producing `trace_report` and `trace_validation`, both of whose outcomes go on, so a gap is shown in the merge popup and the review report and does not block, since `verify.satisfaction` has already required every criterion's tests to pass (unlike the epic's `trace`, it is not protected; LOG 575); `merge_into_parent`. An implementer's `blocked` goes back to the planner, without `clean_up`, bounded by the planner's attempts (LOG 507). The implementer may propose a patch to its run, each approved by a person (LOG 524). Works standalone (parent branch is the default branch) or as a child. Parameter `ticket_id` is its `metadata.tracker_parameter`: a standalone ticket's tracker issue is `ticket_id`, read and staged for its agents, and a ticket the tracker does not have stops the planner for a person (LOG 501); a child's is the issue its epic's work list names, if any. Parameter `engine_can_merge`, default `false`, so a standalone ticket passes F1 in a default organisation; `epic_delivery` passes `true` to its tickets |
 | `epic_delivery` | epic | `baseline`; design and contract, validated, the designer revising its previous ones when re-entered (LOG 508); `plan_children` (tickets); the epic's own `verify_and_review` over the combined branch with the tickets' ledgers as prior findings; `trace`; `merge_into_parent`. `epic_name` is a scope id, not a tracker key, so it names no tracker parameter: a standalone epic's ticket is the start request's `tracker_issue`. Parameter `engine_can_merge`, default `false`; `project_delivery` passes `true` |
 | `project_delivery` | project | An interactive session for the project's requirements and architecture; approval that ratifies them; `plan_children` (epics); integration tests when the epic plan says they are needed; tests on each repository's project head; `trace`; `deliver_in_order` into the default branch, where by default a person approves each merge (F1) |
+
+**Review angles.** Each angle is one reviewer agent, run again on every review pass. They are chosen when a run
+starts, in the console's start form or with `ff run start ... --param 'ticket_angles=[correctness, security]'`:
+
+| Parameter | On | Default |
+|---|---|---|
+| `ticket_angles`: each ticket's review | `ticket_delivery`, `epic_delivery`, `project_delivery` | `correctness`, `tests`, `specification` |
+| `epic_angles`: each epic's own review of its combined branch | `epic_delivery`, `project_delivery` | `correctness`, `design`, `tests`, `security`, `specification` |
+
+A ticket is judged against its own criteria and claimed tests, which its epic's review is not given. Design and
+security are judged once, on the epic's combined branch. A ticket delivered on its own has no epic review, so give
+it those two where they matter. Only the ticket's and the epic's own templates give a default: a parent
+that is not given one passes nothing, and its child's default applies (`docs/03` section 9.2). A project has no
+review of its own. `review_change` says what to ask for these five angles; another name is accepted, and its
+reviewer has only the name to go by. Give at least one: with an empty list nobody reviews, and a ticket whose
+criteria need a reviewer's verdict cannot then be satisfied.
 
 A ticket or an epic delivers one repository: a run over several is refused at start, naming `project_delivery`
 (`metadata.multi_repository_template`, `docs/03` section 1), and a `work_list` item takes one.
@@ -276,6 +294,7 @@ by the standard library. The last column says how to change it.
 | A person approves every agent patch | `review: required` on each std `planning` grant | Set `review: auto`; a patch that touches protected content (F3), or adds or replaces a step with wider `planning` than its proposer's, still needs a person (`docs/05` section 6) |
 | Squash tickets into the epic; plain merges above | `with: { squash: ... }` on each `*_flow` fragment's `merge_into_parent` | Change the parameter |
 | Delivery to `main` once, at project level | `project_flow` | Use `merge_into_parent` at epic level instead |
+| Which angles review a ticket and an epic | The `ticket_angles` and `epic_angles` defaults of the templates (section 6.4) | Give them at run start, or change the default in a wrapper template |
 | Which role and task each agent step uses, and which template each child runs | The `*_role`, `*_task` and `child_template` parameters of the `*_flow` fragments, with std's items as defaults | Bind one in a wrapper template of the organisation's own (section 4.1) |
 
 ---

@@ -164,8 +164,8 @@ public class MutationTests
             new(Ticket, "      type: ticket.spec_approval\n", "      type: ticket.spec_approvel\n")]),
 
         ["plan_too_large"] = new(17, "the plan has 2030 steps", "a review over 1,000 angles", [
-            new(Ticket, "      spec_refs: { expr: \"[steps.plan.plan.artifacts.requirements, steps.plan.plan.artifacts.delivery_plan]\" }\n",
-                "      spec_refs: { expr: \"[steps.plan.plan.artifacts.requirements, steps.plan.plan.artifacts.delivery_plan]\" }\n      angles: ["
+            new(Ticket, "      angles: { expr: \"params.ticket_angles\" }\n",
+                "      angles: ["
                 + string.Join(", ", Enumerable.Range(0, 1000).Select(i => $"angle_{i}")) + "]\n")]),
 
         ["unresolved_reference"] = new(19, "std:roles/implementor does not resolve", "implement names a role that does not exist", [

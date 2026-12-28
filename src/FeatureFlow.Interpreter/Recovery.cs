@@ -157,10 +157,7 @@ public sealed partial class RunCore
     public Dictionary<string, object?> ChildParameters(string template, IReadOnlyDictionary<string, object?> given)
     {
         var result = new Dictionary<string, object?>(StringComparer.Ordinal);
-        var declared = LibraryReference.TryParse(template) is { } reference && libraries?.Resolve(reference)?.Yaml(reference.Type, reference.Name) is YMap document
-                       && document["parameters"] is YMap parameters
-            ? parameters.Keys.ToList()
-            : [];
+        var declared = libraries?.ParametersOf(template) ?? [];
         long ReadFindings(string name) => Findings?.Read(name) ?? State.Findings.GetValueOrDefault(name);
         foreach (var name in declared.Where(n => !given.ContainsKey(n) && Plan.Document.Parameter(n) is not null))
         {

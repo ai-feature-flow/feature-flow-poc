@@ -507,7 +507,7 @@ each repository is taken from this run's work branch, which becomes the child's
 
 | From the parent | How |
 |---|---|
-| Parameters | `with.parameters`, then the parent's resolved parameters for names the child declares (section 6.2) |
+| Parameters | `with.parameters`, then the parent's resolved parameters for names the child declares (section 6.2). A parent may declare a parameter only to pass it down, with no default, so that when it is not given the child's own default applies; std's `ticket_angles` on `epic_delivery` does this |
 | Artifacts | The child's steps consume with `from: parent` or `from: root`, pinned at the revision current when the child starts (a grandchild's `root` artifacts are pinned when its parent started, LOG 153). In an agent step's sandbox they are named with their source in front, for example `parent/contract` |
 | Ratifications | Inherited: a parent's ratification of an artifact is authority in the child (`docs/01` section 5.3) |
 | The parent branch | `run.parent_branch` |
@@ -676,6 +676,7 @@ metadata: { name: ticket_delivery, level: ticket, tracker_parameter: ticket_id }
 parameters:
   ticket_id: { type: string, required: true }
   engine_can_merge: { type: boolean, default: false }
+  ticket_angles: { type: array, default: [correctness, tests, specification] }
 use: std:fragments/ticket_flow
 with:
   reviewer_task: acme:tasks/review_change

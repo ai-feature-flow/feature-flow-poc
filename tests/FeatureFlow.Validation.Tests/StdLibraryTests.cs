@@ -86,8 +86,8 @@ public class StdLibraryTests
         Assert.Contains("plan.plan", ids);
         Assert.Contains("verify.fix.verify_fix", ids);
         Assert.Contains("deliver.merge", ids);
-        // standard_review's for_each over its five default angles (docs/08 section 6.3)
-        Assert.Equal(5, ids.Count(id => id.StartsWith("verify.review.review_", StringComparison.Ordinal) && id.EndsWith(".assess", StringComparison.Ordinal)));
+        // standard_review's for_each over a ticket's three default angles (docs/08 section 6.4)
+        Assert.Equal(3, ids.Count(id => id.StartsWith("verify.review.review_", StringComparison.Ordinal) && id.EndsWith(".assess", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -116,6 +116,25 @@ public class StdLibraryTests
         // A branch step's unrouted outcome is reported to the join, not escalated (docs/03 section 8.1).
         Assert.Equal(new Model.Plans.ResolvedBranchEnd("verify.review.review"), Route("verify.review.review_0.assess", "blocked"));
         Assert.Equal(new Model.Plans.ResolvedBranchEnd("verify.review.review"), Route("verify.review.review_0.record", "unavailable"));
+    }
+
+    /// <summary>
+    /// A template's parameter that only its child runs read is used (docs/03 section 9.2): epic_delivery's ticket_angles, which
+    /// ticket_delivery declares. Renamed in the ticket, it reaches no child and check 34 reports it.
+    /// </summary>
+    [Fact]
+    public void A_parameter_is_unused_unless_the_plan_or_a_childs_template_takes_it()
+    {
+        Assert.Empty(LibraryValidator.ValidateLibrary(Std.Root).Diagnostics);
+
+        var renamed = Std.Mutate(
+            new Std.Edit("templates/ticket_delivery.yaml", "  ticket_angles:", "  angles:"),
+            new Std.Edit("fragments/ticket_flow.yaml", "  ticket_angles: {", "  angles: {"),
+            new Std.Edit("fragments/ticket_flow.yaml", "params.ticket_angles", "params.angles"));
+
+        var unused = Assert.Single(renamed.Diagnostics);
+        Assert.Equal((Checks.UnusedParameter, "parameter 'ticket_angles' is declared but never used"), (unused.Check, unused.Message));
+        Assert.EndsWith("templates/epic_delivery.yaml", unused.Location!.File, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -1014,6 +1014,19 @@ public sealed class PlanValidator
         // CheckExpressions has recorded every params.<name> an expression or task text reads.
         foreach (var p in plan.SubstitutedParameters)
             usedParameters.Add(p);
+        // A child run takes its parent's value for each parameter its template declares (docs/03 section 9.2).
+        foreach (var step in plan.AllSteps)
+        {
+            var child = step.Descriptor?.Handling switch
+            {
+                ActionHandling.ChildRun => step.With,
+                ActionHandling.Expand => (step.With?["step"] as YMap)?["with"] as YMap,
+                _ => null,
+            };
+            foreach (var name in libraries.ParametersOf(child?["template"].ScalarText()))
+                usedParameters.Add($"{plan.Root.Id}|{name}");
+        }
+
         foreach (var p in plan.Document.Parameters)
             if (!usedParameters.Contains($"{plan.Root.Id}|{p.Name}"))
                 d.Add(Checks.UnusedParameter, $"parameter '{p.Name}' is declared but never used", p.Location);

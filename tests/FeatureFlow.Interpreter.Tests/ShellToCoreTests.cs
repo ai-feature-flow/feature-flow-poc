@@ -1,3 +1,4 @@
+using FeatureFlow.Model;
 using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Interpreter.Tests;
@@ -206,6 +207,27 @@ public class ShellToCoreTests
             with: { name: x, members: [team] }
             routes: { composed: { end: completed } }
         """;
+
+    /// <summary>
+    /// std's review angles go down a run tree by name (docs/03 section 9.2): one given to a project reaches its epics and their
+    /// tickets, and one not given is not passed, so the child's template gives its default.
+    /// </summary>
+    [Theory]
+    [InlineData("project_delivery", "project_name", "epic_delivery")]
+    [InlineData("epic_delivery", "epic_name", "ticket_delivery")]
+    public void A_child_takes_the_ticket_angles_its_parent_was_given_or_its_own_default(string parent, string name, string child)
+    {
+        Dictionary<string, object?> Child(params (string Name, string Yaml)[] given)
+        {
+            var parameters = given.Append((name, "billing")).ToDictionary(p => p.Item1, p => YamlWriter.Read(p.Item2));
+            var (core, diagnostics) = RunCore.Start(Lib.Libraries, new LibraryReference("std", "templates", parent), new RunInfo("run-1", ["acme/api"], parameters));
+            Assert.True(core is not null, string.Join("\n", diagnostics));
+            return core!.ChildParameters($"std:templates/{child}", new Dictionary<string, object?>());
+        }
+
+        Assert.DoesNotContain("ticket_angles", Child().Keys);
+        Assert.Equal(["security"], Assert.IsAssignableFrom<IEnumerable<object?>>(Child(("ticket_angles", "[security]"))["ticket_angles"]));
+    }
 
     [Fact]
     public void A_run_child_step_whose_inputs_evaluate_outside_its_contract_cannot_start_its_child()

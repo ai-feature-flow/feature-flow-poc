@@ -17,6 +17,13 @@ parameters:
     type: string
     default: { expr: "run.repositories[0]" }
     description: The repository the requirements session works in
+  # No defaults here, so each epic's and ticket's template gives its own (docs/03 section 6.2).
+  epic_angles:
+    type: array
+    description: The angles of each epic's own review, one reviewer each. When not given, the epic template's default
+  ticket_angles:
+    type: array
+    description: The review angles of each ticket, one reviewer each. When not given, the ticket template's default
 
 budget:
   max_work_items: 20            # within the organisation's ceiling (F11)

@@ -30,7 +30,7 @@ public sealed record ReviewScenario(
 /// </summary>
 public sealed partial class FakeEngine
 {
-    /// <summary>The ticket plan's review angles, in branch order (<c>verify.review.review#0..4</c>, std's <c>standard_review</c>).</summary>
+    /// <summary>The review angles the scenario's ticket was started with, in branch order (<c>verify.review.review#0..4</c>, std's <c>standard_review</c>).</summary>
     public static readonly IReadOnlyList<string> ReviewAngles = ["correctness", "design", "tests", "security", "specification"];
 
     /// <summary>The review's <c>for_each</c> step in a ticket plan.</summary>
@@ -50,7 +50,7 @@ public sealed partial class FakeEngine
     const string HeadAfter = "9b1d2c3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c";
 
     /// <summary>
-    /// A ticket run on <c>std:templates/ticket_delivery</c> reviewed twice. Pass 1: correctness raises a blocking finding
+    /// A ticket run on <c>std:templates/ticket_delivery</c>, started with all five review angles, reviewed twice. Pass 1: correctness raises a blocking finding
     /// (fixed later), tests a blocking one the triager declines and a person then declines, security a non-blocking one the
     /// triager declines; every report has a <c>summary</c> except security's (an older reviewer's shape). The fix loop runs
     /// (triage, person triage, fix, verify fix), the change is tested again, and pass 2 finds nothing new, every report with a
@@ -64,7 +64,7 @@ public sealed partial class FakeEngine
         await RunWithAsync(runId, "std:templates/ticket_delivery", requester: requester, repositories: repositories, level: "ticket",
             trackerIssue: "INV-7", trackerTitle: "Ticket INV-7", trackerUrl: "https://acme.atlassian.net/browse/INV-7");
         await AppendAsync(new RecordBatch(Locks: [new LockRecord(runId, await LockAsync(), Now())]));
-        await PlanAsync(runId, "std:templates/ticket_delivery", repositories, new() { ["ticket_id"] = "INV-7" });
+        await PlanAsync(runId, "std:templates/ticket_delivery", repositories, new() { ["ticket_id"] = "INV-7", ["ticket_angles"] = ReviewAngles });
         var plan = (await PlanAsync(runId))!.Value.Plan;
         var reviewers = ReviewAngles.Select((_, i) => ReviewerStep(i)).ToList();
         if (reviewers.Concat(ReviewAngles.Select((_, i) => RecordStep(i))).FirstOrDefault(id => plan.StepById(id) is null) is { } missing)

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,7 +9,7 @@ namespace FeatureFlow.Cli;
 
 /// <summary>
 /// <c>ff session</c>: a person's side of an interactive session (docs/04 section 4.4), over the API and authenticated as
-/// the person (the token from <c>--token-file</c> or <c>FF_API_TOKEN</c>). <c>ff session mcp</c> serves the same fetch,
+/// the person (the token, where the API needs one, from <c>--token-file</c> or <c>FF_API_TOKEN</c>). <c>ff session mcp</c> serves the same fetch,
 /// check and submit to the person's agent tool as an MCP server on stdio. A check and a submission name a full commit,
 /// by default the working copy's <c>HEAD</c>, which must be pushed to the session's branch.
 /// </summary>
@@ -39,19 +38,12 @@ public static class SessionCommands
         }
 
         var api = options.GetValueOrDefault("--api") ?? Environment.GetEnvironmentVariable("FF_API_URL") ?? "http://127.0.0.1:8480";
-        var token = options.GetValueOrDefault("--token-file") is { } file ? (File.Exists(file) ? File.ReadAllText(file).Trim() : null) : Environment.GetEnvironmentVariable("FF_API_TOKEN");
-        if (token is null)
-        {
-            error.WriteLine("no API token: give --token-file <file> or set FF_API_TOKEN");
-            return 2;
-        }
-
         using var http = new HttpClient { BaseAddress = new Uri(api.TrimEnd('/') + "/"), Timeout = TimeSpan.FromMinutes(5) };
-        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var client = new SessionClient(http);
         var timeout = TimeSpan.FromSeconds(double.Parse(options.GetValueOrDefault("--timeout") ?? "600", System.Globalization.CultureInfo.InvariantCulture));
         try
         {
+            RunCommands.SendToken(http, options.GetValueOrDefault("--token-file"));
             var (exit, text) = positional switch
             {
                 ["list", var run] => await client.ListAsync(run),
@@ -75,6 +67,11 @@ public static class SessionCommands
         {
             error.WriteLine($"the API at {api} did not answer: {e.Message}");
             return 3;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            error.WriteLine(e.Message);
+            return 2;
         }
     }
 }
@@ -238,7 +235,7 @@ public sealed class SessionClient(HttpClient http)
         var text = await response.Content.ReadAsStringAsync();
         return response.IsSuccessStatusCode
             ? (JsonSerializer.Deserialize<T>(text, ApiJson.Options), "")
-            : (null, $"{(int)response.StatusCode}: {RunCommands.ErrorOf(text)}\n");
+            : (null, RunCommands.Refusal(response, text) + "\n");
     }
 }
 

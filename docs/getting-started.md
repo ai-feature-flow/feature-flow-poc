@@ -179,7 +179,7 @@ The files are plain YAML and JSON. Relative paths in `installation.yaml` (`data/
 `secrets.json`) are relative to the install folder. Each host checks the configuration when it starts and names any
 fault in its log (`logs/`). The settings are described in `docs/07`.
 
-`api.auth.mode: none` means the console asks nobody to sign in. The API host refuses to start on any address except
+`api.auth.mode: none` means the console asks nobody to sign in and `ff` needs no token. The API host refuses to start on any address except
 the loopback one, which is what `ff.sh` sets, so the console is not reachable from other machines.
 
 Each sandbox is limited to 2 CPUs, 4 GB of memory and 2048 processes and threads, so a runaway agent or test cannot
@@ -225,6 +225,7 @@ your decision wherever the organisation file requires an approval, and the conso
    | Template | `std:templates/ticket_delivery` |
    | `ticket_id` | the issue number, for example `12`, or `ai-feature-flow/feature-flow-example#12` |
    | `engine_can_merge` | off. You approve the merge, and the engine carries it out |
+   | `ticket_angles` | leave the default: three reviewers, for correctness, tests and specification. Add `design` or `security` for a change that needs them (`docs/08` section 6.4) |
    | Repositories | `ai-feature-flow/feature-flow-example` (or your fork) |
 
 4. Choose **Start**. The run page opens with the plan and its timeline.

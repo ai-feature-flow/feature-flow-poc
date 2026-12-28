@@ -10,6 +10,7 @@ metadata:
 parameters:
   epic_name: { type: string, required: true }
   engine_can_merge: { type: boolean, default: false }
+  epic_angles: { type: array, default: [correctness, design, tests, security, specification] }
 
 use: std:fragments/epic_flow
 with:

@@ -50,7 +50,7 @@ public sealed class PlanTreeTests : IAsyncDisposable
         Assert.Equal(["baseline", "plan", "verify", "verify.review"], plan.Groups!.Take(4).Select(g => g.Id));
         Assert.Equal(((string?)null, GroupKind.Fragment, "verify", (string?)null), Group(plan, "verify"));
         Assert.Equal(("verify", GroupKind.Fragment, "review", (string?)null), Group(plan, "verify.review"));
-        Assert.Equal(("verify.review.review", GroupKind.Branch, "design", "design"), Group(plan, "verify.review.review#1"));
+        Assert.Equal(("verify.review.review", GroupKind.Branch, "tests", "tests"), Group(plan, "verify.review.review#1"));
         Assert.Equal(("verify", GroupKind.Fragment, "fix", (string?)null), Group(plan, "verify.fix"));
         Assert.Equal(
             [null, "plan", "verify.review", "verify.review.review#1", "verify.review.review#1", "verify.fix", "deliver"],
