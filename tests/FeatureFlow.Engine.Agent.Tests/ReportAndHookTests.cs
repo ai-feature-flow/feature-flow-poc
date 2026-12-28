@@ -37,7 +37,7 @@ public sealed class ReportAndHookTests
     [InlineData("""{"outcome":"implemented","summary":"x","outputs":{"answer":"x","count":2},"artifacts":{"notes":"../../etc/passwd"}}""", "relative to your output folder")]
     [InlineData("""{"outcome":"implemented","summary":"x","outputs":{"answer":"x","count":2,"commits":5},"artifacts":{"notes":"n.md"}}""", "output 'commits' is not one this step reports")]
     [InlineData("""{"outcome":"blocked","summary":"x","artifacts":{"notes":"n.md"}}""", "artifact 'notes' is not one outcome 'blocked' produces")]
-    [InlineData("""{"outcome":"blocked","summary":""}""", "summary must not be empty")]
+    [InlineData("""{"outcome":"blocked","summary":""}""", "summary must be text, and not empty")]
     public void An_invalid_report_is_refused_with_an_error_naming_the_fault(string text, string error)
     {
         var (report, errors) = ReportCheck.Check(Json(text), Contract);

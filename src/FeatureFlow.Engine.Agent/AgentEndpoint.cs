@@ -101,7 +101,8 @@ public static partial class AgentEndpoint
             await Authorised(http, s, async claims =>
             {
                 var input = await JsonDocument.ParseAsync(http.Request.Body, cancellationToken: http.RequestAborted);
-                return Results.Json(await OpenQuestionAsync(s, claims, input.RootElement, http.RequestAborted), Json);
+                var reply = await OpenQuestionAsync(s, claims, input.RootElement, http.RequestAborted);
+                return Results.Json(reply, Json, statusCode: reply.Status == QuestionReply.Invalid ? 400 : 200);
             })));
 
         app.MapGet("/agent/v1/questions/{id}", async (HttpContext http, string id, int? wait) =>
@@ -248,7 +249,11 @@ public static partial class AgentEndpoint
             : new ReportReply(false, false, $"Report rejected:\n{list}\nFix what it names and call report again (correction turn {rejected + 1} of {step.CorrectionTurns}).");
     }
 
-    public sealed record QuestionReply(string Status, string? Answer, string? Message);
+    public sealed record QuestionReply(string Status, string? Answer, string? Message)
+    {
+        /// <summary>An argument was wrong, as <see cref="Message"/> says: nobody was asked, and the agent may ask again.</summary>
+        public const string Invalid = "invalid";
+    }
 
     /// <summary>
     /// The body of <c>POST /agent/v1/patches</c> (<c>propose_patch</c>): the plan <see cref="Target"/> (<c>self</c> or
@@ -308,11 +313,13 @@ public static partial class AgentEndpoint
         if (asked.Count >= step.QuestionsMax)
             return new QuestionReply("limit", null, $"You have asked the {step.QuestionsMax} questions this step allows. Use your judgement, and say in your summary what you assumed.");
 
-        var text = input.TryGetProperty("question", out var q) ? q.GetString() ?? "" : "";
+        if (WrongArgument(input) is { } wrong)
+            return new QuestionReply(QuestionReply.Invalid, null, $"{wrong}. Nobody was asked: correct it and call ask_human again.");
+        var text = input.GetProperty("question").GetString()!;
         if (input.TryGetProperty("context", out var c) && c.GetString() is { Length: > 0 } context)
             text += "\n\n" + context;
         var options = input.TryGetProperty("options", out var o) && o.ValueKind == JsonValueKind.Array
-            ? o.EnumerateArray().Select(x => x.GetString() ?? "").Take(4).ToList()
+            ? o.EnumerateArray().Select(x => x.GetString()!).Take(4).ToList()
             : [];
         // The opening time is kept apart from the question, whose record the run replaces when it closes: the step's
         // deadline is extended by the time its questions were open (LOG 106).
@@ -321,6 +328,19 @@ public static partial class AgentEndpoint
             AgentEvents: [new AgentEventRecord(claims.StepKey, QuestionOpenedEvent, id, now)]));
         await s.Signals.QuestionOpenedAsync(claims.WorkflowId, new QuestionSignal(id, claims.StepId, claims.StepKey, text, options, step.QuestionsTimeoutSeconds), cancellationToken);
         return new QuestionReply(QuestionRecord.Open, null, null);
+    }
+
+    /// <summary>What is wrong with the arguments the agent gave <c>ask_human</c>, or null. The optional ones may be null or absent.</summary>
+    static string? WrongArgument(JsonElement input)
+    {
+        if (!input.TryGetProperty("question", out var question) || question.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(question.GetString()))
+            return "question must be text, and not empty";
+        if (input.TryGetProperty("context", out var context) && context.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+            return "context must be text";
+        return input.TryGetProperty("options", out var options) && options.ValueKind != JsonValueKind.Null
+            && (options.ValueKind != JsonValueKind.Array || options.EnumerateArray().Any(o => o.ValueKind != JsonValueKind.String))
+            ? "options must be a list of texts"
+            : null;
     }
 
     /// <summary>Long-polls the record store for the question's answer or timeout.</summary>
