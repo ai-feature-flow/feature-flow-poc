@@ -25,7 +25,8 @@ Each host image is the ASP.NET runtime with git (about 530 MB; the agent worker'
 client it copies into each sandbox). It runs as an unprivileged user, holds no configuration or secret, and reads its
 installation and organisation files from `/etc/feature-flow` (`FF_INSTALLATION`, `FF_ORGANISATION`). The API listens on
 8480 (`FF_API_LISTEN`). On SIGTERM a host stops its workers and endpoints and exits 0, so Kubernetes can replace a pod
-without waiting out its grace period. The standard library is in `/opt/feature-flow/library/std`.
+without waiting out its grace period. If its Temporal worker fails, a host writes the reason to standard error and
+exits 1, so Kubernetes restarts it. The standard library is in `/opt/feature-flow/library/std`.
 
 ## Solo developer
 
