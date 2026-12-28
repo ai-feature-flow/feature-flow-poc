@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text.Json;
+using FeatureFlow.Api.Contracts;
 using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
@@ -26,6 +28,7 @@ public sealed class ApprovalTests
     {
         var world = new ApiWorld(organisation);
         await world.RunAsync(Run, "acme/api");
+        await world.LockAsync(Run);
         await world.WaitAsync(Run, "w1", kind, type, reasonRequired);
         return world;
     }
@@ -222,39 +225,51 @@ public sealed class ApprovalTests
         Assert.Equal(HttpStatusCode.OK, (await AnswerAsync(library.As("ann", "approver"))).Status);
     }
 
-    [Fact]
-    public async Task A_library_that_cannot_be_read_refuses_the_answer_rather_than_dropping_its_approval_rules()
+    /// <summary>An organisation with no rules whose one library, <c>std</c>, is in a git repository that does not clone.</summary>
+    static OrganisationConfig Unreachable => Organisation() with
     {
-        // std reserves *.escalation for a steerer; with no organisation rule, its default decides.
-        await using var readable = await WorldAsync(Organisation(), "epic.escalation");
-        Assert.Equal(HttpStatusCode.Forbidden, (await AnswerAsync(readable.As("ann", "approver"))).Status);
+        Libraries = [new LibrarySourceConfig("std", "git", "", Path.Combine(Path.GetTempPath(), "ff-no-such-" + Guid.NewGuid().ToString("N") + ".git"), "main")],
+    };
 
-        // The same library from a git source that does not clone: without it the engine's default (approver) would let ann in.
-        var unreachable = new OrganisationConfig("acme", [new LibrarySourceConfig("std", "git", "", Path.Combine(Path.GetTempPath(), "ff-no-such-" + Guid.NewGuid().ToString("N") + ".git"), "main")],
-            new PolicyConfig([], null, null, null, null), "");
-        await using var world = await WorldAsync(unreachable, "epic.escalation");
+    [Fact]
+    public async Task A_decision_a_library_governs_is_answered_by_the_runs_locked_rules_while_the_librarys_source_is_down()
+    {
+        // std reserves *.escalation for a steerer; the engine's own default (approver) would let ann in.
+        await using var world = await WorldAsync(Unreachable, "epic.escalation");
+
+        var (refused, text) = await AnswerAsync(world.As("ann", "approver"));
+        Assert.Equal(HttpStatusCode.Forbidden, refused);
+        Assert.Contains("steerer", text, StringComparison.Ordinal);
+        Assert.Empty(world.Temporal.Updates);
+
+        // Reads judge the wait as the answer does.
+        Assert.False(await CanAnswerAsync(world.As("ann", "approver")));
+        Assert.True(await CanAnswerAsync(world.As("sam", "steerer")));
+        Assert.Equal(HttpStatusCode.OK, (await AnswerAsync(world.As("sam", "steerer"))).Status);
+    }
+
+    [Fact]
+    public async Task A_run_with_no_library_lock_refuses_only_the_answers_a_library_could_govern()
+    {
+        await using var world = new ApiWorld(Organisation(Rule("ticket.*")));
+        await world.RunAsync(Run, "acme/api");
+        await world.WaitAsync(Run, "w1", "gate", "epic.escalation");
+        await world.WaitAsync(Run, "w2", "gate", "ticket.spec_approval");
+        await world.WaitAsync(Run, "w3", "intervention", "epic.escalation");
+
         var (status, text) = await AnswerAsync(world.As("ann", "approver"));
-
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
-        Assert.Contains("library std cannot be read now; try again", text, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Contains("no library lock", text, StringComparison.Ordinal);
         Assert.Empty(world.Temporal.Updates);
         Assert.Empty(await world.QueryAsync<AnswerRecord>(Queries.Answers, Run));
+
+        // An organisation rule, and the recover override for an intervention, decide without the libraries.
+        Assert.Equal(HttpStatusCode.OK, (await ApiWorld.PostAsync(world.As("ann", "approver"), $"runs/{Run}/answers", """{ "wait_id": "w2", "outcome": "approved" }""")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await ApiWorld.PostAsync(world.As("sam", "steerer"), $"runs/{Run}/answers", """{ "wait_id": "w3", "action": "retry" }""")).Status);
     }
 
-    [Fact]
-    public async Task A_library_that_cannot_be_read_does_not_block_an_answer_it_cannot_change()
-    {
-        // An organisation rule for every type decides, so the unreadable library is not read, and an intervention's roles
-        // come from the recover override: neither waits on a git host.
-        var unreachable = new LibrarySourceConfig("acme", "git", "", Path.Combine(Path.GetTempPath(), "ff-no-such-" + Guid.NewGuid().ToString("N") + ".git"), "main");
-        var governed = Organisation(Rule("*")) with { Libraries = [new LibrarySourceConfig("std", "directory", Std), unreachable] };
-        await using var world = await WorldAsync(governed, "epic.escalation");
-        Assert.Equal(HttpStatusCode.OK, (await AnswerAsync(world.As("ann", "approver"))).Status);
-
-        await using var recovery = await WorldAsync(Organisation() with { Libraries = [unreachable] }, "ticket.escalation", kind: "intervention");
-        var (status, text) = await ApiWorld.PostAsync(recovery.As("sam", "steerer"), $"runs/{Run}/answers", """{ "wait_id": "w1", "action": "retry", "reason": "flaky" }""");
-        Assert.True(status == HttpStatusCode.OK, text);
-    }
+    static async Task<bool> CanAnswerAsync(HttpClient http) =>
+        Assert.Single(JsonSerializer.Deserialize<RunDetail>(await http.GetStringAsync($"runs/{Run}", TestContext.Current.CancellationToken), ApiJson.Options)!.Waits).CanAnswer;
 
     [Fact]
     public async Task A_teams_rule_comes_before_the_organisations_for_its_runs()

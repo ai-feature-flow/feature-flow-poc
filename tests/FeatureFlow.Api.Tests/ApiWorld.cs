@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using FeatureFlow.Interpreter.Wire;
+using FeatureFlow.Library;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Local;
@@ -169,6 +171,16 @@ public sealed class ApiWorld : IAsyncDisposable
     public async Task RunAsync(string runId, params string[] repositories) =>
         await Records.AppendAsync(new RecordBatch([new RunRecord(runId, null, "std:templates/ticket_delivery", "running", "x", repositories, false, DateTimeOffset.UtcNow, null)]),
             TestContext.Current.CancellationToken);
+
+    /// <summary>Locks the run to the standard library as it is in this repository, as <c>POST /runs</c> does.</summary>
+    public async Task LockAsync(string runId)
+    {
+        var std = Library.Library.Open(Path.Combine(Repository.Root, "library", "std"), new DiagnosticBag())!;
+        foreach (var (_, text) in std.Files.All)
+            await StoreAsync(text);
+        var lockRef = await StoreAsync(JsonSerializer.Serialize(new LibraryLock([LibraryLock.Pin(std)]), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        (await Records.AppendAsync(new RecordBatch(Locks: [new LockRecord(runId, lockRef, DateTimeOffset.UtcNow)]), TestContext.Current.CancellationToken)).Unwrap();
+    }
 
     public async Task WaitAsync(string runId, string waitId, string kind, string type, IReadOnlyList<string>? reasonRequired = null) =>
         await Records.AppendAsync(new RecordBatch(Waits: [new WaitRecord(runId, waitId, kind, "implement", type, "reason", [], true, DateTimeOffset.UtcNow, ReasonRequired: reasonRequired)]),

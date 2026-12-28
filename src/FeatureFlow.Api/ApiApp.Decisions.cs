@@ -58,9 +58,8 @@ public static partial class ApiApp
             if (body.Artifacts is { } given)
             {
                 // The caller may answer before anything they sent is stored or checked (A10's validators may call providers).
-                var (types, unreadable) = await DecisionTypesAsync(wait, context.RequestAborted);
-                if (types is null)
-                    return unreadable!;
+                if (await DecisionTypesAsync(run, wait, context.RequestAborted) is not { } types)
+                    return NoLock(run, wait);
                 if (CheckAnswer(caller, run, wait, types, action).Refusal is { } refused)
                     return refused;
                 // What the person produced, such as a triage of findings (LOG 248), stored and sent by reference on the one answer path.
@@ -89,9 +88,8 @@ public static partial class ApiApp
                 return refusedReason;
             args = args with { Reason = string.IsNullOrWhiteSpace(args.Reason) ? null : args.Reason };
             var scope = ScopeOf(run.Repositories);
-            var (types, unreadable) = await DecisionTypesAsync(wait, ct);
-            if (types is null)
-                return unreadable!;
+            if (await DecisionTypesAsync(run, wait, ct) is not { } types)
+                return NoLock(run, wait);
             var check = CheckAnswer(caller, run, wait, types, args.Action);
             if (check.Refusal is { } refused)
                 return refused;
@@ -384,27 +382,6 @@ public static partial class ApiApp
             _ when f.StateRevision != f.RaisedRevision => (true, null),
             _ => (false, "nothing has been committed since it was raised, as far as the run recorded"),
         };
-
-        /// <summary>
-        /// The organisation's libraries' decision types, read now: approval is checked at the moment of use (docs/05 section 8).
-        /// They decide only a decision with no organisation rule for its type; an intervention's roles come from the
-        /// <c>recover</c> override. Only then are the libraries read, and one that cannot be read refuses the answer (503)
-        /// rather than leaving its approval rules out, which would let the engine's looser default decide (LOG 289).
-        /// </summary>
-        async Task<(List<DecisionTypeItem>? Types, IResult? Refused)> DecisionTypesAsync(WaitRecord wait, CancellationToken ct)
-        {
-            var types = new List<DecisionTypeItem>();
-            if (wait.Kind == "intervention" || services.Organisation.Policy.RuleFor(wait.DecisionType) is not null)
-                return (types, null);
-            foreach (var source in services.Organisation.Libraries)
-            {
-                if ((await LibrarySources.OpenAsync(source, services.Organisation.Location, ct)).Library is not { } library)
-                    return (null, Error(503, $"library {source.Name} cannot be read now; try again"));
-                types.AddRange(library.DecisionTypes);
-            }
-
-            return (types, null);
-        }
 
         public async Task<IResult> AbortAsync(HttpContext context, Caller caller, string id)
         {

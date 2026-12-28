@@ -80,8 +80,8 @@ public static partial class ApiApp
         /// Every open wait the caller may answer now, oldest first: from the record store's open waits of runs still going
         /// (<see cref="Queries.OpenWaits"/>), less the engine's status waits (<c>stalled</c>, <c>stuck</c>), those of runs the
         /// caller does not view, those <see cref="CheckAnswer"/> refuses it, and a <c>min_count</c> decision the caller has
-        /// already answered while it waits for others. Libraries are read through the cache, and only for a wait whose type
-        /// has no organisation rule (LOG 395).
+        /// already answered while it waits for others. The run's locked libraries are read only for a wait whose type
+        /// has no organisation rule.
         /// </summary>
         async Task<IReadOnlyList<AttentionItem>> NeedingAsync(Caller caller, CancellationToken ct)
         {
