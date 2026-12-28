@@ -43,7 +43,7 @@ public sealed class ShellSandboxTests
     }
 
     /// <summary>A platform whose one command has written <see cref="Written"/> so far; it answers the status script as a shell does.</summary>
-    sealed class WrittenOutput() : ShellSandbox("agent", () => throw new NotSupportedException())
+    sealed class WrittenOutput() : ShellSandbox("agent", () => throw new NotSupportedException(), NetworkAccessModes.None)
     {
         public byte[] Written { get; set; } = [];
 
