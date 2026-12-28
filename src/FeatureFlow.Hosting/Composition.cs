@@ -253,16 +253,17 @@ public sealed class FeatureFlowHost : IAsyncDisposable
             await worker.ExecuteAsync(stop.Token);
     }));
 
-    /// <summary>Runs until cancelled.</summary>
-    public async Task WaitAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Runs until cancelled, or until a worker ends by itself, which it does only by failing. Returns that failure, which
+    /// disposal then does not throw again, or null when cancelled.
+    /// </summary>
+    public async Task<Exception?> WaitAsync(CancellationToken cancellationToken)
     {
-        try
-        {
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-        }
+        var ended = await Task.WhenAny([Task.Delay(Timeout.Infinite, cancellationToken), .. workers]);
+        if (cancellationToken.IsCancellationRequested)
+            return null;
+        workers.Remove(ended);
+        return ended.Exception?.InnerException ?? new InvalidOperationException("it ended without an error");
     }
 
     public async ValueTask DisposeAsync()
@@ -316,7 +317,7 @@ public static class HostArguments
             var configuration = FeatureFlowConfiguration.Load(installation, organisation);
             return args.FirstOrDefault() == "reconcile"
                 ? await ReconcileAsync(configuration, factories, Console.Out)
-                : await StartAsync(configuration, factories, orchestration, agent, apiHost);
+                : await StartAsync(configuration, factories, orchestration, agent, apiHost, error ?? Console.Error);
         }
         catch (StartupRefusal refusal)
         {
@@ -328,8 +329,10 @@ public static class HostArguments
     /// <summary>
     /// Runs a host until SIGTERM or Ctrl+C, then stops its workers and endpoints and exits 0. Without its own handler a
     /// host with a web endpoint never exited on SIGTERM: ASP.NET's handler took the signal and stopped only the endpoint.
+    /// When a worker fails, the host writes why to standard error, stops the rest and exits 1, so the platform restarts it.
     /// </summary>
-    static async Task<int> StartAsync(FeatureFlowConfiguration configuration, IEnumerable<ProviderFactory> factories, bool orchestration, bool agent, bool apiHost)
+    static async Task<int> StartAsync(FeatureFlowConfiguration configuration, IEnumerable<ProviderFactory> factories, bool orchestration, bool agent, bool apiHost,
+        TextWriter error)
     {
         using var cancel = new CancellationTokenSource();
         void Stop(PosixSignalContext context)
@@ -348,7 +351,11 @@ public static class HostArguments
             if (host.AgentEndpointAddress is { } endpoint)
                 Console.WriteLine($"Agent endpoint listening on {endpoint}");
             Console.WriteLine("Started");
-            await host.WaitAsync(cancel.Token);
+            if (await host.WaitAsync(cancel.Token) is { } failure)
+            {
+                await error.WriteLineAsync($"a Temporal worker failed, so this host is stopping: {failure}");
+                return 1;
+            }
         }
 
         Console.WriteLine("Stopped");
