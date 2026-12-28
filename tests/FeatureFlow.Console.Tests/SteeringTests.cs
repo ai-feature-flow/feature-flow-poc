@@ -5,7 +5,7 @@ namespace FeatureFlow.Console.Tests;
 
 /// <summary>
 /// A step's Steer ▾ and Edit step (design-v2 s4.4; plan package e), in the step's detail: each opens a form that previews
-/// its consequence and needs a reason, and is applied with POST /runs/{id}/overrides; go to a step and re-plan list what they
+/// its consequence, needs a reason only where the API does, and is applied with POST /runs/{id}/overrides; go to a step and re-plan list what they
 /// cancel (build-console-b2 plan s1.2); Edit step adds instructions to the next prompt (s1.3); what the core would refuse on
 /// the step now is disabled with why.
 /// </summary>
@@ -29,22 +29,19 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
     }
 
     [Fact]
-    public async Task Pause_before_previews_its_consequence_and_is_applied_only_with_a_reason()
+    public async Task Pause_before_previews_its_consequence_and_its_reason_is_optional()
     {
         await OpenStepAsync(s => s.Tickets[0], "implement");
 
         await Steer.ClickAsync();
         await Item("Pause before").ClickAsync();
         await Expect(Dialog.GetByRole(AriaRole.Note, new() { Name = "Consequence" })).ToContainTextAsync("The run pauses before implement starts");
-        await Expect(Apply).ToBeDisabledAsync();
-        await Dialog.GetByLabel("Reason (required)").FillAsync("   ");
-        await Expect(Apply).ToBeDisabledAsync();
-        await Dialog.GetByLabel("Reason (required)").FillAsync("look before it goes");
+        await Expect(Dialog.GetByLabel("Reason (optional)")).ToHaveValueAsync("");
         await Apply.ClickAsync();
 
         await Expect(Dialog).ToHaveCountAsync(0, new() { Timeout = 5_000 });
         var o = Assert.Single(Engine.Overrides);
-        Assert.Equal(("breakpoint", "implement", "look before it goes", "true"), (o.Key, o.StepId, o.Reason, o.Change["set"]));
+        Assert.Equal(("breakpoint", "implement", null, "true"), (o.Key, o.StepId, o.Reason, o.Change["set"]));
     }
 
     [Fact]
@@ -143,7 +140,7 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         await Expect(Dialog.GetByRole(AriaRole.Note, new() { Name = "Consequence" })).ToContainTextAsync("until the step next succeeds. The plan does not change");
         // implement is not protected.
         await Expect(Dialog.GetByRole(AriaRole.Note, new() { Name = "Protected step" })).ToHaveCountAsync(0);
-        await Dialog.GetByLabel("Reason (required)").FillAsync("the last attempt renamed a route");
+        await Dialog.GetByLabel("Reason (optional)").FillAsync("the last attempt renamed a route");
         await Apply.ClickAsync();
         await Expect(Dialog).ToHaveCountAsync(0, new() { Timeout = 5_000 });
 
@@ -166,7 +163,7 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         await Dialog.GetByLabel("Change").SelectOptionAsync("instructions");
         await Expect(Dialog.GetByRole(AriaRole.Note, new() { Name = "Protected step" })).ToContainTextAsync("verify.fix.verify_fix is protected");
         await Dialog.GetByLabel("Instructions for the next attempt").FillAsync("F-1 is fixed by the retry in InvoiceClient.");
-        await Dialog.GetByLabel("Reason (required)").FillAsync("the verifier keeps declining a fixed finding");
+        await Dialog.GetByLabel("Reason (optional)").FillAsync("the verifier keeps declining a fixed finding");
         await Apply.ClickAsync();
         await Expect(Dialog).ToHaveCountAsync(0, new() { Timeout = 5_000 });
 
@@ -185,7 +182,7 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         await Item("Skip").ClickAsync();
         await Dialog.GetByLabel("Outcome").SelectOptionAsync("implemented");
         await Expect(Dialog.GetByRole(AriaRole.Note, new() { Name = "Consequence" })).ToContainTextAsync("ending implemented, and the run goes on to verify.tests");
-        await Dialog.GetByLabel("Reason (required)").FillAsync("done by hand");
+        await Dialog.GetByLabel("Reason (optional)").FillAsync("done by hand");
         await Apply.ClickAsync();
         await Expect(Dialog).ToHaveCountAsync(0, new() { Timeout = 5_000 });
 
@@ -221,7 +218,7 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         await Expect(Dialog.GetByRole(AriaRole.Note, new() { Name = "Consequence" })).ToContainTextAsync("From its next attempt, implement's limits become exactly what is below");
         await Expect(Dialog.GetByLabel("Now", new() { Exact = true })).ToHaveTextAsync("questions:\n  max: 3\n  timeout: \"24h\"");
         await Expect(Dialog.GetByLabel("After", new() { Exact = true })).ToHaveTextAsync("questions:\n  max: 3\n  timeout: \"24h\"\nattempts: 4");
-        await Dialog.GetByLabel("Reason (required)").FillAsync("it needs more tries");
+        await Dialog.GetByLabel("Reason (optional)").FillAsync("it needs more tries");
         await Apply.ClickAsync();
         await Expect(Dialog).ToHaveCountAsync(0, new() { Timeout = 5_000 });
 
@@ -239,7 +236,7 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         await Item("Pause before").ClickAsync();
         // The run ends while the form is open: the engine refuses what was valid when it opened.
         await Engine.RunWithAsync(s.Tickets[0], status: "completed", parentRunId: s.Epics[0], level: "ticket", parentStepId: "tickets.children_0");
-        await Dialog.GetByLabel("Reason (required)").FillAsync("try it");
+        await Dialog.GetByLabel("Reason (optional)").FillAsync("try it");
         await Apply.ClickAsync();
 
         await Expect(Dialog.GetByRole(AriaRole.Alert)).ToContainTextAsync("the run has ended", new() { Timeout = 5_000 });
@@ -276,7 +273,7 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         await Page.GetByRole(AriaRole.Button, new() { Name = "Edit step", Exact = true }).ClickAsync();
         await Dialog.GetByLabel("Change").SelectOptionAsync("instructions");
         await Dialog.GetByLabel("Instructions for the next attempt").FillAsync("CSV only: XLSX is out of scope for INV-4.\nKeep the public API unchanged; add the export as a new route.");
-        await Dialog.GetByLabel("Reason (required)").FillAsync("answered in the ticket");
+        await Dialog.GetByLabel("Reason (optional)").FillAsync("answered in the ticket");
         await Shot("steer-instructions");
 
         // Applied: the step page lists it as pending for the next attempt.

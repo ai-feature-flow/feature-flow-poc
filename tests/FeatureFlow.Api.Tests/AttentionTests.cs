@@ -117,6 +117,18 @@ public sealed class AttentionTests
         Assert.Equal([("gate-2", true), ("stalled-1", false)], (await GetAsync<RunDetail>(world.As("ann", "approver"), "runs/r1")).Waits.Select(w => (w.WaitId, w.CanAnswer)));
     }
 
+    /// <summary>The setting is the installation's now, so it is shown while a run may still create sandboxes, and not on an ended one.</summary>
+    [Fact]
+    public async Task An_active_runs_page_says_what_network_access_its_sandboxes_have()
+    {
+        await using var world = new ApiWorld(Organisation());
+        await RunAsync(world, "ended", "completed");
+        await RunAsync(world, "r1");
+
+        Assert.Equal(NetworkAccessModes.None, (await GetAsync<RunDetail>(world.As("vic", "viewer"), "runs/r1")).NetworkAccess);
+        Assert.Null((await GetAsync<RunDetail>(world.As("vic", "viewer"), "runs/ended")).NetworkAccess);
+    }
+
     /// <summary>The read and the answer path use one rule: for the same caller and wait, <c>can_answer</c> is true exactly when the answer is accepted.</summary>
     [Theory]
     [InlineData("ann", "approver", null, "gate", true)]

@@ -427,6 +427,8 @@ public abstract class AgentRuntimeContract : ContractBase
 
         public void Put(string path, string content) => files[path] = (content, false);
 
+        public string? NetworkAccess => null;
+
         public ProviderDescription Describe() => new("sandbox", "contract", "0", new NoCapabilities());
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Done(ProviderResult<Unit>.Success(default));

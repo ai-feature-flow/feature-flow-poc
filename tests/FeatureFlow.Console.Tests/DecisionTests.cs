@@ -82,7 +82,7 @@ public sealed class DecisionTests(BrowserFixture browser) : BrowserTest(browser)
     }
 
     [Fact]
-    public async Task A_triage_is_sent_only_once_every_finding_needing_the_person_is_decided_and_sends_what_it_shows()
+    public async Task A_triage_shows_the_findings_needing_the_person_and_sends_what_it_shows()
     {
         var s = await Engine.DecisionsAsync();
         await OpenAsync(s, s.Tree.Triage);
@@ -94,7 +94,6 @@ public sealed class DecisionTests(BrowserFixture browser) : BrowserTest(browser)
         await Expect(card.GetByRole(AriaRole.List, new() { Name = "History of " + s.Needing })).ToContainTextAsync("declined");
         await Expect(Dialog.GetByRole(AriaRole.Table, new() { Name = "Decided by a person", IncludeHidden = true })).ToContainTextAsync(s.DecidedByPerson);
         await Expect(Dialog.GetByRole(AriaRole.Table, new() { Name = "The rest of the ledger", IncludeHidden = true })).ToContainTextAsync(s.Ledger);
-        await Expect(card.GetByRole(AriaRole.Radio, new() { Name = "Mark fixed" })).ToBeDisabledAsync();
 
         var send = Answer("Send triage");
         await Expect(Dialog.GetByLabel("Tally")).ToContainTextAsync("0 of 1 decided");
@@ -102,11 +101,13 @@ public sealed class DecisionTests(BrowserFixture browser) : BrowserTest(browser)
         var answers = Dialog.GetByRole(AriaRole.Group, new() { Name = "Answers" });
         Assert.Equal(await answers.EvaluateAsync<double>("e => e.getBoundingClientRect().right"),
             await Dialog.GetByLabel("Tally").EvaluateAsync<double>("e => e.getBoundingClientRect().right"), 2);
-        await Expect(send).ToBeDisabledAsync();
         await card.GetByRole(AriaRole.Radio, new() { Name = "Decline" }).ClickAsync();
-        await Expect(send).ToBeDisabledAsync();
+        // A state without its reason is not a decision yet: said, not blocked.
+        var undecided = Dialog.GetByText("1 finding has no state or no reason and is left out");
+        await Expect(undecided).ToBeVisibleAsync();
         await card.GetByLabel("Reason for " + s.Needing).FillAsync("HEAD is correct: \"a process note\"");
         await Expect(Dialog.GetByLabel("Tally")).ToContainTextAsync("1 of 1 decided");
+        await Expect(undecided).ToHaveCountAsync(0);
 
         const string expected = "schema: 1\nentries:\n  - finding: F-E9EA33EE28\n    state: declined\n    reason: \"HEAD is correct: \\\"a process note\\\"\"\n";
         Assert.Equal(expected, await Dialog.GetByLabel("What will be sent", new() { }).TextContentAsync());
@@ -116,6 +117,66 @@ public sealed class DecisionTests(BrowserFixture browser) : BrowserTest(browser)
         var answer = Assert.Single(Engine.Answers);
         Assert.Equal("triaged", answer.Outcome);
         Assert.Equal(expected, await TextAsync(answer.Artifacts!["person_triage"]));
+    }
+
+    [Fact]
+    public async Task A_triage_with_a_finding_undecided_is_warned_about_and_sent()
+    {
+        var s = await Engine.DecisionsAsync();
+        await OpenAsync(s, s.Tree.Triage);
+
+        await Expect(Dialog.GetByText("1 finding has no state or no reason and is left out")).ToBeVisibleAsync();
+        await Answer("Send triage").ClickAsync();
+
+        // The API's own check of the triage's type takes it: its entries are an empty list.
+        await ClosedAsync();
+        Assert.Equal("schema: 1\nentries: []\n  # F-E9EA33EE28: not decided yet\n", await TextAsync(Assert.Single(Engine.Answers).Artifacts!["person_triage"]));
+    }
+
+    [Fact]
+    public async Task Marking_a_finding_fixed_with_nothing_known_to_be_committed_is_warned_about_and_sent()
+    {
+        var s = await Engine.DecisionsAsync();
+        await OpenAsync(s, s.Tree.Triage);
+
+        var card = Dialog.GetByRole(AriaRole.Article, new() { Name = "Finding " + s.Needing });
+        await Expect(card).ToContainTextAsync("Mark fixed may be refused: nothing has been committed since it was raised, as far as the run recorded.");
+        await card.GetByRole(AriaRole.Radio, new() { Name = "Mark fixed" }).ClickAsync();
+        await card.GetByLabel("Reason for " + s.Needing).FillAsync("fixed in 20f1d7e");
+        await Answer("Send triage").ClickAsync();
+
+        await ClosedAsync();
+        Assert.Contains("state: fixed", await TextAsync(Assert.Single(Engine.Answers).Artifacts!["person_triage"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Escalating_instead_of_triaging_needs_no_reason()
+    {
+        var s = await Engine.DecisionsAsync();
+        await OpenAsync(s, s.Tree.Triage);
+
+        await Answer("Escalate instead…").ClickAsync();
+        await Expect(Dialog.GetByLabel("Reason (optional)")).ToBeVisibleAsync();
+        await Button("Escalate").ClickAsync();
+
+        await ClosedAsync();
+        var answer = Assert.Single(Engine.Answers);
+        Assert.Equal(("escalate", null), (answer.Outcome, answer.Reason));
+    }
+
+    [Fact]
+    public async Task Rejecting_a_patch_needs_no_reason()
+    {
+        var s = await Engine.DecisionsAsync();
+        await OpenAsync(s, s.Patch);
+
+        await Answer("Reject…").ClickAsync();
+        await Expect(Dialog.GetByLabel("Reason (optional)")).ToBeVisibleAsync();
+        await Button("Reject").ClickAsync();
+
+        await ClosedAsync();
+        var answer = Assert.Single(Engine.Answers);
+        Assert.Equal(("reject", null), (answer.Action, answer.Reason));
     }
 
     [Fact]
@@ -318,12 +379,13 @@ public sealed class DecisionTests(BrowserFixture browser) : BrowserTest(browser)
         await Expect(Dialog.GetByLabel("Commit to submit")).ToHaveValueAsync(new string('c', 40));
         await Dialog.GetByLabel("Commit to submit").FillAsync("not a commit");
         await Expect(submit).ToBeDisabledAsync();
-        await Dialog.GetByLabel("Commit to submit").FillAsync(new string('a', 40));
+        // Upper case too, as the API takes it.
+        await Dialog.GetByLabel("Commit to submit").FillAsync(new string('A', 40));
         await submit.ClickAsync();
 
         await ClosedAsync();
         var answer = Assert.Single(Engine.Answers);
-        Assert.Equal(("submitted", new string('a', 40)), (answer.Outcome, answer.Revision));
+        Assert.Equal(("submitted", new string('A', 40)), (answer.Outcome, answer.Revision));
     }
 
     [Fact]

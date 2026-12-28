@@ -141,6 +141,12 @@ export function RunPage({ node, rows, onSelect }: { node: RunNode; rows: readonl
           <div class="ff-k">Now</div>
           {running.length} running · {needs.length} {needs.length === 1 ? "needs" : "need"} you
         </div>
+        {detail.data?.network_access && (
+          <div>
+            <div class="ff-k">Network access</div>
+            {detail.data.network_access}
+          </div>
+        )}
         <div>
           <div class="ff-k">Run</div>
           <span class="ff-run-id ff-mono">{run.run_id}</span>

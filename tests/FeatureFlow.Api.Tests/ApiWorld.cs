@@ -97,8 +97,10 @@ public sealed class ApiWorld : IAsyncDisposable
             ["record_store"] = new Dictionary<string, IProvider> { ["sqlite"] = Records },
             ["secrets"] = new Dictionary<string, IProvider> { ["file"] = new FileSecrets(Path.Combine(folder, "secrets.json")) },
             ["artifact_store"] = new Dictionary<string, IProvider> { ["files"] = new FileSystemArtifactStore(Path.Combine(folder, "artifacts")) },
+            ["sandbox"] = new Dictionary<string, IProvider>
+                { ["memory"] = new FeatureFlow.Providers.Testing.MemorySandbox(() => throw new InvalidOperationException("the API creates no sandbox")) { NetworkAccess = NetworkAccessModes.None } },
         };
-        var defaults = new Dictionary<string, string> { ["record_store"] = "sqlite", ["secrets"] = "file", ["artifact_store"] = "files" };
+        var defaults = new Dictionary<string, string> { ["record_store"] = "sqlite", ["secrets"] = "file", ["artifact_store"] = "files", ["sandbox"] = "memory" };
         if (codeHost is not null)
         {
             instances["code_host"] = new Dictionary<string, IProvider> { ["given"] = codeHost };

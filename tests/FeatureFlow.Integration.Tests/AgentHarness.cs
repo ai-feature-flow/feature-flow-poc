@@ -109,6 +109,9 @@ public sealed record AgentHarnessOptions
     /// <summary>The default agent runtime: <c>claude_code</c>, or <c>copilot_cli</c> (M8).</summary>
     public string Runtime { get; init; } = "claude_code";
 
+    /// <summary>The Docker sandbox's <c>network_access</c>.</summary>
+    public string NetworkAccess { get; init; } = NetworkAccessModes.Internet;
+
     /// <summary>More agent runtime instances, as YAML lines under <c>agent_runtime.instances</c>, each reaching the same proxy.</summary>
     public IReadOnlyList<string> MoreRuntimes { get; init; } = [];
 
@@ -245,7 +248,7 @@ public sealed class AgentHarness : IAsyncDisposable
               artifact_store: { default: filesystem, instances: { filesystem: { root: artifacts } } }
               record_store: { default: sqlite, instances: { sqlite: { path: records.db } } }
               secrets: { default: file, instances: { file: { path: secrets.json{{secretsFromEnvironment}} } } }
-              sandbox: { default: docker, instances: { docker: { image: "{{AgentWorld.Image}}" } } }
+              sandbox: { default: docker, instances: { docker: { image: "{{AgentWorld.Image}}", network_access: {{options.NetworkAccess}} } } }
               agent_runtime:
                 default: {{options.Runtime}}
                 instances:

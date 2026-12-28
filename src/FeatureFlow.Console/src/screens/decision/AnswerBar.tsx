@@ -3,7 +3,7 @@ import { useState } from "preact/hooks";
 import { ApiError, type Schema } from "../../api/client";
 import { invalidate, runKey } from "../../api/live";
 import { usePopup } from "../../app/popup";
-import { hasReason, reasonOf } from "../../ui/Reason";
+import { hasReason, reasonLabel, reasonOf } from "../../ui/Reason";
 import { progress } from "../../ui/progress";
 import { type Body, useAnswer } from "./answer";
 
@@ -18,7 +18,7 @@ export interface Answer {
   /** Done before the body is sent, with the comment, such as clearing a breakpoint; a failure is shown and nothing is sent. */
   prepare?: (comment: string | null) => Promise<unknown>;
   /**
-   * Or a value form opened under the buttons by a click (how many attempts, which step, a required reason): `send` answers;
+   * Or a value form opened under the buttons by a click (how many attempts, which step, a reason): `send` answers;
    * `act` does something else that answers, such as submitting a session, and closes the popup when it is taken.
    */
   form?: (send: (body: Body) => void, busy: boolean, act: (fn: (comment: string | null) => Promise<unknown>) => void) => ComponentChildren;
@@ -152,14 +152,15 @@ export function AnswerBar({ runId, wait, context, answers, aside, note, initiall
 }
 
 /**
- * A value form for an answer that needs a reason (Reject…, End the run…, Escalate instead…): what it does, the reason
- * (required), and the answer's own button, disabled until there is a reason.
+ * A value form for an answer that asks for a reason (Reject…, End the run…, Escalate instead…): what it does, the reason,
+ * and the answer's own button, disabled without a reason only where the API needs one (`required`).
  */
-export function ReasonForm({ does, verb, busy, onSend, children }: {
+export function ReasonForm({ does, verb, required, busy, onSend, children }: {
   does: string;
   verb: string;
+  required: boolean;
   busy: boolean;
-  onSend: (reason: string) => void;
+  onSend: (reason: string | null) => void;
   children?: ComponentChildren;
 }) {
   const [reason, setReason] = useState("");
@@ -168,10 +169,10 @@ export function ReasonForm({ does, verb, busy, onSend, children }: {
       <span>{does}</span>
       {children}
       <label class="ff-dec-inline">
-        Reason (required)
+        {reasonLabel(required)}
         <input value={reason} onInput={e => setReason(e.currentTarget.value)} />
       </label>
-      <button type="button" class="ff-btn ff-btn-danger" disabled={busy || !hasReason(reason)} onClick={() => onSend(reason)}>
+      <button type="button" class="ff-btn ff-btn-danger" disabled={busy || (required && !hasReason(reason))} onClick={() => onSend(reasonOf(reason))}>
         {verb}
       </button>
     </>
