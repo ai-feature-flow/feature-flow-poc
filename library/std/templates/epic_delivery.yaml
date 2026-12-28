@@ -15,7 +15,7 @@ parameters:
   epic_name: { type: string, required: true, description: "The epic's scope id; in a project, its name in the project's work list" }
   engine_can_merge:
     type: boolean
-    default: false              # a standalone epic merges into the default branch, where a person merges by default (F1)
+    default: false              # a standalone epic merges into the default branch, where a person approves the merge by default (F1)
     description: Whether the engine may merge the epic into its parent branch
 
 # The body is std:fragments/epic_flow, whose steps keep their ids here (docs/03 section 11.1). A library changes

@@ -62,11 +62,11 @@ public sealed record AnalysisEvidence(string Repository, string Revision, string
     IReadOnlyList<string> New);
 
 /// <summary>
-/// <c>merge_record</c>: who merged, by which method, the head merged and the target revision it replaced, and the
+/// <c>merge_record</c>: who merged, who approved it through the step's decision (null where no one was asked), by which method, the head merged and the target revision it replaced, and the
 /// resulting revision (docs/04 section 7.3). Read by <c>delivery.report</c>.
 /// </summary>
 public sealed record MergeEvidence(string Repository, string Target, string Method, string Head, string? TargetBefore, string Revision, string MergedBy,
-    bool AlreadyMerged, string? PullRequest);
+    bool AlreadyMerged, string? PullRequest, string? ApprovedBy = null);
 
 /// <summary>
 /// <c>validation_report</c>, written by <c>artifact.validate</c> (docs/04 section 10.3): each validator's result over its

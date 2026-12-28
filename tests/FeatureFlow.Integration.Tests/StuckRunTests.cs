@@ -102,8 +102,10 @@ public class StuckRunTests
         var id = h.Start("std:templates/ticket_delivery", ["--param", "ticket_id=FF-13", .. Ticket]);
         var check = Check(h, TimeSpan.Zero);
         // Only the agent step left pending: the run's own record write, an activity in flight, would count as alive (a CI race).
-        await UntilAsync(async () => (await PendingAsync(h, id)).Select(a => a.ActivityType.Name).SequenceEqual(["RunAgentStep"]),
-            "the planner's agent step to be the only pending activity");
+        // Its start is looked for first: the step can be pending alone for a moment before the write that records its start.
+        await UntilAsync(async () => Harness.StartedSteps(await h.ShowAsync(id)).Contains("plan.plan")
+            && (await PendingAsync(h, id)).Select(a => a.ActivityType.Name).SequenceEqual(["RunAgentStep"]),
+            "the planner's agent step to be the only pending activity, its start recorded");
 
         await check.CheckAsync(Ct);
 

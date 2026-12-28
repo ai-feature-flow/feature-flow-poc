@@ -32,7 +32,7 @@ interface AnswerBarProps {
   answers: readonly Answer[];
   /** Beside the buttons: a summary, a tally, ticks. */
   aside?: ComponentChildren;
-  /** Under the comment: what an answer does here, such as what Approve does when the engine may not merge. */
+  /** Under the comment: what an answer does here, such as what Approve does to a merge. */
   note?: ComponentChildren;
   /** The answer whose value form is open at first, if any. */
   initiallyOpen?: number;

@@ -12,7 +12,7 @@ static class Schema
     /// <summary>An arbitrary key for <c>pg_advisory_xact_lock</c>, so only one host applies a script at a time.</summary>
     const long LockKey = 0x46_46_5F_53_43_48_45_4D; // "FF_SCHEM"
 
-    static readonly string[] Scripts =
+    public static readonly string[] Scripts =
     [
         """
         CREATE TABLE runs (org_id text NOT NULL, run_id text NOT NULL, parent_run_id text, updated_at timestamptz NOT NULL, body jsonb NOT NULL,

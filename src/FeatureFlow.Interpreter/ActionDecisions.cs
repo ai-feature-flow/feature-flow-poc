@@ -5,8 +5,8 @@ namespace FeatureFlow.Interpreter;
 
 /// <summary>
 /// The decision an engine action raises (docs/04 section 4.5; LOG 331): a decision-kind wait on an action step, of type
-/// <c>&lt;level&gt;.merge_action</c>, answered <see cref="Approve"/> or <see cref="Reject"/>. Approval lets the step ask a
-/// person to merge; rejection ends the step <see cref="Declined"/>, as closing the pull request does (LOG 349).
+/// <c>&lt;level&gt;.merge_action</c>, answered <see cref="Approve"/> or <see cref="Reject"/>. Approval lets the engine
+/// merge; rejection ends the step <see cref="Declined"/>, as closing the pull request does (LOG 349).
 /// <c>scm.merge</c> is the only action that raises an action decision: <c>RunCore.ActionDecisionOf</c> and
 /// <c>RunCore.IsActionDecision</c> take any decision wait on an action step to be this one, so an action that raises a
 /// decision of another type must change them.
@@ -26,8 +26,9 @@ public static class ActionDecisions
 /// The decision an engine action raises while it runs (docs/04 section 4.5; LOG 331): <c>scm.merge</c>'s
 /// <c>&lt;level&gt;.merge_action</c>. It is a decision-kind wait on the action step, not a step of its own, so approval
 /// rules on its type apply as on any decision. The step goes on watching the code host while it is open: an approval
-/// restarts the same execution so it asks a person to merge, a rejection ends the step <c>declined</c>, and a step that
-/// ends first (a merge on the code host, LOG 341) closes it as answered there.
+/// restarts the same execution so the engine merges, a rejection ends the step <c>declined</c>, and a step that
+/// ends first (a merge on the code host, LOG 341) closes it as answered there. An approval that did not merge (the code host
+/// refused, or the branch moved) is followed by another decision in the same execution, saying why.
 /// </summary>
 public sealed partial class RunCore
 {
@@ -41,20 +42,27 @@ public sealed partial class RunCore
     /// <summary>The type of the decision a step's action raises, at the run's level: its descriptor's <see cref="ActionDescriptor.GateType"/>.</summary>
     public string? ActionDecisionTypeOf(string stepId) => StepById(stepId)?.Descriptor?.GateType(Plan.Document.Level ?? "run");
 
-    /// <summary>The state of the decision a step's execution raised: null when none, <c>open</c>, or the answer given.</summary>
+    /// <summary>The state of the latest decision a step's execution raised: null when none, <c>open</c>, or the answer given.</summary>
     public string? ActionDecisionState(string stepId) =>
         ActionDecisionOf(stepId) is not null ? "open" : State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer;
+
+    /// <summary>Who gave the answer <see cref="ActionDecisionState"/> says, or null while there is none.</summary>
+    string? ActionDecisionActor(string stepId) => State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer is null
+        ? null
+        : State.Closed.LastOrDefault(c => c.Kind == WaitKind.Gate && c.StepId == stepId && c.How == WaitEnds.Answered)?.Actor;
 
     /// <summary>
     /// Opens the action's decision. The step's activity has ended, so the same execution is started again at once and goes
     /// on watching while the decision is open (<see cref="WaitingOn"/> does not hold it): no attempt is used.
+    /// An earlier answer in the execution is spent: the new decision needs its own.
     /// </summary>
     ApplyResult RequestActionDecision(ActionDecisionRequested r)
     {
         if (StepById(r.StepId) is not { Form: StepForm.Action } step || !State.InFlight.Contains(r.StepId))
             return ApplyResult.Refused($"{r.StepId} is not a running action");
-        if (ActionDecisionState(step.Id) is { } state)
-            return ApplyResult.Refused($"{step.Id} already raised its decision in this execution ({state})");
+        if (ActionDecisionOf(step.Id) is { } open)
+            return ApplyResult.Refused($"{step.Id} already has a decision open ({open.Id})");
+        Record(step.Id).Current!.ActionAnswer = null;
         var wait = AddWait(new OpenWait(NewWaitId("gate"), WaitKind.Gate, step.Id, null, r.Reason));
         LeaveInFlight(step.Id);
         State.Pending.Insert(0, new Entry(step.Id, false, Resumes: true));
@@ -71,7 +79,7 @@ public sealed partial class RunCore
 
     /// <summary>
     /// A person answered the action's decision. Approve: the running watch is stopped and the same execution started
-    /// again, now asking a person to merge. Reject: the step ends <c>declined</c> and its watch is cancelled (LOG 349).
+    /// again, now to merge. Reject: the step ends <c>declined</c> and its watch is cancelled (LOG 349).
     /// </summary>
     ApplyResult AnswerActionDecision(Step step, OpenWait wait, DecisionAnswered a)
     {

@@ -61,7 +61,7 @@ flexibility for no gain in safety.
 | Model credentials never enter an agent's environment | A finding fixed twice escalates |
 | Secrets are referenced, never inlined | The merge bar: no unresolved blocking finding |
 | Attempt ceilings, checked on every execution of a step | Which review angles run at which level |
-| Whether the engine may merge into a default branch, capped by the organisation | Whether a merge is a squash |
+| Whether the engine may merge into a default branch without asking a person, capped by the organisation | Whether a merge is a squash |
 | Evidence the engine produces cannot be produced by an agent | Whether a merge conflict goes to an agent or a human |
 | Every decision records an authenticated actor | Whether a reviewer must read every changed file |
 | A run that did not reach an end route never reports success | How a delivery is ordered across repositories |

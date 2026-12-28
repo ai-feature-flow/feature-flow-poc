@@ -12,6 +12,8 @@
   <ItemGroup>
     <!-- PostgresRecordStore.AppendChangesAsync, so a test can hold one transaction's changes open while another commits. -->
     <InternalsVisibleTo Include="FeatureFlow.Providers.Postgres.Tests" />
+    <!-- Schema.Scripts, so a test can compare the SQLite store's indexes with them. -->
+    <InternalsVisibleTo Include="FeatureFlow.Providers.Local.Tests" />
   </ItemGroup>
 
 </Project>

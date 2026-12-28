@@ -30,7 +30,7 @@ public sealed class DockerSandboxContractTests : SandboxContract
     public DockerSandboxContractTests()
     {
         artifacts = new FileSystemArtifactStore(folder);
-        sandboxes = new DockerSandbox(Image, "node", () => artifacts, reach: [Reachable]);
+        sandboxes = new DockerSandbox(Image, "node", 1, "1g", "1024", () => artifacts, reach: [Reachable]);
     }
 
     static TcpListener Listen(IPAddress address)

@@ -159,7 +159,7 @@ abbreviated: every method also takes a cancellation token, and `..X` stands for
 - Every sandbox has the engine's hook client and MCP endpoint configured, with
   the per-step token (`docs/02` section 4.2).
 - Network policy, CPU and memory limits are applied by every built sandbox; no
-  capability flag declares them (F16). FF's containers had none (`../feature-factory/issues.md`).
+  capability flag declares them (F16). Docker also limits processes. FF's containers had none (`../feature-factory/issues.md`).
 - Built in M8: a sandbox reaches the agent worker (its `urls` and model proxy)
   and the internet, never Temporal, the stores or anything else on its host or
   cluster. Docker closes it with rules inside the container (LOG 291); the
@@ -617,7 +617,9 @@ interface ISecretsProvider : IProvider {
   that ended without closing its waits (a terminated workflow, set by
   `  reconcile`) shows none. SQLite and Postgres index the open waits by
   organisation (`waits_open`, a partial index on `open`; Postgres schema script
-  2). A wait that
+  2). The two stores have the same indexes. An existing SQLite database gains a
+  missing one when the store opens it, which also refreshes the statistics SQLite
+  needs to choose them (`PRAGMA optimize`). A wait that
   opened and closed between two records is never written (LOG 374), so it never
   appears. Known limit: the 500 are the organisation's oldest open waits, taken
   before `GET /attention` filters them by caller, so with more than 500 open a
