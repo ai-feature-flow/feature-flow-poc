@@ -24,12 +24,11 @@ public class DeploymentTests
         ["internet"] = "https://github.com",
     };
 
-    [Fact]
-    public async Task A_sandbox_reaches_only_the_agent_worker_and_the_internet()
-    {
-        string[] open = ["agent-worker", "internet"];
-        Assert.Equal(open, await ProbeAsync(Sandboxes, "app.kubernetes.io/name=feature-flow-sandbox", open));
-    }
+    [Theory]
+    [InlineData("internet", "agent-worker", "internet")]
+    [InlineData("none", "agent-worker")]
+    public async Task A_sandbox_reaches_only_the_agent_worker_and_what_its_network_access_opens(string networkAccess, params string[] open) =>
+        Assert.Equal(open, await ProbeAsync(Sandboxes, $"app.kubernetes.io/name=feature-flow-sandbox,feature-flow/network-access={networkAccess}", open));
 
     [Fact]
     public async Task Only_the_hosts_reach_temporal_the_stores_and_the_trial_git_server()

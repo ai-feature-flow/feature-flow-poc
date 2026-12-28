@@ -118,8 +118,8 @@ public sealed record ProviderContext(ProviderInstanceConfig Instance, string Bas
 
     /// <summary>
     /// The engine's URLs a sandbox must reach: the agent worker's <c>urls</c> and its <c>model_base_url</c> (docs/07 section 2).
-    /// A sandbox provider allows these and the public internet, and nothing else on the worker's host or network (M4
-    /// follow-up 12).
+    /// A sandbox provider allows these whatever its <see cref="NetworkAccessModes"/>, and nothing else on the worker's host
+    /// or network.
     /// </summary>
     public IReadOnlyList<Uri> SandboxReach { get; init; } = [];
 }

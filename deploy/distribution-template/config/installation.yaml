@@ -29,6 +29,7 @@ providers:
     default: kubernetes
     instances:
       kubernetes: { namespace: feature-flow-sandboxes, image: feature-flow-sandbox:dev }   # yours: your registry's image
+      # network_access: none   # or allowlist; default internet (deploy/README.md, "What sandboxes reach")
   agent_runtime:
     default: claude_code
     instances:
