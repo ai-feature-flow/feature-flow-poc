@@ -324,9 +324,9 @@ public sealed class GitVcs(
 
             if (await LandedAsync(dir, testedRevision, target, key, env, cancellationToken))
                 return ProviderResult<MergeResult>.Success(new MergeResult(target, null, method, AlreadyMerged: true));
-            if (target != expectedTargetRevision && !ControlPlainForcePush)
+            if (target != expectedTargetRevision)
                 return ProviderResult<MergeResult>.Failure("base_moved", $"{targetReference} is not at {expectedTargetRevision}");
-            // From here the target is the expected revision (except under the control, which builds on the expected one as SP4's harness did).
+            // From here the target is the expected revision.
             if (!await IsAncestorAsync(dir, expectedTargetRevision, testedRevision, env, cancellationToken))
                 return ProviderResult<MergeResult>.Failure("base_moved", $"{testedRevision} does not contain {targetReference}'s {expectedTargetRevision}; catch up first");
 
@@ -334,7 +334,7 @@ public sealed class GitVcs(
             var commit = await CommitTreeAsync(dir, testedRevision + "^{tree}", parents, $"{message.TrimEnd()}\n\n{MergeTrailer}{key}", env, cancellationToken);
             if (!commit.Ok)
                 return new ProviderResult<MergeResult>(null, commit.Error);
-            var pushed = await LeasePushAsync(dir, repo, targetReference, commit.Value!, ControlPlainForcePush ? null : expectedTargetRevision, env, cancellationToken);
+            var pushed = await LeasePushAsync(dir, repo, targetReference, commit.Value!, expectedTargetRevision, env, cancellationToken);
             if (pushed is null)
                 return ProviderResult<MergeResult>.Success(new MergeResult(commit.Value!, expectedTargetRevision, method, AlreadyMerged: false));
 
@@ -350,12 +350,6 @@ public sealed class GitVcs(
         }, write: true, cancellationToken);
 
     public const string MergeTrailer = "Feature-Flow-Merge: ";
-
-    /// <summary>
-    /// SP4's control N1b only: the merge pushes with a plain <c>--force</c> and skips the expected-revision check, so
-    /// the race test can show that without them merges are lost. Never set outside that test.
-    /// </summary>
-    internal bool ControlPlainForcePush { get; init; }
 
     /// <summary>Tests only: runs just before a catch-up or merge pushes, with the reference, so a test can move it in between.</summary>
     internal Func<string, Task>? BeforePushForTests { get; init; }
@@ -407,13 +401,13 @@ public sealed class GitVcs(
         return Failed(run, "fetch");
     }
 
-    /// <summary>Pushes expecting <paramref name="expected"/>; null (control N1b only) is a plain forced push.</summary>
-    async Task<ProviderError?> LeasePushAsync(string dir, RepoRef repo, string reference, string revision, string? expected, IReadOnlyDictionary<string, string> env,
+    /// <summary>Pushes expecting <paramref name="reference"/> to be at <paramref name="expected"/>; the remote refuses it otherwise.</summary>
+    async Task<ProviderError?> LeasePushAsync(string dir, RepoRef repo, string reference, string revision, string expected, IReadOnlyDictionary<string, string> env,
         CancellationToken cancellationToken)
     {
         if (BeforePushForTests is { } before)
             await before(reference);
-        var push = await GitAsync(dir, ["push", "--porcelain", expected is null ? "--force" : $"--force-with-lease={reference}:{expected}", UrlOf(repo), $"{revision}:{reference}"],
+        var push = await GitAsync(dir, ["push", "--porcelain", $"--force-with-lease={reference}:{expected}", UrlOf(repo), $"{revision}:{reference}"],
             env, cancellationToken);
         if (!push.Ok)
             return push.Error;
