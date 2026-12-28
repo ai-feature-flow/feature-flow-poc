@@ -51,7 +51,7 @@ public sealed record ActionScope(
 
 /// <summary>
 /// The latest decision an action raised in its execution (docs/04 section 4.5): its type, and <see cref="State"/>,
-/// <c>open</c> while no one has answered it, else the answer (<c>approve</c>; a rejection ends the step) and the
+/// <c>open</c> while no one has answered it, else the answer (<c>approve</c> or <c>merge_anyway</c>; any other ends the step) and the
 /// <see cref="Actor"/> who gave it, as the API authenticated them.
 /// </summary>
 public sealed record StepDecision(string Type, string State, string? Actor = null)
@@ -75,8 +75,12 @@ public sealed record ActionResult(string Kind, StepReport? Report, string? Reaso
 
     public static ActionResult Waiting(string reason, TimeSpan delay, IReadOnlyList<string> events) => new(Wait, null, reason, delay, events);
 
-    /// <summary>The run must open the step's decision first (<see cref="StepOutcome.Decide"/>).</summary>
-    public static ActionResult Decide(string reason, IReadOnlyList<string> events) => new(StepOutcome.Decide, null, reason, TimeSpan.Zero, events);
+    /// <summary>The run must open the step's decision first (<see cref="StepOutcome.Decide"/>), with <paramref name="choices"/> where they are not the usual ones.</summary>
+    public static ActionResult Decide(string reason, IReadOnlyList<string> events, IReadOnlyList<string>? choices = null) =>
+        new(StepOutcome.Decide, null, reason, TimeSpan.Zero, events) { Choices = choices };
+
+    /// <summary>The choices of the decision to open (<see cref="StepOutcome.Choices"/>).</summary>
+    public IReadOnlyList<string>? Choices { get; init; }
 
     /// <summary>The <c>findings</c> namespace after a findings action (<see cref="StepOutcome.Findings"/>).</summary>
     public IReadOnlyDictionary<string, long>? Findings { get; init; }
@@ -84,7 +88,7 @@ public sealed record ActionResult(string Kind, StepReport? Report, string? Reaso
     /// <summary>The ledger version the counts were read at (<see cref="StepOutcome.FindingsVersion"/>).</summary>
     public long FindingsVersion { get; init; }
 
-    public StepOutcome ToOutcome() => new(Kind, Report, Reason, Events) { Findings = Findings, FindingsVersion = FindingsVersion };
+    public StepOutcome ToOutcome() => new(Kind, Report, Reason, Events) { Findings = Findings, FindingsVersion = FindingsVersion, Choices = Choices };
 }
 
 /// <summary>An infrastructure failure inside an action: the activity is retried and no attempt is used (docs/01 section 4).</summary>

@@ -16,7 +16,7 @@ static class Waiting
         [Conclusions.Failure, Conclusions.Cancelled, Conclusions.TimedOut, Conclusions.ActionRequired, "startup_failure", "stale"];
 
     /// <summary>The completed checks that did not pass; an unknown conclusion stops the step for a person.</summary>
-    static List<CheckRun> NotPassing(IEnumerable<CheckRun> checks)
+    internal static List<CheckRun> NotPassing(IEnumerable<CheckRun> checks)
     {
         var list = checks.ToList();
         if (list.FirstOrDefault(c => !Passing.Contains(c.Conclusion ?? "") && !KnownFailing.Contains(c.Conclusion ?? "")) is { } odd)

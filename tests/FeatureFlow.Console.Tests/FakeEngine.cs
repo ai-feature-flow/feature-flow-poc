@@ -159,7 +159,7 @@ public sealed partial class FakeEngine : IClientInterceptor
     /// <summary>The choices that need a person's reason, as the core describes them (<c>RunCore.Describe</c>): a gate's failure outcome, ending the run at an intervention or a breakpoint.</summary>
     static IReadOnlyList<string> ReasonRequired(string kind) => kind switch
     {
-        "gate" => ["rejected", ActionDecisions.Reject],
+        "gate" => ["rejected", ActionDecisions.Reject, ActionDecisions.MergeAnyway],
         "intervention" or "breakpoint" => ["end"],
         _ => [],
     };

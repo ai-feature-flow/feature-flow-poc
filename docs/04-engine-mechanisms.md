@@ -381,14 +381,15 @@ number (`docs/06` section 3.10).
 The API authenticates the person, checks organisation policy for the decision
 type, records the answer, then delivers it to the workflow. The workflow trusts
 the API (`docs/02`). A decision may be answered from chat where policy allows
-that type.
+that type. An answer gives an outcome or an action; the API refuses one with
+both (400), so what it authorises is what the workflow acts on.
 
 Every answer may carry the person's **reason** (a comment), and an abort must:
 the API refuses one without (400), not the core, which trusts the API (LOG
-391). A reason is required only where the choice routes the step as a failure
-or ends the run; the core names those choices on the
+391). A reason is required only where the choice routes the step as a failure,
+merges without evidence or ends the run; the core names those choices on the
 wait record (`reason_required`: a gate's outcomes of class `failure`, `reject`
-on an action's `merge_action` gate, `end` at an intervention or a breakpoint;
+and `merge_anyway` on an action's `merge_action` gate, `end` at an intervention or a breakpoint;
 none at a patch approval or a question), so the API and the console read
 the rule rather than repeat it (LOG 502). A grant beyond the hard ceiling also
 needs a reason, which the core checks, since only it knows the ceilings (`docs/05`
@@ -456,6 +457,7 @@ host refused its merge. It is a
 | While it is open | The step reads the pull request every poll interval; a pull request event wakes it to read at once (events wake, reads confirm, `docs/02` section 2.3). The engine does not try to merge |
 | `approve` | The step is restarted at the same execution and the engine merges the commit the decision named, into the default branch too; the merge record names the approver. If the work branch has moved since, nothing is merged and the decision opens again for the new commit, saying so. If the parent has moved, the outcome is `base_moved`, and the merge after the catch-up is a new decision. If the pull request was closed meanwhile, `declined`. Whatever the cancelled watch's last read returns is discarded: the restarted watch reads again (LOG 492) |
 | Refused by the code host | The decision opens again, or for the first time where the engine did not have to ask, with the code host's reason. The engine tries again only when a person approves again; merging the pull request on the code host ends the step as below |
+| Evidence is missing | Where a person decides, a commit with no passing `test.run` or `ci.checks` result the step requires (section 7.3) still opens the decision. It lists each missing result, with the results the run does hold, and its choices are `check_again`, `merge_anyway` and `reject`. `merge_anyway` needs, beside a role the approval rule names, the override of that name (`admin` by default, `docs/05` section 5) and a reason, and is not given from chat. The engine then merges that commit as `approve` does, and the merge record names what was missing. No evidence is added (F7, evidence comes only from engine actions). `check_again` ends the step `checks_failed`. If the branch moves after the question, the new commit is not merged: with no evidence of its own, the step ends `checks_failed` |
 | `reject` | The step ends `declined`, as closing the pull request does, and its watch is cancelled (LOG 349) |
 | Merged on the code host first | Accepted and the run continues: the step returns `merged`, the decision closes as answered on the code host, and the timeline records the code host login of whoever merged and that the decision was not given through Feature Flow. No intervention is raised. Branch protection on the code host governs merges made there; the approval rules govern merges requested through Feature Flow (LOG 341, the product owner's decision of 2026-11-21) |
 | Closed on the code host first | The step ends `declined`, and the decision closes the same way |
@@ -574,7 +576,7 @@ Merges the work branch into its parent branch.
 | Element | Detail |
 |---|---|
 | Inputs | `engine_can_merge` (default `true`: merge without asking a person), `squash` (default `false`), `require_checks` (default `true`: a passing `ci.checks` result for the exact head being merged must exist), `require_tested` (default `true`: a passing `test.run` result for the exact head being merged must exist). The organisation may lock `require_checks` and `require_tested` on (`docs/05` section 3.1) |
-| Outcomes | `merged`; `base_moved` (the parent moved since catch-up); `checks_failed`; `declined` (the `<level>.merge_action` decision was rejected, or the pull request was closed without merging; section 4.5) |
+| Outcomes | `merged`; `base_moved` (the parent moved since catch-up); `checks_failed` (required evidence is missing, and the engine would have merged without asking or a person chose `check_again`); `declined` (the `<level>.merge_action` decision was rejected, or the pull request was closed without merging; section 4.5) |
 | Idempotency | If the parent already contains the merge, or a person's merge is on the code host, the merge happened: `merged` |
 | Limits | Attempts 3 by default, used by executions that end other than `base_moved`. A `base_moved` loop through catch-up re-enters this step and counts against `limits.races` instead (default 10, held to the organisation's per-step attempts ceiling where that is lower), checked on every execution like any allowance (F4), so a work branch that keeps losing races is still bounded, then escalates. A refusal means a sibling merged, so the loop cannot spin without progress (SP4; LOG 61). A `limits.races` above the per-step attempts ceiling is refused at run start and in a patch (`docs/05` section 3.1, LOG 340) |
 
@@ -584,7 +586,9 @@ refusing if the parent has moved since that head was caught up. The tested head
 is whatever the run's own `test.run` and `ci.checks` evidence names; the
 standard fragment re-tests after a catch-up that changed the branch (`docs/08`
 section 6.3). With `require_tested` and `require_checks` on, nothing without
-evidence can land.
+evidence can land unless an administrator merges it anyway, on the record
+(section 4.5). A merge the engine may make without asking never does: it ends
+`checks_failed`.
 There is no merge lock: work merges the way a team of developers does
 (`archive/docs/20`). After a squash, the engine closes the pull request with a
 link to the squash commit, because the code host does not show it as merged.
@@ -597,7 +601,7 @@ and a rejection is `declined`.
 
 Whether the engine may merge into the **default branch** without asking is a safety floor
 (`docs/05`). The step re-checks it at merge time, reading the default branch
-from the code host. The step records who merged, who approved it, the method, and the head it
+from the code host. The step records who merged, who approved it, what evidence was missing if it was merged anyway, the method, and the head it
 replaced, so later evidence on the squashed branch still counts (from FF).
 
 ### 7.4 `scm.revert`

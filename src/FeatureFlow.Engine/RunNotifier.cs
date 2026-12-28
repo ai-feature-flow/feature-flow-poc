@@ -1,3 +1,4 @@
+using FeatureFlow.Interpreter;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -153,10 +154,13 @@ public sealed class RunNotifier(EngineServices services, ILogger logger, TimeSpa
         (await Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Value?
         .FirstOrDefault(w => w.WaitId == waitId) is { Open: true, Kind.Length: > 0 } wait ? wait : null;
 
-    /// <summary>A wait as a decision request: <paramref name="reminder"/> 0 for the first, else the reminder's number.</summary>
+    /// <summary>
+    /// A wait as a decision request: <paramref name="reminder"/> 0 for the first, else the reminder's number. Merging anyway
+    /// needs a person's reason, which a button cannot carry, so it is not offered as one.
+    /// </summary>
     static DecisionRequest DecisionOf(WaitRecord wait, int reminder)
     {
-        var choices = wait.Kind == "intervention" ? wait.Choices.Where(InterventionButtons.Contains).ToList() : wait.Choices.ToList();
+        var choices = wait.Kind == "intervention" ? wait.Choices.Where(InterventionButtons.Contains).ToList() : wait.Choices.Where(c => c != ActionDecisions.MergeAnyway).ToList();
         return new DecisionRequest(wait.RunId, wait.WaitId, wait.Kind, wait.DecisionType, wait.Prompt, choices, wait.StepId, Reminder: reminder);
     }
 

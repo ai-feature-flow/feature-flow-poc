@@ -394,6 +394,107 @@ public sealed class SourceControlActionTests
         Assert.Contains(merged.Events, e => e.EndsWith("(merge, by feature-flow, approved by alice)", StringComparison.Ordinal));
     }
 
+    static StepDecision MergeAnyway(string actor = "ada") => new("ticket.merge_action", ActionDecisions.MergeAnyway, actor);
+
+    [Fact]
+    public async Task A_merge_a_person_decides_lists_the_missing_evidence_and_merging_anyway_is_recorded_with_it()
+    {
+        await using var w = new ActionWorld();
+        var head = w.CommitWork("a.txt", "work");
+        await w.RunAsync("scm.pull_request", "{ title: T-1 }", "open_pr");
+        w.Forge.ReportCheck(w.Repo, head, new CheckRun("lint", CheckStates.Completed, Conclusions.Failure, null));
+        Assert.Equal("failed", Outcome(await w.RunAsync("ci.checks", null, "checks")));
+        var before = w.Main;
+        string[] missing =
+        [
+            $"require_tested: no passing test.run result for acme/api at {Revisions.Short(head)}, the head being merged",
+            $"require_checks: no passing ci.checks result for acme/api at {Revisions.Short(head)}, the head being merged (results exist for checks at {Revisions.Short(head)} failed: lint)",
+        ];
+
+        var asked = await w.RunAsync("scm.merge", Asks, "merge");
+
+        Assert.Equal(StepOutcome.Decide, asked.Kind);
+        Assert.Equal(ActionDecisions.WithoutEvidence, asked.ToOutcome().Choices);
+        Assert.StartsWith($"may acme/api#1 be merged into main at commit {Revisions.Short(head)} without the evidence it needs? Missing: {string.Join("; ", missing)}. merge_anyway",
+            asked.Reason, StringComparison.Ordinal);
+        w.Decision = new StepDecision("ticket.merge_action", StepDecision.Open);
+        Assert.Equal(ActionResult.Wait, (await w.RunAsync("scm.merge", Asks, "merge", waits: 2, resume: true)).Kind);
+        Assert.Equal(before, w.Main);
+
+        w.Decision = MergeAnyway();
+        var artifacts = w.Artifacts.Count;
+        var merged = await w.RunAsync("scm.merge", Asks, "merge", resume: true);
+
+        Assert.Equal("merged", Outcome(merged));
+        Assert.Equal([before, head], w.Forge.GetCommit(w.Repo, w.Main).Parents);
+        var record = await MergeRecordAsync(w, merged);
+        Assert.Equal(("ada", "feature-flow"), (record.ApprovedBy, record.MergedBy));
+        Assert.Equal(missing, record.MissingEvidence!);
+        Assert.Contains(merged.Events, e => e.EndsWith($"approved by ada) without evidence: {string.Join("; ", missing)}", StringComparison.Ordinal));
+        // F7: the merge record is the only evidence added; nothing claims the tests or checks passed.
+        Assert.Equal("merge_record", Assert.Single(w.Artifacts.Skip(artifacts)).Type!.Split('/')[1]);
+
+        // The worker died before it reported: the same execution runs again, and the record still says what was missing.
+        var again = await MergeRecordAsync(w, await w.RunAsync("scm.merge", Asks, "merge", resume: true));
+        Assert.Equal((true, "ada"), (again.AlreadyMerged, again.ApprovedBy));
+        Assert.Equal(missing, again.MissingEvidence!);
+    }
+
+    [Fact]
+    public async Task An_ordinary_approval_does_not_merge_without_evidence_and_a_merge_with_it_records_nothing_missing()
+    {
+        await using var w = new ActionWorld();
+        w.CommitWork("a.txt", "work");
+        await w.RunAsync("scm.pull_request", "{ title: T-1 }", "open_pr");
+        var before = w.Main;
+        Assert.Equal(StepOutcome.Decide, (await w.RunAsync("scm.merge", Asks, "merge")).Kind);
+
+        w.Decision = Approved();
+        Assert.Equal("checks_failed", Outcome(await w.RunAsync("scm.merge", Asks, "merge", resume: true)));
+        Assert.Equal(before, w.Main);
+
+        await TestedAndCheckedAsync(w);
+        w.Decision = null;
+        Assert.Null((await w.RunAsync("scm.merge", Asks, "merge")).ToOutcome().Choices);
+        w.Decision = Approved();
+        Assert.Null((await MergeRecordAsync(w, await w.RunAsync("scm.merge", Asks, "merge", resume: true))).MissingEvidence);
+    }
+
+    [Theory]
+    [InlineData(ActionDecisions.MergeAnyway)]
+    [InlineData(StepDecision.Open)]
+    public async Task A_branch_that_moves_after_the_question_without_evidence_is_checked_again_not_merged(string state)
+    {
+        await using var w = new ActionWorld();
+        w.CommitWork("a.txt", "work");
+        await w.RunAsync("scm.pull_request", "{ title: T-1 }", "open_pr");
+        Assert.Equal(StepOutcome.Decide, (await w.RunAsync("scm.merge", Asks, "merge")).Kind);
+        var before = w.Main;
+
+        w.CommitWork("b.txt", "not shown");
+        w.Decision = new StepDecision("ticket.merge_action", state, "ada");
+
+        Assert.Equal("checks_failed", Outcome(await w.RunAsync("scm.merge", Asks, "merge", resume: true)));
+        Assert.Equal(before, w.Main);
+    }
+
+    [Fact]
+    public async Task A_merge_anyway_the_code_host_refuses_asks_again_with_the_reason_and_what_is_missing()
+    {
+        await using var w = new ActionWorld();
+        w.CommitWork("a.txt", "work");
+        await w.RunAsync("scm.pull_request", "{ title: T-1 }", "open_pr");
+        Assert.Equal(StepOutcome.Decide, (await w.RunAsync("scm.merge", Asks, "merge")).Kind);
+        w.Forge.Fail("vcs.Merge", new ProviderError("rejected", "Protected branch update failed"));
+
+        w.Decision = MergeAnyway();
+        var refused = await w.RunAsync("scm.merge", Asks, "merge", resume: true);
+
+        Assert.Equal((StepOutcome.Decide, ActionDecisions.WithoutEvidence), (refused.Kind, refused.Choices));
+        Assert.Contains("rejected: Protected branch update failed", refused.Reason, StringComparison.Ordinal);
+        Assert.Contains("Missing: require_tested", refused.Reason, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task While_the_decision_is_open_the_step_only_watches_even_where_the_engine_may_merge()
     {

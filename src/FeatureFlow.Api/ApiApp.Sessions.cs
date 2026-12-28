@@ -166,7 +166,7 @@ public static partial class ApiApp
                 return (null, null, null, Error(409, $"session {sid} is {(session.Status == SessionStatuses.Prepared ? "no longer open" : session.Status)}"));
             if (await DecisionTypesAsync(run, wait, ct) is not { } types)
                 return (null, null, null, NoLibraryRules(run, wait));
-            if (CheckAnswer(caller, run, wait, types, action: null).Refusal is { } refused)
+            if (CheckAnswer(caller, run, wait, types, choice: null).Refusal is { } refused)
                 return (null, null, null, refused);
             return (session, run, wait, null);
         }
