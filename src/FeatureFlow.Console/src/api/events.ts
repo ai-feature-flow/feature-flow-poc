@@ -10,7 +10,6 @@ const silence = 45_000;
 const longestWait = 30_000;
 
 interface Frame {
-  id?: string;
   event?: string;
   data: string;
   retry?: number;
@@ -28,8 +27,7 @@ function frames(text: string): { complete: Frame[]; rest: string } {
       const colon = line.indexOf(":");
       const field = colon < 0 ? line : line.slice(0, colon);
       const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
-      if (field === "id") frame.id = value;
-      else if (field === "event") frame.event = value;
+      if (field === "event") frame.event = value;
       else if (field === "data") data.push(value);
       else if (field === "retry" && /^\d+$/.test(value)) frame.retry = Number(value);
     }
@@ -41,10 +39,6 @@ function frames(text: string): { complete: Frame[]; rest: string } {
 
 function apply(frame: Frame): void {
   switch (frame.event) {
-    case "reset":
-      // The server no longer holds the changes since our last one: read everything again.
-      invalidate(["*"]);
-      return;
     case "run_changed":
     case "wait_opened":
     case "wait_closed": {
@@ -63,13 +57,12 @@ function apply(frame: Frame): void {
 
 /**
  * Follows the change stream until the returned function is called: reconnects after `retry` (doubling on repeated
- * failure, to 30 s) with Last-Event-ID; on a connection without one, reads everything again, since changes may have
- * been missed. A 401 signs out. Reads everything again when the page becomes visible.
+ * failure, to 30 s), and reads everything again on each connection, since changes may have been missed. A 401 signs out.
+ * Reads everything again when the page becomes visible.
  */
 export function follow(): () => void {
   let stopped = false;
   let controller = new AbortController();
-  let lastId: string | null = null;
   let retry = 3000;
   let failures = 0;
 
@@ -86,8 +79,7 @@ export function follow(): () => void {
       watchdog = setTimeout(() => controller.abort(), silence);
     };
     try {
-      const headers: Record<string, string> = { Accept: "text/event-stream", ...authHeaders() };
-      if (lastId !== null) headers["Last-Event-ID"] = lastId;
+      const headers = { Accept: "text/event-stream", ...authHeaders() };
       const response = await fetch("/events", { headers, signal: controller.signal, cache: "no-store" });
       if (response.status === 401) {
         signOut("Sign in again: the API refused the token.");
@@ -98,12 +90,11 @@ export function follow(): () => void {
         return "again";
       }
       failures = 0;
-      // On a connection with no Last-Event-ID, changes may have been missed: read everything again. Once that has
-      // settled, every later change arrives over this stream, which <html data-live="connected"> says (tests wait for it).
-      if (lastId === null)
-        void invalidate(["*"]).then(() => {
-          if (!stopped) document.documentElement.dataset.live = "connected";
-        });
+      // The stream holds only changes from now on, so earlier ones may have been missed: read everything again. Once that
+      // has settled, every later change arrives over this stream, which <html data-live="connected"> says (tests wait for it).
+      void invalidate(["*"]).then(() => {
+        if (!stopped) document.documentElement.dataset.live = "connected";
+      });
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
       for (;;) {
@@ -113,7 +104,6 @@ export function follow(): () => void {
         const { complete, rest } = frames(buffer + value);
         buffer = rest;
         for (const frame of complete) {
-          if (frame.id !== undefined) lastId = frame.id;
           if (frame.retry !== undefined) retry = frame.retry;
           apply(frame);
         }

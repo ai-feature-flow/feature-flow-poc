@@ -6,11 +6,10 @@ using FeatureFlow.Providers.Contracts;
 
 namespace FeatureFlow.Providers.Jira.Tests;
 
-/// <summary>The tracker contract for the Jira provider, against Jira in memory (<see cref="FakeJira"/>), whose search index lags.</summary>
+/// <summary>The tracker contract for the Jira provider, against Jira in memory (<see cref="FakeJira"/>).</summary>
 public sealed class JiraTrackerContract : TrackerContract
 {
-    // The newest issue is left out of every search, as Jira's index lags a create.
-    readonly FakeJira jira = new() { Unlisted = 1 };
+    readonly FakeJira jira = new();
 
     public JiraTrackerContract() => Tracker = new JiraTracker(jira.Api(), "ACME", JiraTrackerTests.Map);
 
@@ -44,18 +43,15 @@ public sealed class JiraTrackerTests
     }
 
     [Fact]
-    public async Task A_retried_create_adopts_its_issue_when_a_later_one_was_indexed_first()
+    public async Task A_create_makes_one_search_and_one_create_call()
     {
-        var jira = new FakeJira();
-        var tracker = new JiraTracker(jira.Api(), "ACME");
-        var first = (await tracker.CreateAsync(new IssueSpec("Mine"), "mine", Ct)).Value!;
-        Assert.True((await tracker.CreateAsync(new IssueSpec("Someone else's"), "theirs", Ct)).Ok);
-        jira.Unindexed.Add(first.Key);
+        var (jira, tracker) = await WithIssueAsync();
+        var before = jira.Calls.Count;
 
-        var retried = await tracker.CreateAsync(new IssueSpec("Mine"), "mine", Ct);
+        Assert.True((await tracker.CreateAsync(new IssueSpec("Another"), "k2", Ct)).Ok);
 
-        Assert.Equal(first, retried.Value);
-        Assert.Equal(2, jira.Issues.Count);
+        Assert.Equal([(HttpMethod.Post, "/rest/api/3/search/jql"), (HttpMethod.Post, "/rest/api/3/issue")],
+            jira.Calls.Skip(before).Select(c => (c.Method, c.Path)));
     }
 
     [Fact]

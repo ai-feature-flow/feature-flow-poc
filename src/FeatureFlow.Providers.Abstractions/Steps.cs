@@ -103,6 +103,10 @@ public sealed record StepOutcome(string Kind, StepReport? Report, string? Reason
     /// </summary>
     public const string Decide = "decide";
 
+    /// <summary>The choices of the decision to open (<see cref="Decide"/>) where they are not the usual approve and reject; null otherwise.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Choices { get; init; }
+
     /// <summary>
     /// The <c>findings</c> namespace as a findings action left the ledger (docs/03 section 5.3), which the workflow gives the
     /// core before the step's outcome, so its routes read the new counts. Null for every other step.

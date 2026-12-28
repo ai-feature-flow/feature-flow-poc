@@ -102,9 +102,11 @@ function PullRequest({ pr }: { pr: Schema<"PullRequestView"> }) {
   );
 }
 
+const MERGE_ANYWAY = "Merge anyway";
+
 /**
  * A merge decision (design-v2 s4.5, mock-up 04): Approve merge · Reject… · Open pull request ↗ · Open review report ⧉ (in a
- * window of its own, to read beside the pull request) · ticks; what Approve does (the engine merges the
+ * window of its own, to read beside the pull request) · ticks; or, where evidence is missing, Check again · Merge anyway… · Reject…; what Approve does (the engine merges the
  * commit the decision names); the decision as the engine put it, with why an earlier try did not merge; the pull request (A5) with its files and checks; the engine's own checks; each requirement's trace to tests, or the criteria
  * marked "no trace in this run".
  */
@@ -117,10 +119,13 @@ export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProp
   const criteria = listOf(delivery.doc?.data, "acceptance_criteria");
   const engineChecks = detail.timeline.filter(t => t.kind === "completed" && t.step_id.startsWith("verify."));
   const merged = routeOf(plan, wait.step_id, "merged");
+  const again = routeOf(plan, wait.step_id, "checks_failed");
 
   const ci = pr === null || pr.checks.length === 0 ? null : pr.checks.every(passed);
   const upToDate = pr?.mergeable_state ? pr.mergeable_state !== "behind" && pr.mergeable_state !== "dirty" : null;
   const open = evidence.data?.open ?? null;
+  const anyway = wait.choices.includes("merge_anyway");
+  const mayMergeAnyway = detail.overrides_allowed.includes("merge_anyway");
   const proved = evidence.data?.trace ? traced.length > 0 && traced.every(r => r.traced === true) : null;
 
   return (
@@ -130,9 +135,9 @@ export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProp
       context={context}
       answers={gateAnswers(
         wait,
-        choice => (choice === "reject" ? "The merge is declined." : "The engine merges it."),
-        { approve: "Approve merge", reject: "Reject" },
-      )}
+        choice => (choice === "reject" ? "The merge is declined." : "The engine merges it without the evidence listed below."),
+        { approve: "Approve merge", reject: "Reject", merge_anyway: MERGE_ANYWAY, check_again: "Check again" },
+      ).map(a => (a.label === `${MERGE_ANYWAY}…` && !mayMergeAnyway ? { ...a, disabled: "Merging without evidence needs merge_anyway (admin)" } : a))}
       aside={
         <>
           {pr && (
@@ -151,8 +156,18 @@ export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProp
       }
       note={
         <p>
-          <b>Approve</b> makes the engine merge the commit named below, and no other{merged ? `; the run then goes on to ${merged}` : ""}. If the code
-          host refuses, you are asked again with its reason. Merging the pull request on the code host works too.
+          {anyway ? (
+            <>
+              This commit lacks evidence the merge needs. <b>Check again</b> sends the run where its workflow sends failed checks{again ? ` (${again})` : ""}.{" "}
+              <b>{MERGE_ANYWAY}</b>, for an administrator with a reason, makes the engine merge the commit named below, and no other
+            </>
+          ) : (
+            <>
+              <b>Approve</b> makes the engine merge the commit named below, and no other
+            </>
+          )}
+          {merged ? `; the run then goes on to ${merged}` : ""}. If the code host refuses, you are asked again with its reason. Merging the pull
+          request on the code host works too.
         </p>
       }
     >

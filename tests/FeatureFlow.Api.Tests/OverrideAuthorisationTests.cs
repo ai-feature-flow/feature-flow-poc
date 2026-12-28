@@ -21,6 +21,7 @@ public sealed class OverrideAuthorisationTests
         await world.RunAsync(Run, "acme/api");
         await world.LockAsync(Run);
         await world.WaitAsync(Run, "gate-1", "gate", "ticket.spec_approval");
+        await world.WaitAsync(Run, "merge-1", "gate", "ticket.merge_action", [Overrides.MergeAnyway]);
         await world.WaitAsync(Run, "question-1", "question", "ticket.question");
         await world.WaitAsync(Run, "intervention-1", "intervention", "ticket.escalation");
         await world.WaitAsync(Run, "patch-1", "patch_approval", "ticket.patch_approval");
@@ -34,6 +35,7 @@ public sealed class OverrideAuthorisationTests
         Overrides.Answer => ($"runs/{Run}/answers", """{ "wait_id": "gate-1", "outcome": "approved", "reason": "looks right" }"""),
         Overrides.AnswerQuestion => ($"runs/{Run}/answers", """{ "wait_id": "question-1", "outcome": "yes" }"""),
         Overrides.Recover => ($"runs/{Run}/answers", """{ "wait_id": "intervention-1", "action": "retry", "reason": "flaky" }"""),
+        Overrides.MergeAnyway => ($"runs/{Run}/answers", """{ "wait_id": "merge-1", "outcome": "merge_anyway", "reason": "lint is broken" }"""),
         Overrides.Abort => ($"runs/{Run}/abort", """{ "reason": "stop" }"""),
         Overrides.Instruct => ($"runs/{Run}/overrides", """{ "key": "instruct", "step_id": "implement", "reason": "test", "change": { "text": "Keep the export to CSV" } }"""),
         _ => ($"runs/{Run}/overrides", $$"""{ "key": "{{key}}", "step_id": "implement", "reason": "test", "change": { "x": "1" } }"""),
@@ -58,6 +60,8 @@ public sealed class OverrideAuthorisationTests
     [InlineData(Overrides.GoTo, "steerer", "approver")]
     [InlineData(Overrides.Replan, "steerer", "viewer")]
     [InlineData(Overrides.Instruct, "steerer", "approver")]
+    [InlineData(Overrides.MergeAnyway, "admin", "steerer")]
+    [InlineData(Overrides.MergeAnyway, "admin", "approver")]
     public async Task Each_override_by_default_is_for_its_roles_only_and_records_the_authenticated_actor(string key, string may, string mayNot)
     {
         await using var world = await WorldAsync();

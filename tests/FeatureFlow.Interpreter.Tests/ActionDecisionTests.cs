@@ -104,6 +104,45 @@ public class ActionDecisionTests
         Assert.Equal(1, core.State.Steps["merge"].Executions);
     }
 
+    /// <summary>The merge step asks about a commit that lacks evidence, and the state is carried across a hand-over.</summary>
+    static RunCore AtDecisionWithoutEvidence()
+    {
+        var core = Lib.Start("merging");
+        core.Advance();
+        Assert.True(core.Apply(new ActionDecisionRequested("merge", "without evidence?", ActionDecisions.WithoutEvidence)).Accepted);
+        core.Advance();
+        return RunCore.Resume(Lib.Libraries, Probe.Ref("merging"), JsonSerializer.Deserialize<CarriedCore>(JsonSerializer.Serialize(core.Snapshot()))!);
+    }
+
+    [Fact]
+    public void Without_evidence_merging_anyway_needs_a_reason_and_restarts_the_step_and_a_plain_approval_is_no_answer()
+    {
+        var core = AtDecisionWithoutEvidence();
+        var wait = Assert.Single(core.State.Waits);
+        Assert.Equal(["check_again", "merge_anyway", "reject"], core.Describe(wait).Choices);
+        Assert.Equal(["merge_anyway", "reject"], core.Describe(wait).ReasonRequired!);
+        Assert.Equal("merge: 'approve' is not an answer to its decision (check_again, merge_anyway, reject)", core.Check(new DecisionAnswered("merge", ActionDecisions.Approve)));
+
+        Assert.True(core.Answer(new AnswerArgs(wait.Id, "ada", ActionDecisions.MergeAnyway, Reason: "lint is broken")).Accepted);
+
+        Assert.Equal(("merge_anyway", "ada"), (core.ScopeFacts("merge").GateState, core.ScopeFacts("merge").GateActor));
+        Assert.Contains(core.State.Trace, t => t.Kind == "answered" && t.Detail == "merge_anyway by ada: lint is broken");
+        Assert.Equal([new CancelStep("merge"), new StartStep("merge", 1)], core.Advance());
+        // With the evidence in place there is nothing to override.
+        Assert.NotNull(AtDecision().Check(new DecisionAnswered("merge", ActionDecisions.MergeAnyway)));
+    }
+
+    [Fact]
+    public void Without_evidence_checking_again_ends_the_step_checks_failed()
+    {
+        var core = AtDecisionWithoutEvidence();
+
+        Assert.True(core.Apply(new DecisionAnswered("merge", ActionDecisions.CheckAgain)).Accepted);
+
+        Assert.Equal([new CancelStep("merge"), new EndRun(RunStatus.Failed)], core.Advance());
+        Assert.Equal("checks_failed", core.State.Steps["merge"].Current!.Outcome);
+    }
+
     [Fact]
     public void Rejecting_ends_the_step_declined_and_cancels_its_watch()
     {

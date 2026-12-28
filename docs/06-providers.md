@@ -22,7 +22,7 @@ Signatures are C#, abbreviated: every method is async, takes a
 | Short and bounded | No method waits on human or external time. Long work is started and polled; waiting is the engine's (`docs/02` section 2.3) |
 | Classified results | Expected failures are `ProviderError` values with a class and a reason (section 1.1). Exceptions are programming errors. The engine's decorator records one on the call's span and re-throws it, so the caller decides: an engine action stops for a person (an intervention), and only network faults are retried (LOG 303) |
 | Every success mapped | Every documented success response of the remote system maps to a result, including empty ones such as GitHub's 204 for a merge with nothing to merge. An unmapped success is `unexpected_response`, a **work** error, so it is never retried forever (Spike 3, `archive/docs/18` section 4) |
-| Idempotent creates | A create method takes an idempotency key and writes a hidden marker into the object. On a retry the provider finds an object carrying the key's marker and adopts it rather than create another, because a timed-out create may already have happened |
+| Idempotent creates | A create method takes an idempotency key and writes a hidden marker into the object. On a retry the provider finds an object carrying the key's marker and adopts it rather than create another, because a timed-out create may already have happened. A tracker's search can miss a very recent ticket, so a rare duplicate ticket is accepted (section 3.6) |
 | Credentials | From the credential broker (section 3.13) where one serves the system (GitHub), else from the secrets provider by a `*_ref` setting. No configuration holds a credential's value (F2) |
 | Transport-neutral | Plain serialisable records only; no third-party SDK types. A remote provider adapter (gRPC or HTTP, for providers in other languages) stays possible; it is not built in version 1 |
 | Observability | The engine's decorator adds spans, timeouts and classification; providers add attributes only |
@@ -106,7 +106,7 @@ to 115.
 
 The tracker, findings source and validator interfaces as built in M6, the code host's comments, and the findings
 ledger and artifact index in the record store differ from the signatures below: LOG 148 to 151. How the GitHub
-Issues tracker maps statuses, parents and links is LOG 184; the Jira tracker, LOG 301 and 302. The engine's decorator
+Issues tracker maps statuses, parents and links is LOG 184; the Jira tracker, LOG 301. The engine's decorator
 (spans, timeouts, classification) is LOG 303 and 304.
 
 The notifications and session surface interfaces as built in M7, and the records M7 adds to the record store
@@ -448,6 +448,11 @@ interface ITrackerProvider : IProvider {
   a label an unmapped status added is not a mapped one, so a later transition leaves it, and a read reports a mapped
   status only. Map every status a run uses.
 - Transitioning to the current status succeeds.
+- **A retried create can, rarely, make a duplicate ticket.** A create searches once for its marker, then creates. The
+  search misses the first ticket if the retry comes before the tracker's search shows it (GitHub's lists and Jira's index
+  lag a create by seconds) or, on GitHub, if more than a hundred issues and pull requests were opened since, because the
+  search reads the newest hundred. This needs a create that succeeded but whose answer was lost, such as a timeout. The
+  run goes on with the second ticket; close the other one by hand.
 
 ### 3.7 Findings source
 

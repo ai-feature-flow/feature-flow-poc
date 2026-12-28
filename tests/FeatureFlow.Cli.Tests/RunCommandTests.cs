@@ -7,12 +7,12 @@ using FeatureFlow.Cli;
 
 namespace FeatureFlow.Cli.Tests;
 
-/// <summary><c>ff run override --change name=@file</c> (LOG 406) and <c>ff run plan</c>, against a fake API that keeps what it is sent.</summary>
+/// <summary><c>ff run override --change name=@file</c> (LOG 406), <c>ff run plan</c> and the token of <c>ff run</c> and <c>ff session</c>, against a fake API that keeps what it is sent.</summary>
 public sealed class RunCommandTests : IDisposable
 {
     readonly string folder = Path.Combine(Path.GetTempPath(), "ff-cli-run-" + Guid.NewGuid().ToString("N"));
     readonly HttpListener listener = new();
-    readonly List<(string Method, string Path, string Body)> received = [];
+    readonly List<(string Method, string Path, string Body, string? Authorization)> received = [];
     readonly string address;
 
     public RunCommandTests()
@@ -53,7 +53,7 @@ public sealed class RunCommandTests : IDisposable
             using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
             var path = context.Request.Url!.AbsolutePath;
             lock (received)
-                received.Add((context.Request.HttpMethod, path, reader.ReadToEnd()));
+                received.Add((context.Request.HttpMethod, path, reader.ReadToEnd(), context.Request.Headers["Authorization"]));
             if (path == "/runs/r0/plan")
             {
                 // A run with no plan revision yet (LOG 493).
@@ -62,8 +62,13 @@ public sealed class RunCommandTests : IDisposable
                 continue;
             }
 
-            object reply = path.EndsWith("/plan", StringComparison.Ordinal)
+            if (path.StartsWith("/runs/locked", StringComparison.Ordinal))
+                context.Response.StatusCode = 401;
+            object reply = context.Response.StatusCode == 401 ? new ErrorResponse("unauthenticated")
+                : path.EndsWith("/sessions", StringComparison.Ordinal) ? new SessionList([])
+                : path.EndsWith("/plan", StringComparison.Ordinal)
                 ? new PlanView("r1", 2, "std:templates/ticket_delivery", "Template ticket_delivery (level ticket)\n", [])
+                : path == "/runs" ? new StartRunResponse("r1")
                 : new OverrideResponse("o1", "applied: plan revision 2");
             var bytes = JsonSerializer.SerializeToUtf8Bytes(reply, reply.GetType(), ApiJson.Options);
             context.Response.ContentType = "application/json";
@@ -72,11 +77,13 @@ public sealed class RunCommandTests : IDisposable
         }
     }
 
-    async Task<(int Exit, string Output, string Error)> RunAsync(params string[] args)
+    Task<(int Exit, string Output, string Error)> RunAsync(params string[] args) => CliAsync(["run", .. args, "--token-file", Path.Combine(folder, "token")]);
+
+    async Task<(int Exit, string Output, string Error)> CliAsync(params string[] args)
     {
         using var output = new StringWriter();
         using var error = new StringWriter();
-        var exit = await RunCommands.RunAsync([.. args, "--api", address, "--token-file", Path.Combine(folder, "token")], output, error);
+        var exit = await Task.Run(() => CliApp.Run([.. args, "--api", address], output, error));
         return (exit, output.ToString(), error.ToString());
     }
 
@@ -106,6 +113,18 @@ public sealed class RunCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Start_accepts_an_unprotected_repository_only_when_told_to()
+    {
+        var (plain, _, plainError) = await RunAsync("start", "std:templates/ticket_delivery", "--repo", "acme/api");
+        var (accepting, _, acceptingError) = await RunAsync("start", "std:templates/ticket_delivery", "--accept-unprotected", "--repo", "acme/api");
+
+        Assert.True((plain, accepting) == (0, 0), plainError + acceptingError);
+        var sent = received.Select(r => JsonSerializer.Deserialize<StartRunRequest>(r.Body, ApiJson.Options)!).ToList();
+        Assert.Equal([false, true], sent.Select(s => s.AcceptUnprotected));
+        Assert.All(sent, s => Assert.Equal(["acme/api"], s.Repositories!));
+    }
+
+    [Fact]
     public async Task Plan_prints_the_current_revision_and_its_readable_form()
     {
         var (exit, output, _) = await RunAsync("plan", "r1");
@@ -121,5 +140,46 @@ public sealed class RunCommandTests : IDisposable
         var (exit, output, error) = await RunAsync("plan", "r0");
 
         Assert.Equal((0, "run r0 has recorded no plan revision yet\n", ""), (exit, output.ReplaceLineEndings("\n"), error));
+    }
+
+    [Theory]
+    [InlineData("run", "plan", "r1")]
+    [InlineData("session", "list", "r1")]
+    public async Task A_token_is_sent_only_when_one_is_given(params string[] command)
+    {
+        Environment.SetEnvironmentVariable("FF_API_TOKEN", null);
+
+        var (without, _, error) = await CliAsync(command);
+        var (with, _, _) = await CliAsync([.. command, "--token-file", Path.Combine(folder, "token")]);
+
+        Assert.True(without == 0, error);
+        Assert.Equal(0, with);
+        Assert.Equal([null, "Bearer right"], received.Select(r => r.Authorization));
+    }
+
+    [Theory]
+    [InlineData(2, "run", "plan", "locked")]
+    [InlineData(2, "run", "wait", "locked")]
+    [InlineData(1, "session", "list", "locked")]
+    public async Task An_api_that_needs_a_token_refuses_at_once_and_the_error_says_how_to_give_one(int expected, params string[] command)
+    {
+        Environment.SetEnvironmentVariable("FF_API_TOKEN", null);
+
+        var (exit, _, error) = await CliAsync(command);
+
+        Assert.Equal((expected, "401: unauthenticated (give --token-file <file> or set FF_API_TOKEN)"), (exit, error.Trim()));
+        Assert.Single(received);
+    }
+
+    [Theory]
+    [InlineData("run", "plan", "r1")]
+    [InlineData("session", "list", "r1")]
+    public async Task A_token_file_that_is_missing_is_a_usage_error_and_nothing_is_sent(params string[] command)
+    {
+        var (exit, _, error) = await CliAsync([.. command, "--token-file", Path.Combine(folder, "absent")]);
+
+        Assert.Equal(2, exit);
+        Assert.Contains("absent", error);
+        Assert.Empty(received);
     }
 }

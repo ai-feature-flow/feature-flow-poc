@@ -7,6 +7,7 @@ using FeatureFlow.Library;
 using FeatureFlow.Model;
 using FeatureFlow.Model.Yaml;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Validation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -23,7 +24,7 @@ public static partial class ApiApp
     static void MapRuns(WebApplication app, Handlers api)
     {
         app.MapPost("/runs", (Delegate)((HttpContext c) => api.Guard(c, caller => api.StartAsync(c, caller))))
-            .Taking<StartRunRequest>().Described<StartRunResponse>("startRun", 201, 400, 403, 503);
+            .Taking<StartRunRequest>().Described<StartRunResponse>("startRun", 201, 400, 403, 409, 503);
         app.MapGet("/runs", (Delegate)((HttpContext c) => api.Guard(c, caller => api.ListAsync(c, caller))))
             .Described<RunList>("listRuns", 200);
         app.MapGet("/runs/{id}", (HttpContext c, string id, string? after) => api.Guard(c, caller => api.ShowAsync(c, caller, id, after)))
@@ -101,6 +102,8 @@ public static partial class ApiApp
             var trackerIssue = check.TrackerIssue;
             if (NotAKey(trackerIssue))
                 return Error(400, keyRefusal);
+            if (!body.AcceptUnprotected && await UnprotectedAsync(repositories, dryRun, context.RequestAborted) is { Count: > 0 } unprotected)
+                return Error(409, string.Join("; ", unprotected));
             var lockRef = await WriteLockAsync(libraries, context.RequestAborted);
             var runId = "run-" + Guid.NewGuid().ToString("N")[..12];
             var now = DateTimeOffset.UtcNow;
@@ -108,7 +111,7 @@ public static partial class ApiApp
             await Records.AppendAsync(new RecordBatch([run],
                 Locks: [new LockRecord(runId, lockRef, now)]), context.RequestAborted);
             var start = new RunStart(runId, template, repositories, parameters, lockRef, dryRun, caller.Actor, HandOverEvents: handOver, ParentBranch: parentBranch,
-                TrackerIssue: trackerIssue);
+                TrackerIssue: trackerIssue, AcceptedUnprotected: body.AcceptUnprotected ? repositories : null);
             try
             {
                 await services.Client.StartWorkflowAsync(RunWorkflowNames.Workflow, [start],
@@ -127,6 +130,27 @@ public static partial class ApiApp
             }
 
             return Results.Json(new StartRunResponse(runId), Json, statusCode: 201);
+        }
+
+        /// <summary>
+        /// Check 24's warning for each repository whose default branch is unprotected, so the person is asked before the run
+        /// exists. The run's own check decides: a repository that cannot be read here is left to it, and so is every one where
+        /// the organisation requires protection, since there is nothing to accept.
+        /// </summary>
+        async Task<IReadOnlyList<string>> UnprotectedAsync(IReadOnlyList<string> repositories, bool dryRun, CancellationToken ct)
+        {
+            if (services.Organisation.Policy.RequireProtection || services.Providers.ForRun("code_host", dryRun) is not ICodeHostProvider host)
+                return [];
+            var d = new DiagnosticBag();
+            foreach (var name in repositories)
+            {
+                var repo = new RepoRef(name);
+                if (await host.GetDefaultBranchAsync(repo, ct) is { Ok: true, Value: { } branch }
+                    && await host.GetBranchProtectionAsync(repo, branch, ct) is { Ok: true, Value: { } protection })
+                    RunStartChecks.BranchProtection(name, branch, protection.Protected, required: false, acceptedBy: null, d);
+            }
+
+            return d.Select(x => x.Message).ToList();
         }
 
         /// <summary>The organisation's libraries, read now: a run starts on them as they are, not as the read routes cache them.</summary>
@@ -292,7 +316,7 @@ public static partial class ApiApp
         /// <summary>
         /// The run-time override keys the caller may use in the scope, variants included, as <c>POST /runs/{id}/overrides</c> and
         /// <c>POST /runs/{id}/abort</c> would authorise them. Answering and recovering are not listed: a wait's <c>can_answer</c>
-        /// says whether the caller may (LOG 417).
+        /// says whether the caller may (LOG 417). <c>merge_anyway</c> is, since <c>can_answer</c> does not tell a decision's choices apart.
         /// </summary>
         IReadOnlyList<string> OverridesAllowed(Caller caller, RoleScope scope)
         {

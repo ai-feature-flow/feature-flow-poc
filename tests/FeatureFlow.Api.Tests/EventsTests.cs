@@ -8,9 +8,8 @@ namespace FeatureFlow.Api.Tests;
 
 /// <summary>
 /// <c>GET /events</c> (docs/02 section 7, G8): change notifications as server-sent events, filtered per run to its viewers,
-/// replayed from the feed's ring on reconnection or reset beyond it, with a heartbeat. No test sleeps: the feed polls when
-/// a test says (<see cref="ChangeFeed.PollAsync"/>), its heartbeat runs on a fake clock, and each read is bounded by a
-/// timeout so a missing frame fails rather than hangs.
+/// with a heartbeat. No test sleeps: the feed polls when a test says (<see cref="ChangeFeed.PollAsync"/>), its heartbeat
+/// runs on a fake clock, and each read is bounded by a timeout so a missing frame fails rather than hangs.
 /// </summary>
 public sealed class EventsTests
 {
@@ -47,7 +46,6 @@ public sealed class EventsTests
         var opened = await payStream.NextAsync();
         Assert.Equal("wait_opened", opened.Event);
         Assert.Equal((pay, ChangeKind.WaitOpened, "gate-1"), (opened.Data!.RunId, opened.Data.Kind, opened.Data.WaitId));
-        Assert.Equal(opened.Data.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture), opened.Id);
         var other = await webStream.NextAsync();
         Assert.Equal(("run_changed", web, ChangeKind.RunChanged, (string?)null), (other.Event, other.Data!.RunId, other.Data.Kind, other.Data.WaitId));
         Assert.True(other.Data.Sequence > opened.Data.Sequence);
@@ -120,41 +118,6 @@ public sealed class EventsTests
     }
 
     [Fact]
-    public async Task Last_event_id_within_the_ring_replays_what_followed_and_beyond_it_resets()
-    {
-        await using var world = new ApiWorld();
-        await world.Feed.PollAsync(Ct);
-        var before = (await world.Records.QueryAsync<ChangeRecord>(Queries.LatestChange, new Dictionary<string, string>(), Ct)).Unwrap().SingleOrDefault()?.Sequence ?? 0;
-        // More changes than the ring holds: the first ten fall out of it.
-        var count = ChangeFeed.RingSize + 10;
-        await world.Records.AppendAsync(new RecordBatch(
-            [.. Enumerable.Range(0, count).Select(i => new RunRecord($"r{i:D4}", null, "std:templates/t", "running", "x", [], false, DateTimeOffset.UtcNow, null))]), Ct);
-        await world.Feed.PollAsync(Ct);
-        HttpClient Viewer() => world.As("vic", "viewer");
-
-        await using (var reconnect = await EventStream.OpenAsync(Viewer(), (before + count - 3).ToString(System.Globalization.CultureInfo.InvariantCulture)))
-        {
-            var replayed = new[] { await reconnect.NextAsync(), await reconnect.NextAsync(), await reconnect.NextAsync() };
-            Assert.Equal([$"r{count - 3:D4}", $"r{count - 2:D4}", $"r{count - 1:D4}"], replayed.Select(f => f.Data!.RunId));
-            Assert.Equal([before + count - 2, before + count - 1, before + count], replayed.Select(f => f.Data!.Sequence));
-        }
-
-        // The oldest change the ring can replay after is the last one evicted; one before it is too old.
-        await using (var oldest = await EventStream.OpenAsync(Viewer(), (before + 10).ToString(System.Globalization.CultureInfo.InvariantCulture)))
-        {
-            var first = await oldest.NextAsync();
-            Assert.Equal(("run_changed", "r0010"), (first.Event, first.Data!.RunId));
-        }
-
-        foreach (var lastEventId in new[] { (before + 9).ToString(System.Globalization.CultureInfo.InvariantCulture), "not-a-number" })
-        {
-            await using var tooOld = await EventStream.OpenAsync(Viewer(), lastEventId);
-            var reset = await tooOld.NextAsync();
-            Assert.Equal(("reset", (before + count).ToString(System.Globalization.CultureInfo.InvariantCulture), "{}"), (reset.Event, reset.Id, reset.Text));
-        }
-    }
-
-    [Fact]
     public async Task Advancing_the_clock_by_the_heartbeat_interval_sends_a_ping()
     {
         await using var world = new ApiWorld();
@@ -169,13 +132,13 @@ public sealed class EventsTests
     public async Task A_subscriber_that_falls_a_full_channel_behind_is_closed()
     {
         await using var world = new ApiWorld();
-        using var slow = await world.Feed.SubscribeAsync(null, Ct);
+        using var slow = await world.Feed.SubscribeAsync(Ct);
 
         // One more change than a subscriber's channel holds, none of it read.
         await world.Records.AppendAsync(new RecordBatch(
             [.. Enumerable.Range(0, ChangeFeed.SubscriberCapacity + 1).Select(i => new RunRecord($"r{i:D4}", null, "std:templates/t", "running", "x", [], false, DateTimeOffset.UtcNow, null))]), Ct);
         await world.Feed.PollAsync(Ct);
-        using var later = await world.Feed.SubscribeAsync(null, Ct);
+        using var later = await world.Feed.SubscribeAsync(Ct);
         await world.RunAsync("after");
         await world.Feed.PollAsync(Ct);
 
@@ -225,8 +188,8 @@ public sealed class EventsTests
         return bounded;
     }
 
-    /// <summary>One server-sent event: its lines as read (<see cref="Raw"/>), and its <c>id</c>, <c>event</c> and <c>data</c>.</summary>
-    internal sealed record Frame(string Raw, string? Id, string? Event, string? Text)
+    /// <summary>One server-sent event: its lines as read (<see cref="Raw"/>), and its <c>event</c> and <c>data</c>.</summary>
+    internal sealed record Frame(string Raw, string? Event, string? Text)
     {
         public ChangeEvent? Data => Event is "run_changed" or "wait_opened" or "wait_closed" or "step_changed" ? JsonSerializer.Deserialize<ChangeEvent>(Text!, ApiJson.Options) : null;
     }
@@ -240,11 +203,9 @@ public sealed class EventsTests
 
         EventStream(HttpClient http, HttpResponseMessage response, StreamReader reader) => (this.http, this.response, this.reader) = (http, response, reader);
 
-        public static async Task<EventStream> OpenAsync(HttpClient http, string? lastEventId = null)
+        public static async Task<EventStream> OpenAsync(HttpClient http)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "events");
-            if (lastEventId is not null)
-                request.Headers.Add("Last-Event-ID", lastEventId);
             var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
@@ -265,7 +226,7 @@ public sealed class EventsTests
                 if (line.Length == 0)
                 {
                     string? Field(string name) => lines.FirstOrDefault(l => l.StartsWith(name + ": ", StringComparison.Ordinal))?[(name.Length + 2)..];
-                    return new Frame(string.Join("\n", lines), Field("id"), Field("event"), Field("data"));
+                    return new Frame(string.Join("\n", lines), Field("event"), Field("data"));
                 }
 
                 lines.Add(line);

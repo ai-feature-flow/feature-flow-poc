@@ -11,12 +11,13 @@ namespace FeatureFlow.Cli;
 
 /// <summary>
 /// <c>ff run</c>: the CLI over the API (docs/02 section 1; M3). The API's address comes from <c>--api</c> or
-/// <c>FF_API_URL</c>; the local token from <c>--token-file</c> or <c>FF_API_TOKEN</c>, never from an argument.
+/// <c>FF_API_URL</c>; the token, where the API needs one, from <c>--token-file</c> or <c>FF_API_TOKEN</c>, never from an argument.
 /// </summary>
 public static class RunCommands
 {
     public const string Usage = """
-               ff run start <template> [--param <name>=<value>]... [--repo <owner/name>]... [--parent-branch <branch>] [--tracker-issue <key>] [--dry-run] [--continue-as-new-events <n>]
+               ff run start <template> [--param <name>=<value>]... [--repo <owner/name>]... [--parent-branch <branch>] [--tracker-issue <key>] [--dry-run] [--accept-unprotected] [--continue-as-new-events <n>]
+                 (--accept-unprotected: start although a repository's default branch has no branch protection; the run records that you accepted it)
                ff run show <run id> [--timeline]
                ff run wait <run id> [--for end | wait] [--timeout <seconds>]
                ff run answer <run id> <wait id> <outcome | approve | reject> [--reason <text>] [--artifact <name>=<file>]...
@@ -39,7 +40,7 @@ public static class RunCommands
         var positional = new List<string>();
         for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--dry-run" or "--timeline" or "--clean-up" or "--close-pull-requests")
+            if (args[i] is "--dry-run" or "--accept-unprotected" or "--timeline" or "--clean-up" or "--close-pull-requests")
                 flags.Add(args[i]);
             else if (args[i].StartsWith("--", StringComparison.Ordinal) && i + 1 < args.Length)
             {
@@ -53,23 +54,17 @@ public static class RunCommands
 
         string? Option(string name) => options.GetValueOrDefault(name)?.LastOrDefault();
         var api = Option("--api") ?? Environment.GetEnvironmentVariable("FF_API_URL") ?? "http://127.0.0.1:8480";
-        var token = Option("--token-file") is { } file ? File.ReadAllText(file).Trim() : Environment.GetEnvironmentVariable("FF_API_TOKEN");
-        if (token is null)
-        {
-            error.WriteLine("no API token: give --token-file <file> or set FF_API_TOKEN");
-            return 2;
-        }
-
         using var http = new HttpClient { BaseAddress = new Uri(api.TrimEnd('/') + "/"), Timeout = TimeSpan.FromMinutes(2) };
-        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var client = new Client(http, output, error);
         try
         {
+            SendToken(http, Option("--token-file"));
             switch (positional)
             {
                 case ["start", var template]:
                     return await client.StartAsync(template, options.GetValueOrDefault("--param") ?? [], options.GetValueOrDefault("--repo") ?? [],
-                        flags.Contains("--dry-run"), Option("--continue-as-new-events"), Option("--parent-branch"), Option("--tracker-issue"));
+                        flags.Contains("--dry-run"), Option("--continue-as-new-events"), Option("--parent-branch"), Option("--tracker-issue"),
+                        flags.Contains("--accept-unprotected"));
                 case ["show", var id]:
                     return await client.ShowAsync(id, flags.Contains("--timeline"));
                 case ["wait", var id]:
@@ -101,7 +96,7 @@ public static class RunCommands
             error.WriteLine($"the API at {api} did not answer: {e.Message}");
             return 3;
         }
-        catch (Exception e) when (e is ArgumentException or IOException)
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
         {
             error.WriteLine(e.Message);
             return 2;
@@ -147,7 +142,7 @@ public static class RunCommands
         }
 
         public async Task<int> StartAsync(string template, List<string> parameters, List<string> repositories, bool dryRun, string? handOver, string? parentBranch = null,
-            string? trackerIssue = null)
+            string? trackerIssue = null, bool acceptUnprotected = false)
         {
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var p in parameters)
@@ -165,7 +160,7 @@ public static class RunCommands
             }
 
             var body = new StartRunRequest(template, repositories, map, dryRun, parentBranch, trackerIssue,
-                handOver is null ? null : long.Parse(handOver, System.Globalization.CultureInfo.InvariantCulture));
+                handOver is null ? null : long.Parse(handOver, System.Globalization.CultureInfo.InvariantCulture), acceptUnprotected);
             var reply = await PostAsync<StartRunRequest, StartRunResponse>("runs", body);
             if (reply is null)
                 return 1;
@@ -305,14 +300,29 @@ public static class RunCommands
             var text = await response.Content.ReadAsStringAsync();
             if (response.IsSuccessStatusCode)
                 return JsonSerializer.Deserialize<T>(text, ApiJson.Options);
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                throw new UnauthorizedAccessException(Refusal(response, text));   // quiet or not: waiting does not help
             if (!quiet)
-                error.WriteLine($"{(int)response.StatusCode}: {ErrorOf(text)}");
+                error.WriteLine(Refusal(response, text));
             return null;
         }
     }
 
+    /// <summary>Sends the token of <paramref name="file"/>, else of <c>FF_API_TOKEN</c>, with every request; without one the API decides whether it needs one.</summary>
+    internal static void SendToken(HttpClient http, string? file)
+    {
+        var token = file is null ? Environment.GetEnvironmentVariable("FF_API_TOKEN") : File.ReadAllText(file).Trim();
+        if (!string.IsNullOrEmpty(token))
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    }
+
+    /// <summary>An API refusal as the CLI shows it: its status and message, and for a 401 how to give a token.</summary>
+    internal static string Refusal(HttpResponseMessage response, string text) =>
+        $"{(int)response.StatusCode}: {ErrorOf(text)}" +
+        (response.StatusCode == System.Net.HttpStatusCode.Unauthorized ? " (give --token-file <file> or set FF_API_TOKEN)" : "");
+
     /// <summary>The message of an API refusal (<see cref="ErrorResponse"/>), else the reply's text as it came.</summary>
-    internal static string ErrorOf(string text)
+    static string ErrorOf(string text)
     {
         try
         {
