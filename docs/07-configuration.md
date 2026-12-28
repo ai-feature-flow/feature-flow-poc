@@ -203,6 +203,7 @@ teams:
 | `policy.*` | Meanings in `docs/05`. `merge.require_checks`, `merge.require_tested`, an approval rule's `auto` and a `planning.require_review` entry's `value` may be `{ value, locked }`; a bare value is unlocked (what that means for each is `docs/05` section 3.1). Ceilings are numbers and always enforced. Which settings reach running runs is in `docs/05` section 8 |
 | `policy.admin_includes_approver` | Whether an administrator holds `approver` too, so can answer any decision (`docs/05` section 3.3). Default `true`; `false` keeps the two apart |
 | `policy.merge.require_checks`, `policy.merge.require_tested` | Caps on `scm.merge`'s `require_checks` and `require_tested`: locked true, a workflow cannot turn them off (`docs/05` section 3.1) |
+| `policy.merge.default_branch.require_protection` | `true`: a run on a repository whose default branch is unprotected is refused. Default `false`: the person starting it may accept that (`docs/05` section 2) |
 | `policy.budgets.max_work_items.ceiling` | F11's ceiling, always locked: a root template asking more does not start; a root that sets no budget gets the ceiling (LOG 187) |
 | `roles`, `teams` | People roles to groups. A run is in the scope of the team whose `repositories` match its repositories; a run spanning two teams is refused. In its scope a team's groups add holders to a role, and its approval rules may only raise `min_count` (LOG 204, 217) |
 | `role_mapping` | Each library agent role's `agent_runtime` (an instance of the installation's) and `model` (default: that instance's own). `default` serves roles with no entry; with neither, the installation's default runtime runs the step with its own model. Fixed for a run when it starts (LOG 267, 295) |
@@ -290,6 +291,7 @@ repositories: [acme/api, acme/web]
 parent_branch: ff/epic/acme-42            # optional; default each repository's default branch
 tracker_issue: ACME-42                    # optional
 dry_run: false
+accept_unprotected: false                 # optional
 ```
 
 `template` is required: a template reference such as `std:templates/ticket_delivery`. Other members, apart from `continue_as_new_events` (below), are refused.
@@ -299,6 +301,9 @@ repository of the run; it must exist. F1 still governs it when it is the default
 
 `tracker_issue` names the run's tracker issue (`run.tracker_issue`): agent steps read it as their ticket, and
 declarative `tracker` updates move it (LOG 185, 186).
+
+`accept_unprotected: true` starts the run although a repository's default branch has no branch protection
+(`docs/05` section 2). It covers the repositories the request names, for the run and its children.
 
 `dry_run: true` runs on each provider type's `dry_run` instance, on the same code paths as any run: agent steps
 in a sandbox, actions through their handlers. `dry_run` only selects providers; no step behaves differently in a dry
@@ -378,7 +383,7 @@ The steps of a live run on this profile are in `docs/build/a4-results.md`,
 | When | Checks |
 |---|---|
 | Startup | Schemas; provider packages present; secret references resolve (every `*_ref` setting, naming the key, never a value; LOG 308); Temporal reachable; expected retention (warn; planned, `docs/12` R3); every agent runtime has `model_access`; library sources reachable |
-| Run start | The template validates (`docs/09`); every capability the plan needs is offered; caps respected; F1 for every merge step into a default branch, reading the default branch from the code host; branch protection exists on default branches; decision types known; library lock written |
+| Run start | The template validates (`docs/09`); every capability the plan needs is offered; caps respected; F1 for every merge step into a default branch, reading the default branch from the code host; branch protection exists on default branches, or its absence was accepted; decision types known; library lock written |
 | Each step | The manifest read from the branch and its hash recorded |
 
 A validation failure names the layer, the key and the reason. A run fails in

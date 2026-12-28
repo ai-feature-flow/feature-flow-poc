@@ -68,6 +68,7 @@ public sealed class RunCommandTests : IDisposable
                 : path.EndsWith("/sessions", StringComparison.Ordinal) ? new SessionList([])
                 : path.EndsWith("/plan", StringComparison.Ordinal)
                 ? new PlanView("r1", 2, "std:templates/ticket_delivery", "Template ticket_delivery (level ticket)\n", [])
+                : path == "/runs" ? new StartRunResponse("r1")
                 : new OverrideResponse("o1", "applied: plan revision 2");
             var bytes = JsonSerializer.SerializeToUtf8Bytes(reply, reply.GetType(), ApiJson.Options);
             context.Response.ContentType = "application/json";
@@ -109,6 +110,18 @@ public sealed class RunCommandTests : IDisposable
         Assert.Equal(2, exit);
         Assert.Contains("there is no file", error);
         Assert.Empty(received);
+    }
+
+    [Fact]
+    public async Task Start_accepts_an_unprotected_repository_only_when_told_to()
+    {
+        var (plain, _, plainError) = await RunAsync("start", "std:templates/ticket_delivery", "--repo", "acme/api");
+        var (accepting, _, acceptingError) = await RunAsync("start", "std:templates/ticket_delivery", "--accept-unprotected", "--repo", "acme/api");
+
+        Assert.True((plain, accepting) == (0, 0), plainError + acceptingError);
+        var sent = received.Select(r => JsonSerializer.Deserialize<StartRunRequest>(r.Body, ApiJson.Options)!).ToList();
+        Assert.Equal([false, true], sent.Select(s => s.AcceptUnprotected));
+        Assert.All(sent, s => Assert.Equal(["acme/api"], s.Repositories!));
     }
 
     [Fact]

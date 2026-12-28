@@ -187,7 +187,8 @@ public sealed record ShellState(
 /// issue (<c>run.tracker_issue</c>); a child's comes from its <c>run.child</c> step, never from its parent. <see cref="WorkItems"/>
 /// is the run tree's budget (F11), set by the root and passed down unchanged. <see cref="ParentContext"/> is a child's parent's
 /// rendered run context when it started (docs/04 section 3.5). <see cref="StartedAt"/> is when the run first started, kept
-/// across hand-overs (set from B1; null before).
+/// across hand-overs (set from B1; null before). <see cref="AcceptedUnprotected"/> are the repositories the requester accepted
+/// without branch protection (check 24), set by the root's start and passed down unchanged: a child accepts nothing itself.
 /// </summary>
 public sealed record RunStart(
     string RunId,
@@ -208,7 +209,8 @@ public sealed record RunStart(
     string? TrackerIssue = null,
     WorkItemBudget? WorkItems = null,
     string? ParentContext = null,
-    DateTimeOffset? StartedAt = null);
+    DateTimeOffset? StartedAt = null,
+    IReadOnlyList<string>? AcceptedUnprotected = null);
 
 /// <summary>
 /// A run tree's work-item budget (F11; docs/05 section 3.1): its root run and the most descendant runs the tree may create,

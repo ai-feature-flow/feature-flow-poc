@@ -3,6 +3,7 @@ using System.Text.Json;
 using FeatureFlow.Api.Contracts;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Testing;
 
 namespace FeatureFlow.Api.Tests;
 
@@ -123,6 +124,40 @@ public sealed class StartRunTests : IAsyncDisposable
 
         Task<(HttpStatusCode, string)> PostAsync(string repositories) =>
             ApiWorld.PostAsync(world.As("eve", "steerer"), "runs", $$"""{ "template": "probe:templates/one", "repositories": {{repositories}} }""");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_start_on_an_unprotected_repository_asks_the_person_first_unless_there_is_nothing_to_accept(bool required)
+    {
+        var forge = new InMemoryForge();
+        forge.CreateRepository("acme/api", null);
+        forge.Protect(forge.CreateRepository("acme/web", null), new BranchProtection("main", true, true, 1, []));
+        await using var guarded = new ApiWorld(world.Organisation with { Policy = world.Organisation.Policy with { RequireProtection = required } }, codeHost: new InMemoryCodeHost(forge));
+        Task<(HttpStatusCode, string)> PostAsync(string repository, string more = "") =>
+            ApiWorld.PostAsync(guarded.As("eve", "steerer"), "runs", $$"""{ "template": "probe:templates/one", "repositories": ["{{repository}}"]{{more}} }""");
+
+        var (asked, warning) = await PostAsync("acme/api");
+        if (required)
+        {
+            // The run's own check refuses it, accepted or not: the API does not offer what the organisation does not allow.
+            Assert.True(asked == HttpStatusCode.Created, warning);
+            return;
+        }
+
+        Assert.Equal(HttpStatusCode.Conflict, asked);
+        Assert.StartsWith("acme/api's default branch main has no branch protection", JsonSerializer.Deserialize<ErrorResponse>(warning, ApiJson.Options)!.Error, StringComparison.Ordinal);
+        Assert.Empty(guarded.Temporal.Starts);
+
+        var (accepted, acceptedBody) = await PostAsync("acme/api", ", \"accept_unprotected\": true");
+        var (plain, plainBody) = await PostAsync("acme/web");
+        var (unread, unreadBody) = await PostAsync("acme/unknown");         // the run's own check says why it cannot be read
+
+        Assert.True((accepted, plain, unread) == (HttpStatusCode.Created, HttpStatusCode.Created, HttpStatusCode.Created), acceptedBody + plainBody + unreadBody);
+        Assert.Equal(["acme/api"], guarded.Temporal.Starts[0].AcceptedUnprotected);
+        Assert.Equal("eve", guarded.Temporal.Starts[0].Requester);
+        Assert.All(guarded.Temporal.Starts.Skip(1), s => Assert.Null(s.AcceptedUnprotected));
     }
 
     [Fact]
