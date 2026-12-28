@@ -103,6 +103,12 @@ public sealed record PolicyConfig(
     public IReadOnlyList<string> EngineMayMerge { get; init; } = [];
 
     /// <summary>
+    /// <c>merge.default_branch.require_protection</c>: a run on a repository whose default branch is unprotected is refused
+    /// (check 24). False, the default: the person starting the run may accept it.
+    /// </summary>
+    public bool RequireProtection { get; init; }
+
+    /// <summary>
     /// F11 (docs/05 section 1): <c>budgets.max_work_items.ceiling</c>, the most descendant runs any run tree may create. A
     /// root template's <c>budget.max_work_items</c> must not exceed it (check 22); with none, it is the tree's budget. Null: no ceiling.
     /// </summary>
@@ -450,6 +456,7 @@ public static class ConfigurationReader
 
             Cap<bool>? requireChecks = null, requireTested = null;
             IReadOnlyList<string> engineMayMerge = [];
+            var requireProtection = false;
             if (MapReader.Of(p.Node("merge"), d, "policy.merge") is { } m)
             {
                 requireChecks = BoolCap(m, "require_checks", d);
@@ -457,6 +464,7 @@ public static class ConfigurationReader
                 if (MapReader.Of(m.Node("default_branch"), d, "policy.merge.default_branch") is { } db)
                 {
                     engineMayMerge = db.StringList("engine_may_merge");
+                    requireProtection = db.Bool("require_protection") ?? false;
                     db.Finish();
                 }
 
@@ -499,7 +507,7 @@ public static class ConfigurationReader
             policy = new PolicyConfig(rules, perStep, perRun, allowed, requireChecks, hardStep, hardRun)
             {
                 EngineMayMerge = engineMayMerge, MaxWorkItems = maxWorkItems, Overrides = overrides, RequireReview = requireReview,
-                RequireTested = requireTested,
+                RequireTested = requireTested, RequireProtection = requireProtection,
             };
         }
 

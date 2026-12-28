@@ -3,6 +3,8 @@ namespace FeatureFlow.Api.Contracts;
 /// <summary>
 /// <c>POST /runs</c>: the template to start, its repositories, and its parameters by name, each value JSON text (<c>"\"ACME-1\""</c>,
 /// <c>"3"</c>, <c>"true"</c>). <see cref="ContinueAsNewEvents"/> is an administrator's override of the hand-over threshold.
+/// <see cref="AcceptUnprotected"/> accepts, for this run and its children, that a default branch of <see cref="Repositories"/>
+/// has no branch protection; without it such a start is answered 409, naming each.
 /// </summary>
 public sealed record StartRunRequest(
     string Template,
@@ -11,7 +13,8 @@ public sealed record StartRunRequest(
     bool DryRun = false,
     string? ParentBranch = null,
     string? TrackerIssue = null,
-    long? ContinueAsNewEvents = null);
+    long? ContinueAsNewEvents = null,
+    bool AcceptUnprotected = false);
 
 public sealed record StartRunResponse(string RunId);
 

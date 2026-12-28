@@ -227,10 +227,22 @@ your decision wherever the organisation file requires an approval, and the conso
    | `engine_can_merge` | off. You approve the merge, and the engine carries it out |
    | Repositories | `ai-feature-flow/feature-flow-example` (or your fork) |
 
-4. Choose **Start**. The run page opens with the plan and its timeline.
+4. Choose **Start**. The run page opens with the plan and its timeline. If the repository's default branch has no
+   branch protection, the form warns you first: see below.
 5. When the run needs you, **Needs me** at the top shows a count. Open it, read the prompt and the artifacts it
    refers to, give a reason, and choose an outcome. The plan, the pull request and the review all come back to you
    this way.
+
+**A repository without branch protection.** Branch protection on GitHub is what stops an unwanted push or merge into the
+default branch when nothing else does. Some repositories have none, such as a new fork, or a private repository on a
+plan that does not offer it. You can still start a run there: choose **Accept and start** under the warning, or pass
+`--accept-unprotected` to `ff run start`. The run's timeline records that you accepted it, and the runs it starts follow
+your choice. To refuse such runs for everyone, add this under `policy` in `organisation.yaml` and restart the hosts:
+
+```yaml
+  merge:
+    default_branch: { require_protection: true }
+```
 
 A run spends model quota. To end one early, use **Abort** on its page and give a reason.
 

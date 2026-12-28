@@ -168,12 +168,20 @@ public static class RunStartChecks
 
     /// <summary>
     /// Check 24: the default branch of each repository the run targets is protected (docs/05 section 2, the final
-    /// fallback). Any protection counts, classic or rulesets (LOG 147).
+    /// fallback). Any protection counts, classic or rulesets (LOG 147). An unprotected one is a warning where the person who
+    /// started the run accepted it (<paramref name="acceptedBy"/>), unless the organisation requires protection (<paramref name="required"/>).
     /// </summary>
-    public static void BranchProtection(string repository, string defaultBranch, bool isProtected, DiagnosticBag d)
+    public static void BranchProtection(string repository, string defaultBranch, bool isProtected, bool required, string? acceptedBy, DiagnosticBag d)
     {
-        if (!isProtected)
-            d.Add(Checks.BranchProtection, $"{repository}'s default branch {defaultBranch} has no branch protection; protect it on the code host before running");
+        if (isProtected)
+            return;
+        var what = $"{repository}'s default branch {defaultBranch} has no branch protection";
+        if (required)
+            d.Add(Checks.BranchProtection, $"{what}, which the organisation requires (policy.merge.default_branch.require_protection); protect it on the code host before running");
+        else if (acceptedBy is null)
+            d.Add(Checks.BranchProtection, $"{what}, so the code host does not stop an unwanted push or merge; protect it, or accept this when starting the run (accept_unprotected)");
+        else
+            d.AddRange([new Diagnostic(Checks.BranchProtection, Severity.Warning, $"{what}; accepted by {acceptedBy}, who started the run")]);
     }
 
     /// <summary>

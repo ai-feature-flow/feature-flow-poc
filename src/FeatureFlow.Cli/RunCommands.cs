@@ -16,7 +16,8 @@ namespace FeatureFlow.Cli;
 public static class RunCommands
 {
     public const string Usage = """
-               ff run start <template> [--param <name>=<value>]... [--repo <owner/name>]... [--parent-branch <branch>] [--tracker-issue <key>] [--dry-run] [--continue-as-new-events <n>]
+               ff run start <template> [--param <name>=<value>]... [--repo <owner/name>]... [--parent-branch <branch>] [--tracker-issue <key>] [--dry-run] [--accept-unprotected] [--continue-as-new-events <n>]
+                 (--accept-unprotected: start although a repository's default branch has no branch protection; the run records that you accepted it)
                ff run show <run id> [--timeline]
                ff run wait <run id> [--for end | wait] [--timeout <seconds>]
                ff run answer <run id> <wait id> <outcome | approve | reject> [--reason <text>] [--artifact <name>=<file>]...
@@ -39,7 +40,7 @@ public static class RunCommands
         var positional = new List<string>();
         for (var i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--dry-run" or "--timeline" or "--clean-up" or "--close-pull-requests")
+            if (args[i] is "--dry-run" or "--accept-unprotected" or "--timeline" or "--clean-up" or "--close-pull-requests")
                 flags.Add(args[i]);
             else if (args[i].StartsWith("--", StringComparison.Ordinal) && i + 1 < args.Length)
             {
@@ -69,7 +70,8 @@ public static class RunCommands
             {
                 case ["start", var template]:
                     return await client.StartAsync(template, options.GetValueOrDefault("--param") ?? [], options.GetValueOrDefault("--repo") ?? [],
-                        flags.Contains("--dry-run"), Option("--continue-as-new-events"), Option("--parent-branch"), Option("--tracker-issue"));
+                        flags.Contains("--dry-run"), Option("--continue-as-new-events"), Option("--parent-branch"), Option("--tracker-issue"),
+                        flags.Contains("--accept-unprotected"));
                 case ["show", var id]:
                     return await client.ShowAsync(id, flags.Contains("--timeline"));
                 case ["wait", var id]:
@@ -147,7 +149,7 @@ public static class RunCommands
         }
 
         public async Task<int> StartAsync(string template, List<string> parameters, List<string> repositories, bool dryRun, string? handOver, string? parentBranch = null,
-            string? trackerIssue = null)
+            string? trackerIssue = null, bool acceptUnprotected = false)
         {
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var p in parameters)
@@ -165,7 +167,7 @@ public static class RunCommands
             }
 
             var body = new StartRunRequest(template, repositories, map, dryRun, parentBranch, trackerIssue,
-                handOver is null ? null : long.Parse(handOver, System.Globalization.CultureInfo.InvariantCulture));
+                handOver is null ? null : long.Parse(handOver, System.Globalization.CultureInfo.InvariantCulture), acceptUnprotected);
             var reply = await PostAsync<StartRunRequest, StartRunResponse>("runs", body);
             if (reply is null)
                 return 1;

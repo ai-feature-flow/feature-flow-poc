@@ -77,23 +77,28 @@ public sealed class ApiWorld : IAsyncDisposable
 
     /// <summary>
     /// An API over <paramref name="records"/>, else a SQLite store of its own. A given store is shared: each test uses run
-    /// ids of its own there.
+    /// ids of its own there. There is no code host unless <paramref name="codeHost"/> is given.
     /// </summary>
     public ApiWorld(OrganisationConfig? organisation = null, IReadOnlyList<IAuthenticator>? authenticators = null, ApiAuthConfig? auth = null,
-        IRecordStoreProvider? records = null)
+        IRecordStoreProvider? records = null, ICodeHostProvider? codeHost = null)
     {
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "secrets.json"), """{ "api_token": "right" }""");
         Records = records ?? new SqliteRecordStore(Path.Combine(folder, "records.db"));
-        var providers = new ProviderSet(
-            new Dictionary<string, IReadOnlyDictionary<string, IProvider>>
-            {
-                ["record_store"] = new Dictionary<string, IProvider> { ["sqlite"] = Records },
-                ["secrets"] = new Dictionary<string, IProvider> { ["file"] = new FileSecrets(Path.Combine(folder, "secrets.json")) },
-                ["artifact_store"] = new Dictionary<string, IProvider> { ["files"] = new FileSystemArtifactStore(Path.Combine(folder, "artifacts")) },
-            },
-            new Dictionary<string, string> { ["record_store"] = "sqlite", ["secrets"] = "file", ["artifact_store"] = "files" },
-            new Dictionary<string, string>());
+        var instances = new Dictionary<string, IReadOnlyDictionary<string, IProvider>>
+        {
+            ["record_store"] = new Dictionary<string, IProvider> { ["sqlite"] = Records },
+            ["secrets"] = new Dictionary<string, IProvider> { ["file"] = new FileSecrets(Path.Combine(folder, "secrets.json")) },
+            ["artifact_store"] = new Dictionary<string, IProvider> { ["files"] = new FileSystemArtifactStore(Path.Combine(folder, "artifacts")) },
+        };
+        var defaults = new Dictionary<string, string> { ["record_store"] = "sqlite", ["secrets"] = "file", ["artifact_store"] = "files" };
+        if (codeHost is not null)
+        {
+            instances["code_host"] = new Dictionary<string, IProvider> { ["given"] = codeHost };
+            defaults["code_host"] = "given";
+        }
+
+        var providers = new ProviderSet(instances, defaults, new Dictionary<string, string>());
         var installation = new InstallationConfig("localhost:7233", "default", "q", 5120, new Dictionary<string, ProviderTypeConfig>(),
             auth ?? new ApiAuthConfig("local_token", "secrets/api_token", "local", ["viewer", "approver", "steerer", "admin"]), 3, 10, Path.Combine(folder, "installation.yaml"));
         Organisation = (organisation ?? new OrganisationConfig("t", [], new PolicyConfig([], null, null, null, null), "")) with { Location = Path.Combine(folder, "organisation.yaml") };

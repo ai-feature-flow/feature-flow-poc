@@ -62,6 +62,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -4444,6 +4454,10 @@
               "integer"
             ],
             "format": "int64"
+          },
+          "accept_unprotected": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

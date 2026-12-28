@@ -172,8 +172,24 @@ public sealed partial class StartRunTests(BrowserFixture browser) : BrowserTest(
         await Expect(page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
         await Expect(entry).ToHaveValueAsync("");
 
-        await page.GetByRole(AriaRole.Button, new() { Name = "Start" }).ClickAsync();
+        // Its default branch is unprotected, so the person is warned, and nothing starts until they accept it.
+        var start = page.GetByRole(AriaRole.Button, new() { Name = "Start", Exact = true });
+        var accept = page.GetByRole(AriaRole.Button, new() { Name = "Accept and start" });
+        await Expect(accept).ToHaveCountAsync(0);
+        await start.ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("acme/api's default branch trunk has no branch protection");
+        Assert.Empty(Engine.Starts);
+
+        // The warning is for the repositories chosen then: a changed choice withdraws it.
+        await Repository(page, "acme/api").UncheckAsync();
+        await Expect(accept).ToHaveCountAsync(0);
+        await Repository(page, "acme/api").CheckAsync();
+        await start.ClickAsync();
+        await accept.ClickAsync();
+
         await Expect(page).ToHaveURLAsync(RunPage());
-        Assert.Equal(["acme/api"], Assert.Single(Engine.Starts).Repositories);
+        var started = Assert.Single(Engine.Starts);
+        Assert.Equal(["acme/api"], started.Repositories);
+        Assert.Equal(["acme/api"], started.AcceptedUnprotected);
     }
 }
