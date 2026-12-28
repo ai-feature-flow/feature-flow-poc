@@ -625,7 +625,7 @@ public partial class RunWorkflow
     {
         StepOutcome.CannotAnswer => new StepCannotAnswer(stepId, outcome.Reason ?? "cannot answer"),
         StepOutcome.WorkFailed => new StepFailed(stepId, ErrorClass.Work, outcome.Reason ?? "work failure"),
-        StepOutcome.Decide => new ActionDecisionRequested(stepId, outcome.Reason ?? "a person decides"),
+        StepOutcome.Decide => new ActionDecisionRequested(stepId, outcome.Reason ?? "a person decides", outcome.Choices),
         _ => null,
     };
 
@@ -731,7 +731,7 @@ public partial class RunWorkflow
         var childInput = new RunStart(spec.WorkflowId, spec.Template, spec.Repositories, spec.Parameters,
             LockRef, input.DryRun, input.Requester, Workflow.Info.WorkflowId, s.StepId, input.HandOverEvents, ParentBranch: core.WorkBranch(),
             ParentArtifacts: spec.ParentArtifacts, RootArtifacts: spec.RootArtifacts, TrackerIssue: spec.TrackerIssue, WorkItems: budget, ParentContext: spec.ParentContext,
-            StartedAt: Workflow.UtcNow);
+            StartedAt: Workflow.UtcNow, AcceptedUnprotected: input.AcceptedUnprotected);
         // What this run has produced is recorded before a child exists, so the artifact index lists a parent's artifacts
         // before the child's that may consume them (m8-results Foundations, follow-up 4).
         await RecordAsync();

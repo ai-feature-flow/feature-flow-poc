@@ -183,7 +183,7 @@ public sealed partial class RunCore
         if (wait is null || StepById(a.StepId) is not { } step)
             return $"no decision is open at {a.StepId}";
         if (IsActionDecision(wait))
-            return ActionAnswerError(a);
+            return ActionAnswerError(a, wait);
         return step.DeclaredOutcomes.Any(o => o.Name == a.Outcome)
             ? SessionArtifactsError(step, a)
             : $"{a.StepId}: '{a.Outcome}' is not a declared outcome ({string.Join(", ", step.DeclaredOutcomes.Select(o => o.Name))})";
@@ -338,7 +338,7 @@ public sealed partial class RunCore
     /// the text to show (a gate's rendered prompt, a question's text, else the core's reason), so Slack, the console and the
     /// CLI show the same. A gate also names what its step consumes as it opens, the revisions the person ratifies (LOG 394).
     /// The choices that need a person's reason (LOG 502) are those that route the step as a failure or end the run: a gate's
-    /// outcomes of class failure, an action decision's reject, and <c>end</c> at an intervention or a breakpoint; the API
+    /// outcomes of class failure, an action decision's reject and merge_anyway, and <c>end</c> at an intervention or a breakpoint; the API
     /// refuses them without one. An intervention also says why it stopped its step (<see cref="CauseOf"/>), and a patch
     /// approval of a plan patch holds the patch (<see cref="PatchOf"/>).
     /// </summary>
@@ -350,8 +350,8 @@ public sealed partial class RunCore
         var consumed = wait.Kind == WaitKind.Gate && step is not null ? Consumed(step.Id).Where(c => !c.LedgerView).ToList() : null;
         return wait.Kind switch
         {
-            WaitKind.Gate when step?.Form == StepForm.Action => new(kind, ActionDecisionTypeOf(step.Id) ?? $"{level}.decision", ActionDecisions.Choices, wait.Reason, consumed,
-                [ActionDecisions.Reject]),
+            WaitKind.Gate when step?.Form == StepForm.Action => new(kind, ActionDecisionTypeOf(step.Id) ?? $"{level}.decision", ActionChoices(wait), wait.Reason, consumed,
+                ActionChoices(wait).Where(c => c is ActionDecisions.Reject or ActionDecisions.MergeAnyway).ToList()),
             WaitKind.Gate => new(kind, step?.Decision?.Type ?? $"{level}.decision", step?.DeclaredOutcomes.Select(o => o.Name).ToList() ?? [], GatePrompt(wait, step), consumed,
                 step?.DeclaredOutcomes.Where(o => o.Class == OutcomeClass.Failure).Select(o => o.Name).ToList() ?? []),
             WaitKind.Question => new(kind, $"{level}.question", wait.Options ?? [], wait.Reason),

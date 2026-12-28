@@ -61,7 +61,7 @@ The build plan's "204 for an empty merge" is covered by the VCS: a catch-up with
 | SP4 S2, 5 tickets, natural timing (re-tests 0.1 to 0.6 s, SP4's 2 to 8 s scaled down), race allowance 10 (LOG 61) | 10 refusals; all 5 merged; executions 4, 3, 2, 5, 1; no merge lost |
 | SP4 S3, 4 tickets forced, allowance 3 | 6 refusals; 3 merged; 1 exhausted after 3 executions, its file absent from the parent |
 | SP4 claim checks, every scenario | C1 no lost merge (each merged ticket's tested head is in the parent; the parent's first-parent history is exactly the merges), C2 nothing untested (each merge's parents are the recorded parent revision and the last tested head), C3 every merge names the caught-up, tested head and stays within the allowance, C4 every ticket ends merged or exhausted |
-| SP4 control N1b, plain forced push, natural timing | All 5 tickets reported merged; **4 merges lost**. Kept as a test asserting the loss |
+| SP4 control N1b, plain forced push, natural timing | All 5 tickets reported merged; **4 merges lost**. The test and its provider switch were removed later (issue #100): the merge code has no path that skips the expected-revision check |
 | Default suite (`Category!=Integration&Category!=Live`, Release) | 558 passed, 0 failed (431 at `1189a6b`; 528 before the review round, 532 after the first review decisions) |
 
 ### Controls
@@ -401,7 +401,7 @@ loops well formed, C4 termination.
 | S2, 5 tickets, natural timing, race allowance 10 | 10 refusals; all 5 merged (executions 3, 5, 2, 4, 1) |
 | S3, 4 forced, allowance 3 | 6 refusals; 3 merged; 1 exhausted after 3, its file absent from the parent |
 | N2, no re-test after a changing catch-up | The engine refuses 2 merges as `checks_failed`; nothing untested lands |
-| **Control N1b**, plain forced push (a test asserting the loss) | All 3 report merged; **2 merges lost** |
+| **Control N1b**, plain forced push (removed later, issue #100) | All 3 report merged; **2 merges lost** |
 
 Each push to the parent first waits a moment (the provider's test hook), standing for the network between the
 engine's read and its push. Without it the engine's merge reads the parent just before pushing, so N1b's plain

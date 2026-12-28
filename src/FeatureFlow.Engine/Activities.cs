@@ -76,7 +76,7 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
                     (services.Providers.ForRun("tracker", start.DryRun) as ITrackerProvider)?.MappedStatuses, d);
                 RunStartChecks.Caps(core.Plan, services.Organisation.Policy, core.Allowance, d, root: start.ParentWorkflowId is null, approval: ApprovalOf);
                 if (services.Providers.ForRun("code_host", start.DryRun) is ICodeHostProvider host)
-                    defaultBranches = await RepositoryChecksAsync(host, core, start, policy, d, ct);
+                    defaultBranches = await RepositoryChecksAsync(host, core, start, policy, services.Organisation.Policy.RequireProtection, d, ct);
                 effective = EffectivePolicy.Lines(EffectivePolicy.For(core.Plan, services.Organisation.Policy, ApprovalOf, step => MergeTargets(core, start, step, defaultBranches)));
             }
         }
@@ -123,12 +123,12 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
 
     /// <summary>
     /// The run-start checks that read the code host (docs/09 section 2), for each repository of the run: 24, its default
-    /// branch is protected; and 23,
-    /// F1, for a run whose parent branch is the default branch: a merge step asking for an engine merge
-    /// needs the organisation's leave for that repository. The default branch is read from the code host, never the plan.
+    /// branch is protected, or the person who started the run accepted that it is not; and 23, F1, for a run whose parent
+    /// branch is the default branch: a merge step asking for an engine merge needs the organisation's leave for that
+    /// repository. The default branch is read from the code host, never the plan.
     /// </summary>
-    public static async Task<IReadOnlyDictionary<string, string>> RepositoryChecksAsync(ICodeHostProvider host, RunCore core, RunStart start, RunPolicy policy, DiagnosticBag d,
-        CancellationToken ct)
+    public static async Task<IReadOnlyDictionary<string, string>> RepositoryChecksAsync(ICodeHostProvider host, RunCore core, RunStart start, RunPolicy policy,
+        bool requireProtection, DiagnosticBag d, CancellationToken ct)
     {
         var defaults = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var name in start.Repositories)
@@ -144,7 +144,8 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
             if (work == defaultBranch || work == start.ParentBranch)
                 d.Add(Checks.WorkBranch, $"{name}: the run's work branch '{work}' is its {(work == defaultBranch ? "default" : "parent")} branch; the engine writes only to a branch of its own (metadata.branch_pattern)");
             if (Readable(await host.GetBranchProtectionAsync(repo, defaultBranch, ct), $"{name}: the protection of {defaultBranch}", Checks.BranchProtection, d) is { } protection)
-                RunStartChecks.BranchProtection(name, defaultBranch, protection.Protected, d);
+                RunStartChecks.BranchProtection(name, defaultBranch, protection.Protected, requireProtection,
+                    start.AcceptedUnprotected?.Contains(name) == true ? start.Requester : null, d);
         }
 
         // F1 governs the step that merges (the action that counts races, LOG 61): who may merge into the default branch.

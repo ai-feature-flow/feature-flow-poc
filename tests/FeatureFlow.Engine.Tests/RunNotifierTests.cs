@@ -1,3 +1,4 @@
+using FeatureFlow.Interpreter;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Local;
@@ -103,6 +104,14 @@ public sealed class RunNotifierTests : IDisposable
         Assert.Single(AllMessages(), m => m.Text.Contains("Run r1 failed", StringComparison.Ordinal));
         // An intervention offers as buttons only what needs no further input.
         Assert.Equal(["retry"], AllMessages().Single(m => m.Decision is not null).Decision!.Choices);
+    }
+
+    [Fact]
+    public async Task Merging_anyway_is_not_a_button_since_a_button_carries_no_reason()
+    {
+        await RecordAsync(Notifier(), new RecordBatch(Waits: [Wait("r1", "gate-1", choices: ActionDecisions.WithoutEvidence)]));
+
+        Assert.Equal([ActionDecisions.CheckAgain, ActionDecisions.Reject], Assert.Single(chat.Messages("#decisions")).Decision!.Choices);
     }
 
     [Fact]

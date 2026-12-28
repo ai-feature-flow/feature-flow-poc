@@ -63,6 +63,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Service Unavailable",
             "content": {
@@ -4454,6 +4464,10 @@
               "integer"
             ],
             "format": "int64"
+          },
+          "accept_unprotected": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

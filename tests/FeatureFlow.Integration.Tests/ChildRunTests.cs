@@ -322,4 +322,34 @@ public class ChildRunTests
         Assert.Equal(main, forge.Resolve(client, parentBranch));
         Assert.Equal(["acme/client"], (await StartOfAsync(h, $"{id}.child.1")).Repositories);
     }
+
+    /// <summary>
+    /// Check 24: a person accepts an unprotected repository for the run they start; the acceptance is on its timeline, and its
+    /// child, which can accept nothing itself, follows it.
+    /// </summary>
+    [Fact]
+    public async Task A_run_starts_on_an_unprotected_repository_once_accepted_and_its_child_follows_it()
+    {
+        var (h, forge, _) = await ForgeTicketTests.StartAsync("unprotected", script: """{ "branching_child:work": written }""", libraries: Library);
+        await using var _h = h;
+        forge.CreateRepository("acme/client", new Dictionary<string, string> { ["README.md"] = "# client\n" });
+        string[] start = ["start", "m6:templates/branching_parent", "--repo", "acme/api", "--repo", "acme/client"];
+
+        var (refused, _, warning) = h.Cli(start);
+        Assert.Equal(1, refused);
+        Assert.Contains("acme/client's default branch main has no branch protection", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("acme/api's", warning, StringComparison.Ordinal);
+
+        var id = h.Start(start[1], [.. start[2..], "--accept-unprotected"]);
+        var (exit, end, error) = h.Cli("wait", id, "--timeout", "120");
+
+        var view = await h.ShowAsync(id);
+        var child = await h.ShowAsync($"{id}.child.1");
+        Assert.True((exit, end.Trim()) == (0, $"run {id} completed"), end + error + view.ToJsonString() + child.ToJsonString());
+        foreach (var run in new[] { view, child })
+        {
+            var accepted = Assert.Single(run["timeline"]!.AsArray(), e => e!["kind"]!.ToString() == "warning" && e["detail"]!.ToString().Contains("check 24", StringComparison.Ordinal));
+            Assert.Contains($"accepted by {run["run"]!["requester"]}, who started the run", accepted!["detail"]!.ToString(), StringComparison.Ordinal);
+        }
+    }
 }

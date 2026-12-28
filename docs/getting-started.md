@@ -179,7 +179,7 @@ The files are plain YAML and JSON. Relative paths in `installation.yaml` (`data/
 `secrets.json`) are relative to the install folder. Each host checks the configuration when it starts and names any
 fault in its log (`logs/`). The settings are described in `docs/07`.
 
-`api.auth.mode: none` means the console asks nobody to sign in. The API host refuses to start on any address except
+`api.auth.mode: none` means the console asks nobody to sign in and `ff` needs no token. The API host refuses to start on any address except
 the loopback one, which is what `ff.sh` sets, so the console is not reachable from other machines.
 
 Each sandbox is limited to 2 CPUs, 4 GB of memory and 2048 processes and threads, so a runaway agent or test cannot
@@ -228,10 +228,22 @@ your decision wherever the organisation file requires an approval, and the conso
    | `ticket_angles` | leave the default: three reviewers, for correctness, tests and specification. Add `design` or `security` for a change that needs them (`docs/08` section 6.4) |
    | Repositories | `ai-feature-flow/feature-flow-example` (or your fork) |
 
-4. Choose **Start**. The run page opens with the plan and its timeline.
+4. Choose **Start**. The run page opens with the plan and its timeline. If the repository's default branch has no
+   branch protection, the form warns you first: see below.
 5. When the run needs you, **Needs me** at the top shows a count. Open it, read the prompt and the artifacts it
    refers to, give a reason, and choose an outcome. The plan, the pull request and the review all come back to you
    this way.
+
+**A repository without branch protection.** Branch protection on GitHub is what stops an unwanted push or merge into the
+default branch when nothing else does. Some repositories have none, such as a new fork, or a private repository on a
+plan that does not offer it. You can still start a run there: choose **Accept and start** under the warning, or pass
+`--accept-unprotected` to `ff run start`. The run's timeline records that you accepted it, and the runs it starts follow
+your choice. To refuse such runs for everyone, add this under `policy` in `organisation.yaml` and restart the hosts:
+
+```yaml
+  merge:
+    default_branch: { require_protection: true }
+```
 
 A run spends model quota. To end one early, use **Abort** on its page and give a reason.
 

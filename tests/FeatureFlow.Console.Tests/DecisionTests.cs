@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using FeatureFlow.Interpreter;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
@@ -256,6 +257,30 @@ public sealed class DecisionTests(BrowserFixture browser) : BrowserTest(browser)
         await Answer("Approve merge").ClickAsync();
         await ClosedAsync();
         Assert.Equal("approve", Assert.Single(Engine.Answers).Outcome);
+    }
+
+    [Fact]
+    public async Task A_merge_without_evidence_lists_what_is_missing_and_merging_anyway_needs_a_reason()
+    {
+        var s = await Engine.DecisionsAsync();
+        var run = s.Tree.Merge.RunId;
+        await Engine.CloseWaitAsync(run, s.Tree.Merge.WaitId);
+        var wait = await Engine.OpenWaitAsync(run, "gate", "deliver.merge", "ticket.merge_action",
+            "may acme/api#201 be merged? Missing: require_checks: no passing ci.checks result", ActionDecisions.WithoutEvidence);
+        await OpenAsync(s, s.Tree.Merge with { WaitId = wait });
+
+        await Expect(Dialog.GetByText("Missing: require_checks: no passing ci.checks result")).ToBeVisibleAsync();
+        await Expect(Dialog).ToContainTextAsync("This commit lacks evidence the merge needs");
+        await Expect(Dialog.GetByRole(AriaRole.Group, new() { Name = "Answers" }).GetByRole(AriaRole.Button))
+            .ToHaveTextAsync(["Check again", "Merge anyway…", "Reject…", "Open review report ⧉"]);
+        await Answer("Merge anyway…").ClickAsync();
+        await Expect(Button("Merge anyway")).ToBeDisabledAsync();
+        await Dialog.GetByLabel("Reason (required)").FillAsync("lint is broken");
+        await Button("Merge anyway").ClickAsync();
+
+        await ClosedAsync();
+        var answer = Assert.Single(Engine.Answers);
+        Assert.Equal(("merge_anyway", "lint is broken"), (answer.Outcome, answer.Reason));
     }
 
     [Fact]

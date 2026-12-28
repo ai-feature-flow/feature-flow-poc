@@ -10,7 +10,6 @@ namespace FeatureFlow.Integration.Tests;
 /// re-test when the catch-up changed the branch, <c>scm.merge</c> expecting the parent revision recorded at the
 /// catch-up, and back to catch-up on <c>base_moved</c>. Each ticket is its own worker with its own clone cache, racing
 /// on one local bare repository. The claim: no merge is lost, nothing untested lands, and every loop ends.
-/// Control N1b (plain forced pushes, natural timing) must lose merges, showing the checks can fail.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class MergeRaceTests(ITestOutputHelper output) : IDisposable
@@ -49,15 +48,12 @@ public sealed class MergeRaceTests(ITestOutputHelper output) : IDisposable
         public IEnumerable<Ticket> Merged => Tickets.Where(t => t.Outcome == "merged");
     }
 
-    async Task<Run> RunAsync(int count, bool forced, int allowance, bool control = false)
+    async Task<Run> RunAsync(int count, bool forced, int allowance)
     {
         var remote = new Remote(Path.Combine(root, Repo.FullName + ".git"));
         var setup = remote.Commit(Parent, new Dictionary<string, string> { ["README.md"] = "# SP4\n" }, null);
         var tickets = Enumerable.Range(0, count).Select(i => new Ticket(i, new GitVcs(Path.Combine(root, "{repo}.git"),
-            Path.Combine(root, $"cache-{i}"), () => throw new InvalidOperationException(), () => throw new InvalidOperationException(), () => null)
-        {
-            ControlPlainForcePush = control,
-        })).ToList();
+            Path.Combine(root, $"cache-{i}"), () => throw new InvalidOperationException(), () => throw new InvalidOperationException(), () => null))).ToList();
         foreach (var t in tickets)
             t.WorkHead = remote.Commit(t.Work, new Dictionary<string, string> { [$"ticket-{t.Index}.txt"] = $"ticket {t.Index}\n" }, setup);
 
@@ -197,16 +193,6 @@ public sealed class MergeRaceTests(ITestOutputHelper output) : IDisposable
         var exhausted = Assert.Single(run.Tickets, t => t.Outcome == "attempts_exhausted");
         Assert.Equal(3, exhausted.Executions);
         Assert.Null(run.Remote.Read(run.Final, $"ticket-{exhausted.Index}.txt"));
-    }
-
-    [Fact]
-    public async Task Control_N1b_plain_forced_pushes_with_natural_timing_lose_merges()
-    {
-        var run = await RunAsync(5, forced: false, allowance: 10, control: true);
-        Report("N1b", run);
-
-        Assert.Equal(5, run.Merged.Count());
-        Assert.NotEmpty(LostMerges(run));
     }
 
     /// <summary>The bare repository the workers race on, read and written with plumbing. <see cref="EngineMergeRaceTests"/> uses it too.</summary>
