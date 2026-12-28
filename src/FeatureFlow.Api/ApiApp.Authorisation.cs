@@ -82,21 +82,26 @@ public static partial class ApiApp
             }
         }
 
-        readonly LibraryCache libraries = new(TimeProvider.System);
-
         /// <summary>
-        /// The decision types <see cref="CheckAnswer"/> needs for <paramref name="wait"/> on a read route: none where the
-        /// organisation's policy decides (an intervention, or a type with an organisation rule), else the libraries' from
-        /// <see cref="LibraryCache"/> (LOG 395). Null when a library cannot be read, so the read shows the wait as not
-        /// answerable rather than judging it by the engine's looser default (LOG 289).
+        /// The decision types <see cref="CheckAnswer"/> needs for <paramref name="wait"/>, for answers and reads alike: none where
+        /// the organisation's policy decides (an intervention, or a type with an organisation rule), else those of the libraries
+        /// the run is locked to, so a library's source is not contacted (docs/05 section 8). Null for a run with no lock,
+        /// or whose locked libraries' decision types do not all load: without their approval rules the engine's looser default
+        /// would decide.
         /// </summary>
-        async Task<IReadOnlyList<DecisionTypeItem>?> CachedTypesAsync(WaitRecord wait, CancellationToken ct)
+        async Task<IReadOnlyList<DecisionTypeItem>?> DecisionTypesAsync(RunRecord run, WaitRecord wait, CancellationToken ct)
         {
             if (wait.Kind == "intervention" || services.Organisation.Policy.RuleFor(wait.DecisionType) is not null)
                 return [];
-            var read = await libraries.ReadAsync(services.Organisation, ct);
-            return read.All(l => l.Library is not null) ? read.SelectMany(l => l.Library!.DecisionTypes).ToList() : null;
+            if (await LockOfAsync(run, ct) is not { } lockRef)
+                return null;
+            var (libraries, complete) = await LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct);
+            return complete ? [.. libraries.DecisionTypes] : null;
         }
+
+        /// <summary>The refusal where <see cref="DecisionTypesAsync"/> is null.</summary>
+        static IResult NoLibraryRules(RunRecord run, WaitRecord wait) =>
+            Error(409, $"run {run.RunId} has no library lock that loads completely to say who may answer {wait.DecisionType}");
 
         /// <summary>
         /// A read's view of <see cref="CheckAnswer"/>: whether the caller may answer the wait now (it is open, its run is still
@@ -104,7 +109,7 @@ public static partial class ApiApp
         /// </summary>
         async Task<(bool CanAnswer, int MinCount)> MayAnswerAsync(Caller caller, RunRecord run, WaitRecord wait, CancellationToken ct)
         {
-            if (!wait.Open || wait.Kind is "stalled" or "stuck" || await CachedTypesAsync(wait, ct) is not { } types)
+            if (!wait.Open || wait.Kind is "stalled" or "stuck" || await DecisionTypesAsync(run, wait, ct) is not { } types)
                 return (false, 1);
             var check = CheckAnswer(caller, run, wait, types, choice: null);
             return (check.Refusal is null && run.Status is "starting" or "running", check.MinCount);

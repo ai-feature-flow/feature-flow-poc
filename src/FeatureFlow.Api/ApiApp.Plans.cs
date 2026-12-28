@@ -27,7 +27,7 @@ public static partial class ApiApp
     sealed partial class Handlers
     {
         /// <summary>The library sets most recently loaded, by lock reference: a lock is content-addressed, so its libraries never change.</summary>
-        readonly Dictionary<string, (LibrarySet Libraries, IReadOnlyList<Diagnostic> Diagnostics)> librariesByLock = new(StringComparer.Ordinal);
+        readonly Dictionary<string, (LibrarySet Libraries, bool DecisionTypesComplete, IReadOnlyList<Diagnostic> Diagnostics)> librariesByLock = new(StringComparer.Ordinal);
         readonly Queue<string> lockOrder = new();
         readonly Lock librariesGate = new();
         const int LockedLibrariesKept = 32;
@@ -61,7 +61,7 @@ public static partial class ApiApp
                     if (plansByRevision.TryGetValue(key, out var cached))
                         return (cached, null);
             var d = new DiagnosticBag();
-            var libraries = await LockedLibrariesAsync(lockRef, d, ct);
+            var (libraries, _) = await LockedLibrariesAsync(lockRef, d, ct);
             var source = PlanSource.Read(await ReadTextAsync(chosen.Ref, ct));
             if (extraPatch is not null)
                 source = source with { Patches = [.. source.Patches, extraPatch] };
@@ -243,14 +243,18 @@ public static partial class ApiApp
             _ => YamlWriter.Write(item),
         };
 
-        /// <summary>The libraries of a lock, from the cache or read now; what reading them reported is added to <paramref name="diagnostics"/> either way.</summary>
-        async Task<LibrarySet> LockedLibrariesAsync(string lockRef, DiagnosticBag diagnostics, CancellationToken ct)
+        /// <summary>
+        /// The libraries of a lock, from the cache or read now; what reading them reported is added to <paramref name="diagnostics"/>
+        /// either way. A library that does not load is left out; <c>DecisionTypesComplete</c> is false then, and where a
+        /// library's decision types did not all read.
+        /// </summary>
+        async Task<(LibrarySet Libraries, bool DecisionTypesComplete)> LockedLibrariesAsync(string lockRef, DiagnosticBag diagnostics, CancellationToken ct)
         {
             lock (librariesGate)
                 if (librariesByLock.TryGetValue(lockRef, out var cached))
                 {
                     diagnostics.AddRange(cached.Diagnostics);
-                    return cached.Libraries;
+                    return (cached.Libraries, cached.DecisionTypesComplete);
                 }
 
             var d = new DiagnosticBag();
@@ -266,9 +270,10 @@ public static partial class ApiApp
             }
 
             var set = new LibrarySet(libraries);
+            var complete = libraries.Count == lockDocument.Libraries.Count && libraries.All(l => l.DecisionTypesComplete);
             lock (librariesGate)
             {
-                if (librariesByLock.TryAdd(lockRef, (set, d.ToList())))
+                if (librariesByLock.TryAdd(lockRef, (set, complete, d.ToList())))
                 {
                     lockOrder.Enqueue(lockRef);
                     while (lockOrder.Count > LockedLibrariesKept)
@@ -277,7 +282,7 @@ public static partial class ApiApp
             }
 
             diagnostics.AddRange(d);
-            return set;
+            return (set, complete);
         }
 
         static StepForm FormOf(Step step) => ReadableForm.Form(step) switch
