@@ -6,12 +6,12 @@ namespace FeatureFlow.Hosting.Tests;
 
 /// <summary>
 /// The configuration folders the repository ships (deploy/k3d/smoke and the distribution template) pass the startup
-/// checks and compose with the factories every host registers, so they cannot drift from the providers' settings.
-/// Providers are not created: that needs the cluster.
+/// checks and compose with the factories their hosts register (the test doubles for the k3d smoke folder
+/// alone), so they cannot drift from the providers' settings. Providers are not created: that needs the cluster.
 /// </summary>
 public class DeploymentConfigurationTests
 {
-    static readonly IEnumerable<ProviderFactory> HostFactories = StandardProviders.Factories.Concat(TestingProviders.Factories);
+    static readonly IEnumerable<ProviderFactory> HostFactories = StandardProviders.Factories;
 
     [Theory]
     [InlineData("deploy/k3d/smoke")]
@@ -35,8 +35,10 @@ public class DeploymentConfigurationTests
                     File.ReadAllText(file).Replace("/opt/feature-flow/library/std", TestFolders.InYaml(Path.Combine(root, "library", "std")))
                         .Replace("git://git.feature-flow.svc/", new Uri(served + "/").AbsoluteUri));
             var configuration = FeatureFlowConfiguration.Load(Path.Combine(copy, "installation.yaml"), Path.Combine(copy, "organisation.yaml"));
+            // deploy/k3d/up.sh builds the hosts the smoke folder runs on with the test doubles.
+            var factories = folder == "deploy/k3d/smoke" ? HostFactories.Concat(TestingProviders.Factories) : HostFactories;
             var set = ProviderComposer.Compose(configuration.Installation,
-                HostFactories.Select(f => f with { Create = _ => new DescribedOnlyProvider(f.Type) }));
+                factories.Select(f => f with { Create = _ => new DescribedOnlyProvider(f.Type) }));
             Assert.NotEmpty(set.Types);
             TrackersMapStdsStatuses(configuration.Installation);
         }

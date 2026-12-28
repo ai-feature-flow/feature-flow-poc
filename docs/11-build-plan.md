@@ -113,7 +113,7 @@ Reference rules, checked by a test that reads the project files:
 | `Providers.Standard` | The provider projects (not `Providers.Testing` or `Providers.Contracts`) and `Providers.Abstractions` only (F6) |
 | `Engine`, `Engine.Agent`, `Api` | The core, `Providers.Abstractions`, Temporal; `Api` also `Api.Contracts` |
 | `Api.Contracts` | Nothing: no project, no package (LOG 388) |
-| `hosts/*` | `Hosting`, `Providers.Standard` and `Providers.Testing` only: a host composes the standard list and the doubles, never a provider of its own choosing (F6) |
+| `hosts/*` | `Hosting`, `Providers.Standard` and, only when built with `TestDoubles=true`, `Providers.Testing`: a host composes the standard list, never a provider of its own choosing (F6) |
 | `Testing.Workflows` | The core only. No Temporal: re-drive runs without it (LOG 66). Added in M2, LOG 80 |
 
 The `hosts/` projects are the images the project ships. An organisation's
