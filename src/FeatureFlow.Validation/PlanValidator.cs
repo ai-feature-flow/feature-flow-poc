@@ -7,7 +7,7 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Validation;
 
 /// <summary>
-/// The load-phase checks of docs/09 section 2 on an expanded plan: 2 to 6, 8 to 13, 16, 17, 34 and 35.
+/// The load-phase checks of docs/09 section 2 on an expanded plan: 2 to 6, 8 to 13, 16, 17, 34, 35 and 39.
 /// Checks 1, 7, 14 and 15, and parts of 4 and 8, are found while the plan is read and expanded
 /// (<see cref="PlanLoader"/>).
 /// </summary>
@@ -46,6 +46,7 @@ public sealed class PlanValidator
     {
         var v = new PlanValidator(plan, libraries, diagnostics);
         v.CheckIds();
+        v.CheckBranchDependencies();
         v.CheckReferences();
         v.CheckActionsAndOutcomes();
         v.CheckGuards();
@@ -70,6 +71,46 @@ public sealed class PlanValidator
         foreach (var (id, location) in plan.AllSteps.Select(s => (s.Id, s.Location)).Concat(plan.Instances.Select(i => (i.Id, i.Location))))
             if (!seen.TryAdd(id, location))
                 d.Add(Checks.DuplicateId, $"step id '{id}' is used more than once (first at {seen[id]})", location, id);
+    }
+
+    // ---- Check 39 -----------------------------------------------------------------------------
+
+    /// <summary>
+    /// <c>depends_on</c> is a branch's of a <c>parallel</c> and names other branches of it, each name one branch's, with no
+    /// cycle: otherwise a branch would wait for something that never comes (docs/03 section 8.1).
+    /// </summary>
+    void CheckBranchDependencies()
+    {
+        var checkedSteps = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var container in plan.AllSteps.Where(s => s.Container is { Mode: "parallel", FromForEach: false }))
+        {
+            var branches = container.Container!.Branches.Where(b => b.Steps.Count > 0).Select(b => b.Steps[0]).ToList();
+            checkedSteps.UnionWith(branches.Select(b => b.Id));
+            var unnamed = false;
+            foreach (var step in branches)
+                foreach (var name in step.DependsOn)
+                    if (branches.Count(b => b.Name == name) is var count and not 1)
+                    {
+                        unnamed = true;
+                        d.Add(Checks.BranchDependencies, $"depends_on names '{name}', which is the name of {(count == 0 ? "no branch" : $"{count} branches")} of {container.Id}", step.Location, step.Id);
+                    }
+
+            if (unnamed)
+                continue;
+            // Branches that depend on none left are taken away until no more can be; what stays is on a cycle, or behind one.
+            var left = branches;
+            for (var before = -1; before != left.Count;)
+            {
+                before = left.Count;
+                left = left.Where(b => b.DependsOn.Any(name => left.Any(l => l.Name == name))).ToList();
+            }
+
+            if (left.Count > 0)
+                d.Add(Checks.BranchDependencies, $"depends_on forms a cycle among the branches of {container.Id}: {string.Join(", ", left.Select(b => b.Id))}", left[0].Location, left[0].Id);
+        }
+
+        foreach (var step in plan.AllSteps.Where(s => s.DependsOn.Count > 0 && !checkedSteps.Contains(s.Id)))
+            d.Add(Checks.BranchDependencies, "depends_on is only for a branch of a parallel", step.Location, step.Id);
     }
 
     // ---- Checks 19 and 35, and reference types (check 1) ---------------------------------------

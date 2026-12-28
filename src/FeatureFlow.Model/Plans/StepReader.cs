@@ -27,6 +27,7 @@ public static partial class StepReader
     {
         var step = new Step { Id = fullId, LocalId = localId, Form = form, Scope = scope, Location = r.Map.Location };
         step.Name = r.String("name");
+        step.DependsOn = r.StringList("depends_on");
 
         switch (form)
         {

@@ -49,7 +49,96 @@ public class JoinTests
 
     static readonly Probe Lib = new("joins",
         ("fan_all", Fan("all", 2)), ("fan_any", Fan("any", 2)), ("fan_2", Fan("2")), ("chain", Chain), ("mixed", Mixed),
-        ("mixed_any", MixedAny));
+        ("mixed_any", MixedAny), ("ordered", Ordered("ordered", "all")), ("ordered_one", Ordered("ordered_one", "1")));
+
+    /// <summary>b needs a, d needs b; c is independent. Listed with d first, so the list's order is not what orders them.</summary>
+    static string Ordered(string name, string join) => $$"""
+        api_version: feature-flow/v1
+        kind: template
+        metadata: { name: {{name}}, level: ticket }
+        steps:
+          - id: fan
+            parallel:
+              join: {{join}}
+              branches:
+                - { id: d, action: test.run, depends_on: [b_work] }
+                - { id: b, name: b_work, action: test.run, depends_on: [a_work] }
+                - { id: a, name: a_work, action: test.run }
+                - { id: c, action: test.run }
+            routes: { completed: { end: completed }, any_failed: { escalate: true } }
+        """;
+
+    static List<string> Started(IEnumerable<Command> commands) => commands.OfType<StartStep>().Select(s => s.StepId).ToList();
+
+    [Fact]
+    public void A_branch_starts_only_when_the_branches_it_depends_on_have_succeeded_and_independent_ones_run_together()
+    {
+        var core = Lib.Start("ordered");
+        Assert.Equal(["a", "c"], Started(core.Advance()));
+
+        core.Apply(new StepCompleted("c", "passed"));
+        Assert.Empty(Started(core.Advance()));
+        core.Apply(new StepCompleted("a", "passed"));
+        Assert.Equal(["b"], Started(core.Advance()));
+        core.Apply(new StepCompleted("b", "passed"));
+        Assert.Equal(["d"], Started(core.Advance()));
+        core.Apply(new StepCompleted("d", "passed"));
+        core.Advance();
+
+        Assert.Equal(RunStatus.Completed, core.State.Status);
+    }
+
+    [Fact]
+    public void A_branch_whose_dependency_failed_does_not_start_and_runs_once_a_person_has_the_dependency_run_again()
+    {
+        var core = Lib.Start("ordered");
+        core.Advance();
+        core.Apply(new StepCompleted("a", "failed"));
+        // The independent branch goes on; the join waits for it alone.
+        Assert.Empty(Started(core.Advance()));
+        Assert.Empty(core.State.Waits);
+        core.Apply(new StepCompleted("c", "passed"));
+        core.Advance();
+
+        var wait = Assert.Single(core.State.Waits);
+        Assert.Equal("fan", wait.StepId);
+        Assert.Equal([BranchStatus.Cancelled, BranchStatus.Cancelled, BranchStatus.Failed, BranchStatus.Succeeded], core.State.Containers["fan"].Branches);
+        Assert.Contains(core.State.Trace, t => t is { Kind: "branch_blocked", StepId: "fan", Detail: "branch 1 does not start: it depends on branch 2, which did not succeed" });
+
+        Assert.True(core.Apply(new InterventionAnswered(wait.Id, new Recovery(RecoveryKind.GoTo, "a"))).Accepted);
+        Assert.Equal(["a"], Started(core.Advance()));
+        core.Apply(new StepCompleted("a", "passed"));
+        Assert.Equal(["b"], Started(core.Advance()));
+        core.Apply(new StepCompleted("b", "passed"));
+        Assert.Equal(["d"], Started(core.Advance()));
+        core.Apply(new StepCompleted("d", "passed"));
+        core.Advance();
+        Assert.Equal(RunStatus.Completed, core.State.Status);
+        Assert.Equal(1, core.State.Steps["c"].Executions);
+    }
+
+    [Theory]
+    [InlineData("passed", true)]
+    [InlineData("failed", false)]
+    public void A_dependency_a_person_skips_counts_by_the_outcome_they_chose(string outcome, bool starts)
+    {
+        var core = Lib.Start("ordered");
+        Assert.True(core.Apply(new StepSkipped("a", outcome, "sam", "done by hand", false)).Accepted);
+
+        Assert.Equal(starts ? ["c", "b"] : ["c"], Started(core.Advance()).OrderByDescending(x => x));
+    }
+
+    [Fact]
+    public void A_join_that_can_no_longer_be_met_without_the_held_back_branches_fails()
+    {
+        var core = Lib.Start("ordered_one");
+        core.Advance();
+        core.Apply(new StepCompleted("a", "failed"));
+        core.Apply(new StepCompleted("c", "failed"));
+        core.Advance();
+
+        Assert.Contains(core.State.Trace, t => t is { Kind: "completed", StepId: "fan", Detail: "any_failed" });
+    }
 
     const string MixedAny = """
         api_version: feature-flow/v1

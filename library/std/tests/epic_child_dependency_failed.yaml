@@ -1,0 +1,31 @@
+api_version: feature-flow/v1
+kind: workflow_test
+name: epic_child_dependency_failed
+description: >-
+  A ticket fails. The one that depends on it, and the one that depends on that,
+  do not start; the independent one runs. The join reports any_failed and the
+  epic escalates. A person re-runs only the failed ticket with go_to: once it
+  completes, the tickets it held back run and the epic goes on.
+template: std:templates/epic_delivery
+parameters: { epic_name: billing, engine_can_merge: true }
+repositories: [acme/api]
+
+expand:
+  tickets.expand:
+    - { name: invoice_totals, repositories: [acme/api] }
+    - { name: invoice_export, repositories: [acme/api], depends_on: [invoice_totals] }
+    - { name: invoice_email, repositories: [acme/api], depends_on: [invoice_export] }
+    - { name: invoice_audit, repositories: [acme/api] }
+script:
+  tickets.children_0: [failed, completed]
+answers:
+  tickets.children: { go_to: tickets.children_0 }
+
+expect:
+  status: completed
+  path_includes: [tickets.children_0, tickets.children_3, tickets.children_0, tickets.children_1, tickets.children_2, verify.tests, deliver.merge]
+  executions:
+    tickets.children_0: 2
+    tickets.children_1: 1
+    tickets.children_2: 1
+    tickets.children_3: 1

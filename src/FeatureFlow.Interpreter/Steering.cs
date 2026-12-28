@@ -528,7 +528,8 @@ public sealed partial class RunCore
     /// <summary>
     /// A step inside a <c>parallel</c> or chain whose join has decided is entered from outside (a recovery's go to, a
     /// skip): its branch runs again and the join decides again when it ends, so the run continues from the join's routes
-    /// rather than ending incomplete (m6-results follow-up 3). A chain's later items, cancelled when it failed, wait again.
+    /// rather than ending incomplete (m6-results follow-up 3). What its failure held back waits again: a chain's later items,
+    /// and the branches of a <c>parallel</c> that depend on it.
     /// </summary>
     void Reopen(Step step)
     {
@@ -540,10 +541,19 @@ public sealed partial class RunCore
             {
                 state.Active = true;
                 state.Branches[index] = BranchStatus.Running;
-                if (container.Form == StepForm.Chain)
-                    for (var i = index + 1; i < state.Branches.Count; i++)
-                        if (state.Branches[i] == BranchStatus.Cancelled)
+                var open = new HashSet<int> { index };
+                for (var before = 0; before < open.Count;)
+                {
+                    before = open.Count;
+                    for (var i = 0; i < state.Branches.Count; i++)
+                        if (state.Branches[i] == BranchStatus.Cancelled
+                            && (container.Form == StepForm.Chain ? i > index : container.Container.DependenciesOf(i).Any(open.Contains)))
+                        {
                             state.Branches[i] = BranchStatus.Waiting;
+                            open.Add(i);
+                        }
+                }
+
                 Trace("reopened", owner, $"branch {index} runs again from {step.Id}; the join decides again");
             }
 

@@ -466,6 +466,8 @@ public sealed partial class RunCore
                 continue;
             if (step.Form == StepForm.Chain && state.Branches.Take(i).Any(b => b != BranchStatus.Succeeded))
                 return;
+            if (container.DependenciesOf(i).Any(on => state.Branches[on] != BranchStatus.Succeeded))
+                continue;
             state.Branches[i] = BranchStatus.Running;
             var branch = container.Branches[i];
             if (branch.Steps.Count == 0)
@@ -895,6 +897,7 @@ public sealed partial class RunCore
     /// <summary>A parallel's join on its branches as they stand: decided, or the waiting branches started.</summary>
     void DecideJoin(Step container, ContainerRecord state)
     {
+        CancelBlocked(container, state);
         var join = container.Container!.Join;
         var succeeded = state.Branches.Count(b => b == BranchStatus.Succeeded);
         var open = state.Branches.Count(b => b is BranchStatus.Waiting or BranchStatus.Running);
@@ -917,6 +920,27 @@ public sealed partial class RunCore
             Join(container, state, "any_failed");
         else
             StartWaitingBranches(container, state);
+    }
+
+    /// <summary>
+    /// A waiting branch whose dependency ended without success, or was itself held back, does not start (docs/03 section 8.1):
+    /// it is cancelled, so the join counts it as not succeeded. Running the dependency again lets it wait again (<see cref="Reopen"/>).
+    /// </summary>
+    void CancelBlocked(Step container, ContainerRecord state)
+    {
+        for (var changed = true; changed;)
+        {
+            changed = false;
+            for (var i = 0; i < state.Branches.Count; i++)
+            {
+                if (state.Branches[i] != BranchStatus.Waiting
+                    || container.Container!.DependenciesOf(i).Where(on => state.Branches[on] is BranchStatus.Failed or BranchStatus.Cancelled).ToList() is not { Count: > 0 } blocking)
+                    continue;
+                state.Branches[i] = BranchStatus.Cancelled;
+                changed = true;
+                Trace("branch_blocked", container.Id, $"branch {i} does not start: it depends on branch {string.Join(", ", blocking)}, which did not succeed");
+            }
+        }
     }
 
     void Join(Step container, ContainerRecord state, string outcome)
