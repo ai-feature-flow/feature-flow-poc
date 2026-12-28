@@ -24,7 +24,8 @@ back; otherwise, if `test_results` shows failures, they are.
 3. Run the affected tiers locally, where they can run in your sandbox (a tier
    with `targets: [ci]` runs only in CI; do not install a toolchain).
 4. Write `claims.yaml` again in your output folder, starting from
-   `implementation_claims` and corrected where a claim was wrong.
+   `implementation_claims` and corrected where a claim was wrong. If the run has
+   neither claims nor a `delivery_plan`, write `claims: []`.
 5. Commit your changes to the code; the checkout must be clean.
 
 ## Report

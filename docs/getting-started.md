@@ -212,8 +212,10 @@ The console is at <http://127.0.0.1:8480/console>. Temporal's own UI is at <http
 
 ## 7. First run
 
-The template `std:templates/ticket_delivery` takes one ticket from plan to merge into the default branch. It stops for
-your decision wherever the organisation file requires an approval, and the console shows each stop.
+The template `std:templates/quick_ticket` takes one small ticket to merge into the default branch: an agent implements
+it, the engine runs the tests, and another agent reviews it. It stops for your decision wherever the organisation file
+requires an approval, and the console shows each stop. For larger work, use `std:templates/ticket_delivery`, which
+first writes a plan for you to approve and uses three reviewers.
 
 1. In the fixture repository, open an issue that describes a small change, for example "Add a `/health` endpoint
    returning 200". Note its number.
@@ -222,17 +224,17 @@ your decision wherever the organisation file requires an approval, and the conso
 
    | Field | Value |
    |---|---|
-   | Template | `std:templates/ticket_delivery` |
+   | Template | `std:templates/quick_ticket` |
    | `ticket_id` | the issue number, for example `12`, or `ai-feature-flow/feature-flow-example#12` |
    | `engine_can_merge` | off. You approve the merge, and the engine carries it out |
-   | `ticket_angles` | leave the default: three reviewers, for correctness, tests and specification. Add `design` or `security` for a change that needs them (`docs/08` section 6.4) |
+   | `ticket_angles` | leave the default: one reviewer, for correctness. Add others, such as `tests` or `security`, for a change that needs them (`docs/08` section 6.4) |
    | Repositories | `ai-feature-flow/feature-flow-example` (or your fork) |
 
 4. Choose **Start**. The run page opens with the plan and its timeline. If the repository's default branch has no
    branch protection, the form warns you first: see below.
 5. When the run needs you, **Needs me** at the top shows a count. Open it, read the prompt and the artifacts it
-   refers to, give a reason, and choose an outcome. The plan, the pull request and the review all come back to you
-   this way.
+   refers to, give a reason, and choose an outcome. In this run that is the merge, unless an
+   agent has a question or a step or a finding needs a person.
 
 **A repository without branch protection.** Branch protection on GitHub is what stops an unwanted push or merge into the
 default branch when nothing else does. Some repositories have none, such as a new fork, or a private repository on a
