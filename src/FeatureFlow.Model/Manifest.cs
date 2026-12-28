@@ -118,7 +118,7 @@ public sealed record RepositoryManifest(
                     p.Finish();
                 }
 
-                var targets = t.Has("targets") ? t.StringList("targets") : ["sandbox"];
+                var targets = t.Node("targets") is null ? ["sandbox"] : t.StringList("targets");
                 foreach (var target in targets.Where(x => x is not ("sandbox" or "local" or "ci")))
                     t.Error($"test_tiers.{name}.targets: '{target}' is not sandbox, local or ci", t.Map.Location);
                 var command = t.String("command") ?? "";
