@@ -9,6 +9,7 @@ using FeatureFlow.Model.Yaml;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Temporalio.Client;
 using RunView = FeatureFlow.Api.Contracts.RunView;
 using WaitView = FeatureFlow.Api.Contracts.WaitView;
@@ -22,7 +23,7 @@ public static partial class ApiApp
     static void MapRuns(WebApplication app, Handlers api)
     {
         app.MapPost("/runs", (Delegate)((HttpContext c) => api.Guard(c, caller => api.StartAsync(c, caller))))
-            .Taking<StartRunRequest>().Described<StartRunResponse>("startRun", 201, 400, 403);
+            .Taking<StartRunRequest>().Described<StartRunResponse>("startRun", 201, 400, 403, 503);
         app.MapGet("/runs", (Delegate)((HttpContext c) => api.Guard(c, caller => api.ListAsync(c, caller))))
             .Described<RunList>("listRuns", 200);
         app.MapGet("/runs/{id}", (HttpContext c, string id, string? after) => api.Guard(c, caller => api.ShowAsync(c, caller, id, after)))
@@ -103,13 +104,28 @@ public static partial class ApiApp
             var lockRef = await WriteLockAsync(libraries, context.RequestAborted);
             var runId = "run-" + Guid.NewGuid().ToString("N")[..12];
             var now = DateTimeOffset.UtcNow;
-            await Records.AppendAsync(new RecordBatch(
-                [new RunRecord(runId, null, template, "starting", caller.Actor, repositories, dryRun, now, null)],
+            var run = new RunRecord(runId, null, template, "starting", caller.Actor, repositories, dryRun, now, null);
+            await Records.AppendAsync(new RecordBatch([run],
                 Locks: [new LockRecord(runId, lockRef, now)]), context.RequestAborted);
             var start = new RunStart(runId, template, repositories, parameters, lockRef, dryRun, caller.Actor, HandOverEvents: handOver, ParentBranch: parentBranch,
                 TrackerIssue: trackerIssue);
-            await services.Client.StartWorkflowAsync(RunWorkflowNames.Workflow, [start],
-                new WorkflowOptions(runId, services.Installation.TaskQueue));
+            try
+            {
+                await services.Client.StartWorkflowAsync(RunWorkflowNames.Workflow, [start],
+                    new WorkflowOptions(runId, services.Installation.TaskQueue));
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "Run {Run} could not be started", runId);
+                // Dated as the starting record it replaces: if Temporal took the start and only its reply was lost, whatever the
+                // run records itself is newer and wins.
+                var failed = run with { Status = "failed", Detail = $"the run could not be started: {e.Message}" };
+                var written = await Records.AppendAsync(new RecordBatch([failed]), CancellationToken.None);
+                if (!written.Ok)
+                    logger.LogError("Run {Run}: its failed start could not be recorded: {Reason}: {Message}", runId, written.Error!.Reason, written.Error.Message);
+                return Error(503, $"run {runId} failed: {failed.Detail}");
+            }
+
             return Results.Json(new StartRunResponse(runId), Json, statusCode: 201);
         }
 
