@@ -119,20 +119,28 @@ public sealed class SqliteRecordStore : IRecordStoreProvider
         Execute(connection, """
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS runs (org_id TEXT NOT NULL, run_id TEXT NOT NULL, parent_run_id TEXT, updated_at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (org_id, run_id));
+            CREATE INDEX IF NOT EXISTS runs_parent ON runs (org_id, parent_run_id);
+            CREATE INDEX IF NOT EXISTS runs_updated ON runs (org_id, updated_at DESC);
             CREATE TABLE IF NOT EXISTS waits (org_id TEXT NOT NULL, run_id TEXT NOT NULL, wait_id TEXT NOT NULL, open INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (org_id, run_id, wait_id));
             CREATE TABLE IF NOT EXISTS timeline (org_id TEXT NOT NULL, run_id TEXT NOT NULL, sequence INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (org_id, run_id, sequence));
             CREATE TABLE IF NOT EXISTS answers (org_id TEXT NOT NULL, run_id TEXT NOT NULL, id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS answers_run ON answers (org_id, run_id);
             CREATE TABLE IF NOT EXISTS locks (org_id TEXT NOT NULL, run_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (org_id, run_id));
             CREATE TABLE IF NOT EXISTS agent_keyed (org_id TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, step_key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (org_id, kind, key));
+            CREATE INDEX IF NOT EXISTS agent_keyed_step ON agent_keyed (org_id, kind, step_key);
             CREATE TABLE IF NOT EXISTS agent_log (org_id TEXT NOT NULL, kind TEXT NOT NULL, step_key TEXT NOT NULL, id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS agent_log_step ON agent_log (org_id, kind, step_key);
             CREATE TABLE IF NOT EXISTS artifacts (org_id TEXT NOT NULL, run_id TEXT NOT NULL, step_id TEXT NOT NULL, execution INTEGER NOT NULL, name TEXT NOT NULL,
                 id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL, UNIQUE (org_id, run_id, step_id, execution, name));
             CREATE TABLE IF NOT EXISTS findings (org_id TEXT NOT NULL, run_id TEXT NOT NULL, finding_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (org_id, run_id, finding_id));
             CREATE TABLE IF NOT EXISTS finding_events (org_id TEXT NOT NULL, run_id TEXT NOT NULL, finding_id TEXT NOT NULL, key TEXT NOT NULL, id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL,
                 UNIQUE (org_id, run_id, finding_id, key));
             CREATE TABLE IF NOT EXISTS overrides (org_id TEXT NOT NULL, run_id TEXT NOT NULL, id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS overrides_run ON overrides (org_id, run_id);
             CREATE TABLE IF NOT EXISTS notifications (org_id TEXT NOT NULL, key TEXT NOT NULL, run_id TEXT NOT NULL, id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL, UNIQUE (org_id, key));
+            CREATE INDEX IF NOT EXISTS notifications_run ON notifications (org_id, run_id);
             CREATE TABLE IF NOT EXISTS sessions (org_id TEXT NOT NULL, session_id TEXT NOT NULL, run_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (org_id, session_id));
+            CREATE INDEX IF NOT EXISTS sessions_run ON sessions (org_id, run_id);
             CREATE TABLE IF NOT EXISTS session_checks (org_id TEXT NOT NULL, session_id TEXT NOT NULL, check_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (org_id, session_id, check_id));
             CREATE TABLE IF NOT EXISTS step_states (org_id TEXT NOT NULL, run_id TEXT NOT NULL, step_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (org_id, run_id, step_id));
             CREATE TABLE IF NOT EXISTS pull_requests (org_id TEXT NOT NULL, run_id TEXT NOT NULL, repository TEXT NOT NULL, number INTEGER NOT NULL, body TEXT NOT NULL,
@@ -144,6 +152,9 @@ public sealed class SqliteRecordStore : IRecordStoreProvider
             CREATE INDEX IF NOT EXISTS waits_open ON waits (org_id) WHERE open = 1;
             """);
         CreateChanges(connection);
+        // Statistics for the tables that have none or have grown (0x10000: all tables, not only those this connection read).
+        // Without them SQLite reads a whole organisation in key order rather than use an index and sort.
+        Execute(connection, "PRAGMA optimize = 0x10002");
     }
 
     /// <summary>One organisation per installation; the key is there from the start (docs/02 section 5).</summary>

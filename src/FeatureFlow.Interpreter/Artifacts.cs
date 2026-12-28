@@ -22,7 +22,7 @@ public sealed record HeldArtifact(string StepId, string Name, string? Type, stri
 /// <summary>
 /// What an engine action knows of the run beyond its inputs, computed from the plan and state when it starts: the artifacts
 /// the run holds, the pull requests its steps opened, the step's repository, the work branch, what it consumes (by key) and
-/// declares it consumes, and the gate the step raised in this execution with its state.
+/// declares it consumes, and the latest gate the step raised in this execution with its state and, once answered, who answered.
 /// </summary>
 public sealed record ScopeFacts(
     IReadOnlyList<HeldArtifact> Artifacts,
@@ -32,7 +32,8 @@ public sealed record ScopeFacts(
     IReadOnlyDictionary<string, string> Consumed,
     IReadOnlyList<string> Declared,
     string? GateType,
-    string? GateState);
+    string? GateState,
+    string? GateActor);
 
 /// <summary>The artifacts a run holds and produces, and what a step consumes of them (docs/03 section 7; check 32).</summary>
 public sealed partial class RunCore
@@ -244,7 +245,7 @@ public sealed partial class RunCore
         var gateState = ActionDecisionState(stepId);
         var held = ranked.OrderBy(a => a.StepId, StringComparer.Ordinal).ThenBy(a => a.Name, StringComparer.Ordinal).ToList();
         return new ScopeFacts(held, pullRequests, repository, WorkBranch(), consumed, all.Select(c => c.Key).Distinct().ToList(),
-            gateState is null ? null : ActionDecisionTypeOf(stepId), gateState);
+            gateState is null ? null : ActionDecisionTypeOf(stepId), gateState, ActionDecisionActor(stepId));
     }
 
     /// <summary>

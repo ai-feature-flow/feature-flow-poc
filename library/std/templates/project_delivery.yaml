@@ -8,7 +8,7 @@ metadata:
     architecture written by a person in an interactive session and ratified;
     epics planned, approved and run; integration tests where the project owns
     requirements itself; the trace; delivery to the default branch in order, where
-    by default a person merges (F1).
+    by default a person approves each merge (F1).
   branch_pattern: "ff/project/{{ params.project_name }}"
 
 parameters:

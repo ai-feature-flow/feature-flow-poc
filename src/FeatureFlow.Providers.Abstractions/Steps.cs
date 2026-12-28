@@ -97,7 +97,7 @@ public sealed record StepOutcome(string Kind, StepReport? Report, string? Reason
     public const string CannotAnswer = "cannot_answer";
 
     /// <summary>
-    /// An engine action needs a person's decision before it asks them to act (<c>&lt;level&gt;.merge_action</c>, docs/04
+    /// An engine action needs a person's decision before it acts (<c>&lt;level&gt;.merge_action</c>, docs/04
     /// section 4.5): the run opens it and starts the same execution again, which goes on watching. <see cref="Reason"/> is
     /// what the person decides.
     /// </summary>

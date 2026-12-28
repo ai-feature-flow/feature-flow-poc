@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FeatureFlow.Engine.Actions;
+using FeatureFlow.Interpreter;
 using FeatureFlow.Model.Yaml;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Testing;
@@ -361,32 +362,156 @@ public sealed class SourceControlActionTests
         Assert.Equal(sibling, w.Main);
     }
 
+    const string Asks = "{ engine_can_merge: false }";
+
+    static StepDecision Approved(string actor = "alice") => new("ticket.merge_action", ActionDecisions.Approve, actor);
+
+    static async Task<MergeEvidence> MergeRecordAsync(ActionWorld w, ActionResult result) =>
+        JsonSerializer.Deserialize<MergeEvidence>(await w.ReadAsync(result.Report!.Artifacts["evidence"]), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
     [Fact]
-    public async Task F1_at_merge_time_turns_a_default_branch_merge_the_organisation_forbids_into_an_action_request()
+    public async Task F1_at_merge_time_asks_a_person_whose_approval_makes_the_engine_merge_into_the_default_branch()
     {
         await using var w = new ActionWorld();          // EngineMayMerge is empty: the default
         var head = w.CommitWork("a.txt", "work");
         await TestedAndCheckedAsync(w);
         var before = w.Main;
 
-        var waiting = await w.RunAsync("scm.merge", null, "merge", waits: 1);
+        var asked = await w.RunAsync("scm.merge", null, "merge");
 
-        // A person must merge: the step asks the run to open its merge_action decision first (LOG 331).
-        Assert.Equal(StepOutcome.Decide, waiting.Kind);
+        Assert.Equal(StepOutcome.Decide, asked.Kind);
+        Assert.Equal($"may acme/api#1 be merged into main at commit {Revisions.Short(head)}? Approve and the engine merges that commit; reject to decline", asked.Reason);
         Assert.Equal(before, w.Main);
-        Assert.Contains(waiting.Events, e => e.StartsWith("F1 at merge time", StringComparison.Ordinal));
+        Assert.Contains(asked.Events, e => e.StartsWith("F1 at merge time", StringComparison.Ordinal));
 
-        // Approved, a person merges on the code host: the step sees it and records them.
-        w.Decision = new StepDecision("ticket.merge_action", "approve");
-        var pr = ActionRunAccess.Pr(w.PullRequests[0]);
-        var merged = await w.RunAsync("scm.merge", null, "merge", beforeEachRead: () =>
-        {
-            if (w.Main == before)
-                w.Forge.MergePullRequest(pr, "alice");
-        });
+        w.Decision = Approved();
+        var merged = await w.RunAsync("scm.merge", null, "merge", resume: true);
+
         Assert.Equal("merged", Outcome(merged));
-        var record = JsonSerializer.Deserialize<MergeEvidence>(await w.ReadAsync(merged.Report!.Artifacts["evidence"]), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        Assert.Equal(("alice", head), (record.MergedBy, record.Head));
+        Assert.Equal([before, head], w.Forge.GetCommit(w.Repo, w.Main).Parents);
+        var record = await MergeRecordAsync(w, merged);
+        Assert.Equal((head, before, w.Main, "feature-flow", "alice"), (record.Head, record.TargetBefore, record.Revision, record.MergedBy, record.ApprovedBy));
+        Assert.Contains(merged.Events, e => e.EndsWith("(merge, by feature-flow, approved by alice)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task While_the_decision_is_open_the_step_only_watches_even_where_the_engine_may_merge()
+    {
+        await using var w = new ActionWorld();
+        w.EngineMayMerge.Add("acme/api");
+        w.CommitWork("a.txt", "work");
+        await TestedAndCheckedAsync(w);
+        var before = w.Main;
+        w.Forge.Fail("vcs.Merge", new ProviderError("rejected", "Changes must be made through a pull request."));
+
+        var asked = await w.RunAsync("scm.merge", null, "merge");
+
+        // The refusal is what the person is shown, and the engine does not try again on its own.
+        Assert.Equal(StepOutcome.Decide, asked.Kind);
+        Assert.StartsWith("the code host refused the engine's merge (rejected: Changes must be made through a pull request.); merge acme/api#1 there, or", asked.Reason, StringComparison.Ordinal);
+        w.Decision = new StepDecision("ticket.merge_action", StepDecision.Open);
+        var open = await w.RunAsync("scm.merge", null, "merge", waits: 3, resume: true);
+        Assert.Equal(ActionResult.Wait, open.Kind);
+        Assert.Contains("ticket.merge_action", open.Reason, StringComparison.Ordinal);
+        Assert.Equal(before, w.Main);
+    }
+
+    [Fact]
+    public async Task An_approval_does_not_merge_a_commit_the_person_was_not_shown()
+    {
+        await using var w = new ActionWorld();
+        var shown = w.CommitWork("a.txt", "work");
+        await w.RunAsync("scm.pull_request", "{ title: T-1 }", "open_pr");
+        const string inputs = "{ engine_can_merge: false, require_tested: false, require_checks: false }";
+        Assert.Equal(StepOutcome.Decide, (await w.RunAsync("scm.merge", inputs, "merge")).Kind);
+        var before = w.Main;
+
+        var moved = w.CommitWork("b.txt", "not shown");
+        w.Decision = Approved();
+        var again = await w.RunAsync("scm.merge", inputs, "merge", resume: true);
+
+        Assert.Equal(before, w.Main);
+        Assert.Equal(StepOutcome.Decide, again.Kind);
+        Assert.StartsWith($"the approval was for commit {Revisions.Short(shown)}, and {ActionWorld.WorkBranch} has moved since; may acme/api#1 be merged into main at commit {Revisions.Short(moved)}?",
+            again.Reason, StringComparison.Ordinal);
+
+        // Approved again, now for the commit shown.
+        Assert.Equal("merged", Outcome(await w.RunAsync("scm.merge", inputs, "merge", resume: true)));
+        Assert.Equal([before, moved], w.Forge.GetCommit(w.Repo, w.Main).Parents);
+    }
+
+    [Fact]
+    public async Task An_approved_merge_the_code_host_refuses_asks_again_with_the_reason_and_a_merge_there_ends_the_step()
+    {
+        await using var w = new ActionWorld();
+        var head = w.CommitWork("a.txt", "work");
+        await TestedAndCheckedAsync(w);
+        var before = w.Main;
+        Assert.Equal(StepOutcome.Decide, (await w.RunAsync("scm.merge", Asks, "merge")).Kind);
+        w.Forge.Fail("vcs.Merge", new ProviderError("rejected", "Protected branch update failed"));
+
+        w.Decision = Approved();
+        var refused = await w.RunAsync("scm.merge", Asks, "merge", resume: true);
+
+        Assert.Equal(StepOutcome.Decide, refused.Kind);
+        Assert.Contains("rejected: Protected branch update failed", refused.Reason, StringComparison.Ordinal);
+        Assert.Contains(refused.Events, e => e.Contains("Protected branch update failed", StringComparison.Ordinal));
+        Assert.Equal(before, w.Main);
+
+        w.Decision = new StepDecision("ticket.merge_action", StepDecision.Open);
+        w.Forge.MergePullRequest(ActionRunAccess.Pr(w.PullRequests[0]), "bob");
+        var merged = await w.RunAsync("scm.merge", Asks, "merge", resume: true);
+        Assert.Equal("merged", Outcome(merged));
+        var record = await MergeRecordAsync(w, merged);
+        Assert.Equal((head, "bob", (string?)null), (record.Head, record.MergedBy, record.ApprovedBy));
+    }
+
+    [Fact]
+    public async Task An_approved_merge_whose_parent_moved_is_base_moved_and_nothing_lands()
+    {
+        await using var w = new ActionWorld();
+        w.CommitWork("a.txt", "work");
+        await TestedAndCheckedAsync(w);
+        Assert.Equal(StepOutcome.Decide, (await w.RunAsync("scm.merge", Asks, "merge")).Kind);
+        var sibling = w.CommitMain("sibling.txt", "a sibling merged first");
+
+        w.Decision = Approved();
+        Assert.Equal("base_moved", Outcome(await w.RunAsync("scm.merge", Asks, "merge", resume: true)));
+        Assert.Equal(sibling, w.Main);
+    }
+
+    [Fact]
+    public async Task A_pull_request_closed_before_the_approval_reached_the_engine_is_declined()
+    {
+        await using var w = new ActionWorld();
+        w.CommitWork("a.txt", "work");
+        await TestedAndCheckedAsync(w);
+        var before = w.Main;
+        Assert.Equal(StepOutcome.Decide, (await w.RunAsync("scm.merge", Asks, "merge")).Kind);
+        await new InMemoryCodeHost(w.Forge).ClosePullRequestAsync(ActionRunAccess.Pr(w.PullRequests[0]), "not wanted", TestContext.Current.CancellationToken);
+
+        w.Decision = Approved();
+        Assert.Equal("declined", Outcome(await w.RunAsync("scm.merge", Asks, "merge", resume: true)));
+        Assert.Equal(before, w.Main);
+    }
+
+    [Fact]
+    public async Task An_approved_squash_retried_after_it_landed_is_merged_though_the_engine_closed_the_pull_request()
+    {
+        await using var w = new ActionWorld();
+        w.CommitWork("a.txt", "work");
+        await TestedAndCheckedAsync(w);
+        const string inputs = "{ engine_can_merge: false, squash: true }";
+        Assert.Equal(StepOutcome.Decide, (await w.RunAsync("scm.merge", inputs, "merge")).Kind);
+        w.Decision = Approved();
+        Assert.Equal("merged", Outcome(await w.RunAsync("scm.merge", inputs, "merge", resume: true)));
+        var landed = w.Main;
+
+        // The worker died before it reported: the same execution runs again.
+        var again = await w.RunAsync("scm.merge", inputs, "merge", resume: true);
+
+        Assert.Equal(("merged", landed), (Outcome(again), w.Main));
+        Assert.Equal("alice", (await MergeRecordAsync(w, again)).ApprovedBy);
     }
 
     [Fact]
@@ -401,33 +526,6 @@ public sealed class SourceControlActionTests
             new InMemoryCodeHost(w.Forge).ClosePullRequestAsync(pr, "not wanted", default).GetAwaiter().GetResult());
 
         Assert.Equal("declined", Outcome(result));
-    }
-
-    [Fact]
-    public async Task An_action_request_raises_its_merge_action_decision_and_asks_a_person_to_merge_only_once_it_is_approved()
-    {
-        await using var w = new ActionWorld();
-        w.CommitWork("a.txt", "work");
-        await TestedAndCheckedAsync(w);
-        var before = w.Main;
-
-        var decide = await w.RunAsync("scm.merge", "{ engine_can_merge: false }", "merge");
-        Assert.Equal(StepOutcome.Decide, decide.Kind);
-        Assert.Contains("acme/api#1", decide.Reason, StringComparison.Ordinal);
-
-        // While the decision is open the step watches the pull request, and has asked no one to merge yet.
-        w.Decision = new StepDecision("ticket.merge_action", StepDecision.Open);
-        var open = await w.RunAsync("scm.merge", "{ engine_can_merge: false }", "merge", waits: 1);
-        Assert.Equal(ActionResult.Wait, open.Kind);
-        Assert.Contains("ticket.merge_action", open.Reason, StringComparison.Ordinal);
-        Assert.DoesNotContain(await w.EventsAsync("merge", 2), e => e.Kind == "action_request");
-
-        // Approved: the step asks a person to merge, and waits for them.
-        w.Decision = new StepDecision("ticket.merge_action", "approve");
-        var asked = await w.RunAsync("scm.merge", "{ engine_can_merge: false }", "merge", waits: 1);
-        Assert.Equal(ActionResult.Wait, asked.Kind);
-        Assert.Contains(await w.EventsAsync("merge", 3), e => e is { Kind: "action_request", Detail: "a person merges acme/api#1 into main, or closes it to decline" });
-        Assert.Equal(before, w.Main);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using FeatureFlow.Interpreter;
 using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 
@@ -167,7 +168,7 @@ public sealed partial class FakeEngine
         await DoneAsync(runId, ("deliver.checks", "passed"));
         await TraceAsync(runId, "started", "deliver.merge", "execution 1");
         var merge = await OpenWaitAsync(runId, "gate", "deliver.merge", "ticket.merge_action",
-            $"may {ScenarioRepository}#207 be merged into main? Approve to ask a person to merge it on the code host; reject to decline");
+            $"may {ScenarioRepository}#207 be merged into main at commit {Revisions.Short(HeadAfter)}? Approve and the engine merges that commit; reject to decline", ActionDecisions.Choices);
 
         return new ReviewScenario(runId, ReviewAngles, reviewers, ids["correctness"], ids["security"], ids["tests"], externalId, trace,
             new ScenarioWait(runId, merge, "deliver.merge"));

@@ -1,0 +1,32 @@
+api_version: feature-flow/v1
+kind: workflow_test
+name: epic_child_dependency_replaced
+description: >-
+  A ticket fails, so the one that depends on it does not start. A person answers
+  with replan at the ticket planner, whose second work list drops the failed
+  ticket for another and points the dependent one at it. The dependent ticket is
+  a changed item, so a new branch, and starts after the replacement.
+template: std:templates/epic_delivery
+parameters: { epic_name: billing, engine_can_merge: true }
+repositories: [acme/api]
+
+expand:
+  tickets.expand:
+    - - { name: invoice_totals, repositories: [acme/api] }
+      - { name: invoice_export, repositories: [acme/api], depends_on: [invoice_totals] }
+    - - { name: invoice_export, repositories: [acme/api], depends_on: [invoice_sums] }
+      - { name: invoice_sums, repositories: [acme/api] }
+script:
+  tickets.children_0: failed
+answers:
+  tickets.children: { replan: tickets.plan }
+
+expect:
+  status: completed
+  path_includes: [tickets.children_0, tickets.expand, tickets.children_3, tickets.children_2, verify.tests, deliver.merge]
+  executions:
+    tickets.children_0: 1
+    tickets.children_1: 0
+    tickets.children_2: 1
+    tickets.children_3: 1
+  branches: { tickets.children: [tickets.children_2, tickets.children_3] }

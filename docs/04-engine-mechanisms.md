@@ -438,23 +438,24 @@ the prompt.
 | Submission | The person submits; the engine imports the committed files at that exact commit as the declared artifacts, validates them, and the decision takes the submitted outcome |
 | Trust boundary | Hooks and policy do not apply on the person's machine. The engine validates what is submitted, and the person is the accountable actor |
 
-### 4.5 Breakpoints and action requests
+### 4.5 Breakpoints and merge decisions
 
 A **breakpoint** is set by a person through the API on a step of a running run;
 the run pauses before that step and opens a breakpoint decision, each time it is
-about to start it, until the person clears it (LOG 206). An **action
-request** is how a step asks a person to act outside the engine: `scm.merge`
-when a person must merge (`engine_can_merge: false`, F1 at merge time, or a
-code host that refuses an allowed engine merge). It is a
+about to start it, until the person clears it (LOG 206). A **merge
+decision** is how `scm.merge` asks a person when the engine may not merge
+without asking (`engine_can_merge: false`, or F1 at merge time) or the code
+host refused its merge. It is a
 `<level>.merge_action` decision like any other, so approval rules on it
 (`docs/05` section 3.2) take effect (LOG 331; LOG 123 superseded):
 
 | Element | Detail |
 |---|---|
 | Form | A gate on the running `scm.merge` step, not a step of its own. Choices `approve` and `reject`. It never auto-resolves: the step has no `auto` outcome |
-| Opening | The first read that finds the pull request open, in an execution that has raised none, returns to the run, which opens the decision and starts the same execution again at once: no attempt is used. One decision per execution. It opens whether or not an approval rule names `*.merge_action`; with none, the default rule applies (LOG 351) |
-| While it is open | The step reads the pull request every poll interval; a pull request event wakes it to read at once (events wake, reads confirm, `docs/02` section 2.3). It does not yet ask anyone to merge (LOG 350) |
-| `approve` | The watch is restarted at the same execution and asks a person to merge or close the pull request on the code host; it returns `merged` when it sees the merge, `declined` when it sees the pull request closed. Whatever the cancelled watch's last read returns is discarded: the restarted watch reads again (LOG 492) |
+| Opening | The first read that finds the pull request open, in an execution that has raised none, returns to the run, which opens the decision and starts the same execution again at once: no attempt is used. It names the commit it asks about. One decision is open at a time; a second follows in the same execution only when an approval did not merge. It opens whether or not an approval rule names `*.merge_action`; with none, the default rule applies (LOG 351) |
+| While it is open | The step reads the pull request every poll interval; a pull request event wakes it to read at once (events wake, reads confirm, `docs/02` section 2.3). The engine does not try to merge |
+| `approve` | The step is restarted at the same execution and the engine merges the commit the decision named, into the default branch too; the merge record names the approver. If the work branch has moved since, nothing is merged and the decision opens again for the new commit, saying so. If the parent has moved, the outcome is `base_moved`, and the merge after the catch-up is a new decision. If the pull request was closed meanwhile, `declined`. Whatever the cancelled watch's last read returns is discarded: the restarted watch reads again (LOG 492) |
+| Refused by the code host | The decision opens again, or for the first time where the engine did not have to ask, with the code host's reason. The engine tries again only when a person approves again; merging the pull request on the code host ends the step as below |
 | `reject` | The step ends `declined`, as closing the pull request does, and its watch is cancelled (LOG 349) |
 | Merged on the code host first | Accepted and the run continues: the step returns `merged`, the decision closes as answered on the code host, and the timeline records the code host login of whoever merged and that the decision was not given through Feature Flow. No intervention is raised. Branch protection on the code host governs merges made there; the approval rules govern merges requested through Feature Flow (LOG 341, the product owner's decision of 2026-11-21) |
 | Closed on the code host first | The step ends `declined`, and the decision closes the same way |
@@ -564,7 +565,7 @@ Opens the work branch's pull request into its parent branch, or updates it.
 | Outcomes | `ready`. Output: the pull request reference |
 | Idempotency | Marker in the body; a retry adopts the existing pull request |
 | Behaviour | Posts the declines the run's ledger already holds for the repository, under each declining triage's own comment key, so none is posted twice (LOG 249). Then, unless `post_review: false`, posts the **review summary** as one comment: the heading "Feature Flow review"; a table of each reviewer's current `findings_report` in this run (one per reviewer step, produced by an agent step) with its angle, findings and blocking findings; under each angle its verdict and what it checked (the report's `summary`, `docs/08` section 6.2), or "No verdict recorded."; the run's ledger tally (open with blocking, fixed, declined, escalated); and a line naming the run's review report in the console. Every reviewer string is a code span, fenced longer than any backtick run in it, so it is shown as written and never read as Markdown or a mention. The comment key is `review/<run id>/<first 16 hex digits of the SHA-256 of the sorted report references>`: a retry or re-entry with the same reports posts nothing twice, and a later review pass (re-verify, then deliver again) posts a new comment, the earlier ones staying. With no reviewer's report in scope nothing is posted, and a timeline event says so (LOG 574) |
-| Record | Once open, the pull request is read and written as a pull request record under the step. Every engine read of a run's pull request does the same (`ci.checks` with the checks it read, `scm.merge` and its merge-action polls, a further read after the engine merges, `wait.condition`): a record is written only when the state, files, checks or the reading step changed, so a polling step writes nothing while the pull request stands still; a read without checks keeps the recorded checks of the same head; files are listed again only when the head or base moved, and a failed listing never fails the step (LOG 531) |
+| Record | Once open, the pull request is read and written as a pull request record under the step. Every engine read of a run's pull request does the same (`ci.checks` with the checks it read, `scm.merge` and its polls while its decision is open, a further read after the engine merges, `wait.condition`): a record is written only when the state, files, checks or the reading step changed, so a polling step writes nothing while the pull request stands still; a read without checks keeps the recorded checks of the same head; files are listed again only when the head or base moved, and a failed listing never fails the step (LOG 531) |
 
 ### 7.3 `scm.merge`
 
@@ -572,7 +573,7 @@ Merges the work branch into its parent branch.
 
 | Element | Detail |
 |---|---|
-| Inputs | `engine_can_merge` (default `true`), `squash` (default `false`), `require_checks` (default `true`: a passing `ci.checks` result for the exact head being merged must exist), `require_tested` (default `true`: a passing `test.run` result for the exact head being merged must exist). The organisation may lock `require_checks` and `require_tested` on (`docs/05` section 3.1) |
+| Inputs | `engine_can_merge` (default `true`: merge without asking a person), `squash` (default `false`), `require_checks` (default `true`: a passing `ci.checks` result for the exact head being merged must exist), `require_tested` (default `true`: a passing `test.run` result for the exact head being merged must exist). The organisation may lock `require_checks` and `require_tested` on (`docs/05` section 3.1) |
 | Outcomes | `merged`; `base_moved` (the parent moved since catch-up); `checks_failed`; `declined` (the `<level>.merge_action` decision was rejected, or the pull request was closed without merging; section 4.5) |
 | Idempotency | If the parent already contains the merge, or a person's merge is on the code host, the merge happened: `merged` |
 | Limits | Attempts 3 by default, used by executions that end other than `base_moved`. A `base_moved` loop through catch-up re-enters this step and counts against `limits.races` instead (default 10, held to the organisation's per-step attempts ceiling where that is lower), checked on every execution like any allowance (F4), so a work branch that keeps losing races is still bounded, then escalates. A refusal means a sibling merged, so the loop cannot spin without progress (SP4; LOG 61). A `limits.races` above the per-step attempts ceiling is refused at run start and in a patch (`docs/05` section 3.1, LOG 340) |
@@ -588,15 +589,15 @@ There is no merge lock: work merges the way a team of developers does
 (`archive/docs/20`). After a squash, the engine closes the pull request with a
 link to the squash commit, because the code host does not show it as merged.
 
-When a person merges (`engine_can_merge: false`, or the code host refuses an
-allowed engine merge): the step opens its `<level>.merge_action` decision
-(section 4.5); once it is approved it asks a person to merge, and returns
-`merged` when the engine sees the merge on the code host. A rejection is
-`declined`.
+When the engine may not merge without asking (`engine_can_merge: false`, or F1),
+or the code host refuses its merge, the step opens its `<level>.merge_action`
+decision (section 4.5). Approving it makes the engine merge, as above, the
+commit the decision named. A person's merge on the code host is `merged` too,
+and a rejection is `declined`.
 
-Whether the engine may merge into the **default branch** is a safety floor
+Whether the engine may merge into the **default branch** without asking is a safety floor
 (`docs/05`). The step re-checks it at merge time, reading the default branch
-from the code host. The step records who merged, the method, and the head it
+from the code host. The step records who merged, who approved it, the method, and the head it
 replaced, so later evidence on the squashed branch still counts (from FF).
 
 ### 7.4 `scm.revert`

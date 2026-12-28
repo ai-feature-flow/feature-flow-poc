@@ -151,8 +151,8 @@ public static class RunStartChecks
     }
 
     /// <summary>
-    /// Check 23, F1 (docs/05 section 2): a merge step into a repository's default branch may ask for an engine merge
-    /// only where <paramref name="engineMayMerge"/> matches the repository. <paramref name="engineCanMerge"/> is null
+    /// Check 23, F1 (docs/05 section 2): a merge step into a repository's default branch may ask to merge without
+    /// a person's approval only where <paramref name="engineMayMerge"/> matches the repository. <paramref name="engineCanMerge"/> is null
     /// when it cannot be decided at run start; that is refused too, because a safety floor is not left to chance.
     /// </summary>
     public static void EngineMerge(string stepId, string repository, string defaultBranch, bool? engineCanMerge, IReadOnlyList<string> engineMayMerge,
@@ -162,7 +162,7 @@ public static class RunStartChecks
             return;
         d.Add(Checks.EngineMerge, engineCanMerge is null
             ? $"{stepId} merges into {repository}'s default branch {defaultBranch}, and whether it asks for an engine merge cannot be decided at run start; set engine_can_merge from parameters"
-            : $"{stepId} asks for an engine merge into {repository}'s default branch {defaultBranch}; the organisation does not allow it (policy.merge.default_branch.engine_may_merge). Set engine_can_merge: false so a person merges",
+            : $"{stepId} asks for an engine merge into {repository}'s default branch {defaultBranch} without a person's approval; the organisation does not allow it (policy.merge.default_branch.engine_may_merge). Set engine_can_merge: false so a person approves the merge",
             location, stepId);
     }
 

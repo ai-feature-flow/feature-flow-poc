@@ -207,8 +207,8 @@ public sealed record StepInterrupted(string StepId, string Reason) : RunInput;
 public sealed record DecisionAnswered(string StepId, string Outcome, IReadOnlyDictionary<string, string>? Artifacts = null) : RunInput;
 
 /// <summary>
-/// A running engine action needs a person's decision before it asks them to act (docs/04 section 4.5): <c>scm.merge</c>,
-/// when a person must merge, raises <c>&lt;level&gt;.merge_action</c>. The step keeps watching the code host while the
+/// A running engine action needs a person's decision before it acts (docs/04 section 4.5): <c>scm.merge</c>, when the engine
+/// may not merge without asking or an earlier answer did not merge, raises <c>&lt;level&gt;.merge_action</c>. The step keeps watching the code host while the
 /// decision is open (<see cref="ActionDecisions"/>).
 /// </summary>
 public sealed record ActionDecisionRequested(string StepId, string Reason) : RunInput;

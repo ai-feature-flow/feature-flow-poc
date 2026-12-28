@@ -22,7 +22,7 @@ floors have no setting at all.
 
 | # | Floor | Setting |
 |---|---|---|
-| F1 | **Default-branch merges.** The engine merges into a repository's default branch only where the organisation allows it. Default: never; a person merges on the code host (section 2) | Organisation, per repository pattern |
+| F1 | **Default-branch merges.** The engine merges into a repository's default branch only when a person approves that merge, or without asking where the organisation allows it. Default: always ask (section 2) | Organisation, per repository pattern |
 | F2 | **Secrets by reference.** No configuration, template or input may hold a secret value, only a reference to the secrets provider | None |
 | F3 | **Protected content.** An agent cannot change, remove or bypass a protected step, or make it unreachable; such a change becomes a decision for a person (section 6) | None |
 | F4 | **Attempt ceilings.** Allowances stay within the organisation's ceiling per step and per run, checked on every execution of a step, including when a loop re-enters it. A steerer's grants stay within the hard ceiling; an administrator may grant beyond it for one run, audited, so a long run is never stranded by its ceilings | Organisation |
@@ -45,13 +45,13 @@ may grant beyond the hard ceiling (section 5).
 
 | Rule | Detail |
 |---|---|
-| Setting | Organisation policy: `merge.default_branch.engine_may_merge`, a list of repository patterns where the engine may merge. Default: empty |
+| Setting | Organisation policy: `merge.default_branch.engine_may_merge`, a list of repository patterns where the engine may merge **without asking**. Default: empty, so a person approves each merge |
 | Where it is read | Organisation configuration only. Not from the repository's own file, so no agent commit and no repository maintainer can change it (P8) |
-| The workflow's part | A merge step's `engine_can_merge` is the workflow's request. Into the default branch, it may be `true` only where F1 allows |
+| The workflow's part | A merge step's `engine_can_merge` is the workflow's request to merge without asking. Into the default branch, it may be `true` only where F1 allows |
 | Enforcement | At validation (start and every patch), and again by `scm.merge` at merge time, reading the target and the default branch from the code host, never from the plan |
-| When the engine may not merge | The step opens a `<level>.merge_action` decision and, once it is approved, asks a person to merge on the code host and waits (an action request, `docs/04` section 4.5) |
+| When the engine may not merge without asking | The step opens a `<level>.merge_action` decision that names the commit. **Approving it makes the engine merge**, into the default branch too: the person has already decided. The engine merges exactly that commit; if the branch has moved since, it merges nothing and asks again. The merge record names who approved (`docs/04` section 4.5) |
 | A person merges on the code host before the decision is answered | Accepted; the run continues, the decision closes as answered on the code host, and the timeline records the code host login and that the decision was not given through Feature Flow. Branch protection on the code host governs merges made there; approval rules on `*.merge_action` govern merges requested through Feature Flow (`docs/04` section 4.5; LOG 341) |
-| When the code host refuses an allowed engine merge | The same: an action request |
+| When the code host refuses the engine's merge | For example, because of branch protection. The engine does not try another way, or try again on its own. It opens the decision (again, if the merge was approved) with the code host's reason: a person merges there, approves to have the engine try once more, or rejects |
 | Final fallback | Branch protection on the default branch, configured by an identity the engine does not hold. The engine checks it exists at run start and never holds a bypass |
 
 This replaces the first design's seven related settings (review finding 5.5).
@@ -71,7 +71,7 @@ limit. Validation reports where a request was capped.
 | Topic | Workflow requests | Organisation caps |
 |---|---|---|
 | Auto-resolution of a decision | `auto: <outcome>` on the decision | Whether auto-resolution is allowed, per decision type pattern |
-| Engine merge into the default branch | `engine_can_merge: true` | F1 |
+| Engine merge into the default branch without asking | `engine_can_merge: true` | F1 |
 | Checks before merging | `require_checks` on `scm.merge` | `merge.require_checks`: locked true, a workflow cannot turn checks off. The step may leave `require_checks` unset or set it to a literal `true`; any other value, an expression included, is refused, since run start cannot show that an expression gives `true` (LOG 347) |
 | Tests before merging | `require_tested` on `scm.merge` | `merge.require_tested`, applied as `merge.require_checks` is (LOG 342) |
 | Attempts | `limits.attempts` | Ceilings per step form and per run (F4) |
@@ -175,7 +175,7 @@ decision_types:
 |---|---|
 | Unknown type | A decision type no library declares is a validation error at load |
 | Precedence | An organisation rule that matches wins over the library's default |
-| Engine-raised types | The engine raises decisions of type `<level>.escalation`, `<level>.question`, `<level>.patch_approval`, `<level>.breakpoint` and `<level>.merge_action`, with `<level>` the run's level. Every intervention, whatever raised it (an `escalate` route, a step that cannot answer, a timeout), has type `<level>.escalation`. The standard library declares them with patterns (`*.escalation` and so on). `<level>.merge_action` is raised by `scm.merge` when a person must merge (`docs/04` section 4.5). A rule on it governs merges requested through Feature Flow, not a merge a person makes directly on the code host, which branch protection governs (LOG 341) |
+| Engine-raised types | The engine raises decisions of type `<level>.escalation`, `<level>.question`, `<level>.patch_approval`, `<level>.breakpoint` and `<level>.merge_action`, with `<level>` the run's level. Every intervention, whatever raised it (an `escalate` route, a step that cannot answer, a timeout), has type `<level>.escalation`. The standard library declares them with patterns (`*.escalation` and so on). `<level>.merge_action` is raised by `scm.merge` when a person must decide the merge (`docs/04` section 4.5). A rule on it governs merges requested through Feature Flow, not a merge a person makes directly on the code host, which branch protection governs (LOG 341) |
 
 ---
 
@@ -273,10 +273,10 @@ result, and which setting decided it.
 
 | Example: a project's merge into `main` | Value | From |
 |---|---|---|
-| Who merges | A person (action request) | F1: `acme/api` not in `engine_may_merge` |
+| Who merges | The engine, once a person approves | F1: `acme/api` not in `engine_may_merge` |
 | Checks required | Yes | `merge.require_checks: true`, locked |
 | Tests required | Yes | `merge.require_tested: true`, locked |
-| Who may act on the merge request | `approver`, 2 people, console only | Approval rule `*.merge_action` |
+| Who may approve the merge | `approver`, 2 people, console only | Approval rule `*.merge_action` |
 
 The view is part of the plan's readable form and of the run start record.
 For a running run, `GET /runs/{id}/policy` (the console's Run actions →
