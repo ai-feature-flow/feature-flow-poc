@@ -217,7 +217,7 @@ public class ConfigurationTests
             changes:
               - { op: insert, after: plan, step: { id: extra, action: test.run, with: { tier_tags: [unit] } } }
               - { op: set, target: build, field: routes.passed, value: { end: completed } }
-              - { op: chain, target: build, on_other: report, step: { id: more, action: artifact.compose } }
+              - { op: chain, target: build, on_other: report, step: { id: more, action: artifact.import } }
               - { op: remove_branch, target: lanes, branch: lanes_0 }
             """, "p", d)!, d)!;
         Assert.Empty(d);

@@ -277,12 +277,6 @@ CONTROLS = [
         "expect": ["A_subject_with_several_producers_is_the_one_an_agent_step_beside_it_would_consume"],
     },
     {
-        "name": "review F5: a set is never expanded",
-        "edits": [(VALIDATE, 'if (record?.Action != "artifact.compose")', 'if (record?.Action != "artifact.compose" || reference.Length >= 0)')],
-        "tests": [ENGINE],
-        "expect": ["A_set_made_by_artifact_compose_is_passed_with_its_members"],
-    },
-    {
         "name": "review F6: a validator's infrastructure error stops for a person instead of being retried",
         "edits": [(VALIDATE, "if (error.Class == ProviderErrorClass.Infrastructure && !error.IsConfigurationFault)", "if (error.Class == ProviderErrorClass.Infrastructure && error.IsConfigurationFault)")],
         "tests": [ENGINE],

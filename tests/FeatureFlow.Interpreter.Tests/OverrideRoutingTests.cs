@@ -27,8 +27,8 @@ public class OverrideRoutingTests
             agent: { role: std:roles/reviewer, task: std:tasks/repair_failures }
             outcomes: { accepted: success, rejected: failure }
           - id: ship
-            action: artifact.compose
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     static readonly Probe Lib = new("override-routing", ("line", Line));
@@ -91,7 +91,7 @@ public class OverrideRoutingTests
         Assert.Single(core.State.Trace, t => t.Kind == "override");
 
         Assert.Equal("conflict: override o-1 was already applied as breakpoint",
-            Agree(core, Args("o-1", Overrides.Skip, "ship", null, ("outcome", "composed"))).Error);
+            Agree(core, Args("o-1", Overrides.Skip, "ship", null, ("outcome", "imported"))).Error);
         Assert.Single(core.State.Overrides);
         Assert.DoesNotContain("ship", core.State.Skips.Keys);
     }
@@ -107,7 +107,7 @@ public class OverrideRoutingTests
         { Args("k-7", Overrides.OverrideLibrary, null, null, ("item", "std:tasks/repair_failures"), ("with", "new text")),
             "review may resolve std:tasks/repair_failures: overriding it needs override_library_protected" },
         { Args("k-8", Overrides.Breakpoint, "ship", null, ("set", "false")), null },
-        { Args("k-9", Overrides.Skip, "ship", null, ("outcome", "composed")), null },
+        { Args("k-9", Overrides.Skip, "ship", null, ("outcome", "imported")), null },
         { Args("k-10", Overrides.Skip, "review", null, ("outcome", "accepted")), "review is protected: skipping it needs skip_protected" },
         { Args("k-11", Overrides.GrantAttempts, "design", null, ("attempts", "2")), null },
         { Args("k-12", Overrides.GoTo, null, null), "go_to needs a step" },
@@ -148,7 +148,7 @@ public class OverrideRoutingTests
     {
         var core = Started();
 
-        Assert.Equal("applied: skipped when the run reaches it", Agree(core, Args("s-1", Overrides.Skip, "ship", null, ("outcome", "composed"))).Result);
+        Assert.Equal("applied: skipped when the run reaches it", Agree(core, Args("s-1", Overrides.Skip, "ship", null, ("outcome", "imported"))).Result);
         Assert.Equal("applied: skipped when the run reaches it (protected: review)",
             Agree(core, Args("s-2", Overrides.Skip, "review", [Overrides.SkipProtected], ("outcome", "accepted"))).Result);
     }

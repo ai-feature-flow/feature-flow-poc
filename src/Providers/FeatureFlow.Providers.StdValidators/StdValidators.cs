@@ -141,9 +141,9 @@ public sealed class Check(ValidationRequest request, IArtifactStoreProvider stor
             ? value.GetBoolean()
             : fallback;
 
-    /// <summary>Present subjects (a set's members in its place) of the given types, in the order given.</summary>
+    /// <summary>Present subjects of the given types, in the order given.</summary>
     public IReadOnlyList<ValidationSubject> Present(params string[] types) =>
-        request.Subjects.SelectMany(s => s.Members ?? [s]).Where(s => !s.Absent && types.Contains(ValidatorDescriptor.TypeName(s.Type))).ToList();
+        request.Subjects.Where(s => !s.Absent && types.Contains(ValidatorDescriptor.TypeName(s.Type))).ToList();
 
     /// <summary>
     /// Whether a plan link's <c>artifact</c> names this subject: by its name, or, for a subject from another run, by the

@@ -16,7 +16,7 @@ public sealed record ValidatorDescriptor(
 {
     /// <summary>
     /// Why a provider refuses <paramref name="request"/> for this validator with <c>validation_failed</c>, or null: a present
-    /// subject (or set member) of a type it does not take, or an option it does not declare. Shared by every provider.
+    /// subject of a type it does not take, or an option it does not declare. Shared by every provider.
     /// </summary>
     public string? Refusal(ValidationRequest request)
     {
@@ -25,7 +25,7 @@ public sealed record ValidatorDescriptor(
                 return $"{Name} has no option '{option}' ({string.Join(", ", Options.Keys.Order(StringComparer.Ordinal))})";
         if (SubjectTypes.Count == 0)
             return null;
-        foreach (var subject in request.Subjects.SelectMany(s => s.Members ?? [s]).Where(s => !s.Absent))
+        foreach (var subject in request.Subjects.Where(s => !s.Absent))
             if (TypeName(subject.Type) is not { } type || !SubjectTypes.Contains(type))
                 return $"{Name} does not take {subject.Name} of type {subject.Type ?? "(none)"} ({string.Join(", ", SubjectTypes)})";
         return null;
@@ -38,12 +38,11 @@ public sealed record ValidatorDescriptor(
 /// <summary>
 /// A subject as a step named it: its name, where it came from (<c>current</c>, <c>parent</c>, <c>root</c> or a child's
 /// step id), its declared type, and its reference. A subject marked optional that does not exist is passed
-/// <see cref="Absent"/> (LOG 63). A set (<see cref="ArtifactSet"/>) is passed with its <see cref="Members"/>.
+/// <see cref="Absent"/> (LOG 63).
 /// </summary>
-public sealed record ValidationSubject(string Name, string? Type, ArtifactRef? Artifact, string From = "current",
-    IReadOnlyList<ValidationSubject>? Members = null)
+public sealed record ValidationSubject(string Name, string? Type, ArtifactRef? Artifact, string From = "current")
 {
-    public bool Absent => Artifact is null && Members is null;
+    public bool Absent => Artifact is null;
 }
 
 /// <summary>

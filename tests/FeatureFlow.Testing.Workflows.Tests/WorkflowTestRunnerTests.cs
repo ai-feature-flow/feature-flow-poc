@@ -119,9 +119,8 @@ public class WorkflowTestRunnerTests
                 outcomes: { planned: success, blocked: blocked }
                 routes: { planned: ship }
               - id: ship
-                action: artifact.compose
-                with: { name: release, members: [team] }
-                routes: { composed: { end: completed } }
+                action: artifact.import
+                routes: { imported: { end: completed } }
             """);
         var test = Path.Combine(root, "tests", "planned_patch.yaml");
         File.WriteAllText(test, $$"""
@@ -244,9 +243,8 @@ public class WorkflowTestRunnerTests
                 outcomes: { planned: success, blocked: blocked }
                 routes: { planned: ship }
               - id: ship
-                action: artifact.compose
-                with: { name: release, members: [team] }
-                routes: { composed: { end: completed } }
+                action: artifact.import
+                routes: { imported: { end: completed } }
             """);
         var test = Path.Combine(root, "tests", "planned_patch.yaml");
         File.WriteAllText(test, """
@@ -261,7 +259,7 @@ public class WorkflowTestRunnerTests
               base_revision: 1
               resume_at: notice
               changes:
-                - { op: insert, before: ship, step: { id: notice, action: artifact.compose, with: { name: notice, members: [team] }, routes: { composed: ship } } }
+                - { op: insert, before: ship, step: { id: notice, action: artifact.import, routes: { imported: ship } } }
             expect:
               status: completed
               path: [plan, notice, ship]

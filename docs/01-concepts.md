@@ -224,9 +224,6 @@ consumed artifact is pinned at the revision current when the attempt starts. It
 may come from this run, the parent run, the root run, or a named child (from
 FF).
 
-An **artifact set** is a named group of artifacts treated as one subject, so a
-validator, reviewer or human can judge them together.
-
 ### 5.2 Evidence
 
 **Evidence** is an artifact the engine produced from its own observation (P6).

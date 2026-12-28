@@ -92,8 +92,6 @@ public sealed class SharedShapesTests
             new ValidationSubject("requirements", "std:artifact_types/requirements", null, "parent"))));
         Assert.NotNull(descriptor.Refusal(Request(new Dictionary<string, string> { ["other"] = "true" })));
         Assert.NotNull(descriptor.Refusal(Request(none, new ValidationSubject("plan", "std:artifact_types/delivery_plan", new ArtifactRef("sha256:1")))));
-        Assert.NotNull(descriptor.Refusal(Request(none, new ValidationSubject("set", null, null, Members:
-            [new ValidationSubject("plan", "std:artifact_types/delivery_plan", new ArtifactRef("sha256:1"))]))));
     }
 
     [Fact]

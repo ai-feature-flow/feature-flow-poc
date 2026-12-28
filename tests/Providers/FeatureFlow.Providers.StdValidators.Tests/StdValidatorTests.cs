@@ -271,7 +271,7 @@ public sealed class StdValidatorTests : IDisposable
     [Theory]
     [InlineData(null, false)]
     [InlineData(null, true)]
-    [InlineData("artifact.compose", true)]
+    [InlineData("artifact.import", true)]
     public async Task Test_results_not_made_by_an_engine_test_action_prove_nothing_to_the_trace(string? action, bool evidence)
     {
         var (artifacts, head, _, tests) = EpicWithTicket();

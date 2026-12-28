@@ -29,8 +29,8 @@ public class SteeringTests
             decision: { type: delivery.partial_recovery, prompt: std:prompts/partial_delivery }
             outcomes: { go: success, stop: failure }
           - id: ship
-            action: artifact.compose
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     const string Fan = """
@@ -46,8 +46,8 @@ public class SteeringTests
                 - { id: c, action: test.run }
             routes: { completed: ship, any_failed: { escalate: true } }
           - id: ship
-            action: artifact.compose
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     const string Chain = """
@@ -84,8 +84,8 @@ public class SteeringTests
             protected: true
             action: artifact.validate
           - id: ship
-            action: artifact.compose
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     /// <summary>A planner, then a child run, then a protected check: what a go to on a live run must stop.</summary>
@@ -110,8 +110,8 @@ public class SteeringTests
             protected: true
             action: artifact.validate
           - id: ship
-            action: artifact.compose
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     const string Kid = """
@@ -235,7 +235,7 @@ public class SteeringTests
         "gate" => null,
         "design" => new StepCompleted(id, "done"),
         "review" => new StepCompleted(id, "accepted"),
-        "ship" => new StepCompleted(id, "composed"),
+        "ship" => new StepCompleted(id, "imported"),
         _ => new StepCompleted(id, "passed"),
     };
 
@@ -657,7 +657,7 @@ public class SteeringTests
     public void A_go_to_out_of_a_running_parallel_cancels_its_branches_without_deciding_its_join()
     {
         var core = Lib.Start("fan");
-        var driver = new Driver(core) { Respond = (id, _) => id == "ship" ? new StepCompleted(id, "composed") : null };
+        var driver = new Driver(core) { Respond = (id, _) => id == "ship" ? new StepCompleted(id, "imported") : null };
         driver.Run();
         Assert.Equal(["a", "b", "c"], core.InFlight);
         Assert.Equal("go to: b is in a branch of fan, which is running its branches or has not started them; go to fan to run them all",
@@ -712,7 +712,7 @@ public class SteeringTests
     {
         var (core, driver) = Line_core();
         Ok(core.Apply(new BreakpointSet("review", true, "ann")));
-        Ok(core.Apply(new StepSkipped("ship", "composed", "ann", "nothing to say", false)));
+        Ok(core.Apply(new StepSkipped("ship", "imported", "ann", "nothing to say", false)));
         core.State.Overrides.Add(new AppliedOverride("o-1", "breakpoint", "applied"));
         driver.Run();
         var paused = Assert.Single(core.State.Waits);
@@ -720,7 +720,7 @@ public class SteeringTests
         var carried = System.Text.Json.JsonSerializer.Deserialize<CarriedCore>(json)!;
         var resumed = RunCore.Resume(Lib.Libraries, Probe.Ref("line"), carried);
         Assert.Equal(["review"], resumed.State.Breakpoints);
-        Assert.Equal("composed", resumed.State.Skips["ship"]);
+        Assert.Equal("imported", resumed.State.Skips["ship"]);
         Assert.Equal("o-1", Assert.Single(resumed.State.Overrides).Id);
         Assert.Equal(WaitKind.Breakpoint, Assert.Single(resumed.State.Waits).Kind);
         Ok(resumed.Apply(new InterventionAnswered(paused.Id, new Recovery(RecoveryKind.Continue))));
