@@ -17,10 +17,11 @@ agent in between.
 
 1. Read the `solution_design` and `verification` skills, then the inputs.
 2. Derive cohesive tickets from the design, each reviewable on its own. Give each
-   a short stable `name` (snake_case), a `title`, its repositories, a concrete `boundary`,
-   and its dependencies on other tickets. Where the epic needs integration
-   capability (an integration environment or an integration tier), plan it as
-   tickets ordered before the work that depends on it.
+   a short stable `name` (snake_case), a `title`, its `repositories` (only the
+   epic's repository: each run delivers one), a concrete `boundary`, and its
+   dependencies on other tickets. Where the epic needs integration capability
+   (an integration environment or an integration tier), plan it as tickets
+   ordered before the work that depends on it.
 3. Write `child_requirements.yaml` (a delivery plan) with
    `scope: { kind: epic, id: <the epic's scope id> }`, exactly the scope of the
    epic's requirements. For every epic requirement write one or more acceptance

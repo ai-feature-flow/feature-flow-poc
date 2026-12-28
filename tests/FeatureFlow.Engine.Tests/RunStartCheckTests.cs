@@ -57,7 +57,7 @@ public sealed class RunStartCheckTests
     {
         string[] repositories = ["acme/api", "acme/web"];
         ConfigurationFaultTests.RefusingCodeHost? host = null;
-        var checks = await CheckAsync(Setup.Protected(), engineCanMerge: false, repositories: repositories,
+        var checks = await CheckAsync(Setup.Protected(), engineCanMerge: null, template: "m5:templates/where", repositories: repositories,
             codeHost: inner => host = new ConfigurationFaultTests.RefusingCodeHost(inner, fault, int.MaxValue));
 
         // Each repository's refusal is a blocking diagnostic at once: one read each, no retry.

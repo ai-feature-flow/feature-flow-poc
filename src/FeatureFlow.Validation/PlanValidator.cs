@@ -78,6 +78,8 @@ public sealed class PlanValidator
     {
         foreach (var type in plan.Document.ArtifactTypes)
             Resolve(type, "artifact_types", null);
+        if (plan.Document.MultiRepositoryTemplate is { } several)
+            Resolve(several, "templates", null);
         foreach (var instance in plan.Instances)
         {
             foreach (var type in instance.Scope.Document.ArtifactTypes)

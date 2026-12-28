@@ -33,7 +33,7 @@ schema:
         properties:
           name: { type: string, pattern: "^[a-z][a-z0-9_]*$", description: "Stable; the child's scope id and run name" }
           title: { type: string, minLength: 1 }
-          repositories: { type: array, minItems: 1, items: { type: string } }
+          repositories: { type: array, minItems: 1, maxItems: 1, items: { type: string }, description: "One: a ticket or epic run delivers one repository" }
           boundary: { type: string, minLength: 1, description: "What this unit changes and what it must not" }
           owns: { type: array, minItems: 1, items: { type: string }, description: "Ids of the requirements or criteria this unit owns" }
           depends_on: { type: array, items: { type: string }, description: "Names of items that must merge first" }

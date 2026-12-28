@@ -33,6 +33,10 @@ public class MutationTests
             "the ticket names a tracker parameter it does not declare", [
             new(TicketTemplate, "  tracker_parameter: ticket_id ", "  tracker_parameter: ticket ")]),
 
+        ["multi_repository_template_unknown"] = new(19, "std:templates/programme_delivery does not resolve",
+            "the ticket names a template for several repositories that does not exist", [
+            new(TicketTemplate, "multi_repository_template: std:templates/project_delivery", "multi_repository_template: std:templates/programme_delivery")]),
+
         ["unknown_action"] = new(2, "unknown action 'analysis.execute'", "verify_and_review's analysis step names an action that does not exist", [
             new(VerifyAndReview, "    action: analysis.run\n    with: { fail_on: new_issues }", "    action: analysis.execute\n    with: { fail_on: new_issues }")]),
 

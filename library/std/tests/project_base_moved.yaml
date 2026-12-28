@@ -12,7 +12,7 @@ repositories: [acme/api, acme/web]
 script:
   deliver.deliver_0.merge: [base_moved, merged]
 expand:
-  epics.expand: [{ name: billing, repositories: [acme/api, acme/web] }]
+  epics.expand: [{ name: billing, repositories: [acme/api] }, { name: portal, repositories: [acme/web] }]
 
 expect:
   status: completed
