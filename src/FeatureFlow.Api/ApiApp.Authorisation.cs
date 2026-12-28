@@ -12,7 +12,7 @@ public static partial class ApiApp
         RoleScope ScopeOf(IReadOnlyList<string> repositories) => new(Approval.TeamFor(services.Organisation, repositories)?.Name, repositories);
 
         /// <summary>The caller's people roles in a scope, read from the current configuration on every request (docs/05 section 8).</summary>
-        IReadOnlyList<string> RolesIn(Caller caller, RoleScope scope) => PeopleRoles.Expand(services.PeopleRoles.RolesFor(caller, scope));
+        IReadOnlyList<string> RolesIn(Caller caller, RoleScope scope) => PeopleRoles.Expand(services.PeopleRoles.RolesFor(caller, scope), services.Organisation.Policy);
 
         TeamConfig? TeamOf(RoleScope scope) => scope.Team is { } team ? services.Organisation.Teams.GetValueOrDefault(team) : null;
 

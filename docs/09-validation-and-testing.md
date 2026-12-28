@@ -67,6 +67,7 @@ other documents cite them.
 | 36 | The run's work branch is neither a repository's default branch nor the run's parent branch (`metadata.branch_pattern` is free text). Checked once: the work branch is fixed when the run starts (LOG 147) | Run start | Yes |
 | 37 | A route on a failure outcome, from step A to step B, where B consumes (optionally or not) an artifact A declares but not for that outcome: B would start without A's evidence, or with an earlier execution's. A list-form `produces` keeps its artifacts for success outcomes only. A `blocked` outcome is not checked: it gives a reason, which reaches B (LOG 513, 515) | Load | Yes |
 | 38 | A run whose template names a `metadata.multi_repository_template` (`docs/03` section 1) has at most one repository, the only one such a template delivers | Run start | Yes |
+| 39 | `depends_on` is on a branch of a `parallel` only; each name is the `name` of exactly one of its branches; the dependencies form no cycle (`docs/03` section 8.1) | Load | Yes |
 
 Checks 23, 24 and 36 at run start, and 31 to 33 at step start, are as built in M5 (check 36 at run start only since LOG 147) (LOG 125 to 127, 133,
 134, 141). Checks 21 and 23 are not run on a patch (a follow-up; no milestone); `scm.merge` re-checks F1 at merge time.
@@ -214,15 +215,15 @@ Template ticket_delivery (level ticket)
   policy: deliver.merge engine_can_merge = params.engine_can_merge (default false)
 ──────────────────────────────────────────────────────────────────────────────────────────
   #  id                             form      role / action         access  status   routes (non-default)
-  1  baseline.tests                 action    test.run              -       pending  failed->escalate(std:prompts/baseline_failed)
-  3  plan.plan                      agent     planner               none    pending
-  4  plan.validate                  action    artifact.validate     -       pending  invalid->plan.plan
-  5  approve_spec                   decision  ticket.spec_approval  -       pending  rejected->plan.plan (clean_up)
-  6  implement                      agent     implementer           branch  pending
-  7  verify.tests                   action    test.run              -       pending  failed->verify.repair  [protected]
- 10  verify.review.review_0.assess  agent     reviewer              none    pending  reviewed->[...]  [protected]
+  2  baseline.tests                 action    test.run              -       pending  failed->escalate(std:prompts/baseline_failed)
+  4  plan.plan                      agent     planner               none    pending
+  5  plan.validate                  action    artifact.validate     -       pending  invalid->plan.plan
+  6  approve_spec                   decision  ticket.spec_approval  -       pending  rejected->plan.plan (clean_up)
+  7  implement                      agent     implementer           branch  pending
+  8  verify.tests                   action    test.run              -       pending  failed->verify.repair  [protected]
+ 11  verify.review.review_0.assess  agent     reviewer              none    pending  reviewed->[...]  [protected]
  ...
- 35  deliver.merge                  action    scm.merge             -       pending  base_moved->deliver.catch_up  [protected]
+ 36  deliver.merge                  action    scm.merge             -       pending  base_moved->deliver.catch_up  [protected]
 
 Protected: verify.*, deliver.*
 Defaults: blocked, failure -> escalate; success -> next; attempts_exhausted -> escalate; in a branch, other outcomes -> join

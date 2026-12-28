@@ -68,7 +68,8 @@ its form (`docs/01` section 2.1). A list entry may instead be `parallel`,
 | Field | Forms | Meaning |
 |---|---|---|
 | `id` | All | snake_case, unique in the run, never reused for a different step. Must not contain a `.` (reserved for fragment ids) |
-| `name` | All | Label for humans. Optional |
+| `name` | All | Label for humans, and what a sibling branch's `depends_on` names (section 8.1). Optional |
+| `depends_on` | A branch of a `parallel` | Names of the sibling branches that must succeed before it starts (section 8.1) |
 | `agent` / `decision` / `action` | One of them | The form, and its form-specific settings (sections 2.2 to 2.4) |
 | `with` | All | Inputs. For an agent step, the bindings its task is rendered with; for an action, the action's inputs; for a decision, its prompt bindings. Values are literals or expressions (section 5) |
 | `outcomes` | Agent, decision | Declared outcomes and their classes (section 3). Actions have fixed outcomes |
@@ -444,7 +445,9 @@ revisions (`docs/01` section 5.3). `ratifies` is allowed on decisions only.
 | Join `any` | Completes when the first branch ends with class `success`; the others are cancelled |
 | Join `<n>` | Completes when `n` branches end with class `success` |
 | Concurrency | A waiting branch starts as soon as a running one ends (Spike 3, `archive/docs/18` section 4) |
-| Failure isolation | A failed branch does not cancel or stall its siblings |
+| Order | A branch with `depends_on: [<name>, ...]` starts only once every branch it names (by the step's `name`) has ended with class `success`; branches that do not depend on each other run side by side. A name must be one branch's, and the dependencies form no cycle (check 39) |
+| A dependency that does not succeed | A branch whose dependency ended with any other class, or was itself held back, does not start and counts as not succeeded. A dependency a person skips counts by the outcome they chose. A dependency that waits for a person has not ended, so its dependents wait too. When a person runs the dependency again and it succeeds, the branches it held back run |
+| Failure isolation | A failed branch does not cancel or stall its siblings, except those that depend on it |
 | Outcomes | `completed` (class `success`) and `any_failed` (class `failure`) |
 
 ### 8.2 `for_each`
@@ -603,7 +606,9 @@ through the `plan.expand` action. It maps each item of a list artifact to a step
 (usually a `run.child`) and produces a patch adding them as `parallel` branches
 or as a chain. No agent is involved: the mapping is data, so the expansion
 cannot fail if the artifact is valid. An empty list is not an error: a
-`parallel` with no branches completes at once.
+`parallel` with no branches completes at once. A step written with
+`name: "$.name"` and `depends_on: "$.depends_on?"`, as std's `plan_children`
+does, orders the branches by the items' dependencies (section 8.1).
 
 Each item becomes a branch with id `<target>_<index>`. A second expansion into
 a `parallel` that an earlier one filled, such as after a planner revised the
@@ -612,7 +617,8 @@ list, changes only what changed (LOG 506):
 | Rule | Detail |
 |---|---|
 | Identity | An item is already expanded when its step, with the item's values put in, equals an earlier expansion's branch. It is kept, not added again |
-| New or changed items | Added as new branches, from the next index this run has not used (one more than the highest so far). A changed item is a new branch; its old branch falls under the next rule |
+| New or changed items | Added as new branches, from the next index this run has not used (one more than the highest so far). A changed item is a new branch; its old branch falls under the next rule. `depends_on` is part of the step, so an item whose dependencies changed is a changed item |
+| Dependencies | By name, so a kept branch that names a changed item waits for the item's new branch. A kept branch that has succeeded is not run again because a branch it depends on changed. An item naming one the list no longer has is refused (check 39) |
 | Branches matching no item | Removed from the plan, so they neither run nor count towards the join; their records stay. A branch still running is left for a person |
 | Resume | Only the branches that have not ended with class `success` run, as when a person goes to a branch of a decided join: the new ones and the failed ones still in the list. A succeeded branch keeps its outcome, and the join decides again with it. With none to run, the join decides at once |
 | Reason | The patch's reason names the branches kept, added and removed |
@@ -718,7 +724,7 @@ defaults:
 
 steps:
   - id: baseline
-    use: std:fragments/baseline            # baseline tests and analysis on the unchanged branch
+    use: std:fragments/baseline            # catch up, then baseline tests and analysis
 
   - id: plan_spec
     agent: { role: std:roles/planner, task: std:tasks/plan_ticket }

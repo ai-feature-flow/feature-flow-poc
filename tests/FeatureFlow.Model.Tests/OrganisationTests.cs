@@ -236,12 +236,24 @@ public class OrganisationTests
     }
 
     [Fact]
-    public void Roles_nest_admin_over_steerer_over_viewer_and_approver_stands_apart()
+    public void Roles_nest_admin_over_steerer_and_approver_over_viewer()
     {
-        Assert.Equal(["viewer", "steerer", "admin"], PeopleRoles.Expand(["admin"]));
-        Assert.Equal(["viewer", "approver"], PeopleRoles.Expand(["approver"]));
-        Assert.Equal(["viewer"], PeopleRoles.Expand(["viewer"]));
-        Assert.DoesNotContain("approver", PeopleRoles.Expand(["admin"]));
+        var policy = Read(Full).Organisation!.Policy;
+
+        Assert.Equal(["viewer", "approver", "steerer", "admin"], PeopleRoles.Expand(["admin"], policy));
+        Assert.Equal(["viewer", "steerer"], PeopleRoles.Expand(["steerer"], policy));
+        Assert.Equal(["viewer", "approver"], PeopleRoles.Expand(["approver"], policy));
+        Assert.Equal(["viewer"], PeopleRoles.Expand(["viewer"], policy));
+    }
+
+    [Fact]
+    public void An_organisation_may_keep_approver_apart_from_admin()
+    {
+        var (org, d) = Read(Full.Replace("policy:\n  approval:", "policy:\n  admin_includes_approver: false\n  approval:", StringComparison.Ordinal));
+
+        Assert.Empty(d);
+        Assert.Equal(["viewer", "steerer", "admin"], PeopleRoles.FromGroups(["acme-platform"], org!, null));
+        Assert.Equal(["viewer", "approver", "steerer", "admin"], PeopleRoles.FromGroups(["acme-platform", "acme-leads"], org!, null));
     }
 
     [Fact]
