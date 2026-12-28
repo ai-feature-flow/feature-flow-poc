@@ -55,7 +55,7 @@ public sealed record RunSummary(
 /// <summary>
 /// A run as its page shows it; <see cref="Detail"/> says why it ended or what it waits on, when there is something to say.
 /// <see cref="RestartedFrom"/> is the ended run it restarts and <see cref="RestartedAs"/> the run that restarts it, each null
-/// when there is none. The other trailing fields are as on <see cref="RunSummary"/>.
+/// when there is none; the second is given by <c>GET /runs/{id}</c> only. The other trailing fields are as on <see cref="RunSummary"/>.
 /// </summary>
 public sealed record RunView(
     string RunId,

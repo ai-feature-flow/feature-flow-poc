@@ -58,7 +58,7 @@ export function Restart({ runId, choose, onDone }: { runId: string; choose: bool
   };
 
   return (
-    <form class="ff-restart" onSubmit={submit}>
+    <form onSubmit={submit}>
       <p>
         A new run goes on from this one{choose ? "" : ", from its first step"}. It keeps the work branch, the artifacts and the library versions; attempts are counted
         afresh.

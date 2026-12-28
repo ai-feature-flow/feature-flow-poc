@@ -218,6 +218,19 @@ none is recorded or invented.
 | Merge without evidence | `merge_anyway` | An answer to a merge decision whose commit lacks a test or CI result its step requires (`docs/04` section 4.5), with a reason. It holds even where `merge.require_checks` or `merge.require_tested` is locked: those bind workflows. The decision's approval rule still applies | `admin` |
 | Answer for an agent | `answer_question` | Answer an agent's question | Per approval rules |
 | Abort | `abort` | End the run with status `aborted`. Branches and pull requests are left as they are unless the person asks otherwise | `steerer` |
+| Restart an ended run | `restart` | Start a new run that goes on from an ended one, at a chosen step or the first (re-run). See below | `steerer` |
+
+**Restarting an ended run.** The ended run stays as it is; `POST
+/runs/{id}/restart` starts a new run linked to it. The console offers it as
+Restart from a step and Re-run.
+
+| Topic | Rule |
+|---|---|
+| Which runs | A root run that has ended, whatever its status, and has not been restarted yet: a second restart is made from the new run. A child run is restarted through its root, from the `run.child` step that started it |
+| Kept | The plan with its patches, the parameters, the locked library versions and library overrides, the work branch and open pull requests, and every step's executions, outputs, artifacts and findings. The ended run's child runs become the new run's |
+| Afresh | Attempts and grants. Breakpoints and skips not yet reached are dropped. The policy in force now applies, and an unprotected default branch is accepted again |
+| Where it may begin | As a `go_to`: at any step of the plan that leaves no protected step unrun. A parallel or chain that had not finished is entered whole, and its succeeded branches do not run again; a step inside one that was still running is refused. The first step is always allowed |
+| How it gets the ended run's state | From the artifact store and the record store, never from Temporal, which may no longer hold the ended run (`docs/02` section 5) |
 
 **Never overridable:** the floors in section 1. A patch or override that would
 relax one is rejected outright and recorded.
