@@ -134,7 +134,7 @@ abandonment and checks) and for the `can_answer` a read shows (`GET /runs/{id}`,
 
 | Wait | May answer |
 |---|---|
-| Gate, agent question, patch approval, breakpoint | The governing rule's `roles` in the run's scope (a steerer's rule admits an administrator) |
+| Gate, agent question, patch approval, breakpoint | The governing rule's `roles` in the run's scope (an administrator holds the other roles, section 3.3) |
 | Intervention | The `recover` override's roles; a grant of attempts needs `grant_attempts`'s as well |
 | `stalled`, `stuck` | No one: they are the engine's status (409) |
 
@@ -150,7 +150,14 @@ is also false for a closed wait and for a run no longer `starting` or `running`.
 | `viewer` | Read runs, artifacts, findings, decisions |
 | `approver` | Answer decisions where approval rules name the role |
 | `steerer` | The run-time overrides in section 5, except those reserved for `admin` |
-| `admin` | Everything `steerer` may do, plus changes to protected steps, role changes, library overrides affecting protected steps, and attempt grants beyond the hard ceiling |
+| `admin` | Everything `steerer` and `approver` may do, plus changes to protected steps, role changes, library overrides affecting protected steps, and attempt grants beyond the hard ceiling |
+
+So an administrator can answer any decision, and a senior person can always step
+in. They count as one person towards a rule's `min_count`, and its `from_chat`
+still applies. An organisation that keeps the two apart sets
+`policy.admin_includes_approver: false`: an administrator then answers an
+approver's decision only when their groups give them `approver` too. A steerer
+is never an approver by that role alone.
 
 Roles map to identity-provider groups and may be scoped by team or repository.
 These are people's roles, distinct from the library's agent roles (planner,
