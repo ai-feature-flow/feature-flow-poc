@@ -24,7 +24,7 @@ public sealed class SandboxClientTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("FF_STATE", null);
-        Directory.Delete(folder, recursive: true);
+        TestFolders.Delete(folder);
     }
 
     /// <summary>Replicas the test controls: a URL is down while its predicate says so; every request is kept.</summary>
@@ -98,6 +98,54 @@ public sealed class SandboxClientTests : IDisposable
         Assert.True(ended);
         Assert.DoesNotContain(replies, r => r["id"]?.GetValue<int>() == 2);
         Assert.True(File.Exists(Path.Combine(folder, "engine_unreachable")));
+    }
+
+    /// <summary>An endpoint that is up but keeps failing is an outage too, not an answer: the session ends to be resumed.</summary>
+    [Fact]
+    public async Task An_endpoint_that_keeps_answering_500_ends_the_session()
+    {
+        var ended = false;
+        var client = new EngineClient(["http://a"], "t", TimeSpan.FromSeconds(0.3), new ClientLog(null), new Raw(() => "{}", HttpStatusCode.InternalServerError))
+        {
+            Pause = TimeSpan.FromMilliseconds(10),
+        };
+        var server = new McpServer(client, new McpSettings(folder, null, Questions: true, false), new ClientLog(null), () => ended = true);
+        var replies = await CallAsync(server, "ask_human", new JsonObject { ["question"] = "Which?" });
+
+        Assert.True(ended);
+        Assert.DoesNotContain(replies, r => r["id"]?.GetValue<int>() == 2);
+        Assert.True(File.Exists(SessionStop.MarkerPath));
+    }
+
+    /// <summary>The checkpoint tool runs in the sandbox alone, so the client itself tells the agent its message is not text.</summary>
+    [Theory]
+    [InlineData("5")]
+    [InlineData("""{"text":"wip"}""")]
+    public async Task A_checkpoint_message_that_is_not_text_is_named_and_commits_nothing(string message)
+    {
+        void Git(params string[] arguments)
+        {
+            using var git = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("git", arguments) { WorkingDirectory = folder })!;
+            git.WaitForExit();
+            Assert.Equal(0, git.ExitCode);
+        }
+
+        Git("init", "-q");
+        Git("config", "user.name", "test");
+        Git("config", "user.email", "test@example.com");
+        Git("config", "commit.gpgsign", "false");
+        await File.WriteAllTextAsync(Path.Combine(folder, "a.txt"), "x", Ct);
+        var ended = false;
+        var server = new McpServer(Client(new Replicas((_, _) => null)), new McpSettings(folder, folder, false, Checkpoint: true), new ClientLog(null), () => ended = true);
+        static string? Text(List<JsonNode> replies) => replies.SingleOrDefault(r => r["id"]?.GetValue<int>() == 2)?["result"]!["content"]![0]!["text"]!.ToString();
+
+        var wrong = Text(await CallAsync(server, "checkpoint", new JsonObject { ["message"] = JsonNode.Parse(message) }));
+        var corrected = Text(await CallAsync(server, "checkpoint", new JsonObject { ["message"] = "wip" }));
+
+        Assert.False(ended);
+        Assert.Contains("message must be text", wrong, StringComparison.Ordinal);
+        // The first call left the file to the second, which would otherwise have nothing to commit.
+        Assert.StartsWith("Committed.", corrected, StringComparison.Ordinal);
     }
 
     static async Task<List<JsonNode>> ListAsync(McpServer server)
@@ -306,9 +354,9 @@ public sealed class SandboxClientTests : IDisposable
         Assert.Equal(2, calls);
     }
 
-    sealed class Raw(Func<string> body) : HttpMessageHandler
+    sealed class Raw(Func<string> body, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body()) });
+            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body()) });
     }
 }

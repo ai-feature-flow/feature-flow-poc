@@ -213,6 +213,11 @@ Every built-in runtime calls MCP tools, so the `report` tool is the only way to
 report; the file fall-back for a runtime without MCP is removed (L5, LOG 448).
 An agent that ends without reporting has failed its attempt.
 
+A tool called with an argument of the wrong type answers with what was wrong,
+and the agent may call it again; nothing is asked, committed or staged. Only an
+engine that cannot be reached, or keeps failing, stops the session (`docs/02`
+section 4.2).
+
 A `report` with a `success` outcome must give every output the step declares,
 each of its declared type (a `number` is whole). A missing or mistyped output
 is an output contract error: the errors go back to the agent for correction
