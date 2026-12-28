@@ -34,7 +34,7 @@ public static class EffectivePolicy
                 rows.Add(Floor(step, "tests before merging", "require_tested", "policy.merge.require_tested", policy.RequireTested));
             }
 
-            // The gate an action raises while it runs, such as scm.merge's <level>.merge_action before asking a person to merge.
+            // The gate an action raises while it runs, such as scm.merge's <level>.merge_action where a person decides.
             if (step.Descriptor?.GateType(plan.Document.Level ?? "run") is { } gate)
                 rows.Add(WhoAnswers(step, gate, approval));
 
@@ -71,15 +71,15 @@ public static class EffectivePolicy
             var value = step.With?["engine_can_merge"];
             var request = "engine_can_merge = " + (value is null ? "true (the action's default)" : ReadableForm.Describe(value, step.Scope));
             return new PolicyRow(step.Id, "who merges", request, cap,
-                "the engine, except into a default branch whose repository engine_may_merge does not list: there a person merges (action request)", from);
+                "the engine, except into a default branch whose repository engine_may_merge does not list: there once a person approves", from);
         }
 
         var asked = k.EngineCanMerge is null ? "engine_can_merge undecided at start" : $"engine_can_merge = {(k.EngineCanMerge.Value ? "true" : "false")}";
         var results = k.Targets.Select(t =>
-            k.EngineCanMerge == false ? $"a person merges into {t.Repository} (engine_can_merge false)"
+            k.EngineCanMerge == false ? $"the engine merges into {t.Repository} once a person approves (engine_can_merge false)"
             : t.DefaultBranch is null ? $"the engine merges into {t.Repository} (not its default branch)"
             : RepositoryPatterns.Any(policy.EngineMayMerge, t.Repository) ? $"the engine merges into {t.Repository}'s default branch {t.DefaultBranch}"
-            : $"a person merges into {t.Repository}'s default branch {t.DefaultBranch} (action request)");
+            : $"the engine merges into {t.Repository}'s default branch {t.DefaultBranch} once a person approves");
         return new PolicyRow(step.Id, "who merges", asked, cap, string.Join("; ", results.DefaultIfEmpty("no repository")), from);
     }
 

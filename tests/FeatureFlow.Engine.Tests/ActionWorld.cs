@@ -114,13 +114,14 @@ public sealed class ActionWorld : IAsyncDisposable
     /// <summary>
     /// Runs one action step to its end: a wait is retried as Temporal would, up to <paramref name="waits"/> reads. The
     /// step's evidence becomes an artifact of the evidence type its action produces, and a pull request it opens is
-    /// remembered, so later steps see them.
+    /// remembered, so later steps see them. With <paramref name="resume"/> the step's last execution is started again, as an
+    /// answered decision does, and sees what it recorded.
     /// </summary>
     public async Task<ActionResult> RunAsync(string action, string? inputs = null, string? stepId = null, int waits = 50, Action? beforeEachRead = null,
-        IReadOnlyList<ArtifactSpec>? produces = null)
+        IReadOnlyList<ArtifactSpec>? produces = null, bool resume = false)
     {
         stepId ??= action.Replace('.', '_');
-        var execution = executions[stepId] = executions.GetValueOrDefault(stepId) + 1;
+        var execution = executions[stepId] = executions.GetValueOrDefault(stepId) + (resume ? 0 : 1);
         var call = Call(action, stepId, execution, inputs, produces);
         ActionResult result;
         var reads = 0;
