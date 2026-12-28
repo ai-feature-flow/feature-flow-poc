@@ -163,6 +163,23 @@ Roles map to identity-provider groups and may be scoped by team or repository.
 These are people's roles, distinct from the library's agent roles (planner,
 implementer, reviewer).
 
+### 3.4 Granting a role on one run
+
+When the right person is not in the right group, an administrator gives them a
+role on that run, without a configuration change or a restart: Run actions →
+Grant a role in the console, `ff run grant <run> <person> <role> --reason <text>`,
+or `POST /runs/{id}/grants`. `ff run withdraw` (`withdraw: true`) takes it back.
+
+| Rule | Detail |
+|---|---|
+| What | `viewer`, `approver` or `steerer`, with what the role implies. Never `admin`, so a grant cannot carry the right to grant |
+| Who grants | Only an `admin` of the run by configuration. `policy.overrides` cannot give this to another role, and it is not done from chat. An administrator cannot grant to themselves, which would undo `admin_includes_approver: false` |
+| Who receives | A person, by the name their answers are recorded with. An agent cannot hold one: it has no credential for the API, and `policy`, the actor of automatic answers, is refused |
+| Where | That run only, not its child runs or its parent |
+| When | From the next request, until withdrawn. Withdrawing leaves the roles the person's groups give |
+| Effect | The person's roles on the run are those of their groups and those granted, wherever a role is checked. Approval rules, `min_count` and `from_chat` apply unchanged |
+| Record | Kept with the run's overrides as `grant_role`: who, the person and role, the reason (required) and when |
+
 ---
 
 ## 4. Decision types

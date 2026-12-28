@@ -64,8 +64,11 @@ public static partial class ApiApp
 
             async Task Frame(ChangeRecord change)
             {
+                // The stream outlives the request's reading of the grants; a grant or withdrawal is itself a change of its run.
+                if (change.Kind == ChangeKinds.RunChanged)
+                    caller = await WithGrantsAsync(caller, ct);
                 if (KindOfChange(change.Kind) is not { } kind || await feed.RepositoriesAsync(change.RunId, ct) is not { } repositories
-                    || !RolesIn(caller, ScopeOf(repositories)).Contains(PeopleRoles.Viewer))
+                    || !RolesIn(caller, ScopeOf(repositories, change.RunId)).Contains(PeopleRoles.Viewer))
                     return;
                 var data = JsonSerializer.Serialize(new ChangeEvent(change.Sequence, change.RunId, kind, change.WaitId, change.At, change.StepId), Json);
                 await Write($"id: {change.Sequence}\nevent: {change.Kind}\ndata: {data}\n\n");

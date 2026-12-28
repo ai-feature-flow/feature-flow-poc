@@ -157,7 +157,7 @@ public static partial class ApiApp
         {
             if (await SessionAsync(sid, ct) is not { } session || await RunAsync(session.RunId, ct) is not { } run)
                 return (null, null, null, Error(404, $"no session {sid}"));
-            var scope = ScopeOf(run.Repositories);
+            var scope = ScopeOf(run);
             if (!RolesIn(caller, scope).Contains(PeopleRoles.Viewer))
                 return (null, null, null, Error(404, $"no session {sid}"));
             var wait = (await Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = session.RunId }, ct)).Unwrap()
@@ -172,7 +172,7 @@ public static partial class ApiApp
         }
 
         async Task<bool> MayViewAsync(Caller caller, string runId, CancellationToken ct) =>
-            await RunAsync(runId, ct) is { } run && RolesIn(caller, ScopeOf(run.Repositories)).Contains(PeopleRoles.Viewer);
+            await RunAsync(runId, ct) is { } run && RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer);
 
         async Task<SessionRecord?> SessionAsync(string sid, CancellationToken ct) =>
             (await Records.QueryAsync<SessionRecord>(Queries.Session, new Dictionary<string, string> { ["session_id"] = sid }, ct)).Unwrap().FirstOrDefault();

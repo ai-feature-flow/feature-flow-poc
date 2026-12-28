@@ -31,7 +31,7 @@ public static partial class ApiApp
             var ct = context.RequestAborted;
             if (await VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
-            var scope = ScopeOf(run.Repositories);
+            var scope = ScopeOf(run);
             var team = TeamOf(scope);
             var loaded = (await LoadPlanAsync(run, null, null, ct)).Plan;
             var policy = services.Organisation.Policy;

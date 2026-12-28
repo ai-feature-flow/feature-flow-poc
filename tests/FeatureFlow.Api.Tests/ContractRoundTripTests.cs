@@ -22,6 +22,7 @@ public sealed class ContractRoundTripTests
             new Dictionary<string, string> { ["person_triage"] = "schema: 1\n" }),
         new AbortRequest("not needed", true),
         new OverrideRequest("skip", "flaky", "verify", new Dictionary<string, string> { ["outcome"] = "passed" }),
+        new GrantRequest("bob", "approver", "ann is away", true),
         new SessionCheckRequest("check_requirements", Commit),
         new SessionSubmitRequest(Commit, "ready"),
         new SessionAbandonRequest("not needed"),
@@ -33,6 +34,7 @@ public sealed class ContractRoundTripTests
     [InlineData(nameof(AnswerRequest))]
     [InlineData(nameof(AbortRequest))]
     [InlineData(nameof(OverrideRequest))]
+    [InlineData(nameof(GrantRequest))]
     [InlineData(nameof(SessionCheckRequest))]
     [InlineData(nameof(SessionSubmitRequest))]
     [InlineData(nameof(SessionAbandonRequest))]

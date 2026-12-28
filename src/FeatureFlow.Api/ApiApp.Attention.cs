@@ -39,7 +39,7 @@ public static partial class ApiApp
             {
                 var path = new List<RunSummary>();
                 for (var parent = item.Run.ParentRunId; parent is not null && path.Count < 32 && await RunAsync(parent) is { } above
-                     && RolesIn(caller, ScopeOf(above.Repositories)).Contains(PeopleRoles.Viewer); parent = above.ParentRunId)
+                     && RolesIn(caller, ScopeOf(above)).Contains(PeopleRoles.Viewer); parent = above.ParentRunId)
                     path.Insert(0, SummaryOf(above));
                 items.Add(item with { Path = path });
             }
@@ -63,7 +63,7 @@ public static partial class ApiApp
             {
                 if (recent.Count == 10)
                     break;
-                if (await runOf(a.RunId) is not { } run || !RolesIn(caller, ScopeOf(run.Repositories)).Contains(PeopleRoles.Viewer))
+                if (await runOf(a.RunId) is not { } run || !RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer))
                     continue;
                 if (!waits.TryGetValue(run.RunId, out var runWaits))
                     waits[run.RunId] = runWaits = (await Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
@@ -86,7 +86,7 @@ public static partial class ApiApp
         async Task<IReadOnlyList<AttentionItem>> NeedingAsync(Caller caller, CancellationToken ct)
         {
             var open = (await Records.QueryAsync<OpenWaitRecord>(Queries.OpenWaits, new Dictionary<string, string>(), ct)).Unwrap()
-                .Where(o => o.Wait.Kind is not ("" or "stalled" or "stuck") && RolesIn(caller, ScopeOf(o.Run.Repositories)).Contains(PeopleRoles.Viewer)).ToList();
+                .Where(o => o.Wait.Kind is not ("" or "stalled" or "stuck") && RolesIn(caller, ScopeOf(o.Run)).Contains(PeopleRoles.Viewer)).ToList();
             var views = new Dictionary<(string Run, string Wait), WaitView>();
             foreach (var run in open.GroupBy(o => o.Run.RunId, StringComparer.Ordinal))
             {
