@@ -27,7 +27,7 @@ public static class RunCommands
                ff run recover <run id> <wait id> retry | go_to <step> [--clean-up] | replan <step> | grant_attempts <n> | end <status> [--reason <text>]
                ff run abort <run id> --reason <text> [--close-pull-requests]
                ff run override <run id> <key> [--reason <text>] [--step <step id>] [--change <name>=<value> | <name>=@<file>]...
-                 (key: breakpoint, skip, amend, change_role, grant_attempts or override_library; the run applies a
+                 (key: breakpoint, skip, amend, change_role, grant_attempts, override_library or raise_work_items; the run applies a
                  protected or beyond-ceiling variant where your roles hold it; @<file> sends the file's text, @@ a literal @)
                (a reason is needed for an outcome that routes the step as a failure, for end and for abort; the API says where)
                (every ff run command takes [--api <url>] [--token-file <file>])

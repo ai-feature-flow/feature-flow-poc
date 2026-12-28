@@ -159,11 +159,11 @@ public static partial class ApiApp
 
         /// <summary>
         /// A 400 when a person gives no reason where one is <paramref name="required"/> (a choice that routes the step as a
-        /// failure, merges without evidence or ends the run, an abort, and a library override; docs/05 section 5; LOG 502), or a reason over
-        /// <see cref="MaxReasonBytes"/>: it is carried in the run's state and its context for the next agent.
+        /// failure, merges without evidence or ends the run, an abort, a library override, and raising a work-item limit;
+        /// docs/05 section 5; LOG 502), or a reason over <see cref="MaxReasonBytes"/>: it is carried in the run's state and its context for the next agent.
         /// </summary>
         static IResult? ReasonRefused(string? reason, bool required) =>
-            required && string.IsNullOrWhiteSpace(reason) ? Error(400, "reason is required: a rejection, merging without evidence, ending a run, an abort and a library override are recorded with the person's reason (docs/05 section 5)")
+            required && string.IsNullOrWhiteSpace(reason) ? Error(400, "reason is required: a rejection, merging without evidence, ending a run, an abort, a library override and raising a work-item limit are recorded with the person's reason (docs/05 section 5)")
             : reason is not null && Encoding.UTF8.GetByteCount(reason) > MaxReasonBytes ? Error(400, $"reason may be at most {MaxReasonBytes} bytes of UTF-8 text")
             : null;
 

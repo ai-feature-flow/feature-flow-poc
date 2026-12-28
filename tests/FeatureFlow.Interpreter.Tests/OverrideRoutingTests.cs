@@ -96,6 +96,8 @@ public class OverrideRoutingTests
         Assert.DoesNotContain("ship", core.State.Skips.Keys);
     }
 
+    const string MoreNeeded = "raise_work_items needs change.work_items, how many more descendant runs to allow: a positive whole number";
+
     public static TheoryData<OverrideArgs, string?> Cases => new()
     {
         { Args("k-1", "pause", null, null), "'pause' is not a run-time override key" },
@@ -119,6 +121,10 @@ public class OverrideRoutingTests
         { Args("k-18", Overrides.Instruct, "ship", null, ("text", "use the audit table")), "ship is not an agent step; instructions go into an agent's next prompt" },
         { Args("k-19", Overrides.Instruct, "review", null, ("text", "use the audit table")), "review is protected: instructing it needs instruct_protected" },
         { Args("k-20", Overrides.Instruct, "design", null, ("text", "use the audit table")), null },
+        { Args("k-21", Overrides.RaiseWorkItems, null, null), MoreNeeded },
+        { Args("k-22", Overrides.RaiseWorkItems, null, null, ("work_items", "0")), MoreNeeded },
+        { Args("k-23", Overrides.RaiseWorkItems, null, null, ("work_items", "-3")), MoreNeeded },
+        { Args("k-24", Overrides.RaiseWorkItems, null, null, ("work_items", "3")), null },
     };
 
     [Fact]

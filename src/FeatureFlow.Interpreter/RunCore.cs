@@ -509,7 +509,7 @@ public sealed partial class RunCore
             WaitTimerFired t => TimerFired(t),
             ReminderDue r => Remind(r),
             GateSessionOpened s => OpenSession(s),
-            BreakpointSet or StepSkipped or AttemptsGranted or RoleChanged or LibraryOverridden or LibraryOverrideProposed or RunMoved or StepInstructed => Steer(input),
+            BreakpointSet or StepSkipped or AttemptsGranted or RoleChanged or LibraryOverridden or LibraryOverrideProposed or RunMoved or StepInstructed or WorkItemsRaised => Steer(input),
             _ => ApplyResult.Refused($"unknown input {input.GetType().Name}"),
         };
     }
