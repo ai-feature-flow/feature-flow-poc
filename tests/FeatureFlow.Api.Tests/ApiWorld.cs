@@ -19,7 +19,7 @@ namespace FeatureFlow.Api.Tests;
 
 /// <summary>
 /// A Temporal client that delivers nothing: every update the API sends is kept, with its arguments, and answered with
-/// <see cref="Reply"/>. Its connection is lazy and never used, so no Temporal server is needed.
+/// <see cref="Reply"/>. Its connection is lazy and used only when <see cref="Down"/>, so no Temporal server is needed.
 /// </summary>
 public sealed class FakeTemporal : IClientInterceptor
 {
@@ -32,6 +32,9 @@ public sealed class FakeTemporal : IClientInterceptor
 
     /// <summary>The runs the API started, each as the workflow's argument.</summary>
     public List<RunStart> Starts { get; } = [];
+
+    /// <summary>Whether a start goes to the client's own connection, to which nothing answers, so it fails as it does when Temporal is down.</summary>
+    public bool Down { get; set; }
 
     public string Reply { get; set; } = "recorded";
 
@@ -46,6 +49,8 @@ public sealed class FakeTemporal : IClientInterceptor
     {
         public override Task<WorkflowHandle<TWorkflow, TResult>> StartWorkflowAsync<TWorkflow, TResult>(StartWorkflowInput input)
         {
+            if (fake.Down)
+                return base.StartWorkflowAsync<TWorkflow, TResult>(input);
             lock (fake.Starts)
                 fake.Starts.Add((RunStart)input.Args.Single()!);
             return Task.FromResult(new WorkflowHandle<TWorkflow, TResult>(fake.Client, input.Options.Id!));

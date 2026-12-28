@@ -179,4 +179,23 @@ public sealed class StartRunTests : IAsyncDisposable
         var start = Assert.Single(world.Temporal.Starts);
         Assert.Equal(("probe:templates/needs", "\"ACME-1\"", "3"), (start.Template, start.Parameters["ticket_id"], start.Parameters["attempts"]));
     }
+
+    [Fact]
+    public async Task A_start_Temporal_does_not_take_leaves_a_failed_run_and_tells_the_caller_why()
+    {
+        world.Temporal.Down = true;
+
+        var (status, body) = await StartAsync("""{ "ticket_id": "\"ACME-1\"", "attempts": "3" }""");
+
+        var run = Assert.Single((await world.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string>(), TestContext.Current.CancellationToken)).Unwrap());
+        Assert.Equal("failed", run.Status);
+        Assert.StartsWith("the run could not be started: ", run.Detail, StringComparison.Ordinal);
+        Assert.Contains("127.0.0.1:1", run.Detail, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.Equal($"run {run.RunId} failed: {run.Detail}", JsonSerializer.Deserialize<ErrorResponse>(body, ApiJson.Options)!.Error);
+
+        // Should Temporal have taken the start after all, what the run records itself wins.
+        await world.Records.AppendAsync(new RecordBatch([run with { Status = "running", Detail = null, UpdatedAt = run.UpdatedAt.AddMilliseconds(1) }]), TestContext.Current.CancellationToken);
+        Assert.Equal("running", Assert.Single(await world.QueryAsync<RunRecord>(Queries.Run, run.RunId)).Status);
+    }
 }
