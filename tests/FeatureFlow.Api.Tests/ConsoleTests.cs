@@ -193,11 +193,11 @@ public sealed class ConsoleTests : IAsyncDisposable
         return (node.ExitCode, output.Result + errors);
     }
 
-    /// <summary>Starts a run through the API, which writes its lock and record before it reaches Temporal (absent here: a 500).</summary>
+    /// <summary>Starts a run through the API, which writes its lock and record before it reaches Temporal (absent here: a 503).</summary>
     async Task<RunRecord> StartRunAsync(HttpClient http, string template, string parameters = "{}")
     {
         using (var started = await http.PostAsync("runs", new StringContent($$"""{ "template": "{{template}}", "parameters": {{parameters}} }""", Encoding.UTF8, "application/json"), Ct))
-            Assert.Equal(HttpStatusCode.InternalServerError, started.StatusCode);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, started.StatusCode);
         return Assert.Single((await records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string>(), Ct)).Unwrap());
     }
 

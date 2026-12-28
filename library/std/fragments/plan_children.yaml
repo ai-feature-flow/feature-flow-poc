@@ -6,7 +6,7 @@ metadata:
     A planner divides the work into child units and assigns each the
     requirements it owns; validators check the ownership; a person approves and
     so ratifies the plan; plan.expand turns the work list into child runs, which
-    run in parallel.
+    run in parallel, each once the ones it depends on have merged.
 
 parameters:
   planner_task: { type: reference, required: true }
@@ -89,6 +89,8 @@ steps:
       shape: parallel
       target: children
       step:
+        name: "$.name"
+        depends_on: "$.depends_on?"            # it starts once these have completed, so have merged (docs/03 section 8.1)
         action: run.child
         with:
           template: { param: child_template }

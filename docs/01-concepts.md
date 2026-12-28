@@ -42,7 +42,7 @@ organisation ceiling.
 | `starting` | Written before the plan is loaded; never a final status | Engine |
 | `running` | Started and not finished. A run waiting for a human is still `running` | Engine |
 | `completed` | The run reached `{ end: completed }` | A route |
-| `failed` | The run reached `{ end: failed }` | A route |
+| `failed` | The run reached `{ end: failed }`, or could not be started | A route, or the API |
 | `rejected` | The run reached `{ end: rejected }`: a human declined and the plan had nowhere else to go | A route |
 | `partial` | The run reached `{ end: partial }`: some of its work landed and some did not | A route |
 | `aborted` | A human stopped it | An override |

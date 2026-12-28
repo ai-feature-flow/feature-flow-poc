@@ -46,7 +46,7 @@ public sealed class OverrideAuthorisationTests
     /// </summary>
     [Theory]
     [InlineData(Overrides.Answer, "approver", "steerer")]
-    [InlineData(Overrides.AnswerQuestion, "approver", "admin")]
+    [InlineData(Overrides.AnswerQuestion, "approver", "steerer")]
     [InlineData(Overrides.Recover, "steerer", "approver")]
     [InlineData(Overrides.Recover, "admin", "viewer")]
     [InlineData(Overrides.Breakpoint, "steerer", "approver")]
@@ -91,6 +91,40 @@ public sealed class OverrideAuthorisationTests
         Assert.All(actors, a => Assert.Equal("lee", a));
     }
 
+    /// <summary>docs/05 section 3.3: an administrator may answer whatever people role the rule names, here through the API's own check.</summary>
+    [Theory]
+    [InlineData("viewer")]
+    [InlineData("approver")]
+    [InlineData("steerer")]
+    [InlineData("admin")]
+    public async Task An_administrator_answers_a_decision_whichever_role_its_rule_names(string role)
+    {
+        var policy = new PolicyConfig([new ApprovalRule("*", [role], 1, false, new Cap<bool>(false, false))], null, null, null, null);
+        await using var world = await WorldAsync(new OrganisationConfig("acme", [], policy, ""));
+        var (path, body) = Request(Overrides.Answer);
+
+        var (status, text) = await ApiWorld.PostAsync(world.As("ada", "admin"), path, body);
+
+        Assert.True(status == HttpStatusCode.OK, text);
+        Assert.Equal("ada", Assert.IsType<AnswerArgs>(Assert.Single(world.Temporal.Updates).Argument).Actor);
+    }
+
+    /// <summary>docs/05 section 3.3: with <c>admin_includes_approver</c> false, an administrator needs the approver role as well; steering is unchanged.</summary>
+    [Fact]
+    public async Task An_organisation_may_keep_administrators_from_answering()
+    {
+        var policy = new PolicyConfig([], null, null, null, null) { AdminIncludesApprover = false };
+        await using var world = await WorldAsync(new OrganisationConfig("acme", [], policy, ""));
+        var (path, body) = Request(Overrides.Answer);
+
+        var (refused, refusal) = await ApiWorld.PostAsync(world.As("ada", "admin"), path, body);
+        Assert.Equal(HttpStatusCode.Forbidden, refused);
+        Assert.EndsWith("it needs one of the roles approver\"}", refusal, StringComparison.Ordinal);
+        Assert.Empty(world.Temporal.Updates);
+        Assert.Equal(HttpStatusCode.OK, (await ApiWorld.PostAsync(world.As("ada", "admin"), Request(Overrides.Skip).Path, Request(Overrides.Skip).Body)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await ApiWorld.PostAsync(world.As("lee", "admin,approver"), path, body)).Status);
+    }
+
     /// <summary>F8: a body cannot name the actor. Naming one is a property no request record has, refused before anything is recorded or sent.</summary>
     [Theory]
     [InlineData(Overrides.Answer)]
@@ -127,11 +161,12 @@ public sealed class OverrideAuthorisationTests
         Assert.Equal(baseKeys.Order(StringComparer.Ordinal), keys.Select(r => r[0]).Distinct().Order(StringComparer.Ordinal));
         Assert.Equal(Overrides.Variants.SelectMany(kv => kv.Value.Select(v => (kv.Key, v))).Order(), variants.Select(r => (r[0], r[1])).Order());
         Assert.Equal(Overrides.DefaultRoles.Count, baseKeys.Count + variants.Count);
+        var defaults = new PolicyConfig([], null, null, null, null);
         foreach (var row in keys.Where(r => r[0] is not (Overrides.Answer or Overrides.AnswerQuestion)))
         {
             var roles = Overrides.RolesFor(row[0], new Dictionary<string, IReadOnlyList<string>>());
-            Assert.True(PeopleRoles.Expand([row[1]]).Intersect(roles).Any(), $"{row[0]}: {row[1]} may not use it by default");
-            Assert.False(PeopleRoles.Expand([row[2]]).Intersect(roles).Any(), $"{row[0]}: {row[2]} may use it by default");
+            Assert.True(PeopleRoles.Expand([row[1]], defaults).Intersect(roles).Any(), $"{row[0]}: {row[1]} may not use it by default");
+            Assert.False(PeopleRoles.Expand([row[2]], defaults).Intersect(roles).Any(), $"{row[0]}: {row[2]} may use it by default");
         }
     }
 

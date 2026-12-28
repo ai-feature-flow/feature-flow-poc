@@ -3,9 +3,11 @@ kind: fragment
 metadata:
   name: baseline
   description: >-
-    Record baseline test and analysis results on the unchanged work branch, so
-    later failures can be attributed to the run's own work. A baseline that is
-    not clean escalates (from FF).
+    Catch the work branch up with its parent, then record baseline test and
+    analysis results on it, so later failures can be attributed to the run's own
+    work. A new branch is already up to date; one an earlier run of the same
+    ticket or epic left may lack what has merged since, such as a dependency's
+    work. A conflict, or a baseline that is not clean, escalates (from FF).
 
 parameters:
   tier_tags: { type: array, default: [], description: "Tiers to run; empty runs every declared tier" }
@@ -18,6 +20,12 @@ artifact_types:
   - std:artifact_types/analysis_results
 
 steps:
+  - id: catch_up
+    action: scm.catch_up
+    routes:
+      updated: tests
+      conflict: { escalate: true }
+
   - id: tests
     action: test.run
     with: { tier_tags: { expr: "params.tier_tags" }, baseline: true }

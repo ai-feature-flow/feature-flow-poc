@@ -1,4 +1,5 @@
 using FeatureFlow.Interpreter.Wire;
+using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Integration.Tests;
 
@@ -26,7 +27,7 @@ public class EpicRunTests
             artifacts: {
               work_list: { schema: 1, level: ticket, items: [
                 { name: invoice_totals, title: Totals, repositories: [acme/api], boundary: totals only, owns: [AC-invoice_totals] },
-                { name: invoice_export, title: Export, repositories: [acme/api], boundary: export only, owns: [AC-invoice_export] },
+                { name: invoice_export, title: Export, repositories: [acme/api], boundary: export only, owns: [AC-invoice_export], depends_on: [invoice_totals] },
                 { name: invoice_audit, title: Audit, repositories: [acme/api], boundary: audit only, owns: [AC-invoice_audit] },
                 { name: invoice_tax, title: Tax, repositories: [acme/api], boundary: tax only, owns: [AC-invoice_tax] },
                 { name: invoice_email, title: Email, repositories: [acme/api], boundary: email only, owns: [AC-invoice_email] },
@@ -74,6 +75,20 @@ public class EpicRunTests
         Assert.All(children, c => Assert.Equal("completed", c!["status"]!.ToString()));
         foreach (var name in Enumerable.Range(0, 6).Select(i => $"tickets.children_{i}"))
             Assert.Single(view["timeline"]!.AsArray(), e => e!["kind"]!.ToString() == "completed" && e["step_id"]!.ToString() == name);
+
+        // invoice_export depends on invoice_totals: it starts after that has merged, and its work branch from
+        // that merge or, as an independent ticket may merge in between, a later commit of the epic's branch.
+        var timeline = view["timeline"]!.AsArray().Select(e => (e!["kind"]!.ToString(), e["step_id"]?.ToString())).ToList();
+        Assert.InRange(timeline.IndexOf(("completed", "tickets.children_0")), 0, timeline.IndexOf(("started", "tickets.children_1")));
+        async Task<List<string>> DetailsAsync(int child) =>
+            (await h.ShowAsync($"{id}.tickets.children_{child}.1"))["timeline"]!.AsArray().Select(e => e!["detail"]?.ToString() ?? "").ToList();
+        var merged = Assert.Single(await DetailsAsync(0), d => d.Contains("into ff/epic/billing", StringComparison.Ordinal) && d.Contains("merged ", StringComparison.Ordinal));
+        var created = Assert.Single(await DetailsAsync(1), d => d.Contains("created branch ff/ticket/invoice_export", StringComparison.Ordinal));
+        var line = new List<string>();
+        var repo = new RepoRef(Harness.RepoName);
+        for (var at = h.Forge.Resolve(repo, "ff/epic/billing"); at is not null; at = h.Forge.GetCommit(repo, at).Parents.FirstOrDefault())
+            line.Add(at[..10]);
+        Assert.InRange(line.IndexOf(created.Split(" at ")[1][..10]), 0, line.IndexOf(merged.Split(" as ")[1][..10]));
 
         var runs = await h.RunsOfAsync(id);
         var final = await h.Client.GetWorkflowHandle(id).QueryAsync<RunView>(RunWorkflowNames.View, []);
