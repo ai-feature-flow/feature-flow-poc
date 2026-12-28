@@ -103,6 +103,19 @@ public sealed class RunCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Grant_and_withdraw_send_the_person_role_and_reason_and_need_a_reason()
+    {
+        var (granted, _, grantError) = await RunAsync("grant", "r1", "bob", "approver", "--reason", "ann is away");
+        var (withdrawn, _, withdrawError) = await RunAsync("withdraw", "r1", "bob", "approver", "--reason", "ann is back");
+        var (unexplained, _, _) = await RunAsync("grant", "r1", "bob", "approver");
+
+        Assert.True((granted, withdrawn) == (0, 0), grantError + withdrawError);
+        Assert.Equal(2, unexplained);
+        Assert.Equal([new GrantRequest("bob", "approver", "ann is away"), new GrantRequest("bob", "approver", "ann is back", true)],
+            received.Select(r => JsonSerializer.Deserialize<GrantRequest>(r.Body, ApiJson.Options)!));
+    }
+
+    [Fact]
     public async Task A_change_naming_a_missing_file_is_a_usage_error_and_nothing_is_sent()
     {
         var (exit, _, error) = await RunAsync("override", "r1", "amend", "--reason", "add a step", "--change", $"patch=@{Path.Combine(folder, "absent.yaml")}");

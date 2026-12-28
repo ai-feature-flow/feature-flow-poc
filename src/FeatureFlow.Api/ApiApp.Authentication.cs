@@ -22,7 +22,13 @@ public static class CallerChannels
 public sealed record Caller(string Actor, IReadOnlyList<string> Roles, IReadOnlyList<string>? Groups = null, string Channel = CallerChannels.Api)
 {
     public bool FromChat => Channel == CallerChannels.Chat;
+
+    /// <summary>The roles an administrator granted this person on single runs: the API reads them for each request; no authenticator gives them.</summary>
+    public IReadOnlyList<RunGrant> Grants { get; init; } = [];
 }
+
+/// <summary>A people role granted to a person on one run (docs/05 section 3.4).</summary>
+public sealed record RunGrant(string RunId, string Role);
 
 /// <summary>
 /// Turns a request into a <see cref="Caller"/>: the local token, OIDC, or the inbound chat gateway's signed request. Null
@@ -49,8 +55,8 @@ public sealed class LocalTokenAuthenticator : IAuthenticator
     }
 }
 
-/// <summary>Where a caller's roles are asked for: a run's team and repositories (docs/05 section 3.3: roles may be scoped by team or repository).</summary>
-public sealed record RoleScope(string? Team, IReadOnlyList<string> Repositories)
+/// <summary>Where a caller's roles are asked for: a run's team and repositories (docs/05 section 3.3: roles may be scoped by team or repository), and the run once it exists.</summary>
+public sealed record RoleScope(string? Team, IReadOnlyList<string> Repositories, string? RunId = null)
 {
     public static readonly RoleScope Organisation = new(null, []);
 }
@@ -91,7 +97,7 @@ public static partial class ApiApp
                 return Error(401, "unauthenticated");
             try
             {
-                return await handle(caller);
+                return await handle(await WithGrantsAsync(caller, context.RequestAborted));
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

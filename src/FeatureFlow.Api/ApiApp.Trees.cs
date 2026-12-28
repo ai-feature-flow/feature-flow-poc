@@ -42,7 +42,7 @@ public static partial class ApiApp
         async Task<RunTreeNode> NodeAsync(Caller caller, RunRecord run, IReadOnlyList<ArtifactRecord> revisions, CancellationToken ct)
         {
             var children = (await Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = run.RunId }, ct)).Unwrap()
-                .Where(c => RolesIn(caller, ScopeOf(c.Repositories)).Contains(PeopleRoles.Viewer)).OrderBy(c => c.StartedAt ?? c.UpdatedAt).ThenBy(c => c.RunId, StringComparer.Ordinal)
+                .Where(c => RolesIn(caller, ScopeOf(c)).Contains(PeopleRoles.Viewer)).OrderBy(c => c.StartedAt ?? c.UpdatedAt).ThenBy(c => c.RunId, StringComparer.Ordinal)
                 .ToList();
             var state = await RunStateAsync(run.RunId, ct, children);
             var (loaded, refusal) = await LoadPlanAsync(run, revision: null, extraPatch: null, ct, revisions);

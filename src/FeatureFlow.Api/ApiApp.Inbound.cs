@@ -134,7 +134,7 @@ public static partial class ApiApp
                         : read?.Error?.Reason == "validation_failed"
                             ? Error(400, read.Error.Message)
                             : Error(401, read?.Error?.Message ?? "unauthenticated");
-                return await AnswerFromChatAsync(context, caller, source, read!.Value!);
+                return await AnswerFromChatAsync(context, await WithGrantsAsync(caller, context.RequestAborted), source, read!.Value!);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

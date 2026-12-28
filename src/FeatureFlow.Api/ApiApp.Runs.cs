@@ -196,7 +196,7 @@ public static partial class ApiApp
         {
             var ct = context.RequestAborted;
             var all = (await Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string>(), ct)).Unwrap();
-            bool Viewed(RunRecord r) => RolesIn(caller, ScopeOf(r.Repositories)).Contains(PeopleRoles.Viewer);
+            bool Viewed(RunRecord r) => RolesIn(caller, ScopeOf(r)).Contains(PeopleRoles.Viewer);
             var visible = all.Where(Viewed).ToList();
             var roots = visible.Where(r => r.ParentRunId is null && Active(r)).ToList();
             var needing = roots.Count == 0 ? [] : await NeedingAsync(caller, ct);
@@ -270,7 +270,7 @@ public static partial class ApiApp
         async Task<RunRecord?> VisibleRunAsync(Caller caller, string id, CancellationToken ct)
         {
             var run = (await Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap().FirstOrDefault();
-            return run is not null && RolesIn(caller, ScopeOf(run.Repositories)).Contains(PeopleRoles.Viewer) ? run : null;
+            return run is not null && RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer) ? run : null;
         }
 
         /// <summary>
@@ -285,7 +285,7 @@ public static partial class ApiApp
             var ct = context.RequestAborted;
             var p = new Dictionary<string, string> { ["run_id"] = id };
             var run = (await Records.QueryAsync<RunRecord>(Queries.Run, p, ct)).Unwrap().FirstOrDefault();
-            if (run is null || !RolesIn(caller, ScopeOf(run.Repositories)).Contains(PeopleRoles.Viewer))
+            if (run is null || !RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer))
                 return Error(404, $"no run {id}");
             // A wait closed before any record of its opening was written has no kind (LOG 374): there is nothing to show of it.
             var waits = (await Records.QueryAsync<WaitRecord>(Queries.Waits, p, ct)).Unwrap().Where(w => w.Kind != "")
@@ -301,7 +301,7 @@ public static partial class ApiApp
             var subtree = new List<RunRecord>();
             async Task CollectAsync(RunRecord r, IReadOnlyList<RunRecord>? kids)
             {
-                if (!Active(r) || !RolesIn(caller, ScopeOf(r.Repositories)).Contains(PeopleRoles.Viewer))
+                if (!Active(r) || !RolesIn(caller, ScopeOf(r)).Contains(PeopleRoles.Viewer))
                     return;
                 subtree.Add(r);
                 kids ??= (await Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = r.RunId }, ct)).Unwrap();
@@ -313,14 +313,15 @@ public static partial class ApiApp
 
             return Results.Json(new RunDetail(ViewOf(run, pullRequests.Select(PullRequestLinkOf).ToList()), views, timeline.Select(EntryOf).ToList(),
                 children.Select(SummaryOf).ToList(), answers.Select(AnswerViewOf).ToList(), overrides.Select(OverrideViewOf).ToList(),
-                OverridesAllowed(caller, ScopeOf(run.Repositories)), pullRequests.Select(PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, ct),
+                OverridesAllowed(caller, ScopeOf(run)), pullRequests.Select(PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, ct),
                 Active(run) ? (services.Providers.ForRun("sandbox", run.DryRun) as ISandboxProvider)?.NetworkAccess : null), Json);
         }
 
         /// <summary>
         /// The run-time override keys the caller may use in the scope, variants included, as <c>POST /runs/{id}/overrides</c> and
         /// <c>POST /runs/{id}/abort</c> would authorise them. Answering and recovering are not listed: a wait's <c>can_answer</c>
-        /// says whether the caller may (LOG 417). <c>merge_anyway</c> is, since <c>can_answer</c> does not tell a decision's choices apart.
+        /// says whether the caller may (LOG 417). <c>merge_anyway</c> is, since <c>can_answer</c> does not tell a decision's choices apart;
+        /// and so is <c>grant_role</c> for an administrator (<c>POST /runs/{id}/grants</c>), which no configuration gives to another role.
         /// </summary>
         IReadOnlyList<string> OverridesAllowed(Caller caller, RoleScope scope)
         {
@@ -328,7 +329,7 @@ public static partial class ApiApp
                 return [];
             var roles = RolesIn(caller, scope);
             return Overrides.DefaultRoles.Keys.Where(k => k is not (Overrides.Answer or Overrides.AnswerQuestion or Overrides.Recover) && RolesForKey(k).Intersect(roles).Any())
-                .ToList();
+                .Concat(roles.Contains(PeopleRoles.Admin) ? [GrantRole] : []).ToList();
         }
     }
 

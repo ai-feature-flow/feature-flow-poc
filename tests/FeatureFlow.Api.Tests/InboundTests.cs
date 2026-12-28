@@ -157,6 +157,20 @@ public sealed class InboundTests : IAsyncDisposable
         Assert.Equal("answered with a slack button", sent.Reason);
     }
 
+    /// <summary>A role an administrator granted the mapped person on the run counts from chat too, where the rule allows chat.</summary>
+    [Fact]
+    public async Task A_chat_answer_reads_the_roles_granted_to_the_mapped_person()
+    {
+        var http = Start();
+        await OpenWaitAsync();
+        await records.AppendAsync(new RecordBatch(Overrides: [new OverrideRecord("r1", "grant-1", "grant_role", "ada", "alice is away", null,
+            new Dictionary<string, string> { ["person"] = "vic", ["role"] = "approver", ["set"] = "true" }, "granted", DateTimeOffset.UtcNow)]), Ct);
+
+        await SendAsync(http, SlackRequest("inbound/chat/slack", Press("U-VIC")));
+
+        Assert.Equal("vic", Assert.Single(await AnswersAsync(), a => a.Result == "sent").Actor);
+    }
+
     [Fact]
     public async Task A_decision_type_not_answerable_from_chat_is_refused_from_chat_and_nothing_is_recorded()
     {
