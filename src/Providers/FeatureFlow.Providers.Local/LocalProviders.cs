@@ -15,7 +15,5 @@ public static class LocalProviders
         new("record_store", "sqlite", ["path"], c => new SqliteRecordStore(c.PathSetting("path") ?? c.RequiredSetting("path"))),
         new("secrets", "file", ["path", "from_environment"], c => new FileSecrets(c.PathSetting("path") ?? c.RequiredSetting("path"),
             c.Instance.Settings["from_environment"] is YSeq names ? names.Items.Select(n => n.ScalarText() ?? "").ToList() : null)),
-        // M7: version 1's session surface, a hand-off to the person's own agent tool (RW18).
-        new("session_surface", "local", [], _ => new LocalSessionSurface()),
     ];
 }

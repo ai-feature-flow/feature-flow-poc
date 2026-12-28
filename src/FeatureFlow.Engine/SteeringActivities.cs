@@ -52,7 +52,7 @@ public sealed partial class RunActivities
             newHash = call.ContentHash ?? throw new ApplicationFailureException("a library override needs its content or the content's hash", nonRetryable: true);
 
         var files = new SortedDictionary<string, string>(library.Files.ToDictionary(), StringComparer.Ordinal) { [call.Path] = newHash };
-        var next = new LibraryLock(current.Libraries.Select(l => l.Name == call.Library ? l with { Files = files } : l).ToList());
+        var next = current with { Libraries = current.Libraries.Select(l => l.Name == call.Library ? l with { Files = files } : l).ToList() };
         var lockText = JsonSerializer.Serialize(next, Json);
         var written = await services.ArtifactStore.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(lockText)), ct);
         if (!written.Ok)

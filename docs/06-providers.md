@@ -54,7 +54,7 @@ The engine's decorator sets a timeout per call by provider type (LOG 304):
 |---|---|
 | Tracker, code host, notifications, findings source, secrets, credential broker, record store | 30 s |
 | VCS, CI, artifact store | 5 min |
-| Sandbox, agent runtime, session surface, validator | None: the step or heartbeats bound them |
+| Sandbox, agent runtime, validator | None: the step or heartbeats bound them |
 
 ---
 
@@ -85,7 +85,6 @@ The engine's decorator sets a timeout per call by provider type (LOG 304):
 | 3.8 | Validator | `artifact.validate` |
 | 3.9 | Toolset | Agent steps, through the engine MCP server |
 | 3.10 | Notifications | Decisions and stuck runs |
-| 3.11 | Session surface | Interactive sessions |
 | 3.12 | Artifact store, record store, secrets | The engine itself |
 | 3.13 | Credential broker | Every provider |
 
@@ -109,8 +108,8 @@ ledger and artifact index in the record store differ from the signatures below: 
 Issues tracker maps statuses, parents and links is LOG 184; the Jira tracker, LOG 301. The engine's decorator
 (spans, timeouts, classification) is LOG 303 and 304.
 
-The notifications and session surface interfaces as built in M7, and the records M7 adds to the record store
-(overrides, notification de-duplication, sessions and their checks), differ from the signatures below: LOG 201 and 202.
+The notifications interface as built in M7, and the records M7 adds to the record store (overrides, notification
+de-duplication, sessions and their checks), differ from the signatures below: LOG 201 and 202.
 
 ### 3.1 Sandbox
 
@@ -523,20 +522,22 @@ interface INotificationsProvider : IProvider {
 - `PostDecisionAsync` does not wait for the answer. A chat answer reaches the
   inbound gateway and becomes an API decision call.
 - De-duplicated per run, step, attempt and event, so a restart does not repeat a
-  message. A failed send never affects the run.
+  message.
+- Sent beside the run, so a slow or broken chat service never delays it. What a
+  run records is handed to a small workflow of its root run (`Notify`, id
+  `notify:<root run>`), which sends one message at a time, each in its own
+  activity. Temporal retries a failed send for ten minutes; one the chat refuses
+  (an unknown channel) is not retried. A message that finally fails is dropped
+  with a warning in the orchestration worker's log, and the next is sent.
 
-### 3.11 Session surface
+### 3.11 Interactive sessions: no provider
 
-```csharp
-interface ISessionSurfaceProvider : IProvider {
-    Task<..SessionHandle> PrepareAsync(SessionWorkspace workspace);   // how the person reaches it
-}
-```
-
-- Version 1: hand-off to the person's own agent tool on their machine (RW18),
-  kind `local`: instructions for `ff session` and its MCP server (`ff session
-  mcp`). With no surface configured the engine gives the same (LOG 243).
-- Submission and checks go through the API, not the surface.
+There is no provider for where a person works in a session (`docs/04` section
+4.4). The engine always hands off to the person's own agent tool on their
+machine (RW18), with instructions for `ff session` and its MCP server (`ff
+session mcp`). Submission and checks go through the API. An installation that
+still names `providers.session_surface` is refused at load, with a message to
+remove it.
 
 ### 3.12 Artifact store, record store, secrets
 
@@ -669,7 +670,7 @@ standard providers with its own.
 | Windows sandbox provider | `docs/02` section 4.4 |
 | Deployment provider | Delivery in version 1 is merging and reporting (RW15) |
 | Feature-flag provider | Workflow concern; add when a workflow needs it |
-| Session surfaces other than hand-off | Review rounds on a pull request, console chat, chat-thread questions: later |
+| Interactive sessions other than hand-off (section 3.11) | Review rounds on a pull request, console chat, chat-thread questions: later, and a provider type only when there is a second way to choose |
 | VCS systems other than Git | The interface allows one |
 | Remote provider adapter | Section 4 |
 | Toolset providers (section 3.9) | Product owner, 2026-11-21: not in version 1. Their settings are refused at load rather than accepted and ignored (LOG 339) |

@@ -68,7 +68,6 @@ providers:                       # every type: named instances, one default
         signing_secret_ref: secrets/slack_signing
         console_url: https://feature-flow.internal/console
         users: { U0123ABC: { actor: alice, groups: [acme-leads] } }
-  session_surface: { default: local, instances: { local: {} } }
   artifact_store: { default: s3, instances: { s3: { bucket: acme-ff-artifacts, region: eu-west-1 } } }
   record_store:   { default: postgres, instances: { postgres: { connection_ref: secrets/ff_db } } }
   secrets:        { default: file, instances: { file: { path: /var/run/secrets/feature-flow/secrets.json } } }
@@ -146,6 +145,9 @@ libraries:                                  # docs/08 sections 3 and 4
   - { name: std, source: directory, path: /opt/feature-flow/library/std }
   - { name: acme_delivery, source: git, repository: "https://github.com/acme/ff-library.git", ref: main }
 
+library_overrides:                          # docs/08 section 4.1
+  std:tasks/review_change: acme_delivery:tasks/review_change
+
 policy:                                     # meanings in docs/05
   approval:
     - { match: "*.merge_action", roles: [approver], min_count: 2, from_chat: false, auto: false }
@@ -201,6 +203,7 @@ teams:
 | Key | Notes |
 |---|---|
 | `libraries` | Each a `name` and a `source`: `directory` with `path` (relative to this file), or `git` with `repository` (anything Git can clone, with the host's own Git credentials; a URL holding a credential is refused, LOG 289) `ref` (a branch or tag; default the repository's default branch) and `path` (the library's folder inside the repository; default its root, LOG 321), fetched at each read (LOG 286). `package` is not in version 1 (LOG 287). The first library is the base for references without a library name |
+| `library_overrides` | A role, task or prompt of a library to the one every new run uses in its place (`docs/08` section 4.1, which has the rules). Fixed for a run when it starts |
 | `policy.*` | Meanings in `docs/05`. `merge.require_checks`, `merge.require_tested`, an approval rule's `auto` and a `planning.require_review` entry's `value` may be `{ value, locked }`; a bare value is unlocked (what that means for each is `docs/05` section 3.1). Ceilings are numbers and always enforced. Which settings reach running runs is in `docs/05` section 8 |
 | `policy.admin_includes_approver` | Whether an administrator holds `approver` too, so can answer any decision (`docs/05` section 3.3). Default `true`; `false` keeps the two apart |
 | `policy.merge.require_checks`, `policy.merge.require_tested` | Caps on `scm.merge`'s `require_checks` and `require_tested`: locked true, a workflow cannot turn them off (`docs/05` section 3.1) |
@@ -210,10 +213,11 @@ teams:
 | `role_mapping` | Each library agent role's `agent_runtime` (an instance of the installation's) and `model` (default: that instance's own). `default` serves roles with no entry; with neither, the installation's default runtime runs the step with its own model. Fixed for a run when it starts (LOG 267, 295) |
 | `notifications` | `routing` gives each event of `docs/06` section 3.10 a `channel`; `events` lists those sent at all. `reminder_interval`: how often an open wait is reminded (`docs/04` section 4), a duration of at least `1m`, refused at startup otherwise, naming the key. No default: absent, no wait is reminded (LOG 401). Fixed for a run when it starts |
 
-`library_overrides`, `library_inputs`, `policy.toolsets` (whose only key was `allowed`) and `timeouts` are not in
+`library_inputs`, `policy.toolsets` (whose only key was `allowed`) and `timeouts` are not in
 version 1 and are refused at startup, whatever they hold (LOG 268 to 270, 273). So are the installation's
 `providers.toolset`, and a library role's `toolsets` and a library manifest's `requires.toolsets` when the library
-loads, each refusal naming its key (F19, LOG 339).
+loads, each refusal naming its key (F19, LOG 339). `providers.session_surface` is refused too: it had one
+implementation, which the engine now always uses (`docs/06` section 3.11), so remove it.
 
 ---
 

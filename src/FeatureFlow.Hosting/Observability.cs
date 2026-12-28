@@ -28,7 +28,7 @@ public static class ProviderCalls
 
     /// <summary>
     /// docs/06 section 1.2, by provider type: metadata reads and writes 30 s; the VCS (fetches and pushes), CI (result files)
-    /// and artifact store (large payloads) 5 minutes. A sandbox, an agent runtime, a session surface and a validator have
+    /// and artifact store (large payloads) 5 minutes. A sandbox, an agent runtime and a validator have
     /// none here: their calls are bounded by the step or by heartbeats.
     /// </summary>
     public static TimeSpan? TimeoutFor(string type) => type switch

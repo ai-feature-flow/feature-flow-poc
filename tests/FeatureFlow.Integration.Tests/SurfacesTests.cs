@@ -232,7 +232,7 @@ public class SurfacesTests
         })).PendingActivities.Where(a => a.ActivityType.Name == WaitActivity).SingleOrDefault();
 
     /// <summary>
-    /// The wait's activity type. The run's own activities (writing its records, which also sends notifications) may be
+    /// The wait's activity type. The run's own activities (writing its records) may be
     /// pending beside it, so the wait is picked by type; more than one of these pending would be two reads of the wait at
     /// once, which fails the test.
     /// </summary>
