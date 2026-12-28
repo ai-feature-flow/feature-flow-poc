@@ -211,12 +211,9 @@ public sealed class ApprovalTests
     }
 
     [Fact]
-    public async Task Merging_anyway_is_an_administrators_answer_not_the_approval_rules_and_not_from_chat()
+    public async Task Merging_anyway_is_for_an_administrator_whom_the_approval_rule_admits_and_not_from_chat()
     {
-        await using var world = new ApiWorld(Organisation(Rule("*", fromChat: true)));
-        await world.RunAsync(Run, "acme/api");
-        await world.WaitAsync(Run, "w1", "gate", "ticket.merge_action", ["merge_anyway", "reject"], ["check_again", "merge_anyway", "reject"]);
-        await world.WaitAsync(Run, "w2", "gate", "ticket.merge_action", ["reject"], ["approve", "reject"]);
+        await using var world = await WorldAsync(Organisation(Rule("*", fromChat: true)), "ticket.merge_action", "gate", "merge_anyway", "reject");
 
         var (refused, text) = await AnswerAsync(world.As("ann", "approver,steerer"), "merge_anyway");
         Assert.Equal(HttpStatusCode.Forbidden, refused);
@@ -226,14 +223,16 @@ public sealed class ApprovalTests
         Assert.Contains("may not be answered from chat", chatText, StringComparison.Ordinal);
         Assert.Empty(world.Temporal.Updates);
 
-        // An administrator who is no approver may answer the decision that offers it, and not an ordinary merge decision.
-        var waits = System.Text.Json.Nodes.JsonNode.Parse(await world.As("ada", "admin").GetStringAsync($"runs/{Run}", TestContext.Current.CancellationToken))!["waits"]!.AsArray();
-        Assert.Equal([true, false], new[] { "w1", "w2" }.Select(id => (bool)waits.Single(w => w!["wait_id"]!.ToString() == id)!["can_answer"]!));
-
         Assert.Equal(HttpStatusCode.OK, (await AnswerAsync(world.As("ada", "admin"), "merge_anyway", "lint is broken")).Status);
         var delivered = (AnswerArgs)Assert.Single(world.Temporal.Updates).Argument!;
         Assert.Equal(("merge_anyway", "ada", "lint is broken"), (delivered.Outcome, delivered.Actor, delivered.Reason));
         Assert.Equal("lint is broken", (await world.QueryAsync<AnswerRecord>(Queries.Answers, Run))[^1].Reason);
+
+        // An organisation that keeps administrators and approvers apart keeps them apart here too.
+        var apart = Organisation(Rule("*"));
+        await using var separate = await WorldAsync(apart with { Policy = apart.Policy with { AdminIncludesApprover = false } }, "ticket.merge_action");
+        Assert.Equal(HttpStatusCode.Forbidden, (await AnswerAsync(separate.As("ada", "admin"), "merge_anyway")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await AnswerAsync(separate.As("ada", "admin,approver"), "merge_anyway")).Status);
     }
 
     [Fact]

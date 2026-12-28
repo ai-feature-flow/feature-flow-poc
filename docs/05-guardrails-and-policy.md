@@ -215,7 +215,7 @@ none is recorded or invented.
 | Change a step's role | `change_role` | Only by a person, never by an agent's patch | `admin` |
 | Grant attempts | `grant_attempts` | Up to the hard ceiling (F4); beyond it, for one run, with a reason, its audit trail (LOG 502) | `steerer`; `admin` beyond the hard ceiling (`grant_attempts_beyond`) |
 | Override library content | `override_library` | For future steps (`docs/08` section 5.2), with a reason (LOG 502) | `steerer`; `admin` where a protected step resolves the content |
-| Merge without evidence | `merge_anyway` | An answer to a merge decision whose commit lacks a test or CI result its step requires (`docs/04` section 4.5), with a reason. It holds even where `merge.require_checks` or `merge.require_tested` is locked: those bind workflows. `min_count` on the decision still applies | `admin` |
+| Merge without evidence | `merge_anyway` | An answer to a merge decision whose commit lacks a test or CI result its step requires (`docs/04` section 4.5), with a reason. It holds even where `merge.require_checks` or `merge.require_tested` is locked: those bind workflows. The decision's approval rule still applies | `admin` |
 | Answer for an agent | `answer_question` | Answer an agent's question | Per approval rules |
 | Abort | `abort` | End the run with status `aborted`. Branches and pull requests are left as they are unless the person asks otherwise | `steerer` |
 

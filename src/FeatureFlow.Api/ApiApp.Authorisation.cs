@@ -44,7 +44,8 @@ public static partial class ApiApp
         /// <c>can_answer</c> on reads (docs/05 section 3.2). A gate, question, patch approval or breakpoint needs the approval
         /// rule's roles in the run's scope; an intervention the <c>recover</c> override's, and <c>grant_attempts</c>'s as well
         /// for a grant (<paramref name="choice"/>; reads pass none). Merging without evidence needs the <c>merge_anyway</c>
-        /// override's roles instead of the rule's, and is not given from chat, whose buttons carry no reason. Then <c>from_chat</c>, and beside OIDC, a credential with
+        /// override's roles as well as the rule's, and is not given from chat, whose buttons carry no reason. Then
+        /// <c>from_chat</c>, and beside OIDC, a credential with
         /// no identity-provider groups (the local token) is not a person who can be counted among several for <c>min_count</c>
         /// (LOG 221). <c>stalled</c> and <c>stuck</c> are the engine's status, which no one answers.
         /// </summary>
@@ -63,14 +64,15 @@ public static partial class ApiApp
                 if (wait.Kind is "stalled" or "stuck")
                     return Error(409, $"{wait.WaitId} is the run's status ({wait.Kind}), not a decision: no one answers it");
                 // A recovery needs recover, and a grant grant_attempts as well (coordinator decision C7).
-                var needed = intervention ? RolesForKey(Overrides.Recover) : mergeAnyway ? RolesForKey(Overrides.MergeAnyway) : RolesToAnswer(services.Organisation.Policy, types, wait, team);
-                if (Refuse(caller, scope, needed, intervention ? $"recover at {wait.DecisionType} (recover)"
-                        : mergeAnyway ? $"merge without evidence at {wait.DecisionType} (merge_anyway)" : $"answer {wait.DecisionType} (approval: {approval.Source})") is { } refused)
+                var needed = intervention ? RolesForKey(Overrides.Recover) : RolesToAnswer(services.Organisation.Policy, types, wait, team);
+                if (Refuse(caller, scope, needed, intervention ? $"recover at {wait.DecisionType} (recover)" : $"answer {wait.DecisionType} (approval: {approval.Source})") is { } refused)
                     return refused;
                 if (intervention && choice == Overrides.GrantAttempts
                     && Refuse(caller, scope, RolesForKey(Overrides.GrantAttempts), $"grant attempts at {wait.DecisionType} (grant_attempts)") is { } refusedGrant)
                     return refusedGrant;
-                if (caller.FromChat && mergeAnyway)
+                if (mergeAnyway && Refuse(caller, scope, RolesForKey(Overrides.MergeAnyway), $"merge without evidence at {wait.DecisionType} (merge_anyway)") is { } refusedMerge)
+                    return refusedMerge;
+                if (mergeAnyway && caller.FromChat)
                     return Error(403, "merging without evidence needs a person's reason, so it may not be answered from chat; answer it in the console or the CLI");
                 if (caller.FromChat && !approval.Rule.FromChat)
                     return Error(403, $"{wait.DecisionType} may not be answered from chat ({approval.Source}); answer it in the console or the CLI");
@@ -98,15 +100,14 @@ public static partial class ApiApp
 
         /// <summary>
         /// A read's view of <see cref="CheckAnswer"/>: whether the caller may answer the wait now (it is open, its run is still
-        /// going, and the rule allows the caller, or the caller may merge without evidence where that is a choice), and the rule's <c>min_count</c> whoever asks (1 where it is not known).
+        /// going, and the rule allows the caller), and the rule's <c>min_count</c> whoever asks (1 where it is not known).
         /// </summary>
         async Task<(bool CanAnswer, int MinCount)> MayAnswerAsync(Caller caller, RunRecord run, WaitRecord wait, CancellationToken ct)
         {
             if (!wait.Open || wait.Kind is "stalled" or "stuck" || await CachedTypesAsync(wait, ct) is not { } types)
                 return (false, 1);
             var check = CheckAnswer(caller, run, wait, types, choice: null);
-            var may = check.Refusal is null || wait.Choices.Contains(Overrides.MergeAnyway) && CheckAnswer(caller, run, wait, types, Overrides.MergeAnyway).Refusal is null;
-            return (may && run.Status is "starting" or "running", check.MinCount);
+            return (check.Refusal is null && run.Status is "starting" or "running", check.MinCount);
         }
     }
 
