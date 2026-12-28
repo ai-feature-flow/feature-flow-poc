@@ -14,6 +14,8 @@ parameters:
   tier_tags: { type: array, default: [] }
   conflict_resolver_role: { type: reference, default: std:roles/conflict_resolver }
   conflict_resolver_task: { type: reference, default: std:tasks/resolve_conflict }
+  fixer_role: { type: reference, default: std:roles/fixer }
+  repair_task: { type: reference, default: std:tasks/repair_failures }
 
 exits:
   delivered: success
@@ -37,6 +39,8 @@ steps:
           tier_tags: { expr: "params.tier_tags" }
           conflict_resolver_role: { param: conflict_resolver_role }
           conflict_resolver_task: { param: conflict_resolver_task }
+          fixer_role: { param: fixer_role }
+          repair_task: { param: repair_task }
     routes:
       completed: report
       any_failed: report

@@ -15,13 +15,13 @@ static class Waiting
     static readonly HashSet<string> KnownFailing =
         [Conclusions.Failure, Conclusions.Cancelled, Conclusions.TimedOut, Conclusions.ActionRequired, "startup_failure", "stale"];
 
-    /// <summary>The completed checks that did not pass, by name; an unknown conclusion stops the step for a person.</summary>
-    static List<string> NotPassing(IEnumerable<CheckRun> checks)
+    /// <summary>The completed checks that did not pass; an unknown conclusion stops the step for a person.</summary>
+    static List<CheckRun> NotPassing(IEnumerable<CheckRun> checks)
     {
         var list = checks.ToList();
         if (list.FirstOrDefault(c => !Passing.Contains(c.Conclusion ?? "") && !KnownFailing.Contains(c.Conclusion ?? "")) is { } odd)
             throw ActionStop.CannotAnswer($"check {odd.Name} concluded '{odd.Conclusion ?? "(nothing)"}', which the engine does not know how to judge");
-        return list.Where(c => !Passing.Contains(c.Conclusion!)).Select(c => $"{c.Name} {c.Conclusion}").ToList();
+        return list.Where(c => !Passing.Contains(c.Conclusion!)).ToList();
     }
 
     /// <summary>
@@ -30,7 +30,7 @@ static class Waiting
     /// so an early third-party check cannot read as "all passed". When the CI provider says CI is configured, it does not
     /// pass within <c>grace</c> (default 2 minutes) of starting to wait, so any check that appears in that window is waited
     /// for too. With no CI and no checks, it passes at once. A head that changes while waiting, or the timeout, raises an
-    /// intervention.
+    /// intervention. The evidence holds the log of each check that did not pass, for the agent that repairs it.
     /// </summary>
     public static async Task<ActionResult> ChecksAsync(ActionRun run)
     {
@@ -65,8 +65,42 @@ static class Waiting
                 ? $"{repo.FullName} has CI configured, but no check appeared on {Revisions.Short(head)} within {grace}"
                 : $"{repo.FullName} has no CI and no checks on {Revisions.Short(head)}"
             : $"checks on {Revisions.Short(head)}: {string.Join(", ", status.Checks.Select(c => $"{c.Name} {c.Conclusion}"))}");
-        var evidence = await run.PutJsonAsync(new CheckEvidence(repo.FullName, head, pr is null ? null : ActionRun.Format(pr), failed.Count == 0, skipped, status.Checks));
+        var evidence = await run.PutJsonAsync(new CheckEvidence(repo.FullName, head, pr is null ? null : ActionRun.Format(pr), failed.Count == 0, skipped, status.Checks,
+            failed.Count == 0 ? null : await ReadLogsAsync(run, repo, failed)));
         return run.Report(failed.Count == 0 ? "passed" : "failed", new Dictionary<string, object?> { ["skipped"] = (long)skipped }, evidence);
+    }
+
+    /// <summary>How much of a failed check's log its evidence keeps: the last lines, each cut to a length a tool can show.</summary>
+    const int MaxLogLines = 1000, MaxLogLineLength = 2000;
+
+    /// <summary>
+    /// Each failed check's log, from the CI provider. An infrastructure error is retried, as any read is; a log that cannot
+    /// be had (a third party's check, an expired log) is noted, and does not change the outcome.
+    /// </summary>
+    static async Task<List<CheckLog>> ReadLogsAsync(ActionRun run, RepoRef repo, IEnumerable<CheckRun> failed)
+    {
+        var logs = new List<CheckLog>();
+        foreach (var check in failed)
+        {
+            run.Heartbeat();
+            if (run.Optional<ICiProvider>("ci") is not { } ci)
+            {
+                logs.Add(new CheckLog(check.Name, 0, [], "no CI provider is configured"));
+                continue;
+            }
+
+            var log = await ci.ReadLogAsync(repo, check, run.Ct);
+            if (log.Error is { Class: not ProviderErrorClass.Infrastructure } error)
+            {
+                logs.Add(new CheckLog(check.Name, 0, [], $"{error.Reason}: {error.Message}"));
+                continue;
+            }
+
+            var (omitted, lines) = await run.ReadTailAsync(ActionRun.Must(log, $"read the log of {check.Name}").Id, MaxLogLines, MaxLogLineLength);
+            logs.Add(new CheckLog(check.Name, omitted, lines));
+        }
+
+        return logs;
     }
 
     static readonly TimeSpan DefaultGrace = TimeSpan.FromMinutes(2);
@@ -173,7 +207,7 @@ static class Waiting
             await PullRequests.RecordAsync(run, state, status);
             var failed = NotPassing(status.Checks);
             (outcome, waiting) = pending.Count > 0 ? (null, string.Join("; ", pending))
-                : failed.Count > 0 ? ("unmet", $"checks failed on {name}: {string.Join(", ", failed)}")
+                : failed.Count > 0 ? ("unmet", $"checks failed on {name}: {string.Join(", ", failed.Select(c => $"{c.Name} {c.Conclusion}"))}")
                 : ("met", $"the checks on {name} passed");
         }
 

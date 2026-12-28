@@ -50,7 +50,14 @@ public abstract class CiContract : ContractBase
         Assert.Equal(Conclusions.Success, result.Conclusion);
         Assert.NotEmpty(result.Files);
         Assert.All(result.Files, f => Assert.Contains(f.Format, new[] { ResultFormats.Trx, ResultFormats.Junit, ResultFormats.Sarif }));
-        Assert.NotEmpty(Ok(await Ci.ReadLogsAsync(run, Ct)).Id);
+        var job = result.Jobs[0];
+        Assert.NotEmpty(Ok(await Ci.ReadLogAsync(Repo, new CheckRun(job.Name, CheckStates.Completed, job.Conclusion, null, job.Url), Ct)).Id);
+    }
+
+    [Fact]
+    public async Task A_third_partys_check_has_no_log()
+    {
+        Refused(await Ci.ReadLogAsync(Repo, new CheckRun("sonar", CheckStates.Completed, Conclusions.Failure, null, "https://sonar.example/1"), Ct), "not_found");
     }
 
     [Fact]

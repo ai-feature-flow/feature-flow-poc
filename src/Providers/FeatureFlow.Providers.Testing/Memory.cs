@@ -867,13 +867,15 @@ public sealed class InMemoryCi(InMemoryForge forge, Func<IArtifactStoreProvider>
         }
 
         lock (forge.Gate)
-            x.Result ??= new CiRunResult(x.Script.Conclusion, [new CiJobResult(x.Job.Workflow, x.Script.Conclusion)], files);
+            x.Result ??= new CiRunResult(x.Script.Conclusion, [new CiJobResult(x.Job.Workflow, x.Script.Conclusion, x.Ref.Url)], files);
         return ProviderResult<CiRunResult>.Success(x.Result);
     }
 
-    public async Task<ProviderResult<ArtifactRef>> ReadLogsAsync(CiRunRef run, CancellationToken cancellationToken)
+    public async Task<ProviderResult<ArtifactRef>> ReadLogAsync(RepoRef repo, CheckRun check, CancellationToken cancellationToken)
     {
-        var found = await WithRun("ReadLogs", run, (_, x) => ProviderResult<string>.Success(x.Script.Log));
+        var found = await Run("ReadLog", repo, r => r.Runs.Values.FirstOrDefault(x => x.Ref.Url == check.Url) is { } x
+            ? ProviderResult<string>.Success(x.Script.Log)
+            : ProviderResult<string>.Failure("not_found", $"{check.Name} is not a check of a run"));
         return found.Ok ? await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(found.Value!)), cancellationToken) : new ProviderResult<ArtifactRef>(null, found.Error);
     }
 

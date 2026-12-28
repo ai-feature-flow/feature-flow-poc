@@ -44,8 +44,18 @@ public sealed record AnalysisResults(string Revision, string Analyser, IReadOnly
 /// </summary>
 public sealed record TestEvidence(string Repository, string Revision, bool Baseline, bool Passed, IReadOnlyList<TestResults> Tiers);
 
-/// <summary><c>check_results</c>: every check on a head when <c>ci.checks</c> decided, with the pull request it waited on.</summary>
-public sealed record CheckEvidence(string Repository, string Revision, string? PullRequest, bool Passed, int Skipped, IReadOnlyList<CheckRun> Checks);
+/// <summary>
+/// <c>check_results</c>: every check on a head when <c>ci.checks</c> decided, with the pull request it waited on, and the
+/// log of each check that did not pass (null when all passed).
+/// </summary>
+public sealed record CheckEvidence(string Repository, string Revision, string? PullRequest, bool Passed, int Skipped, IReadOnlyList<CheckRun> Checks,
+    IReadOnlyList<CheckLog>? Logs = null);
+
+/// <summary>
+/// The end of a failed check's log, line by line so an agent can read and search the file: <see cref="OmittedLines"/> came
+/// before <see cref="Lines"/>. <see cref="Unavailable"/> says why there is no log, for a check the CI provider does not run.
+/// </summary>
+public sealed record CheckLog(string Check, int OmittedLines, IReadOnlyList<string> Lines, string? Unavailable = null);
 
 /// <summary><c>analysis_results</c>: the analyser's issues at a revision, and the fingerprints counted as new against the baseline.</summary>
 public sealed record AnalysisEvidence(string Repository, string Revision, string Analyser, bool Baseline, bool Passed, IReadOnlyList<AnalysisIssue> Issues,

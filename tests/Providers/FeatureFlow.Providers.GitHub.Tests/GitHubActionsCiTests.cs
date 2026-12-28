@@ -128,7 +128,6 @@ public sealed class GitHubActionsCiTests : IDisposable
         Assert.Equal("validation_failed", (await ci.TriggerAsync(Repo, Unit, "main", Ct)).Error?.Reason);
         Assert.Equal("validation_failed", (await ci.HasCiAsync(Repo, "../x", Ct)).Error?.Reason);
         Assert.Equal("not_found", (await ci.GetRunStatusAsync(new CiRunRef(Repo, "1/../2", Sha), Ct)).Error?.Reason);
-        Assert.Equal("not_found", (await ci.ReadLogsAsync(new CiRunRef(Repo, "x", Sha), Ct)).Error?.Reason);
         Assert.Empty(github.Calls);
     }
 
@@ -269,13 +268,23 @@ public sealed class GitHubActionsCiTests : IDisposable
         Assert.Equal("validation_failed", (await ci.ReadResultsAsync(new CiRunRef(Repo, "42", Sha), Ct)).Error?.Reason);
     }
 
-    [Fact]
-    public async Task Logs_are_the_zip_GitHub_redirects_to_copied_into_the_store()
-    {
-        github.On(Get, "~/actions/runs/42/logs", 302, "", new Dictionary<string, string> { ["Location"] = "https://blob.example/logs.zip" })
-            .Bytes("https://blob.example/logs.zip", [1, 2, 3]);
+    static CheckRun Job(long id) => new("lint", CheckStates.Completed, Conclusions.Failure, "ci.yml", $"https://github.com/{Repo.FullName}/actions/runs/42/job/{id}");
 
-        var logs = (await ci.ReadLogsAsync(new CiRunRef(Repo, "42", Sha), Ct)).Unwrap();
+    [Theory]
+    [InlineData(null)]
+    [InlineData("https://sonar.example/1")]
+    [InlineData("https://github.com/someone/else/actions/runs/42/job/77")]
+    [InlineData("https://github.com/acme/api/actions/runs/42/job/7..7")]
+    public async Task A_check_that_is_no_job_of_the_repository_has_no_log(string? url) =>
+        Assert.Equal("not_found", (await ci.ReadLogAsync(Repo, Job(77) with { Url = url }, Ct)).Error?.Reason);
+
+    [Fact]
+    public async Task A_checks_log_is_the_text_GitHub_redirects_to_copied_into_the_store()
+    {
+        github.On(Get, "~/actions/jobs/77/logs", 302, "", new Dictionary<string, string> { ["Location"] = "https://blob.example/log.txt" })
+            .Bytes("https://blob.example/log.txt", [1, 2, 3]);
+
+        var logs = (await ci.ReadLogAsync(Repo, Job(77), Ct)).Unwrap();
 
         await using var stream = (await store.GetAsync(logs, Ct)).Unwrap();
         var read = new MemoryStream();
@@ -289,10 +298,10 @@ public sealed class GitHubActionsCiTests : IDisposable
     [InlineData("socket")]
     public async Task A_download_that_breaks_is_unreachable_not_an_exception(string kind)
     {
-        github.On(Get, "~/actions/runs/42/logs", 302, "", new Dictionary<string, string> { ["Location"] = "https://blob.example/logs.zip" })
-            .On(Get, "https://blob.example/logs.zip", _ => throw GitHubCodeHostTests.Transport(kind));
+        github.On(Get, "~/actions/jobs/77/logs", 302, "", new Dictionary<string, string> { ["Location"] = "https://blob.example/log.txt" })
+            .On(Get, "https://blob.example/log.txt", _ => throw GitHubCodeHostTests.Transport(kind));
 
-        var logs = await ci.ReadLogsAsync(new CiRunRef(Repo, "42", Sha), Ct);
+        var logs = await ci.ReadLogAsync(Repo, Job(77), Ct);
 
         Assert.Equal("unreachable", logs.Error?.Reason);
     }
@@ -310,10 +319,10 @@ public sealed class GitHubActionsCiTests : IDisposable
     }
 
     [Fact]
-    public async Task A_logs_answer_that_is_not_a_redirect_is_unexpected()
+    public async Task A_log_answer_that_is_not_a_redirect_is_unexpected()
     {
-        github.On(Get, "~/actions/runs/42/logs", 200, "{}");
-        Assert.Equal("unexpected_response", (await ci.ReadLogsAsync(new CiRunRef(Repo, "42", Sha), Ct)).Error?.Reason);
+        github.On(Get, "~/actions/jobs/77/logs", 200, "{}");
+        Assert.Equal("unexpected_response", (await ci.ReadLogAsync(Repo, Job(77), Ct)).Error?.Reason);
     }
 
     [Fact]
