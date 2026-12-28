@@ -47,11 +47,7 @@ public partial class RunWorkflow
     string lastRecordedStatus = "";
     bool draining;
     bool dirty;
-    int interruptedThisRun;
     int inFlightActivities;
-    int activitiesStartedWhileDraining;
-    int childEndsWhileDraining;
-    int answersWhileDraining;
     readonly Dictionary<string, CancellationTokenSource> stepTokens = [];
     readonly HashSet<string> interrupted = new(StringComparer.Ordinal);
     CancellationTokenSource? childWatch;
@@ -141,8 +137,6 @@ public partial class RunWorkflow
     [WorkflowSignal(RunWorkflowNames.ChildEnded)]
     public Task ChildEndedAsync(string childWorkflowId)
     {
-        if (draining)
-            childEndsWhileDraining++;
         if (!pendingChildEnds.Contains(childWorkflowId))
             pendingChildEnds.Add(childWorkflowId);
         dirty = true;
@@ -222,8 +216,6 @@ public partial class RunWorkflow
     public async Task<AnswerReply> AnswerAsync(AnswerArgs answer)
     {
         await Workflow.WaitConditionAsync(() => core is not null);
-        if (draining)
-            answersWhileDraining++;
         switch (core!.Route(answer, submitting.Contains(answer.WaitId)))
         {
             case Duplicate:
@@ -669,12 +661,7 @@ public partial class RunWorkflow
         }
     }
 
-    void BeginActivity()
-    {
-        if (draining)
-            activitiesStartedWhileDraining++;
-        inFlightActivities++;
-    }
+    void BeginActivity() => inFlightActivities++;
 
     void EndActivity()
     {
@@ -1046,7 +1033,6 @@ public partial class RunWorkflow
             if (interrupted.Contains(stepId) || !core!.WaitsBetweenReads(stepId))
                 continue;
             interrupted.Add(stepId);
-            interruptedThisRun++;
             token.Cancel();
         }
     }
@@ -1090,12 +1076,12 @@ public partial class RunWorkflow
 
     /// <summary>
     /// The one carry-over path (docs/02 section 3): the core's snapshot, which holds everything that routes, and what is
-    /// Temporal's. This run's hand-over record carries what arrived or started while it drained (LOG 365).
+    /// Temporal's.
     /// </summary>
     ContinueAsNewException ContinueAsNew()
     {
         handOvers.Add(new HandOver(handOvers.Count, Workflow.CurrentHistoryLength, inFlightActivities, core!.Children.Count, core.WaitViews().Count,
-            pendingChildEnds.Count, interruptedThisRun, activitiesStartedWhileDraining, childEndsWhileDraining, answersWhileDraining));
+            pendingChildEnds.Count));
         var carried = new ShellState(core.Snapshot(), pendingChildEnds.ToList(), pendingParentPatches.ToList(), timelineSequence, handOvers.ToList(), cancelledByParent);
         // The run's lock carries its library overrides (docs/08 section 5.2).
         var next = input with { Policy = policy, Carried = carried, LockRef = LockRef, StartedAt = startedAt };

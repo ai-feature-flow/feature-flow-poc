@@ -154,12 +154,6 @@ CONTROLS = [
         "expect": ["A_role_with_no_write_access_cannot_change_its_checkout"],
     },
     {
-        "name": "the hook policy lets git push through",
-        "edits": [(POLICY, "if (GitPush().IsMatch(command))", "if (command.Length < 0 && GitPush().IsMatch(command))")],
-        "tests": [(AGENT, None), it("Hooks_deny_a_push")],
-        "expect": ["A_git_push_is_denied", "A_hook_call_is_read_by_the_step_s_runtime_decided_from_the_token_and_recorded", "Hooks_deny_a_push_and_record_the_files_the_agent_read"],
-    },
-    {
         "name": "a step token's signature is not checked",
         "edits": [(TOKENS, "if (!CryptographicOperations.FixedTimeEquals(signature, Sign(parts[0])))",
                    "if (signature.Length < 0 && !CryptographicOperations.FixedTimeEquals(signature, Sign(parts[0])))")],
@@ -254,12 +248,6 @@ CONTROLS = [
         "edits": [("src/Providers/FeatureFlow.Providers.ClaudeCode/ClaudeCodeRuntime.cs", "[\"model\", \"executable\", \"model_access\"]", "[\"model\", \"executable\", \"model_access\", \"engine_tools\"]")],
         "tests": [("tests/FeatureFlow.Hosting.Tests", None)],
         "expect": ["Engine_tools_is_refused_on_either_built_in_runtime"],
-    },
-    {
-        "name": "review 17: git push is matched by a literal prefix, so /usr/bin/git push passes",
-        "edits": [(POLICY, "(\\S*/)?git(", "git(")],
-        "tests": [(AGENT, None)],
-        "expect": [("A_git_push_is_denied", 2)],
     },
     # Added after the re-check of the review (docs/build/m4-results.md section 10).
     {

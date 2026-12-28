@@ -127,8 +127,8 @@ the address, namespace and payload codec only) and the `teamcity` CI instance.
 | `artifact_store.s3` | `bucket` (required, created by the deployment), `region` (default `us-east-1`), `endpoint` for a store other than AWS such as MinIO (path-style), and `access_key_ref` with `secret_key_ref`, set together; without them the AWS SDK's credential chain applies, such as an EKS service account's role. LOG 283 |
 | `api.auth` | `auth` is the only key of `api`: the API has no configured address of its own, and a link to the console is the notifications provider's `console_url`; `api.base_url` is refused (L5, LOG 450). `local_token` (`token_ref`, `actor`, `roles`), `oidc` (`issuer`, `audience`, `role_claim`, default `groups`, and `actor_claim`, default `sub`) or `none` (`actor`, default `local`, and `roles`, default all four). With `oidc`, a `token_ref` keeps the local token working beside it. With `none` nobody signs in: every request is `actor` with `roles`, whatever its `Authorization` header says, and the other modes' keys are refused. The API must then listen only on loopback: a host of `localhost` (any case), an IPv4 address in 127.0.0.0/8 or `::1`; any other address, including `0.0.0.0`, `[::]`, `*`, `+` and `::ffff:127.0.0.1`, stops the host at start, checked on `FF_API_LISTEN` before providers or Temporal and again on every address the API has bound. The host image listens on `0.0.0.0`, so `none` never starts in a container (LOG 333, 457). Under `none` a guarded route also answers 403, so that no page of another site can act through the person's browser, when the connection reached an address other than loopback, its `Host` is not a loopback name or address (any port), its `Sec-Fetch-Site` is other than `same-origin` or `none`, or a request other than `GET` or `HEAD` lacks `Content-Type: application/json`; the inbound gateway and the console's files are not checked (LOG 469). The actor `policy` is reserved for automatic answers (LOG 220, 222). Planned (`docs/02` section 7; `docs/12` R2): a public console client (client id, and the scopes it asks for) served by `GET /console/config`; modes chosen from authenticators the host registers |
 
-Scaling (replica counts) is deployment configuration, not engine configuration. `workers` (a worker mode and agent
-pools by sandbox capability) is not in version 1 and is refused at startup; every agent worker serves the one agent
+Scaling (replica counts) is deployment configuration, not engine configuration. There are no agent
+pools by sandbox capability in version 1; every agent worker serves the one agent
 queue (LOG 318). Each orchestration worker runs the stuck-run
 check (`docs/02` section 8): with more than one replica, a `stalled`, `stuck` or `resumed` message may be sent once per
 replica; one orchestration replica avoids that (LOG 307).
@@ -210,10 +210,8 @@ teams:
 | `role_mapping` | Each library agent role's `agent_runtime` (an instance of the installation's) and `model` (default: that instance's own). `default` serves roles with no entry; with neither, the installation's default runtime runs the step with its own model. Fixed for a run when it starts (LOG 267, 295) |
 | `notifications` | `routing` gives each event of `docs/06` section 3.10 a `channel`; `events` lists those sent at all. `reminder_interval`: how often an open wait is reminded (`docs/04` section 4), a duration of at least `1m`, refused at startup otherwise, naming the key. No default: absent, no wait is reminded (LOG 401). Fixed for a run when it starts |
 
-`library_overrides`, `library_inputs`, `policy.toolsets` (whose only key was `allowed`) and `timeouts` are not in
-version 1 and are refused at startup, whatever they hold (LOG 268 to 270, 273). So are the installation's
-`providers.toolset`, and a library role's `toolsets` and a library manifest's `requires.toolsets` when the library
-loads, each refusal naming its key (F19, LOG 339).
+Toolsets are not in version 1. The installation's `providers.toolset` is refused at startup, and a library role's
+`toolsets` and a library manifest's `requires.toolsets` when the library loads, each refusal naming its key (F19, LOG 339).
 
 ---
 
