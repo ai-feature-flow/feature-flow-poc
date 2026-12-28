@@ -32,9 +32,9 @@ public class RunStartCheckTests
 
     static IReadOnlySet<string> Everything(Plan plan, LibrarySet libraries) => RunStartChecks.Needs(plan, libraries).Keys.ToHashSet();
 
-    /// <summary>Check 21 with one set of names offered for every type and instance, and no role mapped.</summary>
-    static void Check21(Plan plan, LibrarySet libraries, IReadOnlySet<string> offered, DiagnosticBag d) =>
-        RunStartChecks.Capabilities(plan, libraries, (_, _) => offered, _ => null, d);
+    /// <summary>Check 21 with one set of provider types configured, and no role mapped.</summary>
+    static void Check21(Plan plan, LibrarySet libraries, IReadOnlySet<string> configured, DiagnosticBag d) =>
+        RunStartChecks.Providers(plan, libraries, (type, _) => configured.Contains(type), _ => null, d);
 
     static List<int> Blocking(DiagnosticBag d) => d.Where(x => x.Blocks).Select(x => x.Check).Distinct().ToList();
 
@@ -60,11 +60,11 @@ public class RunStartCheckTests
     }
 
     [Fact]
-    public void Check_21_names_each_capability_no_configured_provider_offers()
+    public void Check_21_names_each_provider_type_that_is_not_configured()
     {
         var (libraries, plan) = Load();
         var needs = RunStartChecks.Needs(plan, libraries);
-        Assert.Contains("code_host.pull_request", needs.Keys);
+        Assert.Contains("code_host", needs.Keys);
         Assert.Contains("agent_runtime", needs.Keys);
         Assert.Contains("tracker", needs.Keys);
 
@@ -73,14 +73,14 @@ public class RunStartCheckTests
         Assert.Empty(all);
 
         var d = new DiagnosticBag();
-        Check21(plan, libraries, Everything(plan, libraries).Where(n => n is not ("code_host.pull_request" or "ci")).ToHashSet(), d);
-        Assert.Equal([Checks.Capabilities], Blocking(d));
+        Check21(plan, libraries, Everything(plan, libraries).Where(n => n is not ("code_host" or "ci")).ToHashSet(), d);
+        Assert.Equal([Checks.Providers], Blocking(d));
         Assert.Equal(2, d.Count);
-        Assert.Contains(d, x => x.Message.Contains("capability code_host.pull_request is not offered", StringComparison.Ordinal));
+        Assert.Contains(d, x => x.Message.Contains("no code_host provider is configured", StringComparison.Ordinal));
         Assert.Contains(d, x => x.Message.Contains("no ci provider is configured", StringComparison.Ordinal));
     }
 
-    /// <summary>A template whose only step is <c>wait.condition</c> with <paramref name="condition"/>.</summary>
+    /// <summary>A template whose only step is <c>wait.condition</c> with <paramref name="condition"/>, without std and what it requires.</summary>
     static (LibrarySet Libraries, Plan Plan) Waiting(string condition)
     {
         var (libraries, plan, d) = Std.Probe($$"""
@@ -94,21 +94,21 @@ public class RunStartCheckTests
                 routes: { met: { end: completed }, unmet: { end: failed } }
             """);
         Assert.False(d.HasErrors, string.Join("\n", d));
-        return (libraries, plan);
+        return (new LibrarySet(libraries.All.Single(l => l.Name == "probe")), plan);
     }
 
     [Theory]
     [InlineData("pull_request: approved", "code_host", "tracker", "no code_host provider is configured")]
-    [InlineData("checks: passed", "code_host.check_status", "tracker", "capability code_host.check_status is not offered")]
+    [InlineData("checks: passed", "code_host", "tracker", "no code_host provider is configured")]
     [InlineData("tracker: { statuses: [done] }", "tracker", "code_host", "no tracker provider is configured")]
     public void Check_21_wait_condition_needs_the_provider_its_condition_reads_and_no_other(string condition, string need, string other, string message)
     {
         var (libraries, plan) = Waiting(condition);
         var needs = RunStartChecks.Needs(plan, libraries);
         Assert.Equal("step wait", needs.GetValueOrDefault(need));
-        Assert.DoesNotContain(needs, kv => kv.Value == "step wait" && (kv.Key == other || kv.Key.StartsWith(other + ".", StringComparison.Ordinal)));
+        Assert.DoesNotContain(needs, kv => kv.Value == "step wait" && kv.Key == other);
 
-        // Accepted with the provider its condition needs besides what the run and std need: the other is not asked for.
+        // Accepted with the provider its condition needs besides what the run needs: the other is not asked for.
         var rest = needs.Where(kv => kv.Value != "step wait").Select(kv => kv.Key).ToList();
         var accepted = new DiagnosticBag();
         Check21(plan, libraries, rest.Append(need).ToHashSet(), accepted);
@@ -116,7 +116,7 @@ public class RunStartCheckTests
 
         var refused = new DiagnosticBag();
         Check21(plan, libraries, rest.Append(other).ToHashSet(), refused);
-        Assert.Equal([Checks.Capabilities], Blocking(refused));
+        Assert.Equal([Checks.Providers], Blocking(refused));
         Assert.Contains(message, refused.Single().Message, StringComparison.Ordinal);
     }
 
@@ -263,7 +263,7 @@ public class RunStartCheckTests
 
         var refused = new DiagnosticBag();
         RunStartChecks.TrackerStatusMap(plan, "jira", new HashSet<string> { "done" }, refused);
-        Assert.Equal([Checks.Capabilities], Blocking(refused));
+        Assert.Equal([Checks.Providers], Blocking(refused));
         Assert.Contains("the status_map of tracker instance 'jira' maps none of the statuses this plan moves issues to (in_progress, shipped)", refused.Single().Message,
             StringComparison.Ordinal);
 

@@ -11,12 +11,13 @@ public class StdLibraryTests
         var result = LibraryValidator.ValidateLibrary(Std.Root);
 
         Assert.True(result.Diagnostics.Count == 0, Std.Describe(result));
-        Assert.Equal(["std:templates/epic_delivery", "std:templates/project_delivery", "std:templates/ticket_delivery"],
+        Assert.Equal(["std:templates/epic_delivery", "std:templates/project_delivery", "std:templates/quick_ticket", "std:templates/ticket_delivery"],
             result.Plans.Keys.Order(StringComparer.Ordinal));
     }
 
     [Theory]
     [InlineData("templates", "ticket_delivery")]
+    [InlineData("templates", "quick_ticket")]
     [InlineData("templates", "epic_delivery")]
     [InlineData("templates", "project_delivery")]
     [InlineData("fragments", "baseline")]
@@ -74,7 +75,7 @@ public class StdLibraryTests
         var files = Directory.GetFiles(Path.Combine(Std.Root, "fragments"), "*.yaml")
             .Concat(Directory.GetFiles(Path.Combine(Std.Root, "templates"), "*.yaml"));
 
-        Assert.Equal(15, files.Count());
+        Assert.Equal(16, files.Count());
     }
 
     [Fact]

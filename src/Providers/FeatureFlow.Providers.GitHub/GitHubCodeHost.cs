@@ -16,7 +16,7 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
     static readonly IReadOnlyDictionary<string, string> Permissions = GitHubApi.CodeHostPermissions;
     static readonly IReadOnlyDictionary<string, string> ReadPermissions = GitHubApi.CodeHostReadPermissions;
 
-    public ProviderDescription Describe() => new("code_host", "github", "0.1.0", new CodeHostCapabilities(true, true));
+    public ProviderDescription Describe() => new("code_host", "github", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => api.CheckAsync(cancellationToken);
 

@@ -8,42 +8,33 @@ namespace FeatureFlow.Validation;
 
 /// <summary>
 /// The run-start checks of docs/09 section 2 that need no Temporal and no provider code: 19 (library
-/// requirements), 20 (a repository's library section adds only), 21 (capability negotiation, given the
-/// capabilities the configured providers offer, by name, and beside it the tracker's <c>status_map</c>) and 22 (locked organisation caps). Check 18 is the
-/// core's (<c>RunCore.Start</c>). The engine calls these with what its providers describe.
+/// requirements), 20 (a repository's library section adds only), 21 (a provider of every type the plan
+/// needs is configured, and beside it the tracker's <c>status_map</c>) and 22 (locked organisation caps). Check 18 is the
+/// core's (<c>RunCore.Start</c>).
 /// </summary>
 public static class RunStartChecks
 {
     /// <summary>The plan schema this engine reads (docs/08 section 2, <c>requires.plan_schema</c>).</summary>
     public const long PlanSchema = 1;
 
-    /// <summary>
-    /// What an agent step needs (docs/04 section 3): a sandbox, a VCS provider and an agent runtime, and of the runtime its
-    /// role maps to the hook reading (the step's tool calls are held and recorded through hooks) and the MCP server (the
-    /// engine's tools).
-    /// </summary>
-    public static readonly IReadOnlyList<string> AgentNeeds = ["sandbox", "vcs", "agent_runtime", "agent_runtime.hooks", "agent_runtime.mcp"];
+    /// <summary>What an agent step needs (docs/04 section 3): a sandbox, a VCS provider and the agent runtime its role maps to.</summary>
+    public static readonly IReadOnlyList<string> AgentNeeds = ["sandbox", "vcs", "agent_runtime"];
 
     /// <summary>What every run needs: the stores (docs/02 section 5).</summary>
     public static readonly IReadOnlyList<string> RunNeeds = ["artifact_store", "record_store"];
 
-    /// <summary>One need of a plan: the capability, who needs it, and whether an agent step does, with its role (which picks the runtime instance).</summary>
-    public sealed record Need(string Name, string By, bool AgentStep = false, string? Role = null)
-    {
-        /// <summary>The provider type the need is of: a <c>type.flag</c> need implies its type.</summary>
-        public string Type => Name.Contains('.') ? Name[..Name.IndexOf('.')] : Name;
-    }
+    /// <summary>One need of a plan: the provider type, who needs it, and whether an agent step does, with its role (which picks the runtime instance).</summary>
+    public sealed record Need(string Type, string By, bool AgentStep = false, string? Role = null);
 
     /// <summary>
-    /// The capabilities a plan needs, with the first step that needs each (null for the run or a library). An action's are
-    /// its descriptor's, given the inputs the step sets (<see cref="ActionDescriptor.NeedsFor"/>): a bare provider type means a provider of that type must be
-    /// configured; <c>type.flag</c> means its capability record must have that flag (docs/06 section 1).
+    /// The provider types a plan needs, with the first that needs each: the run, a library or a step. An action's are its
+    /// descriptor's, given the inputs the step sets (<see cref="ActionDescriptor.NeedsFor"/>).
     /// </summary>
     public static IReadOnlyDictionary<string, string> Needs(Plan plan, LibrarySet libraries)
     {
         var needs = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var need in AllNeeds(plan, libraries))
-            needs.TryAdd(need.Name, need.By);
+            needs.TryAdd(need.Type, need.By);
         return needs;
     }
 
@@ -75,28 +66,23 @@ public static class RunStartChecks
     }
 
     /// <summary>
-    /// Check 21: every capability the plan needs is offered by the instance that serves it. <paramref name="offered"/> gives the
-    /// names an instance offers, by type and the run's choice of instance (null for the type's own); an agent step's
-    /// <c>agent_runtime</c> needs are asked of the instance its role maps to (<paramref name="runtimeOfRole"/>: the instance and
-    /// the <c>role_mapping</c> key that chose it, the role's own or <c>default</c>; null where none is mapped), as the agent step
-    /// picks it. A missing capability is reported once per instance, for the first that needs it, and a flag not at all where
-    /// its type is already reported missing.
+    /// Check 21: a provider of every type the plan needs is configured. <paramref name="configured"/> says whether the run has
+    /// one, by type and the run's choice of instance (null for the type's own); an agent step's <c>agent_runtime</c> is the
+    /// instance its role maps to (<paramref name="runtimeOfRole"/>: the instance and the <c>role_mapping</c> key that chose it,
+    /// the role's own or <c>default</c>; null where none is mapped), as the agent step picks it. A missing provider is reported
+    /// once per instance, for the first that needs it.
     /// </summary>
-    public static void Capabilities(Plan plan, LibrarySet libraries, Func<string, string?, IReadOnlySet<string>> offered,
+    public static void Providers(Plan plan, LibrarySet libraries, Func<string, string?, bool> configured,
         Func<string?, (string Instance, string Key)?> runtimeOfRole, DiagnosticBag d)
     {
         var reported = new HashSet<(string, string?)>();
         foreach (var need in AllNeeds(plan, libraries))
         {
-            var entry = need.AgentStep && need.Type == "agent_runtime" ? runtimeOfRole(need.Role) : null;
-            var mapped = entry?.Instance;
-            if (offered(need.Type, mapped).Contains(need.Name) || reported.Contains((need.Type, mapped)) || !reported.Add((need.Name, mapped)))
+            var mapped = need.AgentStep && need.Type == "agent_runtime" ? runtimeOfRole(need.Role) : null;
+            if (configured(need.Type, mapped?.Instance) || !reported.Add((need.Type, mapped?.Instance)))
                 continue;
-            var provider = entry is { } e ? $"{need.Type} instance '{e.Instance}' (role_mapping.{e.Key})" : $"the configured {need.Type} provider";
-            var what = need.Name.Contains('.') ? $"capability {need.Name} is not offered by {provider}"
-                : mapped is null ? $"no {need.Name} provider is configured"
-                : $"{provider} is not configured";
-            d.Add(Checks.Capabilities, $"{what}; needed by {need.By}");
+            var what = mapped is { } m ? $"{need.Type} instance '{m.Instance}' (role_mapping.{m.Key}) is not configured" : $"no {need.Type} provider is configured";
+            d.Add(Checks.Providers, $"{what}; needed by {need.By}");
         }
     }
 
@@ -124,7 +110,7 @@ public static class RunStartChecks
             return;
         var used = TrackerStatuses(plan);
         if (used.Count > 0 && !used.Overlaps(mapped))
-            d.Add(Checks.Capabilities, $"the status_map of tracker instance '{instance}' maps none of the statuses this plan moves issues to " +
+            d.Add(Checks.Providers, $"the status_map of tracker instance '{instance}' maps none of the statuses this plan moves issues to " +
                                        $"({string.Join(", ", used.Order(StringComparer.Ordinal))}); map them to the tracker's (docs/07 section 2)");
     }
 

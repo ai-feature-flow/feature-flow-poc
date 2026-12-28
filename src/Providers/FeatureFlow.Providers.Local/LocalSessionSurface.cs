@@ -9,7 +9,7 @@ namespace FeatureFlow.Providers.Local;
 /// </summary>
 public sealed class LocalSessionSurface : ISessionSurfaceProvider
 {
-    public ProviderDescription Describe() => new("session_surface", "local", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("session_surface", "local", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 

@@ -62,7 +62,7 @@ description: Acme's delivery process
 requires:
   engine: ">=1.0.0"
   plan_schema: 1
-  capabilities: [code_host.pull_request, code_host.check_status]
+  capabilities: [code_host]     # provider types an installation must have configured
 
 dependencies:
   - { name: std }
@@ -240,13 +240,14 @@ that uses it (section 4.1).
 
 ### 6.4 Templates
 
-Each template is a wrapper (`docs/03` section 11.1) of the matching `*_flow` fragment (section 6.3): its
-`metadata`, `parameters` and `budget`, and routes from the fragment's exits to the run's end. The shapes below
-are the fragments' steps, whose ids the templates keep.
+Each `*_delivery` template is a wrapper (`docs/03` section 11.1) of the matching `*_flow` fragment (section 6.3):
+its `metadata`, `parameters` and `budget`, and routes from the fragment's exits to the run's end. The shapes below
+are the fragments' steps, whose ids the templates keep. `quick_ticket` holds its own few steps.
 
 | Template | Level | Shape |
 |---|---|---|
 | `ticket_delivery` | ticket | `baseline`; `plan_and_validate`; spec approval (auto-resolvable); implement; `verify_and_review`; `trace`, a top-level `artifact.validate` step with `requirement_trace` on `requirements` producing `trace_report` and `trace_validation`, both of whose outcomes go on, so a gap is shown in the merge popup and the review report and does not block, since `verify.satisfaction` has already required every criterion's tests to pass (unlike the epic's `trace`, it is not protected; LOG 575); `merge_into_parent`. An implementer's `blocked` goes back to the planner, without `clean_up`, bounded by the planner's attempts (LOG 507). The implementer may propose a patch to its run, each approved by a person (LOG 524). Works standalone (parent branch is the default branch) or as a child. Parameter `ticket_id` is its `metadata.tracker_parameter`: a standalone ticket's tracker issue is `ticket_id`, read and staged for its agents, and a ticket the tracker does not have stops the planner for a person (LOG 501); a child's is the issue its epic's work list names, if any. Parameter `engine_can_merge`, default `false`, so a standalone ticket passes F1 in a default organisation; `epic_delivery` passes `true` to its tickets |
+| `quick_ticket` | ticket | For a small ticket delivered on its own: `baseline`; implement, from the ticket itself; `verify_and_review` with `check_satisfaction: false`; `merge_into_parent`. Two agent calls when nothing goes wrong, the implementer and one reviewer; failed tests, a blocking finding and failed CI go through the same repair and fix steps as in `ticket_delivery`. There is no plan, so no specification approval, claims check or trace. Do not use it for an epic's tickets: the epic's `trace` needs their plans and claims. `ticket_id`, `engine_can_merge` and the merge approval are as in `ticket_delivery` |
 | `epic_delivery` | epic | `baseline`; design and contract, validated, the designer revising its previous ones when re-entered (LOG 508); `plan_children` (tickets); the epic's own `verify_and_review` over the combined branch with the tickets' ledgers as prior findings; `trace`; `merge_into_parent`. `epic_name` is a scope id, not a tracker key, so it names no tracker parameter: a standalone epic's ticket is the start request's `tracker_issue`. Parameter `engine_can_merge`, default `false`; `project_delivery` passes `true` |
 | `project_delivery` | project | An interactive session for the project's requirements and architecture; approval that ratifies them; `plan_children` (epics); integration tests when the epic plan says they are needed; tests on each repository's project head; `trace`; `deliver_in_order` into the default branch, where by default a person approves each merge (F1) |
 
@@ -256,6 +257,7 @@ starts, in the console's start form or with `ff run start ... --param 'ticket_an
 | Parameter | On | Default |
 |---|---|---|
 | `ticket_angles`: each ticket's review | `ticket_delivery`, `epic_delivery`, `project_delivery` | `correctness`, `tests`, `specification` |
+| `ticket_angles` | `quick_ticket` | `correctness` |
 | `epic_angles`: each epic's own review of its combined branch | `epic_delivery`, `project_delivery` | `correctness`, `design`, `tests`, `security`, `specification` |
 
 A ticket is judged against its own criteria and claimed tests, which its epic's review is not given. Design and

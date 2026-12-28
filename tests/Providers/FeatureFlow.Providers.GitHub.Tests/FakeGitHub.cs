@@ -58,7 +58,7 @@ public sealed class FakeGitHub : HttpMessageHandler
     {
         public List<CredentialScope> Issued { get; } = [];
 
-        public ProviderDescription Describe() => new("credential_broker", "test", "0", new NoCapabilities());
+        public ProviderDescription Describe() => new("credential_broker", "test", "0");
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
@@ -67,9 +67,6 @@ public sealed class FakeGitHub : HttpMessageHandler
             Issued.Add(scope);
             return Task.FromResult(ProviderResult<Credential>.Success(new Credential(targetSystem, scope, "ghs_test", DateTimeOffset.UtcNow.AddHours(1), actor)));
         }
-
-        public Task<ProviderResult<Credential>> RefreshAsync(Credential credential, CancellationToken cancellationToken) =>
-            IssueAsync(credential.Actor, credential.TargetSystem, credential.Scope, TimeSpan.FromHours(1), cancellationToken);
     }
 
     /// <summary>The client's wait before its fresh-token retry, short so tests stay fast.</summary>

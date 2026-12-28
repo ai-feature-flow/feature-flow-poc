@@ -23,7 +23,6 @@ public sealed class InMemoryTracker(IReadOnlyCollection<string>? statuses = null
     {
         public required string Key;
         public required string Marker;
-        public required string Project;
         public string Title = "";
         public string Body = "";
         public string Status = Initial;
@@ -39,7 +38,7 @@ public sealed class InMemoryTracker(IReadOnlyCollection<string>? statuses = null
     readonly List<Stored> issues = [];
     readonly Dictionary<string, Queue<ProviderError>> faults = new(StringComparer.Ordinal);
 
-    public ProviderDescription Describe() => new("tracker", "memory", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("tracker", "memory", "0.1.0");
 
     public IReadOnlySet<string>? MappedStatuses => mapped;
 
@@ -80,7 +79,7 @@ public sealed class InMemoryTracker(IReadOnlyCollection<string>? statuses = null
         lock (gate)
             if (Find(new IssueRef(key)) is null)
             {
-                var stored = new Stored { Key = key, Marker = key, Project = spec.Project ?? "MEM" };
+                var stored = new Stored { Key = key, Marker = key };
                 Apply(stored, spec);
                 issues.Add(stored);
             }
@@ -91,12 +90,6 @@ public sealed class InMemoryTracker(IReadOnlyCollection<string>? statuses = null
     public Task<ProviderResult<Issue>> GetIssueAsync(IssueRef issue, CancellationToken cancellationToken) =>
         Run("GetIssue", () => Find(issue) is { } found ? ProviderResult<Issue>.Success(View(found)) : NotFound<Issue>(issue));
 
-    public Task<ProviderResult<IReadOnlyList<Issue>>> SearchAsync(IssueQuery query, CancellationToken cancellationToken) =>
-        Run("Search", () => ProviderResult<IReadOnlyList<Issue>>.Success(issues
-            .Where(i => (query.Label is null || i.Labels.Contains(query.Label)) && (query.Parent is null || i.Parent?.Key == query.Parent.Key)
-                        && (query.Marker is null || i.Marker == query.Marker) && (query.Project is null || i.Project == query.Project))
-            .Select(View).ToList()));
-
     public Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken) =>
         Run("Create", () =>
         {
@@ -106,7 +99,7 @@ public sealed class InMemoryTracker(IReadOnlyCollection<string>? statuses = null
                 return ProviderResult<IssueRef>.Failure("validation_failed", "an issue needs a title");
             if (spec.Parent is { } parent && Find(parent) is null)
                 return NotFound<IssueRef>(parent);
-            var stored = new Stored { Key = "MEM-" + (issues.Count + 1).ToString(CultureInfo.InvariantCulture), Marker = key, Project = spec.Project ?? "MEM" };
+            var stored = new Stored { Key = "MEM-" + (issues.Count + 1).ToString(CultureInfo.InvariantCulture), Marker = key };
             Apply(stored, spec);
             issues.Add(stored);
             return ProviderResult<IssueRef>.Success(new IssueRef(stored.Key));

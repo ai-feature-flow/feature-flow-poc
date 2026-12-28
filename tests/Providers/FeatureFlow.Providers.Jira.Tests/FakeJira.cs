@@ -111,7 +111,7 @@ public sealed partial class FakeJira : HttpMessageHandler
     [GeneratedRegex("^/rest/api/3/project/([A-Z][A-Z0-9_]*)$")]
     private static partial Regex ProjectRoute();
 
-    [GeneratedRegex("^(project|labels|parent) = \"((?:[^\"\\\\]|\\\\.)*)\"$")]
+    [GeneratedRegex("^(project|labels) = \"((?:[^\"\\\\]|\\\\.)*)\"$")]
     private static partial Regex Clause();
 
     JsonObject View(FakeIssue issue)
@@ -145,12 +145,7 @@ public sealed partial class FakeJira : HttpMessageHandler
         var found = Issues.Where(i => clauses.All(c =>
         {
             var value = Regex.Unescape(c.Groups[2].Value);
-            return c.Groups[1].Value switch
-            {
-                "project" => i.Project == value,
-                "labels" => i.Labels.Contains(value),
-                _ => i.Parent == value,
-            };
+            return c.Groups[1].Value == "project" ? i.Project == value : i.Labels.Contains(value);
         })).Reverse().Take(max).Select(i => (JsonNode)View(i)).ToArray();
         return Json(200, new JsonObject { ["issues"] = new JsonArray(found), ["isLast"] = true });
     }

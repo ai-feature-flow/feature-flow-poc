@@ -50,6 +50,17 @@ public sealed class JiraTrackerLiveContract : TrackerContract, IAsyncLifetime
     protected override async Task<IReadOnlyList<string>> CommentsAsync(IssueRef issue) =>
         Ok(await tracker.CommentsAsync(issue.Key, Ct)).Select(c => JiraTracker.Text(c["body"])).ToList();
 
+    protected override async Task UntilSearchShowsAsync(IssueRef issue)
+    {
+        for (var tries = 0; tries < 60; tries++)
+        {
+            var found = Ok(await api.SendAsync(HttpMethod.Post, "/rest/api/3/search/jql", $$"""{ "jql": "key = {{issue.Key}}", "maxResults": 1 }""", Ct));
+            if (found.Json?["issues"] is System.Text.Json.Nodes.JsonArray { Count: > 0 })
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        }
+    }
+
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     public async ValueTask DisposeAsync()
@@ -69,8 +80,6 @@ public sealed class JiraTrackerLiveContract : TrackerContract, IAsyncLifetime
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => inner.CheckAsync(cancellationToken);
 
         public Task<ProviderResult<Issue>> GetIssueAsync(IssueRef issue, CancellationToken cancellationToken) => inner.GetIssueAsync(issue, cancellationToken);
-
-        public Task<ProviderResult<IReadOnlyList<Issue>>> SearchAsync(IssueQuery query, CancellationToken cancellationToken) => inner.SearchAsync(query, cancellationToken);
 
         public async Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken)
         {

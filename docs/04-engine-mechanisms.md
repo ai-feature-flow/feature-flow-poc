@@ -18,7 +18,7 @@ the standard library's templates set it.
 
 | Rule | Detail |
 |---|---|
-| Contract | Each step's inputs, outcomes with classes, required capabilities, idempotency, limits, artifacts and audit events are stated here |
+| Contract | Each step's inputs, outcomes with classes, required providers, idempotency, limits, artifacts and audit events are stated here |
 | Idempotency | Every step has a key: a hash of run id, step id, execution number and its stable inputs. A remote object the engine creates carries a hidden marker (a branch suffix, a pull request body comment, a commit trailer, a tracker label), so a retry finds and adopts it instead of creating a duplicate |
 | Repository manifest | A step that touches a repository reads `feature-flow.yaml` from the branch when it starts and records the hash (RW11). The `library` section is read from the default branch only (`docs/07` section 4) |
 | Errors | Provider errors are classified as infrastructure (retried with backoff, free) or work (routed by outcome) (`docs/06`). A step may reclassify because it knows the intent: an agent that ran out of time is a work result |
@@ -69,7 +69,7 @@ other table is keyed by action name (F10). An entry holds:
 | Outcomes | Each outcome and its class, as in the table above | Loading: route resolution and check 7 |
 | Outputs | The outputs the action publishes, with their types (`docs/03` section 5.4); none listed means any name, typed `dyn` | Check 5, the core's output check |
 | Inputs | The input schema: each input's kind (`string`, `boolean`, `array`, `map`, `duration`), allowed values, least duration, and the library item type of a reference input (`run.child`'s `template`, `scm.pull_request`'s `body`); a rule across inputs (`wait.condition` takes exactly one condition; `findings.triage`'s `states`) | Check 31: literals at load, evaluated values at step start for every action, `run.child` and `plan.expand` included, before anything is started (LOG 359, 488); reference resolution (check 19) |
-| Needs | The capabilities it needs (`docs/06` section 1), and those an input adds when a step sets it: `wait.condition`'s `pull_request` condition needs a code host, `checks` a code host's check status, `tracker` a tracker (LOG 489) | Check 21 |
+| Needs | The provider types it needs (`docs/06` section 1), and those an input adds when a step sets it: `wait.condition`'s `pull_request` and `checks` conditions need a code host, `tracker` a tracker (LOG 489) | Check 21 |
 | Handling | Who carries it out: the engine's handler, bound by name (LOG 357), so the descriptor stays data in `Model` and the handler lives in the engine; a test adds an action as one entry, both together (`EngineActions.Register`, LOG 357); the run itself for `run.child` (a child workflow) and `plan.expand` (a patch) | Dispatch; a test that the handlers' names equal the engine-handled entries |
 | Evidence | The evidence type it makes, indexed when the step does not declare it (LOG 180) | The artifact index; std's validators |
 | Waits between reads | Whether it may wait on the outside world, so a hand-over interrupts it (LOG 139) | The hand-over |

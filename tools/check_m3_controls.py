@@ -103,10 +103,10 @@ CONTROLS = [
         "expect": ["A_run_carried_after_every_input_takes_the_same_path_as_one_that_is_not"],
     },
     {
-        "name": "capability negotiation (check 21) removed",
-        "edits": [(CHECKS, "            if (!offered.Contains(need))", "            if (false && !offered.Contains(need))")],
-        "tests": [("tests/FeatureFlow.Validation.Tests", None), (INTEGRATION, "FullyQualifiedName~A_run_needing_a_capability")],
-        "expect": ["Check_21_names_each_capability_no_configured_provider_offers", "A_run_needing_a_capability_no_provider_offers_is_refused_at_start"],
+        "name": "configured providers (check 21) removed",
+        "edits": [(CHECKS, "            if (configured(need.Type, mapped?.Instance) ||", "            if (true || configured(need.Type, mapped?.Instance) ||")],
+        "tests": [("tests/FeatureFlow.Validation.Tests", None), (INTEGRATION, "FullyQualifiedName~A_run_needing_a_provider")],
+        "expect": ["Check_21_names_each_provider_type_that_is_not_configured", "A_run_needing_a_provider_that_is_not_configured_is_refused_at_start"],
     },
     {
         "name": "Api references Engine (docs/11 section 2.3)",

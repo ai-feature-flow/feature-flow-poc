@@ -8,8 +8,6 @@ public interface IArtifactStoreProvider : IProvider
     Task<ProviderResult<ArtifactRef>> PutAsync(Stream content, CancellationToken cancellationToken);
 
     Task<ProviderResult<Stream>> GetAsync(ArtifactRef reference, CancellationToken cancellationToken);
-
-    Task<ProviderResult<Uri>> GetSignedUrlAsync(ArtifactRef reference, TimeSpan ttl, CancellationToken cancellationToken);
 }
 
 public interface ISecretsProvider : IProvider

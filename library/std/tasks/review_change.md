@@ -9,7 +9,7 @@ and your inputs.
 
 | Input | Use |
 |---|---|
-| The specification: `requirements`, and `delivery_plan` or `contract`, staged in your inputs (the run's versions of {{ spec_refs }}) | What the change must do |
+| The specification: `requirements`, and `delivery_plan` or `contract`, staged in your inputs (the run's versions of {{ spec_refs }}). A run without them has no plan: its specification is the ticket, `/ff/inputs/ticket.md` | What the change must do |
 | `implementation_claims`, when present | The tests the implementer says prove each criterion |
 | `findings_ledger` | The findings already raised in this run, with their ledger ids and states; empty on the first review |
 | The baseline commit (`baseline_commit`), in the inputs manifest | Where this run's work branch parts from its parent: the change is `git diff <baseline>...HEAD` |
