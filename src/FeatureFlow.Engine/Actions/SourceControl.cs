@@ -54,7 +54,7 @@ static class SourceControl
         await run.WorkHeadAsync(repo);
         var title = run.String("title") ?? await PullRequests.TitleAsync(run);
         var spec = new PullRequestSpec(title, run.String("body") ?? "", run.Scope.WorkBranch, parent, run.Bool("draft", false));
-        var pr = ActionRun.Must(await run.CodeHost.OpenPullRequestAsync(repo, spec, $"{run.Call.Step.WorkRunId ?? run.Call.Step.RunId}/{repo.FullName}/pull_request", run.Ct), "open the pull request");
+        var pr = ActionRun.Must(await run.CodeHost.OpenPullRequestAsync(repo, spec, $"{run.WorkRunId}/{repo.FullName}/pull_request", run.Ct), "open the pull request");
         run.Events.Add($"pull request {ActionRun.Format(pr)} from {run.Scope.WorkBranch} into {parent}");
         await PullRequests.RecordAsync(run, ActionRun.Must(await run.CodeHost.GetPullRequestAsync(pr, run.Ct), "read the pull request"));
         await FindingsActions.PostLedgerDeclinesAsync(run, repo, pr);

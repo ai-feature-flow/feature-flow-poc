@@ -544,7 +544,8 @@ baseline commit. When two steps do so at once, one creates it and the other uses
 it. A run that integrates into the default branch fetches its
 start point first, so it never starts from a stale clone (from FF). A run that
 restarts an ended one goes on with that run's work branch and pull requests
-(`docs/05` section 5).
+(`docs/05` section 5), so where a branch or comment key below holds a run id, it
+is the first run's.
 
 ### 7.1 `scm.catch_up`
 
@@ -767,7 +768,8 @@ run holds are ignored (LOG 169).
 ### 12.1 Running `artifact.publish` again
 
 A step that runs again, as in a loop back from a review, replaces its branch
-with one new commit on the default branch as it is now. It compares no file
+with one new commit on the default branch as it is now. A run that restarts an ended
+one does the same with the ended run's branch and pull request. It compares no file
 contents: the pull request shows what would change, and any conflict.
 
 | When it runs again | What it does |

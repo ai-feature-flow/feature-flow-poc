@@ -29,7 +29,7 @@ public sealed class ActionWorld : IAsyncDisposable
     public MemorySandbox Sandbox { get; }
     public EngineActions Actions { get; }
     public ProviderSet Providers { get; }
-    public string RunId { get; } = "run-" + Guid.NewGuid().ToString("N")[..8];
+    public string RunId { get; private set; } = "run-" + Guid.NewGuid().ToString("N")[..8];
     public List<ArtifactEntry> Artifacts { get; } = [];
     public List<string> PullRequests { get; } = [];
     public List<string> EngineMayMerge { get; } = [];
@@ -144,6 +144,18 @@ public sealed class ActionWorld : IAsyncDisposable
         return result;
     }
 
+    string? workRunId;
+
+    /// <summary>Goes on as the run that restarts this one: a new id, linked by its record, with the ended run's artifacts and executions.</summary>
+    public async Task RestartAsync()
+    {
+        var ended = RunId;
+        workRunId ??= ended;
+        RunId = ended + "-again";
+        (await Records.AppendAsync(new RecordBatch([new RunRecord(RunId, null, "std:templates/ticket_delivery", "running", "pat", [Repo.FullName], false, DateTimeOffset.UtcNow, null,
+            RestartedFrom: ended)]), Ct)).Unwrap();
+    }
+
     /// <summary>A step's call; <paramref name="produces"/> are the artifacts it declares, else its evidence for every outcome.</summary>
     public StepCall Call(string action, string stepId, int execution, string? inputs, IReadOnlyList<ArtifactSpec>? produces = null)
     {
@@ -153,7 +165,7 @@ public sealed class ActionWorld : IAsyncDisposable
         var zero = outputs.ToDictionary(kv => kv.Key, kv => kv.Value switch { "boolean" => "false", "number" => "0", _ => "\"\"" });
         var stepContract = new StepContract(contract.Outcomes.Select(o => new OutcomeSpec(o.Name, o.Class.Name())).ToList(), outputs,
             produces ?? (EvidenceType(action) is null ? [] : contract.Outcomes.Select(o => new ArtifactSpec(o.Name, "evidence")).ToList()), zero);
-        return new StepCall(new StepIdentity(RunId, "ticket_delivery", stepId, execution, $"{RunId}/{stepId}/{execution}"), "action", action,
+        return new StepCall(new StepIdentity(RunId, "ticket_delivery", stepId, execution, $"{RunId}/{stepId}/{execution}") { WorkRunId = workRunId }, "action", action,
             plain.ToDictionary(kv => kv.Key, kv => YamlWriter.WritePlain(kv.Value)), stepContract, false, null);
     }
 

@@ -290,6 +290,9 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
     /// <summary>A provider instance by name, such as the findings source a step names (docs/07 section 2).</summary>
     public T? Instance<T>(string type, string name) where T : class => owner.Providers.Instance(type, name) as T;
 
+    /// <summary>The run whose id names the work outside the engine, its branches, pull requests and comments: the first of a restarted run's line, else the run.</summary>
+    public string WorkRunId => call.Step.WorkRunId ?? call.Step.RunId;
+
     public IVcsProvider Vcs => Provider<IVcsProvider>("vcs");
 
     public ICodeHostProvider CodeHost => Provider<ICodeHostProvider>("code_host");
@@ -400,12 +403,13 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
 
     public Task<IReadOnlyList<AgentEventRecord>> EventsAsync() => owner.EventsOfAsync(Key, ct);
 
-    /// <summary>Whether this execution of the step or an earlier one recorded <paramref name="kind"/> with <paramref name="detail"/>.</summary>
+    /// <summary>Whether this execution of the step or an earlier one, those of the runs it was restarted from included, recorded <paramref name="kind"/> with <paramref name="detail"/>.</summary>
     public async Task<bool> RecordedAsync(string kind, string detail)
     {
-        for (var n = call.Step.Execution; n >= 1; n--)
-            if ((await owner.EventsOfAsync($"{call.Step.RunId}/{call.Step.StepId}/{n}", ct)).Any(e => e.Kind == kind && e.Detail == detail))
-                return true;
+        foreach (var id in await owner.LineAsync(call.Step.RunId, ct))
+            for (var n = call.Step.Execution; n >= 1; n--)
+                if ((await owner.EventsOfAsync($"{id}/{call.Step.StepId}/{n}", ct)).Any(e => e.Kind == kind && e.Detail == detail))
+                    return true;
         return false;
     }
 

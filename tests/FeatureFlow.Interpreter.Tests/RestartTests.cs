@@ -27,8 +27,8 @@ public class RestartTests
             agent: { role: std:roles/reviewer, task: std:tasks/repair_failures }
             outcomes: { accepted: success, rejected: failure }
           - id: ship
-            action: artifact.compose
-            routes: { composed: { end: completed } }
+            action: repo.inspect
+            routes: { inspected: { end: completed } }
         """;
 
     const string Fan = """
@@ -44,8 +44,8 @@ public class RestartTests
                 - { id: c, action: test.run }
             routes: { completed: ship, any_failed: { end: failed } }
           - id: ship
-            action: artifact.compose
-            routes: { composed: { end: completed } }
+            action: repo.inspect
+            routes: { inspected: { end: completed } }
         """;
 
     static readonly Probe Lib = new("restart", ("line", Line), ("fan", Fan));
@@ -54,7 +54,7 @@ public class RestartTests
     {
         "design" => new StepCompleted(id, "done", Artifacts: new Dictionary<string, string> { ["notes"] = "ref-notes" }),
         "review" => new StepCompleted(id, "accepted"),
-        "ship" => new StepCompleted(id, "composed"),
+        "ship" => new StepCompleted(id, "inspected"),
         _ => new StepCompleted(id, "passed"),
     };
 
@@ -149,12 +149,12 @@ public class RestartTests
     {
         var core = Lib.Start("fan");
         var id = core.Plan.AllSteps.Single(s => s.Id == step || s.Id.EndsWith("." + step, StringComparison.Ordinal)).Id;
-        new Driver(core) { Respond = (s, _) => new StepCompleted(s, s.EndsWith('b') ? "failed" : s == "ship" ? "composed" : "passed") }.Run();
+        new Driver(core) { Respond = (s, _) => new StepCompleted(s, s.EndsWith('b') ? "failed" : s == "ship" ? "inspected" : "passed") }.Run();
         Assert.Equal(RunStatus.Failed, core.Status);
 
         var again = Restarted("fan", core, id);
         Assert.Equal(2, again.State.Trace.Count(t => t.Kind == "kept"));
-        new Driver(again) { Respond = (s, _) => new StepCompleted(s, s == "ship" ? "composed" : "passed") }.Run();
+        new Driver(again) { Respond = (s, _) => new StepCompleted(s, s == "ship" ? "inspected" : "passed") }.Run();
         Assert.Equal(2, Driver.Path(again).Count);
         Assert.EndsWith("b", Driver.Path(again)[0]);
         Assert.Equal(RunStatus.Completed, again.Status);
@@ -171,7 +171,7 @@ public class RestartTests
         Assert.Contains("go to fan", Refused("fan", core, inside));
 
         var again = Restarted("fan", core, "fan");
-        new Driver(again) { Respond = (s, _) => new StepCompleted(s, s == "ship" ? "composed" : "passed") }.Run();
+        new Driver(again) { Respond = (s, _) => new StepCompleted(s, s == "ship" ? "inspected" : "passed") }.Run();
         Assert.Equal(3, Driver.Path(again).Count);
         Assert.Equal(RunStatus.Completed, again.Status);
     }
