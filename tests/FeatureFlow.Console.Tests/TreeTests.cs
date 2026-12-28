@@ -175,25 +175,24 @@ public sealed class TreeTests(BrowserFixture browser) : BrowserTest(browser)
     }
 
     [Fact]
-    public async Task A_breakpoint_is_set_and_cleared_from_the_margin_with_a_reason()
+    public async Task A_breakpoint_is_set_and_cleared_from_the_margin_with_an_optional_reason()
     {
         var tree = await Engine.ProjectTreeAsync();
         await OpenAsync("#/runs/" + P(tree.Root));
         var row = Step(tree.Tickets[0], "implement");
         var margin = row.GetByRole(AriaRole.Button, new() { Name = "Breakpoint before implement" });
 
-        // The margin asks for a reason in a small popover, as Steer ▾'s Pause before does (Q4); Escape leaves it unset.
+        // The margin offers a reason in a small popover, as Steer ▾'s Pause before does; Escape leaves it unset.
         await Expect(margin).ToHaveAttributeAsync("aria-pressed", "false");
         await margin.ClickAsync();
         var ask = Page.GetByRole(AriaRole.Form, new() { Name = "Pause before implement" });
-        await Expect(ask.GetByRole(AriaRole.Button, new() { Name = "Pause before" })).ToBeDisabledAsync();
-        await Expect(ask.GetByLabel("Reason (required)")).ToBeFocusedAsync();
+        await Expect(ask.GetByLabel("Reason (optional)")).ToBeFocusedAsync();
         await Page.Keyboard.PressAsync("Escape");
         await Expect(ask).ToHaveCountAsync(0);
         Assert.Empty(Engine.Overrides);
 
         await margin.ClickAsync();
-        await ask.GetByLabel("Reason (required)").FillAsync("look before it goes");
+        await ask.GetByLabel("Reason (optional)").FillAsync("look before it goes");
         await ask.GetByRole(AriaRole.Button, new() { Name = "Pause before" }).ClickAsync();
         await Expect(margin).ToHaveAttributeAsync("aria-pressed", "true", new() { Timeout = 5_000 });
         await Expect(ask).ToHaveCountAsync(0);
@@ -203,11 +202,10 @@ public sealed class TreeTests(BrowserFixture browser) : BrowserTest(browser)
 
         await margin.ClickAsync();
         var clear = Page.GetByRole(AriaRole.Form, new() { Name = "Clear the breakpoint on implement" });
-        await clear.GetByLabel("Reason (required)").FillAsync("seen enough");
         await clear.GetByRole(AriaRole.Button, new() { Name = "Clear" }).ClickAsync();
         await Expect(margin).ToHaveAttributeAsync("aria-pressed", "false", new() { Timeout = 5_000 });
         var overrides = Engine.Overrides.Where(o => o.Key == "breakpoint").ToList();
-        Assert.Equal([("true", "look before it goes"), ("false", "seen enough")], overrides.Select(o => (o.Change["set"], o.Reason)));
+        Assert.Equal([("true", "look before it goes"), ("false", null)], overrides.Select(o => (o.Change["set"], o.Reason)));
         Assert.All(overrides, o => Assert.Equal("implement", o.StepId));
 
         // A step waiting has no margin to set one: the core refuses a breakpoint on it.

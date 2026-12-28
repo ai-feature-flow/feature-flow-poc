@@ -19,7 +19,7 @@ export function gateAnswers(wait: Schema<"WaitView">, does: (choice: string) => 
       return {
         label: `${label}…`,
         tone: "danger" as const,
-        form: (send, busy) => <ReasonForm does={does(choice)} verb={label} busy={busy} onSend={reason => send({ outcome: choice, reason })} />,
+        form: (send, busy) => <ReasonForm does={does(choice)} verb={label} required busy={busy} onSend={reason => send({ outcome: choice, reason })} />,
       };
     const tone = primary ? undefined : ("primary" as const);
     primary = true;
