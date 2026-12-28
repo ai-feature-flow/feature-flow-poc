@@ -91,7 +91,7 @@ public sealed class AgentStepTests
         Assert.True(model.Accepted > 0, "the model saw no request");
         Assert.Equal("closed", (await h.ArtifactTextAsync(AgentScripts.Reference(timeline, "artifact notes: "))).Trim());
         Assert.Contains(await h.RecordsAsync<AgentEventRecord>(Queries.AgentEvents, StepKey(runId)),
-            e => e.Kind == "sandbox" && e.Detail.EndsWith("network access: none", StringComparison.Ordinal));
+            e => e.Kind == "sandbox" && e.Detail.EndsWith("(network access: none)", StringComparison.Ordinal));
     }
 
     /// <summary>

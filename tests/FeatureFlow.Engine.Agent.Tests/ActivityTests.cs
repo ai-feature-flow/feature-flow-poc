@@ -189,7 +189,7 @@ public sealed class ActivityTests : IAsyncDisposable
         await RunAsync("claude_code", Output("claude_code"), TimeSpan.Zero);
 
         var created = Assert.Single(records.Batches.SelectMany(b => b.AgentEvents ?? []), e => e.Kind == "sandbox");
-        Assert.Matches("^created .+, network access: allowlist$", created.Detail);
+        Assert.Matches(@"^created \S+ \(network access: allowlist\)$", created.Detail);
     }
 
     /// <summary>With a long flush, the session's activity is recorded once, when it ends.</summary>
