@@ -10,7 +10,9 @@ Check:
 - Each unit is cohesive and can be reviewed on its own, with a clear boundary.
 - Every requirement or criterion has exactly one owner, and every unit owns at
   least one.
-- Dependencies between units are stated, so ordering is right.
+- Dependencies between units are stated and needed: a unit starts only once
+  those in its `depends_on` have merged, and units with none between them run
+  side by side.
 - Repositories are right for each unit.
 - Where this is a revision, each document's `changes` lists what changed since
   the last plan and why. Units whose item is unchanged keep their result; a

@@ -47,9 +47,8 @@ public static partial class ApiApp
                 foreach (var type in types)
                 {
                     var approval = Approval.For(type.Key, policy, team, declared);
-                    var roles = approval.Rule.Roles;
                     decisions.Add(new DecisionPolicyView(type.Key, type.Select(x => x.Step).ToList(),
-                        roles.Contains(PeopleRoles.Steerer) && !roles.Contains(PeopleRoles.Admin) ? [.. roles, PeopleRoles.Admin] : roles,
+                        PeopleRoles.WithAdmin(approval.Rule.Roles, policy),
                         (int)Math.Max(1, approval.Rule.MinCount), approval.Rule.Auto.Value, SourceOf(approval)));
                 }
             }

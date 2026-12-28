@@ -208,14 +208,11 @@ public static partial class ApiApp
 
     /// <summary>
     /// The approval rule's roles for a wait (docs/05 sections 3.2 to 4), as <see cref="Approval.For"/> finds the rule: the
-    /// team's, the organisation's, the declaring library's default, else the engine's. Where a steerer may, an
-    /// administrator may too (docs/05 section 3.3). An intervention is answered as the <c>recover</c> override instead (LOG 218).
+    /// team's, the organisation's, the declaring library's default, else the engine's, with <c>admin</c> where
+    /// an administrator holds one of them (docs/05 section 3.3). An intervention is answered as the <c>recover</c> override instead (LOG 218).
     /// </summary>
-    public static IReadOnlyList<string> RolesToAnswer(PolicyConfig policy, IReadOnlyList<DecisionTypeItem> types, WaitRecord wait, TeamConfig? team = null)
-    {
-        var roles = Approval.For(wait.DecisionType, policy, team, types, wait.Kind).Rule.Roles;
-        return roles.Contains("steerer") && !roles.Contains("admin") ? [.. roles, "admin"] : roles;
-    }
+    public static IReadOnlyList<string> RolesToAnswer(PolicyConfig policy, IReadOnlyList<DecisionTypeItem> types, WaitRecord wait, TeamConfig? team = null) =>
+        PeopleRoles.WithAdmin(Approval.For(wait.DecisionType, policy, team, types, wait.Kind).Rule.Roles, policy);
 
     sealed partial class Handlers(ApiServices services, ILogger logger)
     {

@@ -138,6 +138,6 @@ public sealed class OidcAuthenticator : IAuthenticator
 public sealed class OrganisationRoles(OrganisationConfig organisation) : IPeopleRoles
 {
     public IReadOnlyList<string> RolesFor(Caller caller, RoleScope scope) => caller.Groups is null
-        ? PeopleRoles.Expand(caller.Roles)
+        ? PeopleRoles.Expand(caller.Roles, organisation.Policy)
         : PeopleRoles.FromGroups(caller.Groups, organisation, scope.Team is { } team ? organisation.Teams.GetValueOrDefault(team) : null);
 }
