@@ -43,7 +43,7 @@ public sealed class ClaudeCodeRuntimeContract : AgentRuntimeContract
         _ => throw new ArgumentOutOfRangeException(nameof(action)),
     };
 
-    protected override CliRun Play(CliInvocation invocation, CliScript script)
+    protected override string Play(CliInvocation invocation, CliScript script)
     {
         var lines = script.Actions.Select(a => Tool(a)).SelectMany((t, i) => new[]
         {
@@ -68,9 +68,8 @@ public sealed class ClaudeCodeRuntimeContract : AgentRuntimeContract
             ["result"] = script.ApiError is null ? script.Text : "API Error",
             ["api_error"] = script.ApiError,
             ["api_error_status"] = script.ApiStatus,
-            ["usage"] = new JsonObject { ["input_tokens"] = script.InputTokens, ["output_tokens"] = script.OutputTokens },
         });
-        return new CliRun(string.Join("\n", lines.Select(l => l.ToJsonString())) + "\n");
+        return string.Join("\n", lines.Select(l => l.ToJsonString())) + "\n";
     }
 
     protected override JsonObject HookInput(CliAction action)

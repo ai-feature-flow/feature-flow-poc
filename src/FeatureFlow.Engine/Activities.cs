@@ -82,7 +82,7 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
             {
                 // Each need is asked of the instance that serves it: an agent step's runtime is the one its role maps to, as the agent
                 // worker picks it (AgentActivities, NameForRun); a dry run's is its dry_run instance, whatever the mapping.
-                RunStartChecks.Capabilities(core.Plan, libraries, (type, chosen) => services.Providers.Offered(type, chosen, start.DryRun),
+                RunStartChecks.Providers(core.Plan, libraries, (type, chosen) => services.Providers.ForRun(type, chosen, start.DryRun) is not null,
                     role => !start.DryRun && policy.AgentEntryFor(role) is { } entry ? (entry.Mapping.AgentRuntime, entry.Key) : null, d);
                 RunStartChecks.TrackerStatusMap(core.Plan, services.Providers.NameForRun("tracker", null, start.DryRun),
                     (services.Providers.ForRun("tracker", start.DryRun) as ITrackerProvider)?.MappedStatuses, d);

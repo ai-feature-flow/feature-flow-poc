@@ -1,13 +1,14 @@
 namespace FeatureFlow.Validation.Tests;
 
 /// <summary>
-/// The readable forms of the three std templates are golden files (docs/09 section 4.2). To accept a
+/// The readable forms of the std templates are golden files (docs/09 section 4.2). To accept a
 /// deliberate change, run the tests with <c>FF_UPDATE_GOLDEN=1</c> and review the diff.
 /// </summary>
 public class ReadableFormTests
 {
     [Theory]
     [InlineData("ticket_delivery")]
+    [InlineData("quick_ticket")]
     [InlineData("epic_delivery")]
     [InlineData("project_delivery")]
     public void Readable_form_matches_its_golden_file(string template)

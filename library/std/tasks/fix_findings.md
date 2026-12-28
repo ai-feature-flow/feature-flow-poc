@@ -25,14 +25,15 @@ back, and with nothing open they are all there is to fix.
 3. Run the test tiers {{ tier_tags }} locally, where they can run in your sandbox
    (a tier with `targets: [ci]` runs only in CI; do not install a toolchain).
 4. Write `fix_claims.yaml` in your output folder, in the claims format: for each
-   fixed finding's criterion (or the criterion closest to it), the regression
+   fixed finding's criterion (or the criterion closest to it; in a run without
+   criteria, the finding's ledger id, with `regression` as the method), the regression
    tests, classified `new` or `modified` against the baseline, each with its
    `source` (`file` and `symbol`). The engine checks that each finding's
    repository has a claimed test whose file is new or changed since the finding
    was raised.
 5. Write the implementation claims again as `claims.yaml` in your output folder,
    updated if your fixes changed which tests prove a criterion, unchanged
-   otherwise.
+   otherwise. If the run has none, write `claims: []`.
 6. Commit your changes to the code; the checkout must be clean. A fix that
    commits nothing is sent to a person.
 

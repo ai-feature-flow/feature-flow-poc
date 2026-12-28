@@ -13,7 +13,7 @@ public sealed class FileSystemArtifactStore(string root) : IArtifactStoreProvide
 {
     public string Root { get; } = root;
 
-    public ProviderDescription Describe() => new("artifact_store", "filesystem", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("artifact_store", "filesystem", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken)
     {
@@ -56,11 +56,6 @@ public sealed class FileSystemArtifactStore(string root) : IArtifactStoreProvide
         return Task.FromResult(ProviderResult<Stream>.Success(File.OpenRead(PathOf(hex))));
     }
 
-    public Task<ProviderResult<Uri>> GetSignedUrlAsync(ArtifactRef reference, TimeSpan ttl, CancellationToken cancellationToken) =>
-        Task.FromResult(Hex(reference) is { } hex && File.Exists(PathOf(hex))
-            ? ProviderResult<Uri>.Success(new Uri(PathOf(hex)))
-            : ProviderResult<Uri>.Failure("not_found", $"no artifact {reference.Id}"));
-
     string PathOf(string hex) => Path.Combine(Root, hex[..2], hex);
 
     static string? Hex(ArtifactRef reference) =>
@@ -77,7 +72,7 @@ public sealed class FileSystemArtifactStore(string root) : IArtifactStoreProvide
 /// </summary>
 public sealed class FileSecrets(string path, IReadOnlyList<string>? fromEnvironment = null) : ISecretsProvider
 {
-    public ProviderDescription Describe() => new("secrets", "file", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("secrets", "file", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) =>
         Task.FromResult(File.Exists(path)
@@ -161,7 +156,7 @@ public sealed class SqliteRecordStore : IRecordStoreProvider
     /// <summary>One organisation per installation; the key is there from the start (docs/02 section 5).</summary>
     const string Org = "default";
 
-    public ProviderDescription Describe() => new("record_store", "sqlite", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("record_store", "sqlite", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken)
     {

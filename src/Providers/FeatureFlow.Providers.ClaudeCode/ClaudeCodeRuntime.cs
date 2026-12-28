@@ -148,16 +148,13 @@ public sealed class ClaudeCodeRuntime(ClaudeCodeOptions options, Func<ISandboxPr
     protected override HookReply Unreachable { get; } =
         new(0, Output: new JsonObject { ["continue"] = false, ["stopReason"] = "the engine is unreachable; the step can be resumed" }.ToJsonString());
 
-    protected override Task<Transcript> ReadAsync(SandboxHandle sandbox, string output, int session, string key, CancellationToken cancellationToken) =>
-        Task.FromResult(Parse(output));
+    protected override Transcript Read(string output) => Parse(output);
 
-    /// <summary>Reads Claude Code's stream-json output: the result record, usage, and the files its tools opened.</summary>
+    /// <summary>Reads Claude Code's stream-json output: the result record.</summary>
     public static Transcript Parse(string output)
     {
         string? result = null, apiError = null;
         int? apiStatus = null;
-        long input = 0, outputTokens = 0;
-        var files = new List<string>();
         foreach (var line in output.Split('\n'))
         {
             if (!line.StartsWith('{'))
@@ -174,24 +171,16 @@ public sealed class ClaudeCodeRuntime(ClaudeCodeOptions options, Func<ISandboxPr
 
             switch (record?["type"]?.GetValue<string>())
             {
-                case "assistant":
-                    foreach (var block in record["message"]?["content"]?.AsArray() ?? [])
-                        if (block?["type"]?.GetValue<string>() == "tool_use" && block["name"]?.GetValue<string>() is "Read" or "Edit" or "Write" or "MultiEdit"
-                            && block["input"]?["file_path"]?.GetValue<string>() is { } file)
-                            files.Add(file);
-                    break;
                 case "result":
                     result = record["result"]?.ToString();
                     var terminal = record["terminal_reason"]?.ToString();
                     apiError = terminal == "api_error" ? record["api_error"]?.ToString() ?? result ?? "api_error" : null;
                     apiStatus = terminal == "api_error" && record["api_error_status"] is JsonValue code && code.TryGetValue<int>(out var n) ? n : null;
-                    input += record["usage"]?["input_tokens"]?.GetValue<long>() ?? 0;
-                    outputTokens += record["usage"]?["output_tokens"]?.GetValue<long>() ?? 0;
                     break;
             }
         }
 
-        return new Transcript(result, apiError, input, outputTokens, files.Distinct().ToList(), apiStatus);
+        return new Transcript(result, apiError, apiStatus);
     }
 }
 

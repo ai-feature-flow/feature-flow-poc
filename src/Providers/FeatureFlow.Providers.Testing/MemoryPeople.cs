@@ -28,7 +28,7 @@ public sealed class InMemoryNotifications : INotificationsProvider
         return this;
     }
 
-    public ProviderDescription Describe() => new("notifications", "memory", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("notifications", "memory", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
@@ -74,7 +74,7 @@ public sealed class InMemorySessionSurface : ISessionSurfaceProvider
 
     public static InMemorySessionSurface Named(string world) => Worlds.GetOrAdd(world, _ => new InMemorySessionSurface());
 
-    public ProviderDescription Describe() => new("session_surface", "memory", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("session_surface", "memory", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 

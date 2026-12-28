@@ -37,7 +37,7 @@ public sealed class DockerSandbox(string image, string user, decimal cpu, string
 
     bool Internet => NetworkAccess == NetworkAccessModes.Internet;
 
-    public override ProviderDescription Describe() => new("sandbox", "docker", "0.2.0", new NoCapabilities());
+    public override ProviderDescription Describe() => new("sandbox", "docker", "0.2.0");
 
     public override async Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken)
     {

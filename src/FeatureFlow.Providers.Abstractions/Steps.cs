@@ -218,17 +218,13 @@ public static class SessionEnd
 }
 
 /// <summary>
-/// What the runtime read when a session ended: how it ended, its usage, the files the agent opened where the
-/// runtime streams its tool calls, and the transcript. <see cref="Report"/> is a fake runtime's own report; a real
-/// agent reports through the engine's <c>report</c> tool, which the engine records (L5).
+/// What the runtime read when a session ended: how it ended, and the transcript. <see cref="Report"/> is a fake runtime's own
+/// report; a real agent reports through the engine's <c>report</c> tool, which the engine records (L5).
 /// </summary>
 public sealed record AgentResult(
     StepReport? Report,
     string End,
     string? Detail = null,
-    long InputTokens = 0,
-    long OutputTokens = 0,
-    IReadOnlyList<string>? FilesOpened = null,
     string? Transcript = null)
 {
     /// <summary>
@@ -253,11 +249,9 @@ public interface IAgentRuntimeProvider : IProvider
         Task.FromResult(ProviderResult<AgentSession>.Failure("not_found", "this runtime cannot re-attach"));
 
     /// <summary>
-    /// Continues a session that ended, from its recorded reference, with a further message: the errors of a
+    /// Continues a session that ended, by the step's key, with a further message: the errors of a
     /// rejected report (a correction turn), or word that the previous attempt was interrupted.
     /// </summary>
-    Task<ProviderResult<AgentSession>> ResumeAsync(SandboxHandle sandbox, string sessionRef, CancellationToken cancellationToken);
-
     Task<ProviderResult<AgentSession>> ContinueAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, string message, CancellationToken cancellationToken) =>
         Task.FromResult(ProviderResult<AgentSession>.Failure("capability_missing", "this runtime cannot continue a session"));
 

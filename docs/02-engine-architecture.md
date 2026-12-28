@@ -333,7 +333,7 @@ sequenceDiagram
 
     P->>A: start run (template, ticket, repository)
     A->>W: start workflow
-    W->>W: validate plan, capabilities, effective policy
+    W->>W: validate plan, providers, effective policy
     W->>AW: agent step (implementer)
     AW->>S: create sandbox, check out work branch, start runtime
     S->>AW: hooks and engine tools (per-step token)

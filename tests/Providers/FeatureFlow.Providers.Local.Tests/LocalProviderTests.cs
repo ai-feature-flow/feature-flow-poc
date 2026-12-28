@@ -224,13 +224,4 @@ public sealed class LocalProviderTests : IDisposable
         var hooks = (await records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = "run-1/implement/1" }, Ct)).Unwrap();
         Assert.Equal(["Read", "Read /ff/work/README.md", "Read /ff/work/work/run-1/implement.txt"], hooks.Select(h => h.Detail));
     }
-
-    [Fact]
-    public void A_described_only_provider_offers_every_capability_of_its_type()
-    {
-        var names = new DescribedOnlyProvider("code_host").Describe().CapabilityNames().ToList();
-        Assert.Contains("code_host", names);
-        Assert.Contains("code_host.pull_request", names);
-        Assert.Contains("code_host.check_status", names);
-    }
 }
