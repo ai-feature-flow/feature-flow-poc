@@ -125,47 +125,25 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
 
     /// <summary>
     /// Every criterion must hold. A parent's sub-issues are read from it; otherwise the project's issues, newest first, up to
-    /// GitHub's ten pages of a hundred. Then the issues numbered above the newest that list shows are read one by one:
-    /// GitHub's lists lag a create by seconds, and a retried create must find what the first made (<see cref="RecentAsync"/>).
-    /// Labels and markers are matched here, not by GitHub's label filter, which lags more.
+    /// GitHub's ten pages of a hundred. A marker is looked for among the newest hundred only: it finds what a create being
+    /// retried made, which is recent. GitHub's lists lag a create by seconds. Labels and markers are matched here, not by
+    /// GitHub's label filter, which lags more.
     /// </summary>
     public async Task<ProviderResult<IReadOnlyList<Issue>>> SearchAsync(IssueQuery query, CancellationToken cancellationToken)
     {
         ProviderResult<List<JsonNode>> listed;
-        int newest;
-        RepoRef repo;
         if (query.Parent is { } parent)
         {
             if (Parse(parent) is not { } p)
                 return NotFound<IReadOnlyList<Issue>>(parent);
-            repo = p.Repo;
-            var top = await Send(repo, HttpMethod.Get, $"/repos/{repo.FullName}/issues?state=all&sort=created&direction=desc&per_page=1", null, cancellationToken);
-            if (!top.Ok)
-                return new ProviderResult<IReadOnlyList<Issue>>(null, top.Error);
-            if (top.Value!.Code != 200)
-                return GitHubApi.Unexpected<IReadOnlyList<Issue>>(top.Value, "GET the newest issue");
-            newest = (top.Value.Json as JsonArray)?.FirstOrDefault()?["number"]?.GetValue<int>() ?? 0;
             listed = await api.ListAsync(p.Repo, ReadPermissions, p.Path + "/sub_issues", j => j as JsonArray, cancellationToken);
         }
         else
         {
-            if (Project(query.Project) is not { } project)
+            if (Project(query.Project) is not { } repo)
                 return ProviderResult<IReadOnlyList<Issue>>.Failure("validation_failed", "a search names no project and no repository is configured");
-            repo = project;
-            // Unfiltered: GitHub's label filter lags further behind than the list itself.
             listed = await api.ListAsync(repo, ReadPermissions, $"/repos/{repo.FullName}/issues?state=all&sort=created&direction=desc", j => j as JsonArray,
-                cancellationToken);
-            newest = listed.Ok ? listed.Value!.Select(j => j["number"]?.GetValue<int>() ?? 0).DefaultIfEmpty(0).Max() : 0;
-        }
-
-        if (listed.Ok)
-        {
-            var recent = await RecentAsync(repo, newest, cancellationToken);
-            if (!recent.Ok)
-                return new ProviderResult<IReadOnlyList<Issue>>(null, recent.Error);
-            var seen = listed.Value!.Select(j => j["number"]?.GetValue<int>()).ToHashSet();
-            listed.Value!.InsertRange(0, recent.Value!.Where(j => !seen.Contains(j["number"]?.GetValue<int>())
-                                                                  && (query.Parent is null || ParentOf(j) == query.Parent)));
+                cancellationToken, maxPages: query.Marker is null ? 10 : 1);
         }
 
         if (!listed.Ok)
@@ -183,34 +161,6 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
         return ProviderResult<IReadOnlyList<Issue>>.Success(found);
     }
 
-    /// <summary>
-    /// The issues and pull requests numbered above <paramref name="newest"/>, the newest a list showed, read one by one (200)
-    /// until GitHub has no such number (404); a deleted one (410) is passed over. At most <see cref="MaxRecent"/>.
-    /// </summary>
-    async Task<ProviderResult<List<JsonNode>>> RecentAsync(RepoRef repo, int newest, CancellationToken cancellationToken)
-    {
-        var number = newest;
-        var recent = new List<JsonNode>();
-        for (var i = 0; i < MaxRecent; i++)
-        {
-            var next = new Number(repo, ++number);
-            var read = await Send(repo, HttpMethod.Get, next.Path, null, cancellationToken);
-            if (read is { Ok: false, Error.Reason: "not_found" } && read.Error.Message.Contains(" 410 ", StringComparison.Ordinal))
-                continue;
-            if (read is { Ok: false, Error.Reason: "not_found" })
-                break;
-            if (!read.Ok)
-                return new ProviderResult<List<JsonNode>>(null, read.Error);
-            if (read.Value!.Code == 200 && read.Value.Json is { } json)
-                recent.Add(json);
-        }
-
-        return ProviderResult<List<JsonNode>>.Success(recent);
-    }
-
-    /// <summary>How many numbers past the list's newest a search reads: more than the creates GitHub's lag can hide.</summary>
-    const int MaxRecent = 50;
-
     /// <summary>An issue's key from its own JSON: <c>repository_url</c> and <c>number</c>.</summary>
     static Number? RefOf(JsonNode json)
     {
@@ -223,7 +173,8 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
 
     /// <summary>
     /// Adopts an issue in the project whose body carries the key's marker; otherwise creates one (201) and, with a parent,
-    /// adds it as the parent's sub-issue (201). A missing parent is <c>not_found</c> and nothing is created.
+    /// adds it as the parent's sub-issue (201). A missing parent is <c>not_found</c> and nothing is created. A retry whose
+    /// search does not show the first issue makes a duplicate, a rare one that is accepted (docs/06 section 3.6).
     /// </summary>
     public async Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken)
     {
