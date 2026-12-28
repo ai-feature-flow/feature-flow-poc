@@ -4,17 +4,21 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// An agent session's transcript, the runtime's own output, read as turns (console A4) by the runtimes' shared reader
-/// (<see cref="AgentTranscripts"/>) and given in the API's shape.
+/// An agent session's transcript, the runtime's own output, read as turns (console A4) by that runtime
+/// (<see cref="ProviderFactory.ReadTranscript"/>) and given in the API's shape.
 /// </summary>
 public static class Transcripts
 {
-    /// <summary>The transcript's turns, or null when no line is an event of a runtime this reads.</summary>
-    public static TranscriptTurns? Read(string text) => AgentTranscripts.Read(text) is { } read ? Map(read) : null;
+    /// <summary>The transcript readers of a host's runtimes, in the order of its factories.</summary>
+    public static IReadOnlyList<Func<string, AgentTurns?>> Readers(IEnumerable<ProviderFactory> factories) =>
+        factories.Select(f => f.ReadTranscript).OfType<Func<string, AgentTurns?>>().ToList();
+
+    /// <summary>The transcript's turns, by the first reader that knows it, or null when none does.</summary>
+    public static TranscriptTurns? Read(string text, IReadOnlyList<Func<string, AgentTurns?>> readers) =>
+        readers.Select(read => read(text)).FirstOrDefault(turns => turns is not null) is { } known ? Map(known) : null;
 
     public static TranscriptTurns Map(AgentTurns read) => new(
-        read.Format == TranscriptFormat.CopilotCli ? TranscriptRuntime.CopilotCli : TranscriptRuntime.ClaudeCode,
-        read.Model, read.Started, read.DurationMs, read.ToolCalls, read.ModelCalls, read.InputTokens, read.OutputTokens,
+        read.Runtime, read.Model, read.Started, read.DurationMs, read.ToolCalls, read.ModelCalls, read.InputTokens, read.OutputTokens,
         read.Turns.Select(Map).ToList(),
         read.Unread.Select(u => new UnreadEvents(u.Type, u.Count)).ToList());
 

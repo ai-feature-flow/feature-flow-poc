@@ -75,8 +75,7 @@ public sealed class SqliteIndexTests : IDisposable
     }
 
     /// <summary>A Postgres index as SQLite writes it: JSON access and booleans differ. Direction is left out, since either store reads an index both ways.</summary>
-    static string InSqlite(string sql) => WithoutDirection(sql)
-        .Replace("(body->>'actor')", "json_extract(body, '$.actor')", StringComparison.Ordinal)
+    static string InSqlite(string sql) => Regex.Replace(WithoutDirection(sql), @"\(body->>'(\w+)'\)", "json_extract(body, '$$.$1')")
         .Replace("WHERE open", "WHERE open = 1", StringComparison.Ordinal);
 
     static string WithoutDirection(string sql) => sql.Replace(" DESC", "", StringComparison.Ordinal);

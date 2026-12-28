@@ -8,7 +8,7 @@ namespace FeatureFlow.Console.Tests;
 
 /// <summary>
 /// A run's page in the workspace (<c>#/runs/{id}</c>, design-v2 s4.4): a run with no plan yet, a status wait at its step, and
-/// Run actions ▾ (abort with a required comment, offered only while the run runs and to a caller who may; its history).
+/// Run actions ▾ (abort with a required comment, offered only while the run runs and to a caller who may; a role granted and withdrawn by an administrator; its history).
 /// </summary>
 public sealed class RunPageTests(BrowserFixture browser) : BrowserTest(browser)
 {
@@ -138,6 +138,40 @@ public sealed class RunPageTests(BrowserFixture browser) : BrowserTest(browser)
         await RunActions.ClickAsync();
         await Expect(Item("Abort…")).ToBeDisabledAsync();
         await Expect(Item("Abort…")).ToContainTextAsync("you may not abort this run");
+        await Expect(Item("Grant a role…")).ToBeDisabledAsync();
+        await Expect(Item("Grant a role…")).ToContainTextAsync("only an administrator may");
+    }
+
+    [Fact]
+    public async Task An_administrator_grants_a_role_on_the_run_and_withdraws_it_and_history_shows_both()
+    {
+        var runId = await World.StartRunAsync();
+        await OpenAsync("#/runs/" + runId);
+        var popup = Popup($"Grant a role on {runId}");
+
+        foreach (var (withdraw, reason) in new[] { (false, "ann is away"), (true, "ann is back") })
+        {
+            await RunActions.ClickAsync();
+            await Item("Grant a role…").ClickAsync();
+            var submit = popup.GetByRole(AriaRole.Button, new() { Name = withdraw ? "Withdraw (comment required)" : "Grant (comment required)", Exact = true });
+            await popup.GetByLabel("Person").FillAsync("bob");
+            await popup.GetByLabel("Role").SelectOptionAsync("steerer");
+            await popup.GetByLabel("Withdraw it instead").SetCheckedAsync(withdraw);
+            await Expect(submit).ToBeDisabledAsync();
+            await popup.GetByLabel("Comment").FillAsync(reason);
+            await submit.ClickAsync();
+            await Expect(popup).ToHaveCountAsync(0);
+        }
+
+        await RunActions.ClickAsync();
+        await Item("History").ClickAsync();
+        var rows = Popup($"History of {runId}").Locator("tbody tr");
+        await Expect(rows.Filter(new() { HasText = "ann is away" })).ToContainTextAsync("granted");
+        var withdrawn = rows.Filter(new() { HasText = "ann is back" });
+        await Expect(withdrawn).ToContainTextAsync("withdrawn");
+        await Expect(withdrawn).ToContainTextAsync("person: bob");
+        await Expect(withdrawn).ToContainTextAsync("role: steerer");
+        await Expect(withdrawn).ToContainTextAsync(ConsoleWorld.Actor);
     }
 
     [Fact]

@@ -1,10 +1,12 @@
 using System.Text.Json.Nodes;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.ClaudeCode;
+using FeatureFlow.Providers.CopilotCli;
 
-namespace FeatureFlow.Providers.Abstractions.Tests;
+namespace FeatureFlow.Providers.Shared.Tests;
 
 /// <summary>
-/// The runtimes' shared reader fed a session's output as it grows (live activity): the entries each runtime's completed
+/// The runtimes' readers fed a session's output as it grows (live activity): the entries each runtime's completed
 /// events make, whatever the chunks; numbered the same on a second read; capped; a failed tool call marked; deltas no entry.
 /// </summary>
 public sealed class AgentTranscriptsTests
@@ -76,12 +78,15 @@ public sealed class AgentTranscriptsTests
         },
         new JsonObject { ["type"] = "result", ["result"] = "Done." });
 
-    static IReadOnlyList<ActivityEntry> FeedWhole(TranscriptFormat format, string output) => AgentTranscripts.Reader(format).Feed(output);
+    static TranscriptReader Reader(string runtime, bool live = false) =>
+        runtime == CopilotCliRuntime.KindName ? new CopilotReader(live) : new ClaudeReader(live);
+
+    static IReadOnlyList<ActivityEntry> FeedWhole(string runtime, string output) => Reader(runtime).Feed(output);
 
     [Fact]
     public void Copilots_completed_events_are_its_entries_and_deltas_none()
     {
-        var entries = FeedWhole(TranscriptFormat.CopilotCli, Copilot());
+        var entries = FeedWhole(CopilotCliRuntime.KindName, Copilot());
 
         Assert.Equal([
             (1, ActivityKinds.Message, null, null, "Reading the ticket.", null, false),
@@ -99,7 +104,7 @@ public sealed class AgentTranscriptsTests
     [Fact]
     public void Claude_codes_completed_blocks_are_its_entries_and_partials_none()
     {
-        var entries = FeedWhole(TranscriptFormat.ClaudeCode, Claude());
+        var entries = FeedWhole(ClaudeCodeRuntime.KindName, Claude());
 
         Assert.Equal([
             (1, ActivityKinds.Reasoning, null, null, "Echo first.", null, false),
@@ -111,48 +116,48 @@ public sealed class AgentTranscriptsTests
         ], entries.Select(e => (e.Sequence, e.Kind, e.CallId, e.Name, e.Text, e.Detail, e.Failed)));
     }
 
-    public static TheoryData<TranscriptFormat> Formats => [TranscriptFormat.CopilotCli, TranscriptFormat.ClaudeCode];
+    public static TheoryData<string> Runtimes => [CopilotCliRuntime.KindName, ClaudeCodeRuntime.KindName];
 
-    static string Output(TranscriptFormat format, string message = "Reading the ticket.", string output = "one\n") =>
-        format == TranscriptFormat.CopilotCli ? Copilot(message, output) : Claude(message, output);
+    static string Output(string runtime, string message = "Reading the ticket.", string output = "one\n") =>
+        runtime == CopilotCliRuntime.KindName ? Copilot(message, output) : Claude(message, output);
 
     /// <summary>The CLI's output arrives in chunks that end anywhere, mid-line included: the entries are the same, each once.</summary>
     [Theory]
-    [MemberData(nameof(Formats))]
-    public void Output_fed_in_chunks_split_mid_line_gives_the_same_entries(TranscriptFormat format)
+    [MemberData(nameof(Runtimes))]
+    public void Output_fed_in_chunks_split_mid_line_gives_the_same_entries(string runtime)
     {
-        var output = Output(format);
-        var reader = AgentTranscripts.Reader(format);
+        var output = Output(runtime);
+        var reader = Reader(runtime);
 
         var chunked = output.Chunk(7).Select(c => reader.Feed(new string(c))).SelectMany(e => e).ToList();
 
-        Assert.Equal(FeedWhole(format, output), chunked);
+        Assert.Equal(FeedWhole(runtime, output), chunked);
         // A line not yet ended is kept, not read: it makes its entry when its end arrives.
-        var partial = AgentTranscripts.Reader(format);
-        var cut = output.LastIndexOf(format == TranscriptFormat.CopilotCli ? "session.error" : "\"tool_result\"", StringComparison.Ordinal);
+        var partial = Reader(runtime);
+        var cut = output.LastIndexOf(runtime == CopilotCliRuntime.KindName ? "session.error" : "\"tool_result\"", StringComparison.Ordinal);
         var before = partial.Feed(output[..cut]);
-        Assert.Equal(FeedWhole(format, output).Count - 1, before.Count);
+        Assert.Equal(FeedWhole(runtime, output).Count - 1, before.Count);
         Assert.Single(partial.Feed(output[cut..]));
     }
 
     /// <summary>A new worker re-attaching reads the output from the start: its entries are numbered as the first read numbered them.</summary>
     [Theory]
-    [MemberData(nameof(Formats))]
-    public void A_second_read_of_the_same_output_numbers_its_entries_the_same(TranscriptFormat format)
+    [MemberData(nameof(Runtimes))]
+    public void A_second_read_of_the_same_output_numbers_its_entries_the_same(string runtime)
     {
-        var output = Output(format);
-        var first = AgentTranscripts.Reader(format);
+        var output = Output(runtime);
+        var first = Reader(runtime);
         var firstRead = first.Feed(output[..(output.Length / 2)]).Concat(first.Feed(output[(output.Length / 2)..])).ToList();
 
-        Assert.Equal(firstRead, FeedWhole(format, output));
+        Assert.Equal(firstRead, FeedWhole(runtime, output));
         Assert.Equal(Enumerable.Range(1, firstRead.Count), firstRead.Select(e => e.Sequence));
     }
 
     [Theory]
-    [MemberData(nameof(Formats))]
-    public void Entries_are_capped_a_message_by_its_head_and_tool_output_by_its_tail(TranscriptFormat format)
+    [MemberData(nameof(Runtimes))]
+    public void Entries_are_capped_a_message_by_its_head_and_tool_output_by_its_tail(string runtime)
     {
-        var entries = FeedWhole(format, Output(format, Long, Long));
+        var entries = FeedWhole(runtime, Output(runtime, Long, Long));
 
         var message = entries.Single(e => e.Kind == ActivityKinds.Message).Text!;
         var output = entries.First(e => e.Kind == ActivityKinds.ToolFinished).Detail!;
@@ -168,7 +173,7 @@ public sealed class AgentTranscriptsTests
             new JsonObject { ["type"] = "tool.execution_start", ["data"] = new JsonObject { ["toolCallId"] = "c1", ["toolName"] = "bash", ["arguments"] = new JsonObject { ["description"] = Long } } },
             new JsonObject { ["type"] = "session.warning", ["data"] = new JsonObject { ["message"] = Long } });
 
-        var entries = FeedWhole(TranscriptFormat.CopilotCli, output);
+        var entries = FeedWhole(CopilotCliRuntime.KindName, output);
 
         Assert.Equal(Long[..AgentTranscripts.ReasoningCap] + "…", entries[0].Text);
         Assert.Equal(Long[..AgentTranscripts.SummaryCap] + "…", entries[1].Text);
@@ -178,32 +183,32 @@ public sealed class AgentTranscriptsTests
 
     /// <summary>The whole-text read and the fed reader are one reader: the turns built while feeding are the transcript's.</summary>
     [Theory]
-    [MemberData(nameof(Formats))]
-    public void The_turns_built_while_feeding_are_the_whole_texts(TranscriptFormat format)
+    [MemberData(nameof(Runtimes))]
+    public void The_turns_built_while_feeding_are_the_whole_texts(string runtime)
     {
-        var output = Output(format);
-        var reader = AgentTranscripts.Reader(format);
+        var output = Output(runtime);
+        var reader = Reader(runtime);
         foreach (var chunk in output.Chunk(11))
             reader.Feed(new string(chunk));
 
-        var whole = AgentTranscripts.Read(output)!;
+        var whole = AgentTranscripts.Read(output, Reader(runtime))!;
         var fed = reader.Turns();
-        Assert.Equal(format, whole.Format);
+        Assert.Equal(runtime, whole.Runtime);
         Assert.Equal(whole.Turns, fed.Turns);
         Assert.Equal((whole.ToolCalls, whole.ModelCalls), (fed.ToolCalls, fed.ModelCalls));
     }
 
     /// <summary>The agent worker's live reader makes the same entries, capped the same, but keeps no turns: its memory does not grow with the session.</summary>
     [Theory]
-    [MemberData(nameof(Formats))]
-    public void A_live_reader_makes_the_same_entries_and_keeps_no_turns(TranscriptFormat format)
+    [MemberData(nameof(Runtimes))]
+    public void A_live_reader_makes_the_same_entries_and_keeps_no_turns(string runtime)
     {
-        var output = Output(format, Long, Long);
-        var live = AgentTranscripts.Reader(format, live: true);
+        var output = Output(runtime, Long, Long);
+        var live = Reader(runtime, live: true);
 
         var entries = output.Chunk(11).SelectMany(c => live.Feed(new string(c))).ToList();
 
-        Assert.Equal(FeedWhole(format, output), entries);
+        Assert.Equal(FeedWhole(runtime, output), entries);
         Assert.Empty(live.Turns().Turns);
     }
 }

@@ -275,6 +275,7 @@ public static class RecordQueries
         Q(Queries.Reports, RecordKinds.Reports, V([StepKey], Insertion)),
         Q(Queries.AgentEvents, RecordKinds.AgentEvents, V([StepKey], Insertion)),
         Q(Queries.Overrides, RecordKinds.Overrides, V([RunId], Insertion)),
+        Q(Queries.OverridesByKey, RecordKinds.Overrides, V([new("key", "key", BodyField: true)], Insertion)),
         Q(Queries.Artifacts, RecordKinds.Artifacts, new QueryVariant([], [RunId], [Insertion], RunTree: true)),
         Q(Queries.Notification, RecordKinds.Notifications, V([F("key")])),
         Q(Queries.Notifications, RecordKinds.Notifications, V([RunId], Insertion)),

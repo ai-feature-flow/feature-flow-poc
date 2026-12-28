@@ -133,8 +133,10 @@ public sealed class DecisionWorld : IAsyncDisposable
             [new LibrarySourceConfig("std", "directory", std), new LibrarySourceConfig("a2t", "directory", library)],
             new PolicyConfig([], null, null, null, null), Path.Combine(folder, "organisation.yaml"));
         libraries = new LibrarySet(Library.Library.Open(std, new DiagnosticBag())!, Library.Library.Open(library, new DiagnosticBag())!);
-        app = ApiApp.Build(new ApiServices(new ProviderSet(instances, defaults, new Dictionary<string, string>()), installation, organisation, Temporal.Client),
-            "http://127.0.0.1:0");
+        app = ApiApp.Build(new ApiServices(new ProviderSet(instances, defaults, new Dictionary<string, string>()), installation, organisation, Temporal.Client)
+        {
+            TranscriptReaders = Transcripts.Readers(FeatureFlow.Providers.Standard.StandardProviders.Factories),
+        }, "http://127.0.0.1:0");
         app.StartAsync(Ct).GetAwaiter().GetResult();
         Http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First()) };
         Http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "right");

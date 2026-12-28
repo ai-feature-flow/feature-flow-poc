@@ -87,7 +87,7 @@ public static partial class ApiApp
             var (_, text, refused) = await ReadableTextAsync(caller, id, reference, context.RequestAborted);
             if (refused is not null)
                 return refused;
-            return Transcripts.Read(text!) is { } turns
+            return Transcripts.Read(text!, services.TranscriptReaders) is { } turns
                 ? Results.Json(turns, Json)
                 : Error(415, $"artifact {reference} is not a transcript this API reads; read it as a document instead");
         }

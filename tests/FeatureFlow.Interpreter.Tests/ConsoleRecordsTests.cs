@@ -61,8 +61,8 @@ public class ConsoleRecordsTests
           - id: build
             action: test.run
           - id: ship
-            action: artifact.compose
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     const string Parent = """
@@ -77,8 +77,8 @@ public class ConsoleRecordsTests
             action: run.child
             with: { template: probe:templates/reviewed, repositories: [acme/api], parameters: {} }
           - id: ship
-            action: artifact.compose
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     static readonly Probe Lib = new("console-records", ("fixing", Fixing), ("merging", Merging), ("reviewed", Reviewed), ("parent", Parent));
@@ -155,7 +155,7 @@ public class ConsoleRecordsTests
             base_revision: 1
             {(resumeAt is null ? "" : $"resume_at: {resumeAt}")}
             changes:
-              - {(resumeAt is null ? "{ op: insert, after: kid, step: { id: notice, action: artifact.compose } }" : "{ op: insert, after: build, step: { id: lint, action: analysis.run } }")}
+              - {(resumeAt is null ? "{ op: insert, after: kid, step: { id: notice, action: artifact.import } }" : "{ op: insert, after: build, step: { id: lint, action: analysis.run } }")}
             """;
         var d = new DiagnosticBag();
         var patch = PatchReader.Read(YamlText.Parse(yaml, "patch.yaml", d)!, d);

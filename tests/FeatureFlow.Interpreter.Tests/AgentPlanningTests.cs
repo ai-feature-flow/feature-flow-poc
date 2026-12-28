@@ -34,8 +34,8 @@ public class AgentPlanningTests
             action: artifact.validate
             protected: true
           - id: ship
-            action: artifact.compose
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     const string Kid = """
@@ -64,8 +64,8 @@ public class AgentPlanningTests
             action: run.child
             with: { template: probe:templates/kid, repositories: [acme/api], parameters: {} }
           - id: ship
-            action: artifact.compose
-            routes: { composed: { end: completed } }
+            action: artifact.import
+            routes: { imported: { end: completed } }
         """;
 
     static readonly Probe Lib = new("agent-planning",
@@ -101,9 +101,8 @@ public class AgentPlanningTests
                 protected: true
                 routes: { completed: ship, any_failed: { escalate: true } }
               - id: ship
-                action: artifact.compose
-                with: { name: release, members: [team] }
-                routes: { composed: { end: completed } }
+                action: artifact.import
+                routes: { imported: { end: completed } }
             """));
 
     static RunInfo Run(string? parent = null) => new("run-1", ["acme/api"], new Dictionary<string, YNode>(), parent);
@@ -277,7 +276,7 @@ public class AgentPlanningTests
         return (core, core.Apply(new StepCompleted("plan", "planned", Patch: Read(Doc(changes)))).Patch!);
     }
 
-    const string AddShip = "  - { op: insert, after: kid, step: { id: notice, action: artifact.compose } }";
+    const string AddShip = "  - { op: insert, after: kid, step: { id: notice, action: artifact.import } }";
 
     /// <summary>
     /// F3 covers what is inside protected content: a step inserted before a step of a protected fragment, or added as a branch

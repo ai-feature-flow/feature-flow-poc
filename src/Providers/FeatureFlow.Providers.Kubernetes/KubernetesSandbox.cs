@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;

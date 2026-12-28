@@ -2,8 +2,9 @@ using System.Buffers;
 using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text;
+using FeatureFlow.Providers.Abstractions;
 
-namespace FeatureFlow.Providers.Abstractions;
+namespace FeatureFlow.Providers.Shared;
 
 /// <summary>What a shell script run as root in a sandbox printed, and how it exited.</summary>
 public sealed record ShellRun(int Exit, byte[] Output, string Error)

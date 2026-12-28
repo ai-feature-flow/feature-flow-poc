@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using FeatureFlow.Api.Contracts;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Standard;
 using static FeatureFlow.Api.Contracts.TranscriptTurnKind;
 using Kind = FeatureFlow.Api.Contracts.TranscriptTurnKind;
 
@@ -19,14 +20,17 @@ public sealed class TranscriptTurnsTests
     static readonly string Copilot = Fixture("copilot-transcript.jsonl");
     static readonly string Claude = Fixture("claude-transcript.jsonl");
 
+    /// <summary>A text read by the standard runtimes, as a host composes them.</summary>
+    internal static TranscriptTurns? Read(string text) => Transcripts.Read(text, Transcripts.Readers(StandardProviders.Factories));
+
     static TranscriptTool Tool(TranscriptTurn turn) => turn.Tool!;
 
     [Fact]
     public void A_copilot_transcript_is_its_prompt_messages_reasoning_tool_calls_and_result()
     {
-        var read = Transcripts.Read(Copilot)!;
+        var read = Read(Copilot)!;
 
-        Assert.Equal((TranscriptRuntime.CopilotCli, "claude-sonnet-5.5"), (read.Runtime, read.Model));
+        Assert.Equal(("copilot_cli", "claude-sonnet-5.5"), (read.Runtime, read.Model));
         Assert.Equal(DateTimeOffset.Parse("2026-11-22T03:03:40.581Z", System.Globalization.CultureInfo.InvariantCulture), read.Started);
         Assert.Equal((26845L, 7, 7, 100462L, 3130L), (read.DurationMs, read.ToolCalls, read.ModelCalls, read.InputTokens, read.OutputTokens));
         Assert.Equal([Prompt, Kind.Tool, Kind.Tool, Kind.Tool, Message, Kind.Tool, Kind.Tool, Reasoning, Kind.Tool, Reasoning, Kind.Tool, Message, Result], read.Turns.Select(t => t.Kind));
@@ -61,7 +65,7 @@ public sealed class TranscriptTurnsTests
             && (string?)e["data"]!["messageId"] == "ef6d843d-3e22-44ae-acbd-02a8c469fc36").Select(e => (string?)e["data"]!["deltaContent"]));
         var cut = string.Join('\n', lines[..final]) + "\n{\"type\":\"session.future_thing\",\"data\":{}}\n{\"type\":\"assistant.message\",\"data\":{\"mess";
 
-        var read = Transcripts.Read(cut)!;
+        var read = Read(cut)!;
 
         Assert.StartsWith("I couldn't write `requirements.yaml`", pieces);
         Assert.Equal((Message, pieces), (read.Turns[^1].Kind, read.Turns[^1].Text));
@@ -73,9 +77,9 @@ public sealed class TranscriptTurnsTests
     [Fact]
     public void A_claude_code_transcript_reads_in_the_same_shape()
     {
-        var read = Transcripts.Read(Claude + "{\"type\":\"rate_limit_event\"}\nnot json\n")!;
+        var read = Read(Claude + "{\"type\":\"rate_limit_event\"}\nnot json\n")!;
 
-        Assert.Equal((TranscriptRuntime.ClaudeCode, "claude-haiku-4-5-20251001", (DateTimeOffset?)null), (read.Runtime, read.Model, read.Started));
+        Assert.Equal(("claude_code", "claude-haiku-4-5-20251001", (DateTimeOffset?)null), (read.Runtime, read.Model, read.Started));
         Assert.Equal((14250L, 3, 4, 13640L, 310L), (read.DurationMs, read.ToolCalls, read.ModelCalls, read.InputTokens, read.OutputTokens));
         Assert.Equal([Reasoning, Kind.Tool, Message, Kind.Tool, Kind.Tool, Message, Result], read.Turns.Select(t => t.Kind));
         var turns = read.Turns;
@@ -94,8 +98,8 @@ public sealed class TranscriptTurnsTests
     [Fact]
     public void Text_that_holds_no_runtimes_events_is_not_a_transcript()
     {
-        Assert.Null(Transcripts.Read("# Plan\n\n**bold**\n"));
-        Assert.Null(Transcripts.Read("{\"schema\": 1}\n"));
+        Assert.Null(Read("# Plan\n\n**bold**\n"));
+        Assert.Null(Read("{\"schema\": 1}\n"));
     }
 
     [Fact]
@@ -114,7 +118,7 @@ public sealed class TranscriptTurnsTests
         using var refused = await world.Http.GetAsync($"runs/{run.RunId}/artifacts/{text}/turns", DecisionWorld.Ct);
         using var missing = await world.Http.GetAsync($"runs/{run.RunId}/artifacts/{await world.PutAsync(Claude + " ")}/turns", DecisionWorld.Ct);
 
-        Assert.Equal((TranscriptRuntime.ClaudeCode, 7), (turns.Runtime, turns.Turns.Count));
+        Assert.Equal(("claude_code", 7), (turns.Runtime, turns.Turns.Count));
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, refused.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
