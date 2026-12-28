@@ -8,7 +8,8 @@ namespace FeatureFlow.Api.Tests;
 
 /// <summary>
 /// <c>POST /runs</c> holds a start to check 18 before the run exists (LOG 495): a required parameter missing, or a literal
-/// of the wrong type, is refused with 400 naming each, and nothing is started. It also settles the run's tracker issue (LOG 501).
+/// of the wrong type, is refused with 400 naming each, and nothing is started. So is one over more repositories than its
+/// template delivers (check 38). It also settles the run's tracker issue (LOG 501).
 /// </summary>
 public sealed class StartRunTests : IAsyncDisposable
 {
@@ -18,7 +19,18 @@ public sealed class StartRunTests : IAsyncDisposable
     public StartRunTests()
     {
         Directory.CreateDirectory(Path.Combine(root, "templates"));
-        File.WriteAllText(Path.Combine(root, "library.yaml"), "name: probe\nversion: 0.1.0\nentrypoints:\n  - { template: needs }\n  - { template: tracked }\n");
+        File.WriteAllText(Path.Combine(root, "library.yaml"), "name: probe\nversion: 0.1.0\nentrypoints:\n  - { template: needs }\n  - { template: tracked }\n  - { template: one }\n");
+        File.WriteAllText(Path.Combine(root, "templates", "one.yaml"), """
+            api_version: feature-flow/v1
+            kind: template
+            metadata: { name: one, level: ticket, multi_repository_template: probe:templates/tracked }
+            steps:
+              - id: comment
+                action: tracker.update
+                with: { op: comment, issue: ACME-1, body: started }
+                routes:
+                  done: { end: completed }
+            """);
         File.WriteAllText(Path.Combine(root, "templates", "tracked.yaml"), """
             api_version: feature-flow/v1
             kind: template
@@ -96,6 +108,21 @@ public sealed class StartRunTests : IAsyncDisposable
         Assert.Contains("required parameter 'attempts' is not bound", body, StringComparison.Ordinal);
         Assert.DoesNotContain("branch", body, StringComparison.Ordinal);
         Assert.Empty(world.Temporal.Starts);
+    }
+
+    [Fact]
+    public async Task A_start_over_several_repositories_is_refused_when_the_template_delivers_one()
+    {
+        var (refused, refusal) = await PostAsync("""["acme/api", "acme/web"]""");
+        var (one, oneBody) = await PostAsync("""["acme/api"]""");
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused);
+        Assert.Contains("probe:templates/one delivers one repository, but the run has 2 (acme/api, acme/web); use probe:templates/tracked for several", refusal, StringComparison.Ordinal);
+        Assert.True(one == HttpStatusCode.Created, oneBody);
+        Assert.Equal(["acme/api"], Assert.Single(world.Temporal.Starts).Repositories);
+
+        Task<(HttpStatusCode, string)> PostAsync(string repositories) =>
+            ApiWorld.PostAsync(world.As("eve", "steerer"), "runs", $$"""{ "template": "probe:templates/one", "repositories": {{repositories}} }""");
     }
 
     [Fact]

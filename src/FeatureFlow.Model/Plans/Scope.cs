@@ -91,6 +91,12 @@ public sealed class DocumentInfo
     /// <summary>The parameter whose value is a root run's tracker issue (<c>metadata.tracker_parameter</c>, LOG 501).</summary>
     public string? TrackerParameter { get; init; }
 
+    /// <summary>
+    /// Set by a template that delivers one repository: the template to use for several, which the refusal of a run over
+    /// several names (<c>metadata.multi_repository_template</c>, check 38).
+    /// </summary>
+    public ItemRef? MultiRepositoryTemplate { get; init; }
+
     public IReadOnlyList<ParameterDecl> Parameters { get; init; } = [];
     public IReadOnlyList<ItemRef> ArtifactTypes { get; init; } = [];
     public Defaults Defaults { get; set; } = Defaults.None;

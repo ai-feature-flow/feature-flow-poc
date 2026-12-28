@@ -15,7 +15,7 @@ script:
   deliver.report: partial
   deliver.recover: fix_forward
 expand:
-  epics.expand: [{ name: billing, repositories: [acme/api, acme/web] }]
+  epics.expand: [{ name: billing, repositories: [acme/api] }, { name: portal, repositories: [acme/web] }]
 
 expect:
   status: partial

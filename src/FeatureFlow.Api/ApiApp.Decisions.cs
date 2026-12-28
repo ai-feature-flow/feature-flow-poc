@@ -79,7 +79,7 @@ public static partial class ApiApp
         /// Every way a person answers a wait goes through here (docs/04 section 4.1), so approval applies to all of them: a
         /// reason where the choice needs one (<see cref="WaitRecord.ReasonRequired"/>, LOG 502), then
         /// <see cref="CheckAnswer"/> (roles, <c>from_chat</c>, the local token and <c>min_count</c>), then <c>min_count</c>
-        /// itself, distinct people answering the same way before the answer is delivered, each recorded as they answer. The
+        /// itself, distinct people whose latest answers are the same before the answer is delivered, each recorded as given. The
         /// answer is recorded with the authenticated actor, then delivered as the <c>answer</c> update.
         /// </summary>
         public async Task<IResult> SubmitAnswerAsync(HttpContext context, Caller caller, RunRecord run, WaitRecord wait, AnswerArgs args)
@@ -106,10 +106,9 @@ public static partial class ApiApp
             var minCount = check.MinCount;
             if (minCount > 1)
             {
-                var earlier = (await Records.QueryAsync<AnswerRecord>(Queries.Answers, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap()
-                    .Where(a => a.WaitId == wait.WaitId && a.Result.StartsWith(Pending, StringComparison.Ordinal) && SameWay(a.Answer, args))
-                    .Select(a => (a.Actor, a.Reason));
-                var people = earlier.Append((caller.Actor, args.Reason)).DistinctBy(p => p.Actor, StringComparer.Ordinal).ToList();
+                var answers = (await Records.QueryAsync<AnswerRecord>(Queries.Answers, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
+                var people = PendingAnswers(wait, answers).Where(a => a.Actor != caller.Actor && SameWay(a.Answer, args))
+                    .Select(a => (a.Actor, a.Reason)).Append((caller.Actor, args.Reason)).ToList();
                 if (people.Count < minCount)
                 {
                     var progress = $"{people.Count} of {minCount} people have answered this way ({rule.Source})";
@@ -134,6 +133,14 @@ public static partial class ApiApp
                 result => new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, answerText, result, DateTimeOffset.UtcNow, args.Reason)]),
                 result => new AnswerResponse(result), ct);
         }
+
+        /// <summary>
+        /// The answers to a wait that count towards <c>min_count</c>: each person's latest, where it still waits for more
+        /// people. A later answer replaces the person's earlier one, whichever way it went.
+        /// </summary>
+        static IEnumerable<AnswerRecord> PendingAnswers(WaitRecord wait, IEnumerable<AnswerRecord> answers) =>
+            answers.Where(a => a.WaitId == wait.WaitId).GroupBy(a => a.Actor, StringComparer.Ordinal).Select(g => g.Last())
+                .Where(a => a.Result.StartsWith(Pending, StringComparison.Ordinal));
 
         /// <summary>Whether a recorded answer is the same answer as <paramref name="args"/>, whoever gave it and whatever their reason.</summary>
         static bool SameWay(string recorded, AnswerArgs args)

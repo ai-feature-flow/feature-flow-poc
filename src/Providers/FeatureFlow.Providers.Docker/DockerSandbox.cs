@@ -1,3 +1,4 @@
+using System.Globalization;
 using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.Docker;
@@ -18,9 +19,13 @@ namespace FeatureFlow.Providers.Docker;
 /// The container is made from <paramref name="image"/>, or from the repository's image when the spec names one that
 /// <paramref name="allowedImages"/> allows (<see cref="SandboxImages"/>, LOG 440, 441).
 /// </para>
+/// <para>
+/// The container is limited to <paramref name="cpu"/> CPUs, <paramref name="memory"/> of memory and <paramref name="pids"/>
+/// processes and threads, so a runaway command cannot exhaust the machine.
+/// </para>
 /// </summary>
-public sealed class DockerSandbox(string image, string user, Func<IArtifactStoreProvider> store, DockerCli? docker = null, IReadOnlyList<Uri>? reach = null,
-    IReadOnlyList<string>? allowedImages = null)
+public sealed class DockerSandbox(string image, string user, decimal cpu, string memory, string pids, Func<IArtifactStoreProvider> store,
+    DockerCli? docker = null, IReadOnlyList<Uri>? reach = null, IReadOnlyList<string>? allowedImages = null)
     : ShellSandbox(user, store)
 {
     public const string Label = "feature-flow.sandbox";
@@ -52,6 +57,10 @@ public sealed class DockerSandbox(string image, string user, Func<IArtifactStore
         {
             "create", "--name", name, "--label", $"{Label}=1", "--label", $"{Label}.key={spec.Key}",
             "--add-host", "host.docker.internal:host-gateway", "--cap-add", "NET_ADMIN", "--init", "-e", $"HOME={spec.Home}",
+            // A quota per 100 ms, not --cpus: Docker refuses --cpus above the host's count, so a default could fail on a small machine.
+            "--cpu-period", "100000", "--cpu-quota", ((long)(cpu * 100_000)).ToString(CultureInfo.InvariantCulture),
+            // The same limit with swap: Docker otherwise allows as much swap again.
+            "--memory", memory, "--memory-swap", memory, "--pids-limit", pids,
         };
         foreach (var (key, value) in spec.Environment)
             arguments.AddRange(["-e", $"{key}={value}"]);

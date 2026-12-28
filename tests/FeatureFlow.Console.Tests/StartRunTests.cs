@@ -62,7 +62,6 @@ public sealed partial class StartRunTests(BrowserFixture browser) : BrowserTest(
         await ticket.FillAsync("ACME-12");
         await merge.CheckAsync();
         await Repository(page, "acme/web").CheckAsync();
-        await Repository(page, "acme/app").CheckAsync();
         // The template takes its tracker issue from ticket_id (LOG 501), so the form does not ask for it separately.
         await Expect(page.GetByLabel("Tracker issue")).ToHaveCountAsync(0);
         await Expect(page.Locator(".ff-start-tracker")).ToHaveTextAsync("The tracker issue is ticket_id.");
@@ -76,7 +75,7 @@ public sealed partial class StartRunTests(BrowserFixture browser) : BrowserTest(
         Assert.Equal(2, start.Parameters.Count);
         Assert.Equal("\"ACME-12\"", start.Parameters["ticket_id"]);
         Assert.Equal("true", start.Parameters["engine_can_merge"]);
-        Assert.Equal(new[] { "acme/web", "acme/app" }, start.Repositories);
+        Assert.Equal(["acme/web"], start.Repositories);
         Assert.Equal("ACME-12", start.TrackerIssue);
         Assert.True(start.DryRun);
     }

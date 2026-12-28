@@ -52,7 +52,7 @@ public sealed partial class RunCore
         var diagnostics = new DiagnosticBag();
         var plan = Load(libraries, template, run, [], diagnostics);
         if (plan is not null)
-            CheckParameters(plan, run, diagnostics);
+            CheckRun(plan, run, diagnostics);
         if (plan is null || diagnostics.HasErrors)
             return (null, diagnostics);
         var core = new RunCore(plan, run, options ?? new RunOptions(), libraries, template, findings);
@@ -72,8 +72,8 @@ public sealed partial class RunCore
     public sealed record StartCheck(IReadOnlyList<string> Problems, string? TrackerIssue);
 
     /// <summary>
-    /// Before a root run starts: check 18 alone, so the API refuses a start that the engine would refuse for its parameters,
-    /// with the same messages (LOG 495); and the run's tracker issue (LOG 501), the value of the parameter the template names
+    /// Before a root run starts: checks 18 and 38 alone, so the API refuses a start that the engine would refuse for its
+    /// parameters or repositories, with the same messages (LOG 495); and the run's tracker issue (LOG 501), the value of the parameter the template names
     /// in <c>metadata.tracker_parameter</c>, or <c>run.TrackerIssue</c> when it names none. A requested tracker issue that is
     /// not that value is refused. A template that does not load is left to the engine, which reports why.
     /// </summary>
@@ -82,7 +82,7 @@ public sealed partial class RunCore
         var d = new DiagnosticBag();
         if (PlanLoader.LoadTemplate(libraries, template, new DiagnosticBag(), new LoadOptions(run.Parameters, run.Repositories, [])) is not { } plan)
             return new StartCheck([], run.TrackerIssue);
-        CheckParameters(plan, run, d);
+        CheckRun(plan, run, d);
         var problems = d.Where(x => x.Blocks).Select(x => x.Message).ToList();
         if (plan.Document.TrackerParameter is not { } name
             || (run.Parameters.GetValueOrDefault(name) ?? plan.Document.Parameter(name)?.Default) is not YScalar { IsNull: false } value)
@@ -90,6 +90,15 @@ public sealed partial class RunCore
         if (run.TrackerIssue is { } requested && requested != value.Text)
             problems.Add($"tracker_issue '{requested}' is not parameter {name} '{value.Text}', which is this template's tracker issue; give only {name}");
         return new StartCheck(problems, value.Text);
+    }
+
+    /// <summary>The checks of a template against what its run is given: 18, its parameters, and 38, its repositories.</summary>
+    static void CheckRun(Plan plan, RunInfo run, DiagnosticBag d)
+    {
+        CheckParameters(plan, run, d);
+        if (plan.Document.MultiRepositoryTemplate is { } several && run.Repositories.Count > 1)
+            d.Add(Checks.OneRepository, $"{plan.Document.Reference} delivers one repository, but the run has {run.Repositories.Count} "
+                + $"({string.Join(", ", run.Repositories)}); use {several.Text} for several", several.Location);
     }
 
     /// <summary>

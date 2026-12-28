@@ -226,6 +226,19 @@ public sealed class AttentionTests
         Assert.Contains(Overrides.SkipProtected, (await GetAsync<RunDetail>(world.As("ada", "admin"), "runs/r1")).OverridesAllowed);
     }
 
+    [Fact]
+    public async Task A_min_count_decisions_progress_shows_a_person_only_under_their_latest_answer()
+    {
+        await using var world = new ApiWorld(Organisation(Rule("ticket.*", minCount: 2)));
+        await RunAsync(world, "r1");
+        await world.WaitAsync("r1", "gate-1", "gate", "ticket.spec_approval");
+        foreach (var outcome in new[] { "approved", "rejected" })
+            Assert.Equal(HttpStatusCode.Accepted, (await ApiWorld.PostAsync(world.As("ann", "approver"), "runs/r1/answers", $$"""{ "wait_id": "gate-1", "outcome": "{{outcome}}" }""")).Status);
+
+        var progress = Assert.Single((await GetAsync<RunDetail>(world.As("cat", "approver"), "runs/r1")).Waits[0].Progress!);
+        Assert.Equal(("rejected", "ann"), (progress.Choice, Assert.Single(progress.Actors)));
+    }
+
     /// <summary>A wait in a child run comes with the run's ancestors, root first (B1 A13); a root's wait has none.</summary>
     [Fact]
     public async Task A_wait_in_a_child_run_comes_with_its_path_from_the_root()

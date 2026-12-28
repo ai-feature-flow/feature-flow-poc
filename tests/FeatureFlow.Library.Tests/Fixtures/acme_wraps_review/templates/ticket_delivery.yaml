@@ -6,6 +6,7 @@ metadata:
   description: std's ticket, reviewed with Acme's review task
   branch_pattern: "acme/ticket/{{ params.ticket_id }}"
   tracker_parameter: ticket_id
+  multi_repository_template: acme:templates/project_delivery
 
 parameters:
   ticket_id: { type: string, required: true }

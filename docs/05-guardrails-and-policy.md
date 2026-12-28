@@ -120,7 +120,7 @@ approval:
 |---|---|
 | `match` | A decision type pattern. The first matching rule applies |
 | `roles` | People roles that may answer |
-| `min_count` | How many distinct people must answer the same way: the same choice, whatever words each gives as their reason (`docs/04` section 4.1) |
+| `min_count` | How many distinct people must answer the same way: the same choice, whatever words each gives as their reason (`docs/04` section 4.1). Only a person's latest answer counts: changing it withdraws the earlier one |
 | `from_chat` | Whether the decision may be answered from a chat client |
 | `auto` | Whether auto-resolution is allowed. The template asks; this allows |
 

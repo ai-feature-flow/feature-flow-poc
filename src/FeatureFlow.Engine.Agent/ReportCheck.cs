@@ -35,7 +35,7 @@ public static class ReportCheck
 
         var summary = Text(report, "summary") ?? "";
         if (summary.Trim().Length == 0)
-            errors.Add("summary must not be empty");
+            errors.Add("summary must be text, and not empty");
         if (Encoding.UTF8.GetByteCount(summary) > SummaryLimit)
             errors.Add($"summary is {Encoding.UTF8.GetByteCount(summary)} bytes; at most {SummaryLimit}");
 
