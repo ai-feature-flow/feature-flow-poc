@@ -19,6 +19,7 @@ public sealed class OverrideAuthorisationTests
     {
         var world = new ApiWorld(organisation);
         await world.RunAsync(Run, "acme/api");
+        await world.LockAsync(Run);
         await world.WaitAsync(Run, "gate-1", "gate", "ticket.spec_approval");
         await world.WaitAsync(Run, "question-1", "question", "ticket.question");
         await world.WaitAsync(Run, "intervention-1", "intervention", "ticket.escalation");

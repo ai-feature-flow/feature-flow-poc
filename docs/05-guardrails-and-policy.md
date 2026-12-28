@@ -297,9 +297,9 @@ caller holds it, and the attempt limits (`docs/02` section 7, LOG 578).
 
 | Kind of setting | Takes effect | Why |
 |---|---|---|
-| Checked by the API at the moment of use: who may answer a decision, who may perform an override, chat permissions | Immediately, for running runs too. A read's `can_answer` and `GET /attention` may use library decision types up to a minute old (LOG 395); the answer itself reads them now | The API reads current configuration on every request |
+| Checked by the API at the moment of use: the organisation's rules for who may answer a decision, who may perform an override, chat permissions | Immediately, for running runs too | The API reads current configuration on every request |
 | Enforced inside the run: attempt ceilings, locked caps, F1, budgets, `notifications.reminder_interval` | Fixed for the run when it starts and carried in its state (`RunPolicy`, the run start activity's result, passed on at each hand-over). F1 and the locked merge caps are also listed in the run start record as the effective policy view (section 7); the ceilings, budgets and reminder interval are not (LOG 431) | Workflow code cannot read configuration (it would break deterministic replay), so these values are carried in the run's state |
-| Library content | Pinned in the run's lock at start (`docs/08` section 5.1) | Reproducibility |
+| Library content, a decision type's `default_approval` included | Pinned in the run's lock at start (`docs/08` section 5.1). A later change to a library's approval defaults does not reach a running run; a change to the organisation's own rules does, and they win over the library's | Reproducibility; and a library whose source is down does not block an answer |
 
 To change an in-run value for a running run, a person uses an override: for
 ceilings, an attempt grant (section 5). There is no mechanism that pushes new

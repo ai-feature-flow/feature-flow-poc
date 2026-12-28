@@ -131,7 +131,7 @@ public static partial class ApiApp
         {
             if (declared is null || LibraryReference.TryParse(declared) is not { Type: "artifact_types" } type || await LockOfAsync(run, ct) is not { } lockRef)
                 return null;
-            var libraries = await LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct);
+            var (libraries, _) = await LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct);
             return libraries.Resolve(type)?.ArtifactType(type.Name)?.Format;
         }
     }
