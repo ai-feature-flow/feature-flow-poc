@@ -422,8 +422,23 @@ public sealed class GitVcs(
         var text = push.Value.Output + push.Value.Error;
         return Moved(text)
             ? new ProviderError("base_moved", $"{reference} is not at {expected}")
-            : new ProviderError(Classify(text, "rejected"), $"the push to {reference} failed: {FirstLine(text)}");
+            : new ProviderError(Classify(text, "rejected"), $"the push to {reference} failed: {RefusalOf(text)}");
     }
+
+    /// <summary>
+    /// Why the remote refused a push, for the person who must act on it: what the remote said (its <c>remote:</c> lines, such as
+    /// GitHub's branch protection rules), else git's own line for the reference, else its first line.
+    /// </summary>
+    static string RefusalOf(string text)
+    {
+        var lines = text.Split('\n').Select(l => l.Trim()).ToList();
+        var said = string.Join(" ", lines.Where(l => l.StartsWith("remote:", StringComparison.Ordinal)).Select(l => l["remote:".Length..].Trim()).Where(l => l.Length > 0));
+        return said.Length > MaxRefusalLength ? said[..MaxRefusalLength] + "..."
+            : said.Length > 0 ? said
+            : lines.FirstOrDefault(l => l.StartsWith('!')) ?? FirstLine(text);
+    }
+
+    const int MaxRefusalLength = 1000;
 
     static async Task<ProviderResult<string>> CommitTreeAsync(string dir, string tree, IReadOnlyList<string> parents, string message,
         IReadOnlyDictionary<string, string> env, CancellationToken cancellationToken)

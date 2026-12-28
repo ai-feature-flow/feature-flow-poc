@@ -122,7 +122,8 @@ public sealed partial class FakeEngine
         await PullRequestAsync(tickets[1], ScenarioRepository, 201, "deliver.merge", title: "List invoices (#201)");
         await TraceAsync(tickets[1], "started", "deliver.merge");
         var merge = await OpenWaitAsync(tickets[1], "gate", "deliver.merge", "ticket.merge_action",
-            $"may {ScenarioRepository}#201 be merged into ff/epic/invoices? Approve to ask a person to merge it on the code host; reject to decline");
+            $"the code host refused the engine's merge (rejected: Changes must be made through a pull request.); merge {ScenarioRepository}#201 there, or answer here: " +
+            $"may {ScenarioRepository}#201 be merged into ff/epic/invoices at commit 1111111? Approve and the engine merges that commit; reject to decline", ActionDecisions.Choices);
 
         // Ticket 3: run #198's loop. The verifier kept declining a finding, which record_fixes does not take, so record_fixes sent it
         // back each time until it used its attempts.

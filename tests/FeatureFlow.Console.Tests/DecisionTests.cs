@@ -181,7 +181,9 @@ public sealed class DecisionTests(BrowserFixture browser) : BrowserTest(browser)
         Assert.EndsWith($"#/runs/{s.Tree.Root}/review/{s.Tree.Merge.RunId}", report.Url);
         await report.CloseAsync();
         await Expect(Dialog.GetByLabel("Ticks")).ToContainTextAsync("✓ CI passed");
-        await Expect(Dialog).ToContainTextAsync("the engine may not merge here");
+        await Expect(Dialog).ToContainTextAsync("Approve makes the engine merge the commit named below, and no other");
+        // A refusal is shown with the code host's reason, without opening anything.
+        await Expect(Dialog.GetByText("the code host refused the engine's merge (rejected: Changes must be made through a pull request.)")).ToBeVisibleAsync();
         await Expect(Dialog).ToContainTextAsync("No trace in this run");
         await Expect(Dialog).ToContainTextAsync("No criteria recorded.");
         // The links sit on the answer row, beside Approve and Reject (mock-up 04).
@@ -192,7 +194,7 @@ public sealed class DecisionTests(BrowserFixture browser) : BrowserTest(browser)
 
         await Answer("Approve merge").ClickAsync();
         await ClosedAsync();
-        Assert.Equal("approved", Assert.Single(Engine.Answers).Outcome);
+        Assert.Equal("approve", Assert.Single(Engine.Answers).Outcome);
     }
 
     [Fact]

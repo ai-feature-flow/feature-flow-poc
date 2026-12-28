@@ -163,6 +163,24 @@ public sealed class GitVcsTests : IDisposable
         Assert.Equal(sibling, remote.Resolve("refs/heads/main"));
     }
 
+    /// <summary>A merge the remote refuses, as branch protection does, gives the remote's own reason, which a person is shown; nothing lands.</summary>
+    [Fact]
+    public async Task A_merge_the_remote_refuses_says_why_in_the_remotes_words()
+    {
+        var target = remote.Resolve("refs/heads/main")!;
+        var tested = remote.Commit("refs/heads/ff/work", new Dictionary<string, string?> { ["a.txt"] = "tested" }, from: "refs/heads/main");
+        var hook = Path.Combine(remote.Path, "hooks", "pre-receive");
+        File.WriteAllText(hook, "#!/bin/sh\ncat > /dev/null\necho 'error: GH006: Protected branch update failed for refs/heads/main.' >&2\necho 'error: Changes must be made through a pull request.' >&2\nexit 1\n");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        var merge = await Worker("a").MergeAsync(repo, tested, "refs/heads/main", target, MergeMethods.Merge, "merge", "key-refused", Ct);
+
+        Assert.Equal(("rejected", "the push to refs/heads/main failed: error: GH006: Protected branch update failed for refs/heads/main. error: Changes must be made through a pull request."),
+            (merge.Error?.Reason, merge.Error?.Message));
+        Assert.Equal(target, remote.Resolve("refs/heads/main"));
+    }
+
     /// <summary>
     /// Review R6: a hung git command (here a push held by the remote's hook) is killed after the command timeout; the
     /// operation fails with timeout (infrastructure) and the cache's lock is free for the next one.

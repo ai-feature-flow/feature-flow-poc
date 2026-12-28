@@ -182,6 +182,14 @@ fault in its log (`logs/`). The settings are described in `docs/07`.
 `api.auth.mode: none` means the console asks nobody to sign in. The API host refuses to start on any address except
 the loopback one, which is what `ff.sh` sets, so the console is not reachable from other machines.
 
+Each sandbox is limited to 2 CPUs, 4 GB of memory and 2048 processes and threads, so a runaway agent or test cannot
+exhaust your machine. To change the limits, set `cpu`, `memory` or `pids` on the sandbox in `installation.yaml` and
+restart the hosts; sandboxes that already exist keep theirs:
+
+```yaml
+  sandbox: { default: docker, instances: { docker: { image: "feature-flow-sandbox:local", cpu: 4, memory: 8g, pids: 4096 } } }
+```
+
 The agent worker listens on all interfaces, port 8481, because the sandboxes reach it as `host.docker.internal`. On
 Windows, allow `dotnet.exe` through the firewall for private networks when Windows asks.
 
@@ -216,7 +224,7 @@ your decision wherever the organisation file requires an approval, and the conso
    |---|---|
    | Template | `std:templates/ticket_delivery` |
    | `ticket_id` | the issue number, for example `12`, or `ai-feature-flow/feature-flow-example#12` |
-   | `engine_can_merge` | off. A person merges |
+   | `engine_can_merge` | off. You approve the merge, and the engine carries it out |
    | `ticket_angles` | leave the default: three reviewers, for correctness, tests and specification. Add `design` or `security` for a change that needs them (`docs/08` section 6.4) |
    | Repositories | `ai-feature-flow/feature-flow-example` (or your fork) |
 
@@ -262,6 +270,7 @@ repositories, delete `clones/` while the hosts are stopped.
 | A host names a secret it cannot read | A name in `installation.yaml` (`secrets/<name>`) is missing from `secrets.json` |
 | `dotnet build` fails in the console step | Node or npm is missing or older than 22.12. Install it, or build without the console with `dotnet build FeatureFlow.slnx -c Release -p:ConsoleBuild=false` (`/console` then answers 404) |
 | An agent step fails to reach the engine | The agent worker is not reachable as `host.docker.internal:8481`: a firewall, or a changed port in only one of `listen` and `urls` |
+| A build or test in a sandbox is killed (exit code 137) or cannot start a process or thread | It may have reached the sandbox's memory or process limit. Raise `memory` or `pids` (section 5) |
 | Model requests answer 502 and name `UntrustedRoot` | The network re-signs TLS. See "Behind a TLS-inspecting proxy" in `deploy/README.md` |
 | Copilot refuses the model | `model` is not in your catalogue. List the catalogue with `GET <upstream>/models`, sending the token as `Authorization: Bearer` |
 

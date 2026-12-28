@@ -1,3 +1,4 @@
+using FeatureFlow.Interpreter;
 using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Engine.Actions;
@@ -64,12 +65,12 @@ static class SourceControl
     /// <summary>
     /// <c>scm.merge</c> (section 7.3). Evidence first: with <c>require_tested</c> and <c>require_checks</c> (both default on)
     /// a passing <c>test.run</c> and <c>ci.checks</c> result for the exact head must exist, else <c>checks_failed</c>. Then
-    /// F1 again, reading the default branch from the code host at merge time (docs/09 section 3). The engine merges
-    /// exactly the tested head through the VCS's expected-revision path, so a parent that moved since the catch-up is
-    /// <c>base_moved</c>; a change that already landed (DR18) or a person's merge on the code host is <c>merged</c>.
-    /// Where the engine may not merge, or the remote refuses it, the step is an action request: a person decides through its
-    /// <c>&lt;level&gt;.merge_action</c> decision, then merges the pull request (<c>merged</c>) or closes it (<c>declined</c>)
-    /// (docs/04 section 4.5; LOG 331, 341).
+    /// who decides: the engine merges without asking where the step's <c>engine_can_merge</c> and F1 let it
+    /// (<see cref="MayMergeUnaskedAsync"/>), else once a person approves the step's <c>&lt;level&gt;.merge_action</c> decision,
+    /// and then only the commit the decision named. It merges through the VCS's expected-revision path, so a parent that
+    /// moved since the catch-up is <c>base_moved</c>; a change that already landed (DR18) or a person's merge on the code
+    /// host is <c>merged</c>. A merge the code host refuses is not tried again until a person says so: they are asked, with the
+    /// reason (<see cref="AskAsync"/>).
     /// </summary>
     public static async Task<ActionResult> MergeAsync(ActionRun run)
     {
@@ -81,13 +82,17 @@ static class SourceControl
         await run.EventAsync(ActionRun.StartEvent, $"{repo.FullName} {head}");
         var pr = run.PullRequest(repo);
         var method = run.Bool("squash", false) ? MergeMethods.Squash : MergeMethods.Merge;
+        var decision = run.Scope.Decision;
+        // The commit the step's decision is about, and whether the engine has begun merging it.
+        var asked = decision is null ? null : (await run.EventsAsync()).LastOrDefault(e => e.Kind is AskedEvent or MergingEvent);
+        var state = pr is null ? null : await ReadAsync(run, pr);
 
         // Idempotency (section 7.3): a person's merge on the code host, or a merge this step already made, is merged.
-        if (pr is not null && await ReadAsync(run, pr) is { State: PullRequestStates.Merged } merged)
+        if (pr is not null && state is { State: PullRequestStates.Merged } merged)
         {
             NoteDecisionBypassed(run, pr, merged);
             return await RecordAsync(run, repo, target, method, merged.HeadRevision, null, merged.MergeRevision ?? "",
-                merged.MergedBy ?? "unknown", alreadyMerged: true, pr);
+                merged.MergedBy ?? "unknown", ApproverOf(merged.HeadRevision), alreadyMerged: true, pr);
         }
 
         if (await MissingEvidenceAsync(run, repo, head) is { } missing)
@@ -96,14 +101,14 @@ static class SourceControl
             return run.Report("checks_failed");
         }
 
-        var engineCanMerge = run.Bool("engine_can_merge", true);
-        var defaultBranch = ActionRun.Must(await run.CodeHost.GetDefaultBranchAsync(repo, run.Ct), "read the default branch");
-        var allowed = target != defaultBranch || Model.RepositoryPatterns.Any(run.Scope.EngineMayMerge, repo.FullName);
-        if (engineCanMerge && !allowed)
-            run.Events.Add($"F1 at merge time: {target} is {repo.FullName}'s default branch, where the organisation does not let the engine merge; a person merges");
-
-        if (engineCanMerge && allowed)
+        // The engine closes the pull request itself after a squash, so one found closed once it began merging is not a person's no.
+        var closed = state is { State: PullRequestStates.Closed } && asked?.Kind != MergingEvent;
+        var approved = decision is { State: ActionDecisions.Approve };
+        string? why = null;
+        if (decision is null ? await MayMergeUnaskedAsync(run, repo, target) : approved && !closed && asked?.Detail == head)
         {
+            if (approved)
+                await run.EventAsync(MergingEvent, head);
             var targetRevision = ActionRun.Must(await vcs.ResolveAsync(repo, "refs/heads/" + target, run.Ct), "read the target branch")
                                  ?? throw ActionStop.CannotAnswer($"{repo.FullName} has no branch {target} to merge into");
             var message = $"Merge {run.Scope.WorkBranch} into {target}\n\nMerged by Feature Flow for run {run.Call.Step.RunId}" +
@@ -124,21 +129,49 @@ static class SourceControl
                     ActionRun.Must(await run.CodeHost.ClosePullRequestAsync(pr, $"Squashed into {target} as {result.Revision} by Feature Flow.", run.Ct), "close the pull request");
                 if (pr is not null)
                     await ReadAsync(run, pr);
-                return await RecordAsync(run, repo, target, result.Method, head, result.TargetBefore, result.Revision, EngineActor, result.AlreadyMerged, pr);
+                return await RecordAsync(run, repo, target, result.Method, head, result.TargetBefore, result.Revision, EngineActor, ApproverOf(head), result.AlreadyMerged, pr);
             }
 
             if (landed.Error!.Class == ProviderErrorClass.Infrastructure)
                 ActionRun.Must(landed, "merge");
-            run.Events.Add($"the engine's merge was refused ({landed.Error.Reason}: {landed.Error.Message}); a person merges");
+            why = $"the code host refused the engine's merge ({landed.Error.Reason}: {landed.Error.Message})";
+            run.Events.Add(why);
+            why += pr is null ? "; " : $"; merge {ActionRun.Format(pr)} there, or answer here: ";
         }
+        else if (approved && asked is not null && asked.Detail != head)
+            why = $"the approval was for commit {Revisions.Short(asked.Detail)}, and {run.Scope.WorkBranch} has moved since; ";
 
-        return await ActionRequestAsync(run, repo, target, method, head, pr);
+        return await AskAsync(run, target, head, pr, closed, why);
+
+        // Who approved merging this commit through the step's decision, if anyone did.
+        string? ApproverOf(string revision) => decision is { State: ActionDecisions.Approve } && asked?.Detail == revision ? decision.Actor : null;
     }
 
     /// <summary>The identity the engine merges as, as the merge record names it.</summary>
     const string EngineActor = "feature-flow";
 
-    /// <summary>Reads the run's pull request and records the read (A5), so each poll of the action request records what changed.</summary>
+    /// <summary>The event recording the commit a <c>merge_action</c> decision asks about, which is the only one its approval merges.</summary>
+    const string AskedEvent = "merge_asked";
+
+    /// <summary>The event recording that the engine began merging the commit a person approved.</summary>
+    const string MergingEvent = "merge_approved";
+
+    /// <summary>
+    /// Whether the engine may merge without asking a person: the step asks for that (<c>engine_can_merge</c>), and the target
+    /// is not the default branch, read from the code host now (docs/09 section 3), or the organisation allows it there (F1).
+    /// </summary>
+    static async Task<bool> MayMergeUnaskedAsync(ActionRun run, RepoRef repo, string target)
+    {
+        if (!run.Bool("engine_can_merge", true))
+            return false;
+        var defaultBranch = ActionRun.Must(await run.CodeHost.GetDefaultBranchAsync(repo, run.Ct), "read the default branch");
+        if (target != defaultBranch || Model.RepositoryPatterns.Any(run.Scope.EngineMayMerge, repo.FullName))
+            return true;
+        run.Events.Add($"F1 at merge time: {target} is {repo.FullName}'s default branch, where the organisation does not let the engine merge without asking; a person decides");
+        return false;
+    }
+
+    /// <summary>Reads the run's pull request and records the read (A5), so each poll of an open decision records what changed.</summary>
     static async Task<PullRequestState> ReadAsync(ActionRun run, PullRequestRef pr)
     {
         var state = ActionRun.Must(await run.CodeHost.GetPullRequestAsync(pr, run.Ct), "read the pull request");
@@ -169,39 +202,26 @@ static class SourceControl
     }
 
     /// <summary>
-    /// The action request (docs/04 section 4.5; LOG 331): a person decides first, through the step's
-    /// <c>&lt;level&gt;.merge_action</c> decision, which the run opens when this returns <see cref="ActionResult.Decide"/>; once
-    /// it is approved, a person merges or closes the pull request on the code host. The step reads the pull request every
-    /// poll interval throughout, holding no worker slot in between, so a merge or close on the code host while the decision
-    /// is open ends the step and closes the decision (LOG 341).
+    /// Asks a person to decide the merge (docs/04 section 4.5), through the step's <c>&lt;level&gt;.merge_action</c> decision,
+    /// which the run opens when this returns <see cref="ActionResult.Decide"/>. It names the commit, and first
+    /// <paramref name="why"/> an earlier try did not merge. While it is open the step reads the pull request every poll
+    /// interval, holding no worker slot in between, so a merge or close on the code host ends the step and closes the decision.
     /// </summary>
-    static async Task<ActionResult> ActionRequestAsync(ActionRun run, RepoRef repo, string target, string method, string head, PullRequestRef? pr)
+    static async Task<ActionResult> AskAsync(ActionRun run, string target, string head, PullRequestRef? pr, bool closed, string? why)
     {
         if (pr is null)
-            throw ActionStop.CannotAnswer($"a person must merge {run.Scope.WorkBranch} into {target}, and this run has opened no pull request for it: open one with scm.pull_request first");
-        var state = await ReadAsync(run, pr);
-        switch (state.State)
+            throw ActionStop.CannotAnswer($"{why}a person must decide the merge of {run.Scope.WorkBranch} into {target}, and this run has opened no pull request for it: open one with scm.pull_request first");
+        if (closed)
         {
-            case PullRequestStates.Merged:
-                NoteDecisionBypassed(run, pr, state);
-                run.Events.Add($"{state.MergedBy ?? "someone"} merged {ActionRun.Format(pr)}");
-                return await RecordAsync(run, repo, target, method, state.HeadRevision, null, state.MergeRevision ?? "", state.MergedBy ?? "unknown", false, pr);
-            case PullRequestStates.Closed:
-                run.Events.Add($"{ActionRun.Format(pr)} was closed without merging: declined");
-                return run.Report("declined");
+            run.Events.Add($"{ActionRun.Format(pr)} was closed without merging: declined");
+            return run.Report("declined");
         }
 
-        switch (run.Scope.Decision?.State)
-        {
-            case null:
-                return ActionResult.Decide($"may {ActionRun.Format(pr)} be merged into {target}? Approve to ask a person to merge it on the code host; reject to decline", run.Events);
-            case StepDecision.Open:
-                return ActionResult.Waiting($"waiting for {run.Scope.Decision.Type} on merging {ActionRun.Format(pr)} into {target}, or for a merge on the code host",
-                    run.Options.PollInterval, run.Events);
-            default:
-                await run.RememberAsync("action_request", $"a person merges {ActionRun.Format(pr)} into {target}, or closes it to decline");
-                return ActionResult.Waiting($"waiting for a person to merge {ActionRun.Format(pr)} into {target}", run.Options.PollInterval, run.Events);
-        }
+        if (run.Scope.Decision is { State: StepDecision.Open } open)
+            return ActionResult.Waiting($"waiting for {open.Type} on merging {ActionRun.Format(pr)} into {target}, or for a merge on the code host",
+                run.Options.PollInterval, run.Events);
+        await run.EventAsync(AskedEvent, head);
+        return ActionResult.Decide($"{why}may {ActionRun.Format(pr)} be merged into {target} at commit {Revisions.Short(head)}? Approve and the engine merges that commit; reject to decline", run.Events);
     }
 
     /// <summary>
@@ -216,10 +236,10 @@ static class SourceControl
     }
 
     static async Task<ActionResult> RecordAsync(ActionRun run, RepoRef repo, string target, string method, string head, string? before, string revision,
-        string mergedBy, bool alreadyMerged, PullRequestRef? pr)
+        string mergedBy, string? approvedBy, bool alreadyMerged, PullRequestRef? pr)
     {
-        var record = new MergeEvidence(repo.FullName, target, method, head, before, revision, mergedBy, alreadyMerged, pr is null ? null : ActionRun.Format(pr));
-        run.Events.Add($"merged {Revisions.Short(head)} into {target} as {Revisions.Short(revision)} ({method}, by {mergedBy}{(alreadyMerged ? ", already merged" : "")})");
+        var record = new MergeEvidence(repo.FullName, target, method, head, before, revision, mergedBy, alreadyMerged, pr is null ? null : ActionRun.Format(pr), approvedBy);
+        run.Events.Add($"merged {Revisions.Short(head)} into {target} as {Revisions.Short(revision)} ({method}, by {mergedBy}{(approvedBy is null ? "" : $", approved by {approvedBy}")}{(alreadyMerged ? ", already merged" : "")})");
         return run.Report("merged", evidence: await run.PutJsonAsync(record));
     }
 
