@@ -131,7 +131,7 @@ validator interface.
 | Section | Content |
 |---|---|
 | 1 Rules every provider follows | Base interface, configured providers, classified errors, every success mapped, no waiting, transport-neutral, contract tests |
-| 2 to 15 | One section per provider: sandbox, agent runtime, VCS, code host, CI, tracker, findings source, validator, toolset, artifact store, record store, secrets, notifications, credential broker, session surface |
+| 2 to 15 | One section per provider: sandbox, agent runtime, VCS, code host, CI, tracker, findings source, validator, toolset, artifact store, record store, secrets, notifications, credential broker |
 | 16 Packaging | In-process packages; distribution repository instead of a fork |
 
 Sources: first design `docs/04`, `docs/05`.

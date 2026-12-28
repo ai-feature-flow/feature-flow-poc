@@ -200,7 +200,7 @@ public static class ConfigurationReader
     public static readonly IReadOnlyList<string> ProviderTypes =
     [
         "sandbox", "agent_runtime", "vcs", "code_host", "ci", "tracker", "findings_source", "validator",
-        "notifications", "session_surface", "artifact_store", "record_store", "secrets", "credential_broker",
+        "notifications", "artifact_store", "record_store", "secrets", "credential_broker",
     ];
 
     const long DefaultHandOverEvents = 5120;
@@ -254,6 +254,12 @@ public static class ConfigurationReader
                 if (key.Text == "toolset")
                 {
                     p.Error("providers.toolset is not supported in version 1; remove it", key.Location);
+                    continue;
+                }
+
+                if (key.Text == "session_surface")
+                {
+                    p.Error("providers.session_surface is no longer a setting: every session hands off to the person's own agent tool; remove it", key.Location);
                     continue;
                 }
 

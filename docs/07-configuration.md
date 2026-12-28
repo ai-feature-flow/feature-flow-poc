@@ -68,7 +68,6 @@ providers:                       # every type: named instances, one default
         signing_secret_ref: secrets/slack_signing
         console_url: https://feature-flow.internal/console
         users: { U0123ABC: { actor: alice, groups: [acme-leads] } }
-  session_surface: { default: local, instances: { local: {} } }
   artifact_store: { default: s3, instances: { s3: { bucket: acme-ff-artifacts, region: eu-west-1 } } }
   record_store:   { default: postgres, instances: { postgres: { connection_ref: secrets/ff_db } } }
   secrets:        { default: file, instances: { file: { path: /var/run/secrets/feature-flow/secrets.json } } }
@@ -213,7 +212,8 @@ teams:
 `library_overrides`, `library_inputs`, `policy.toolsets` (whose only key was `allowed`) and `timeouts` are not in
 version 1 and are refused at startup, whatever they hold (LOG 268 to 270, 273). So are the installation's
 `providers.toolset`, and a library role's `toolsets` and a library manifest's `requires.toolsets` when the library
-loads, each refusal naming its key (F19, LOG 339).
+loads, each refusal naming its key (F19, LOG 339). `providers.session_surface` is refused too: it had one
+implementation, which the engine now always uses (`docs/06` section 3.11), so remove it.
 
 ---
 
