@@ -70,15 +70,6 @@ public class CliAppTests
     }
 
     [Fact]
-    public void A_session_command_without_a_token_says_so()
-    {
-        var (code, _, error) = Run("session", "fetch", "s-1", "--token-file", "/no/such/file");
-
-        Assert.Equal(2, code);
-        Assert.StartsWith("no API token", error);
-    }
-
-    [Fact]
     public void Validate_a_library_succeeds_on_std()
     {
         var (code, output, _) = Run("validate", StdRoot);
