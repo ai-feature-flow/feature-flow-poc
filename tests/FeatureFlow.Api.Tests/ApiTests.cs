@@ -237,16 +237,20 @@ public sealed class ApiTests : IAsyncDisposable
         var rule = new PolicyConfig([new ApprovalRule("x.*", ["lead"], 1, false, new Cap<bool>(false, false))], null, null, null, null);
         Assert.Equal(["lead"], ApiApp.RolesToAnswer(rule, Declared, Wait("gate", "x.audit")));
         // Neither: approver for a decision, steerer for the rest.
-        Assert.Equal(["approver"], ApiApp.RolesToAnswer(NoRules, [], Wait("gate", "y.other")));
+        Assert.Equal(["approver", "admin"], ApiApp.RolesToAnswer(NoRules, [], Wait("gate", "y.other")));
         Assert.Equal(["steerer", "admin"], ApiApp.RolesToAnswer(NoRules, [], Wait("patch_approval", "ticket.patch_approval")));
     }
 
     [Fact]
-    public void An_administrator_may_do_whatever_a_steerer_may()
+    public void An_administrator_may_answer_whatever_a_steerer_or_an_approver_may_unless_the_organisation_keeps_approvers_apart()
     {
         Assert.Contains("admin", ApiApp.RolesToAnswer(NoRules, Declared, Wait("intervention", "ticket.escalation")));
         Assert.Contains("admin", ApiApp.RolesToAnswer(NoRules, [], Wait("intervention", "ticket.escalation")));
-        Assert.DoesNotContain("admin", ApiApp.RolesToAnswer(NoRules, Declared, Wait("gate", "ticket.spec_approval")));
+        Assert.Contains("admin", ApiApp.RolesToAnswer(NoRules, Declared, Wait("gate", "ticket.spec_approval")));
+
+        var apart = NoRules with { AdminIncludesApprover = false };
+        Assert.Contains("admin", ApiApp.RolesToAnswer(apart, Declared, Wait("intervention", "ticket.escalation")));
+        Assert.DoesNotContain("admin", ApiApp.RolesToAnswer(apart, Declared, Wait("gate", "ticket.spec_approval")));
     }
 
     // ---- a person's triage on a decision's answer (LOG 202, 248) ----

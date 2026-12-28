@@ -137,6 +137,10 @@ public sealed class Container
     public Expression? Items { get; init; }
     public bool ItemsKnown { get; init; } = true;
     public List<Branch> Branches { get; } = [];
+
+    /// <summary>The positions of the branches the one at <paramref name="index"/> depends on; a name no branch has is refused at load (check 39).</summary>
+    public IEnumerable<int> DependenciesOf(int index) =>
+        Branches[index].Steps.FirstOrDefault()?.DependsOn.Select(name => Branches.FindIndex(b => b.Steps.FirstOrDefault()?.Name == name)) ?? [];
 }
 
 /// <summary>One step of an expanded plan. Ids are final: fragment and branch prefixes applied.</summary>
@@ -151,6 +155,10 @@ public sealed class Step
     public required string LocalId { get; init; }
 
     public string? Name { get; set; }
+
+    /// <summary>On a branch of a <c>parallel</c>: the names of the sibling branches that must succeed before it starts (docs/03 section 8.1).</summary>
+    public IReadOnlyList<string> DependsOn { get; set; } = [];
+
     public AgentSpec? Agent { get; set; }
     public DecisionSpec? Decision { get; set; }
     public string? Action { get; set; }

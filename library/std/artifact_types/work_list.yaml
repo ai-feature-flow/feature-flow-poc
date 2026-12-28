@@ -36,7 +36,7 @@ schema:
           repositories: { type: array, minItems: 1, maxItems: 1, items: { type: string }, description: "One: a ticket or epic run delivers one repository" }
           boundary: { type: string, minLength: 1, description: "What this unit changes and what it must not" }
           owns: { type: array, minItems: 1, items: { type: string }, description: "Ids of the requirements or criteria this unit owns" }
-          depends_on: { type: array, items: { type: string }, description: "Names of items that must merge first" }
+          depends_on: { type: array, items: { type: string }, description: "Names of items that must merge first: this one starts only then, and not at all while one of them has failed" }
           tracker_issue: { type: string }
           parameters: { type: object, description: "Passed to the child run's parameters" }
 

@@ -11,6 +11,7 @@ repositories: [acme/api]
 expect:
   status: completed
   path_includes:
+    - baseline.catch_up
     - baseline.tests
     - baseline.analysis
     - plan.plan

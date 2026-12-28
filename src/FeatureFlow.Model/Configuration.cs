@@ -120,6 +120,12 @@ public sealed record PolicyConfig(
     /// </summary>
     public Cap<bool>? RequireTested { get; init; }
 
+    /// <summary>
+    /// <c>admin_includes_approver</c> (docs/05 section 3.3): whether an administrator holds <c>approver</c> too, so may answer
+    /// any decision. False keeps the two apart: an administrator then needs the approver role as well.
+    /// </summary>
+    public bool AdminIncludesApprover { get; init; } = true;
+
     /// <summary>The first approval rule whose pattern matches the decision type, or null.</summary>
     public ApprovalRule? RuleFor(string type) => Approval.FirstOrDefault(r => r.Matches(type));
 
@@ -409,6 +415,7 @@ public static class ConfigurationReader
         if (MapReader.Of(r.Node("policy"), d, "policy") is { } p)
         {
             var rules = ReadApproval(p.Node("approval"), "policy.approval", d);
+            var adminIncludesApprover = p.Bool("admin_includes_approver") ?? true;
 
             long? perStep = null, perRun = null;
             long hardStep = DefaultHardPerStep, hardRun = DefaultHardPerRun;
@@ -507,7 +514,7 @@ public static class ConfigurationReader
             policy = new PolicyConfig(rules, perStep, perRun, allowed, requireChecks, hardStep, hardRun)
             {
                 EngineMayMerge = engineMayMerge, MaxWorkItems = maxWorkItems, Overrides = overrides, RequireReview = requireReview,
-                RequireTested = requireTested, RequireProtection = requireProtection,
+                RequireTested = requireTested, RequireProtection = requireProtection, AdminIncludesApprover = adminIncludesApprover,
             };
         }
 
