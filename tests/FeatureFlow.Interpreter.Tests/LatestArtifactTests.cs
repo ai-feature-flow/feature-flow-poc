@@ -27,11 +27,13 @@ public class LatestArtifactTests
             routes: { done: a_repair }
             limits: { attempts: 9 }
           - id: a_repair
-            agent: { role: std:roles/planner, task: std:tasks/repair_failures }
             consumes: [{ name: claims }]
-            outcomes: { done: success, blocked: blocked }
-            produces: [{ name: claims, type: std:artifact_types/delivery_plan }]
-            routes: { done: read }
+            agent: { role: std:roles/planner, task: std:tasks/repair_failures }
+            outcomes: { done: success, noted: success, blocked: blocked }
+            produces:
+              done: [{ name: claims, type: std:artifact_types/delivery_plan }]
+              noted: [{ name: claims, type: std:artifact_types/delivery_plan }, { name: notes, type: std:artifact_types/delivery_plan }]
+            routes: { done: read, noted: read }
             limits: { attempts: 9 }
           - id: read
             agent: { role: std:roles/planner, task: std:tasks/repair_failures }
@@ -106,6 +108,21 @@ public class LatestArtifactTests
         Assert.Equal("sha256:repair-1", Read(resumed, "read", "previous/claims"));
         Report(resumed, "a_repair", "done", ("claims", "sha256:repair-2"));
         Assert.Equal("sha256:repair-2", Read(resumed, "read", "claims"));
+    }
+
+    [Fact]
+    public void A_pre_submit_check_sees_the_artifacts_as_the_step_will_however_the_session_listed_them()
+    {
+        // The two views must be equal: a check and the step's own run are compared by a digest of them (docs/09 section 4.2).
+        var core = Lib.Start("order");
+        core.Advance();
+        Report(core, "z_fix", "done", ("claims", "sha256:fix-1"));
+        var submitted = new Dictionary<string, string> { ["notes"] = "sha256:notes", ["claims"] = "sha256:repair-1" };
+        var checkedView = core.ScopeFacts("read", ("a_repair", submitted)).Artifacts;
+
+        Report(core, "a_repair", "noted", ("notes", "sha256:notes"), ("claims", "sha256:repair-1"));
+
+        Assert.Equal(core.ScopeFacts("read").Artifacts, checkedView);
     }
 
     [Theory]

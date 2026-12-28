@@ -216,7 +216,10 @@ public sealed partial class RunCore
             }
         }
 
-        var ranked = ByPrecedence(step, artifacts, a => a.Artifact.StepId, a => a.At).Select((a, rank) => a.Artifact with { Rank = rank }).ToList();
+        // Ranked within each name, so that one name's rank does not depend on what else the run holds.
+        var ranked = artifacts.GroupBy(a => a.Artifact.Name, StringComparer.Ordinal)
+            .SelectMany(named => ByPrecedence(step, named, a => a.Artifact.StepId, a => a.At).Select((a, rank) => a.Artifact with { Rank = rank }))
+            .ToList();
         if (submitted is not null)
             foreach (var c in step.Consumes.Where(c => c.From == "current" && !IsLedgerView(c)))
             {
