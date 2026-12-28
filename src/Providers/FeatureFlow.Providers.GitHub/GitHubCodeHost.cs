@@ -148,7 +148,7 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
         var raw = await api.SendAsync(repo, permissions, HttpMethod.Get, at, null, cancellationToken, "application/vnd.github.raw");
         if (!raw.Ok)
             return new ProviderResult<byte[]?>(null, raw.Error);
-        return raw.Value!.Code == 200 ? ProviderResult<byte[]?>.Success(Encoding.UTF8.GetBytes(raw.Value.Text)) : GitHubApi.Unexpected<byte[]?>(raw.Value, "GET the raw file");
+        return raw.Value!.Code == 200 ? ProviderResult<byte[]?>.Success(raw.Value.Body) : GitHubApi.Unexpected<byte[]?>(raw.Value, "GET the raw file");
     }
 
     /// <summary>
