@@ -41,12 +41,8 @@ public sealed record ActionScope(
 {
     public static readonly ActionScope None = new([], null, "", null, [], [], []);
 
-    /// <summary>
-    /// The artifact of a name the step reads, as the workflow resolves <c>consumes</c>. With <paramref name="action"/>, only one
-    /// that action produced.
-    /// </summary>
-    public ArtifactEntry? Latest(string name, string? action = null) =>
-        Artifacts.Where(a => a.Name == name && (action is null || a.Action == action)).MinBy(a => a.Rank);
+    /// <summary>The artifact of a name the step reads, as the workflow resolves <c>consumes</c>.</summary>
+    public ArtifactEntry? Latest(string name) => Artifacts.Where(a => a.Name == name).MinBy(a => a.Rank);
 }
 
 /// <summary>

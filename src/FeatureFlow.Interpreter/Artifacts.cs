@@ -250,8 +250,8 @@ public sealed partial class RunCore
 
     /// <summary>
     /// The run's pull requests: the <c>pull_request</c> output of its steps whose action opens one (R1 F7; <c>scm.pull_request</c>
-    /// and <c>artifact.publish</c>), current and previous executions. Each opens its pull request keyed by run and repository, so
-    /// earlier executions name the same one.
+    /// and <c>artifact.publish</c>), current and previous executions. Each updates the pull request its step already has open, so
+    /// earlier executions name the same one unless it was closed or merged.
     /// </summary>
     public IReadOnlyList<string> PullRequestsOpened() =>
         State.Steps.Where(kv => StepById(kv.Key)?.Descriptor?.OpensPullRequest is not null).OrderBy(kv => kv.Key, StringComparer.Ordinal)

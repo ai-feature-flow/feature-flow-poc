@@ -102,9 +102,6 @@ public sealed record ActionDescriptor(
     /// <summary>The pull request the action opens, published as its <c>pull_request</c> output; null for none (LOG 385).</summary>
     public PullRequestKind? OpensPullRequest { get; init; }
 
-    /// <summary>Whether the artifact the action makes is an artifact set, whose members a validator reads (LOG 385).</summary>
-    public bool MakesSet { get; init; }
-
     /// <summary>A rule across the inputs, given the evaluated values; checked at step start, after each input's own kind.</summary>
     public Func<IReadOnlyDictionary<string, object?>, IEnumerable<string>>? Rule { get; init; }
 
@@ -182,7 +179,7 @@ public sealed record ActionDescriptor(
 }
 
 /// <summary>
-/// The actions a run may use: <see cref="Default"/>, the twenty of docs/04 section 2, or a test's own set for the duration of a
+/// The actions a run may use: <see cref="Default"/>, the nineteen of docs/04 section 2, or a test's own set for the duration of a
 /// <see cref="Use"/> scope (an <see cref="AsyncLocal{T}"/>, so it does not cross into Temporal's worker threads).
 /// </summary>
 public sealed class ActionRegistry
@@ -302,10 +299,9 @@ public static class Actions
         new("repo.inspect", [S("inspected")],
             [Items("tiers"), Items("tags"), Flag("ci"), Text("analyser"), Flag("integration_environment"), Text("manifest_hash")],
             [Str("repository")], ["vcs", "code_host"]),
-        new("artifact.compose", [S("composed")], null, [Str("name"), List("members")], []) { MakesSet = true },
         new("artifact.import", [S("imported")], null, [Str("repository"), Str("folder"), List("files"), Str("commit")], ["code_host"]),
         new("artifact.publish", [S("published"), B("conflict")], null,
-            [Str("repository"), Str("folder"), List("files"), Str("previous"), Str("title"), Str("body")], ["vcs", "code_host"])
+            [Str("repository"), Str("folder"), List("files"), Str("title"), Str("body")], ["vcs", "code_host"])
         {
             OpensPullRequest = PullRequestKind.Publication,
         },

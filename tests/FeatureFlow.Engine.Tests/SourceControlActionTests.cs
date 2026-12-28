@@ -300,7 +300,7 @@ public sealed class SourceControlActionTests
     [Theory]
     [InlineData(null, true, "an agent step's artifacts of the evidence types")]
     [InlineData("test.run", false, "artifacts of a library's own types named test_results and check_results")]
-    [InlineData("artifact.compose", true, "evidence types made by an action that does not test")]
+    [InlineData("artifact.import", true, "evidence types made by an action that does not test")]
     public async Task Evidence_that_no_testing_action_produced_is_not_merged(string? producer, bool evidenceType, string what)
     {
         await using var w = new ActionWorld();
