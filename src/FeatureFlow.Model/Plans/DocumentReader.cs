@@ -18,6 +18,7 @@ public static class DocumentReader
         var meta = LibraryItemReader.Header(r, kind, name, d, out var deprecated);
         string? level = null, description = null, branchPattern = null, trackerParameter = null;
         SourceLocation? branchPatternLocation = null, trackerParameterLocation = null;
+        ItemRef? multiRepositoryTemplate = null;
         if (meta is not null)
         {
             description = meta.Map["description"].ScalarText();
@@ -28,6 +29,7 @@ public static class DocumentReader
             {
                 trackerParameter = meta.String("tracker_parameter");
                 trackerParameterLocation = meta.Map["tracker_parameter"]?.Location;
+                multiRepositoryTemplate = LibraryItemReader.Ref(meta.Node("multi_repository_template"), meta, "metadata.multi_repository_template");
             }
 
             meta.Finish();
@@ -123,6 +125,7 @@ public static class DocumentReader
             BranchPattern = branchPattern,
             BranchPatternLocation = branchPatternLocation,
             TrackerParameter = trackerParameter,
+            MultiRepositoryTemplate = multiRepositoryTemplate,
             Parameters = parameters,
             ArtifactTypes = types,
             Exits = exits,

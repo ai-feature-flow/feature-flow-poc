@@ -5,6 +5,7 @@ metadata:
   level: epic
   description: std's epic, reviewed with Acme's review task, running Acme's tickets
   branch_pattern: "acme/epic/{{ params.epic_name }}"
+  multi_repository_template: acme:templates/project_delivery
 
 parameters:
   epic_name: { type: string, required: true }
