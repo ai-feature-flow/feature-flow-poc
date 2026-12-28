@@ -383,7 +383,7 @@ The steps of a live run on this profile are in `docs/build/a4-results.md`,
 | When | Checks |
 |---|---|
 | Startup | Schemas; provider packages present; secret references resolve (every `*_ref` setting, naming the key, never a value; LOG 308); Temporal reachable; expected retention (warn; planned, `docs/12` R3); every agent runtime has `model_access`; library sources reachable |
-| Run start | The template validates (`docs/09`); every capability the plan needs is offered; caps respected; F1 for every merge step into a default branch, reading the default branch from the code host; branch protection exists on default branches, or its absence was accepted; decision types known; library lock written |
+| Run start | The template validates (`docs/09`); a provider of every type the plan needs is configured; caps respected; F1 for every merge step into a default branch, reading the default branch from the code host; branch protection exists on default branches, or its absence was accepted; decision types known; library lock written |
 | Each step | The manifest read from the branch and its hash recorded |
 
 A validation failure names the layer, the key and the reason. A run fails in

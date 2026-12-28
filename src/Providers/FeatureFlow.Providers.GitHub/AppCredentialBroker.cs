@@ -49,7 +49,7 @@ public sealed class AppCredentialBroker(
     readonly HttpClient http = new(handler ?? new SocketsHttpHandler(), disposeHandler: handler is null) { Timeout = TimeSpan.FromSeconds(15) };
     readonly Func<DateTimeOffset> now = clock ?? (() => DateTimeOffset.UtcNow);
 
-    public ProviderDescription Describe() => new("credential_broker", "github_app", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("credential_broker", "github_app", "0.1.0");
 
     public async Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken)
     {
@@ -108,9 +108,6 @@ public sealed class AppCredentialBroker(
         var limit = now() + ttl;
         return ProviderResult<Credential>.Success(new Credential(TargetSystem, scope, token.GetString()!, expiresAt < limit ? expiresAt : limit, actor));
     }
-
-    public Task<ProviderResult<Credential>> RefreshAsync(Credential credential, CancellationToken cancellationToken) =>
-        IssueAsync(credential.Actor, credential.TargetSystem, credential.Scope, MaxTtl, cancellationToken);
 
     async Task<ProviderResult<string>> JwtAsync(CancellationToken cancellationToken)
     {

@@ -5,7 +5,7 @@ public sealed class ProviderSetTests
 {
     sealed class Stub : IProvider
     {
-        public ProviderDescription Describe() => new("agent_runtime", "stub", "0", new object());
+        public ProviderDescription Describe() => new("agent_runtime", "stub", "0");
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
     }

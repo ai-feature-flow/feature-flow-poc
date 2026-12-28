@@ -33,9 +33,6 @@ public sealed record Issue(
     IReadOnlyDictionary<string, string> Fields,
     string? Url = null);
 
-/// <summary>A search: every given criterion must hold. <see cref="Marker"/> is a create's idempotency key.</summary>
-public sealed record IssueQuery(string? Label = null, IssueRef? Parent = null, string? Marker = null, string? Project = null);
-
 /// <summary>
 /// The tracker provider (docs/06 section 3.6), behind <c>tracker.update</c>, declarative <c>tracker</c> updates on steps and
 /// planners' toolsets. Statuses are the library's names, mapped to the tracker's own by the provider configuration's
@@ -53,8 +50,6 @@ public interface ITrackerProvider : IProvider
 
     /// <summary>An issue by key; <c>not_found</c> when there is none.</summary>
     Task<ProviderResult<Issue>> GetIssueAsync(IssueRef issue, CancellationToken cancellationToken);
-
-    Task<ProviderResult<IReadOnlyList<Issue>>> SearchAsync(IssueQuery query, CancellationToken cancellationToken);
 
     /// <summary>
     /// Creates an issue; one created earlier with the same <paramref name="key"/> is returned instead, if the tracker's search

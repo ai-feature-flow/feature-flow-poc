@@ -371,7 +371,7 @@ public sealed class ValidationActionTests : IAsyncDisposable
     /// <summary>A validator provider that is unreachable, as a remote one may be.</summary>
     sealed class Unreachable : IValidatorProvider
     {
-        public ProviderDescription Describe() => new("validator", "unreachable", "0", new NoCapabilities());
+        public ProviderDescription Describe() => new("validator", "unreachable", "0");
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
         public IReadOnlyList<ValidatorDescriptor> Validators() => [new("flaky", "Unreachable", [], new Dictionary<string, string>(), [])];
 

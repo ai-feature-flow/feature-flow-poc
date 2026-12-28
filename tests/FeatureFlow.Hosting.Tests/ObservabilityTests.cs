@@ -47,13 +47,11 @@ public sealed class ObservabilityTests : IDisposable
     /// <summary>A tracker that also receives inbound events, answering <see cref="GetIssueAsync"/> as the test says.</summary>
     sealed class Probe(Func<CancellationToken, Task<ProviderResult<Issue>>> get) : ITrackerProvider, IInboundEventSource
     {
-        public ProviderDescription Describe() => new("tracker", "probe", "0", new NoCapabilities());
+        public ProviderDescription Describe() => new("tracker", "probe", "0");
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
         public Task<ProviderResult<Issue>> GetIssueAsync(IssueRef issue, CancellationToken cancellationToken) => get(cancellationToken);
-
-        public Task<ProviderResult<IReadOnlyList<Issue>>> SearchAsync(IssueQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
 
         public Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken) => throw new NotImplementedException();
 

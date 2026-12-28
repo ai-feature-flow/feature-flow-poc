@@ -80,7 +80,7 @@ public sealed class S3ArtifactStoreContract(MinioServer server) : ArtifactStoreC
     public void Dispose() => store.Dispose();
 }
 
-/// <summary>What the contract does not cover: configuration through secret references, failures, and what a signed URL grants.</summary>
+/// <summary>What the contract does not cover: configuration through secret references and failures.</summary>
 [Trait("Category", "Integration")]
 public sealed class S3ArtifactStoreTests(MinioServer server) : IDisposable
 {
@@ -139,20 +139,6 @@ public sealed class S3ArtifactStoreTests(MinioServer server) : IDisposable
         Assert.Equal("forbidden", (await wrong.PutAsync(new MemoryStream([1, 2, 3]), Ct)).Error?.Reason);
         Assert.Equal("not_found", (await missing.CheckAsync(Ct)).Error?.Reason);
         Assert.Equal("unreachable", (await closed.CheckAsync(Ct)).Error?.Reason);
-    }
-
-    [Fact]
-    public async Task Only_the_signature_grants_a_read_and_only_until_it_expires()
-    {
-        using var store = server.Store();
-        var reference = (await store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes("expiring " + Guid.NewGuid())), Ct)).Unwrap();
-        var url = (await store.GetSignedUrlAsync(reference, TimeSpan.FromSeconds(2), Ct)).Unwrap();
-        using var http = new HttpClient();
-
-        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync(url, Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await http.GetAsync(url.GetLeftPart(UriPartial.Path), Ct)).StatusCode);
-        await Task.Delay(TimeSpan.FromSeconds(3), Ct);
-        Assert.Equal(HttpStatusCode.Forbidden, (await http.GetAsync(url, Ct)).StatusCode);
     }
 
     [Fact]

@@ -102,7 +102,7 @@ public sealed class MemorySandbox(Func<IArtifactStoreProvider> store, InMemoryFo
             return boxes.GetValueOrDefault(sandbox.Id)?.Files.GetValueOrDefault(path);
     }
 
-    public ProviderDescription Describe() => new("sandbox", "memory", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("sandbox", "memory", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Done(ProviderResult<Unit>.Success(default));
 

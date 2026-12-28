@@ -36,7 +36,7 @@ public sealed class InMemoryValidators : IValidatorProvider
         return this;
     }
 
-    public ProviderDescription Describe() => new("validator", "memory", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("validator", "memory", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 

@@ -26,7 +26,6 @@ public sealed class TrackerActionTests
         Assert.Equal(Issue(first), Issue(retried));
         var issue = (await w.Tracker.GetIssueAsync(new IssueRef(Issue(first)), Ct)).Unwrap();
         Assert.Equal(("A ticket", "The body."), (issue.Title, issue.Body));
-        Assert.Single((await w.Tracker.SearchAsync(new IssueQuery(Label: "ff"), Ct)).Unwrap());
     }
 
     [Fact]

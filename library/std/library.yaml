@@ -9,7 +9,7 @@ description: >-
 requires:
   engine: ">=0.1.0 <2.0.0"         # std 0.1.0 ships with engine 0.1.0 (docs/build/m3-results.md)
   plan_schema: 1
-  capabilities: [code_host.pull_request]
+  capabilities: [code_host]
 
 dependencies: []
 

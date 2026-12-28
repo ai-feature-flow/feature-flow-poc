@@ -3,7 +3,7 @@
 Status: draft, 2026-10-31.
 
 This document owns the provider interfaces: the rules every provider follows,
-error classification, and each interface's capabilities and methods. It merges
+error classification, and each interface's methods. It merges
 the first design's interfaces and contracts (`archive/docs/04`, `05`), with the
 changes listed in section 2. Which steps call which provider is in `docs/04`;
 how providers are selected and configured is in `docs/07`.
@@ -17,8 +17,8 @@ Signatures are C#, abbreviated: every method is async, takes a
 
 | Rule | Detail |
 |---|---|
-| Base interface | `Describe()` returns type, name, version and the typed capability record. Each provider's factory lists the settings it accepts; any other key is refused when the providers are composed. `CheckAsync()` is called at startup and run start |
-| Capabilities | Typed records, never strings, holding only the flags the engine reads; a type with none describes `NoCapabilities`. A run checks every capability its plan needs when it starts (P9, check 21), on the instance that serves each step: an agent step's runtime is the one its role maps to (`role_mapping`), a dry run's the `dry_run` instance. Flags are not read again before a call. The flags: `agent_runtime.hooks` and `agent_runtime.mcp`, which every agent step needs, and `code_host.pull_request` and `code_host.check_status`, which actions need (`docs/12` R1, F16) |
+| Base interface | `Describe()` returns type, name and version. Each provider's factory lists the settings it accepts; any other key is refused when the providers are composed. `CheckAsync()` is called at startup and run start |
+| Configured providers | A run checks, when it starts, that a provider of every type its plan needs is configured (P9, check 21), asking for the instance that serves each step: an agent step's runtime is the one its role maps to (`role_mapping`), a dry run's the `dry_run` instance. Providers declare no capabilities: each implements its whole interface, and a flag is added when a real provider lacks something |
 | Short and bounded | No method waits on human or external time. Long work is started and polled; waiting is the engine's (`docs/02` section 2.3) |
 | Classified results | Expected failures are `ProviderError` values with a class and a reason (section 1.1). Exceptions are programming errors. The engine's decorator records one on the call's span and re-throws it, so the caller decides: an engine action stops for a person (an intervention), and only network faults are retried (LOG 303) |
 | Every success mapped | Every documented success response of the remote system maps to a result, including empty ones such as GitHub's 204 for a merge with nothing to merge. An unmapped success is `unexpected_response`, a **work** error, so it is never retried forever (Spike 3, `archive/docs/18` section 4) |
@@ -115,8 +115,6 @@ The notifications and session surface interfaces as built in M7, and the records
 ### 3.1 Sandbox
 
 ```csharp
-record NoCapabilities;   // the sandbox declares no flags: nothing reads them (F16)
-
 record SandboxSpec(string Key, string Home, IReadOnlyDictionary<string, string> Environment,
                    IReadOnlyList<string> Folders, string? Image = null);
 
@@ -150,8 +148,7 @@ abbreviated: every method also takes a cancellation token, and `..X` stands for
   other as `cannot_answer`, which stops the step for a person (LOG 441).
 - After a worker restart the agent worker re-attaches a step's sandbox by its
   key (`AttachAsync`); one that cannot be found, or whose preparation did not
-  finish, is made again, as for a lost sandbox. No capability flag declares this
-  (F16).
+  finish, is made again, as for a lost sandbox.
 - Read-only checkouts are enforced by the sandbox (`MakeReadOnlyAsync`), not the
   agent.
 - Commands are started and polled; `AttachCommandAsync` re-attaches to a running
@@ -160,8 +157,8 @@ abbreviated: every method also takes a cancellation token, and `..X` stands for
   stops before one that is not yet fully written, and the next read returns it whole.
 - Every sandbox has the engine's hook client and MCP endpoint configured, with
   the per-step token (`docs/02` section 4.2).
-- Network policy, CPU and memory limits are applied by every built sandbox; no
-  capability flag declares them (F16). Docker also limits processes. FF's containers had none (`../feature-factory/issues.md`).
+- Network policy, CPU and memory limits are applied by every built sandbox.
+  Docker also limits processes. FF's containers had none (`../feature-factory/issues.md`).
 - Built in M8: a sandbox reaches the agent worker (its `urls` and model proxy)
   and the internet, never Temporal, the stores or anything else on its host or
   cluster. Docker closes it with rules inside the container (LOG 291); the
@@ -190,15 +187,12 @@ run time its sandbox has the same network as any other: the agent worker and the
 ### 3.2 Agent runtime
 
 ```csharp
-record AgentRuntimeCapabilities(bool Hooks, bool Mcp);   // every agent step needs both, of the runtime its role maps to
-
 interface IAgentRuntimeProvider : IProvider {
     Task<..AgentSession>  StartAsync(SandboxHandle s, AgentTask task, AgentLimits limits);
     Task<..AgentSession>  AttachAsync(SandboxHandle s, AgentTask task);   // a running session, by the step's key
-    Task<..AgentSession>  ResumeAsync(SandboxHandle s, string sessionRef);
     Task<..AgentSession>  ContinueAsync(SandboxHandle s, AgentTask task, AgentLimits limits, string message);
     Task<..AgentProgress> GetProgressAsync(AgentSession session);   // finished, turns
-    Task<..AgentResult>   GetResultAsync(AgentSession session);     // how it ended, usage, file report
+    Task<..AgentResult>   GetResultAsync(AgentSession session);     // how it ended, transcript
     Task<..Unit>          StopAsync(AgentSession session);
 }
 ```
@@ -207,15 +201,13 @@ interface IAgentRuntimeProvider : IProvider {
   skills and resources paths, the MCP endpoint, model and limits.
 - The `report` tool's record is the source of truth for the agent's report
   (`docs/04` section 3.3); `GetResultAsync` gives how the session ended and its
-  usage. A session-end hook only wakes the engine. There is no file report
+  transcript. A session-end hook only wakes the engine. There is no file report
   (L5, LOG 448).
 - `ContinueAsync` continues an ended session with a message: a rejected
-  report's errors, or word that the attempt was interrupted.
-- `ResumeAsync` reloads the conversation from the recorded reference and must
-  work in a fresh worker process.
-- Files opened are recorded from hooks, or from streamed tool calls, or reported
-  as unknown. A workflow may require coverage of changed files; the engine only
-  records it.
+  report's errors, or word that the attempt was interrupted. It must work in a
+  fresh worker process.
+- Files opened are recorded from hooks. A workflow may require coverage of
+  changed files; the engine only records it.
 - Measured (`archive/docs/16` sections 4 and 12): Claude Code supports hooks on
   Windows and macOS but only the Anthropic API; Copilot CLI works through an
   OpenAI-compatible router but its tool-call hooks did not fire with a
@@ -305,8 +297,6 @@ interface IAgentRuntimeProvider : IProvider {
 ### 3.3 VCS
 
 ```csharp
-record NoCapabilities;   // VCS declares no flags (F16)
-
 interface IVcsProvider : IProvider {
     // A working copy in a sandbox, reached through the sandbox provider
     Task<..Unit>         CheckOutAsync(RepoRef repo, string sourceReference, string revision,
@@ -341,8 +331,6 @@ interface IVcsProvider : IProvider {
 ### 3.4 Code host
 
 ```csharp
-record CodeHostCapabilities(bool PullRequest, bool CheckStatus);   // read from the action descriptors (check 21)
-
 interface ICodeHostProvider : IProvider {
     Task<..string>           GetDefaultBranchAsync(RepoRef repo);
     Task<..BranchProtection> GetBranchProtectionAsync(RepoRef repo, string branch);
@@ -372,8 +360,6 @@ interface ICodeHostProvider : IProvider {
 ### 3.5 CI
 
 ```csharp
-record NoCapabilities;   // CI declares no flags (F16)
-
 interface ICiProvider : IProvider {
     Task<..CiRunRef>    TriggerAsync(RepoRef repo, CiJobRef job, string commit);
     Task<..CiRunStatus> GetRunStatusAsync(CiRunRef run);
@@ -422,12 +408,9 @@ repository's secrets are reviewed code, never a file the agent edited. A workflo
 ### 3.6 Tracker
 
 ```csharp
-record NoCapabilities;   // the tracker declares no flags (F16)
-
 interface ITrackerProvider : IProvider {
     IReadOnlySet<string>?        MappedStatuses { get; }   // the statuses status_map names; null: no map to configure
     Task<..Issue>                GetIssueAsync(string key);
-    Task<..IReadOnlyList<Issue>> SearchAsync(IssueQuery query);   // by label, parent, marker
     Task<..IssueRef>             CreateAsync(IssueSpec spec, string key);
     Task<..IssueRef>             UpdateAsync(IssueRef issue, IssueSpec spec);
     Task<..Unit>                 TransitionAsync(IssueRef issue, string status);   // a library status name
@@ -457,8 +440,6 @@ interface ITrackerProvider : IProvider {
 ### 3.7 Findings source
 
 ```csharp
-record NoCapabilities;   // a findings source declares no flags (F16)
-
 interface IFindingsSourceProvider : IProvider {
     Task<..CollectHandle>  RequestAsync(FindingsTarget target, string key);   // e.g. ask for a review of a head
     Task<..CollectStatus>  GetStatusAsync(CollectHandle handle);              // pending, ready, unavailable
@@ -521,8 +502,6 @@ interface IToolsetProvider : IProvider {
 ### 3.10 Notifications
 
 ```csharp
-record NoCapabilities;   // notifications declare no flags; every provider threads replies (F16)
-
 interface INotificationsProvider : IProvider {
     Task<..MessageRef> SendAsync(string channel, Notification message, MessageRef? thread);
     Task<..MessageRef> PostDecisionAsync(string channel, DecisionRequest request, MessageRef? thread);
@@ -561,7 +540,6 @@ interface ISessionSurfaceProvider : IProvider {
 interface IArtifactStoreProvider : IProvider {
     Task<..ArtifactRef> PutAsync(Stream content);
     Task<..Stream>      GetAsync(ArtifactRef reference);
-    Task<..Uri>         GetSignedUrlAsync(ArtifactRef reference, TimeSpan ttl);
 }
 
 interface IRecordStoreProvider : IProvider {
@@ -650,7 +628,6 @@ record CredentialScope(IReadOnlyList<string> Repositories, IReadOnlyDictionary<s
 
 interface ICredentialBroker : IProvider {
     Task<..Credential> IssueAsync(Actor actor, string targetSystem, CredentialScope scope, TimeSpan ttl);
-    Task<..Credential> RefreshAsync(Credential credential);
 }
 ```
 

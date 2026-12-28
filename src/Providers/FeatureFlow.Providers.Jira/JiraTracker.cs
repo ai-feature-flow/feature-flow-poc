@@ -35,7 +35,7 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
 
     public IReadOnlySet<string> MappedStatuses => map.Keys.ToHashSet(StringComparer.Ordinal);
 
-    public ProviderDescription Describe() => new("tracker", "jira", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("tracker", "jira", "0.1.0");
 
     public async Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken)
     {
@@ -134,63 +134,22 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
     }
 
     /// <summary>
-    /// Every criterion must hold. JQL lists the project's matching issues, newest first, up to ten pages of a hundred. Jira's
-    /// search index lags a create by seconds.
+    /// The project's newest issue that an earlier create with <paramref name="key"/> made, by its key label
+    /// (<c>POST /search/jql</c>, 200); null when the search shows none. Jira's search index lags a create by seconds.
     /// </summary>
-    public async Task<ProviderResult<IReadOnlyList<Issue>>> SearchAsync(IssueQuery query, CancellationToken cancellationToken)
+    async Task<ProviderResult<IssueRef?>> CreatedWithAsync(string inProject, string key, CancellationToken cancellationToken)
     {
-        string? inProject;
-        if (query.Parent is { } parent)
-        {
-            if (Parse(parent) is not { } p)
-                return NotFound<IReadOnlyList<Issue>>(parent);
-            inProject = p.Project;
-        }
-        else
-        {
-            inProject = query.Project ?? project;
-        }
-
-        if (inProject is null)
-            return ProviderResult<IReadOnlyList<Issue>>.Failure("validation_failed", "a search names no project and no project is configured");
-        var clauses = new List<string> { $"project = {Quote(inProject)}" };
-        if (query.Label is { } label)
-            clauses.Add($"labels = {Quote(label)}");
-        if (query.Parent is { } parentRef)
-            clauses.Add($"parent = {Quote(parentRef.Key)}");
-        if (query.Marker is { } marker)
-            clauses.Add($"labels = {Quote(MarkerLabel(marker))}");
-        var listed = await JqlAsync(string.Join(" AND ", clauses) + " ORDER BY created DESC", cancellationToken);
-        return listed.Ok
-            ? ProviderResult<IReadOnlyList<Issue>>.Success(listed.Value!.Select(View).ToList())
-            : Failed<IReadOnlyList<Issue>, List<JsonNode>>(listed);
+        var jql = $"project = {Quote(inProject)} AND labels = {Quote(MarkerLabel(key))} ORDER BY created DESC";
+        var body = new JsonObject { ["jql"] = jql, ["maxResults"] = 1, ["fields"] = new JsonArray("summary") };
+        var response = await api.SendAsync(HttpMethod.Post, "/rest/api/3/search/jql", body.ToJsonString(), cancellationToken);
+        if (!response.Ok)
+            return Failed<IssueRef?, JiraResponse>(response);
+        if (response.Value!.Code != 200 || response.Value.Json is not { } json)
+            return JiraApi.Unexpected<IssueRef?>(response.Value, "POST search/jql");
+        return ProviderResult<IssueRef?>.Success((json["issues"] as JsonArray)?.FirstOrDefault()?["key"]?.GetValue<string>() is { } found ? new IssueRef(found) : null);
     }
 
     static string Quote(string value) => "\"" + value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
-
-    /// <summary>Pages of <c>POST /search/jql</c> (200), following <c>nextPageToken</c>, up to ten of a hundred issues.</summary>
-    async Task<ProviderResult<List<JsonNode>>> JqlAsync(string jql, CancellationToken cancellationToken)
-    {
-        var all = new List<JsonNode>();
-        string? next = null;
-        for (var page = 0; page < 10; page++)
-        {
-            var body = new JsonObject { ["jql"] = jql, ["maxResults"] = 100, ["fields"] = new JsonArray(Fields.Split(',').Select(f => (JsonNode)f).ToArray()) };
-            if (next is not null)
-                body["nextPageToken"] = next;
-            var response = await api.SendAsync(HttpMethod.Post, "/rest/api/3/search/jql", body.ToJsonString(), cancellationToken);
-            if (!response.Ok)
-                return Failed<List<JsonNode>, JiraResponse>(response);
-            if (response.Value!.Code != 200 || response.Value.Json is not { } json)
-                return JiraApi.Unexpected<List<JsonNode>>(response.Value, "POST search/jql");
-            all.AddRange((json["issues"] as JsonArray ?? []).Where(i => i is not null)!);
-            next = json["nextPageToken"]?.GetValue<string>();
-            if (next is null || json["isLast"]?.GetValue<bool>() == true)
-                break;
-        }
-
-        return ProviderResult<List<JsonNode>>.Success(all);
-    }
 
     // ---- Writing ----
 
@@ -227,11 +186,11 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
             }
         }
 
-        var existing = await SearchAsync(new IssueQuery(Marker: key, Project: inProject), cancellationToken);
+        var existing = await CreatedWithAsync(inProject, key, cancellationToken);
         if (!existing.Ok)
-            return Failed<IssueRef, IReadOnlyList<Issue>>(existing);
-        if (existing.Value!.FirstOrDefault() is { } adopted)
-            return ProviderResult<IssueRef>.Success(adopted.Ref);
+            return Failed<IssueRef, IssueRef?>(existing);
+        if (existing.Value is { } adopted)
+            return ProviderResult<IssueRef>.Success(adopted);
 
         var fields = new JsonObject
         {

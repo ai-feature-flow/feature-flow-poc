@@ -60,7 +60,7 @@ public sealed record ActionInput(string Name, string Kind, IReadOnlyList<string>
     /// <summary>The library item type the input names (<c>templates</c>, <c>prompts</c>); null when it is not a reference.</summary>
     public string? References { get; init; }
 
-    /// <summary>The capabilities a step needs when it sets this input, beyond the action's own (check 21; LOG 489).</summary>
+    /// <summary>The provider types a step needs when it sets this input, beyond the action's own (check 21; LOG 489).</summary>
     public IReadOnlyList<string> Needs { get; init; } = [];
 
     /// <summary>
@@ -77,7 +77,7 @@ public sealed record ActionOutput(string Name, string Type);
 /// <summary>
 /// Everything the engine knows about one action, in one place (docs/04 section 2): outcomes with classes, the outputs it
 /// publishes (null when docs/04 does not list them: any name, typed <c>dyn</c>), its input schema (check 31), the
-/// capabilities it needs (check 21) and who carries it out. A table keyed by action name anywhere else is a second copy.
+/// provider types it needs (check 21) and who carries it out. A table keyed by action name anywhere else is a second copy.
 /// </summary>
 public sealed record ActionDescriptor(
     string Name,
@@ -115,7 +115,7 @@ public sealed record ActionDescriptor(
     public string? OutputType(string name) => Outputs is null ? "dyn" : Outputs.FirstOrDefault(o => o.Name == name)?.Type;
 
     /// <summary>
-    /// The capabilities a step of the action needs, given the inputs it sets (check 21): the action's own, and each set
+    /// The provider types a step of the action needs, given the inputs it sets (check 21): the action's own, and each set
     /// input's, such as <c>wait.condition</c>'s tracker condition needing a tracker (LOG 489).
     /// </summary>
     public IEnumerable<string> NeedsFor(IEnumerable<string> setInputs)
@@ -252,7 +252,7 @@ public static class Actions
             [Str("from"), Str("shape", "parallel", "chain"), Str("target"), Str("on_other"), Map("step")], [], ActionHandling.Expand),
         new("scm.catch_up", [S("updated"), B("conflict")], [new("changed", "boolean")], [Str("repository")], ["vcs", "code_host"]),
         new("scm.pull_request", [S("ready")], [new("pull_request", "string")],
-            [Str("title"), Str("body") with { References = "prompts" }, Bool("draft"), Bool("post_declines"), Bool("post_review")], ["code_host.pull_request"])
+            [Str("title"), Str("body") with { References = "prompts" }, Bool("draft"), Bool("post_declines"), Bool("post_review")], ["code_host"])
         {
             OpensPullRequest = PullRequestKind.Work,
         },
@@ -261,16 +261,16 @@ public static class Actions
         {
             Evidence = "merge_record", WaitsBetweenReads = true, RaisesGate = "merge_action", CountsRaces = true,
         },
-        new("scm.revert", [S("opened")], [], [Str("pull_request")], ["code_host.pull_request"]) { Evidence = "revert_record" },
+        new("scm.revert", [S("opened")], [], [Str("pull_request")], ["code_host"]) { Evidence = "revert_record" },
         new("ci.checks", [S("passed"), F("failed")], [Number("skipped")],
-            [List("expected"), Time("grace"), Time("timeout"), Time("poll_every", MinimumPoll)], ["code_host.check_status", "ci"])
+            [List("expected"), Time("grace"), Time("timeout"), Time("poll_every", MinimumPoll)], ["code_host", "ci"])
         {
             Evidence = "check_results", WaitsBetweenReads = true,
         },
         new("wait.condition", [S("met"), F("unmet")], [],
             [
                 Str("pull_request", "approved", "merged", "mergeable") with { Needs = ["code_host"] },
-                Str("checks", "passed") with { Needs = ["code_host.check_status"] },
+                Str("checks", "passed") with { Needs = ["code_host"] },
                 Map("tracker") with { Needs = ["tracker"] },
                 Time("poll_every", MinimumPoll), Time("timeout"),
             ],
@@ -305,7 +305,7 @@ public static class Actions
         new("artifact.compose", [S("composed")], null, [Str("name"), List("members")], []) { MakesSet = true },
         new("artifact.import", [S("imported")], null, [Str("repository"), Str("folder"), List("files"), Str("commit")], ["code_host"]),
         new("artifact.publish", [S("published"), B("conflict")], null,
-            [Str("repository"), Str("folder"), List("files"), Str("previous"), Str("title"), Str("body")], ["vcs", "code_host.pull_request"])
+            [Str("repository"), Str("folder"), List("files"), Str("previous"), Str("title"), Str("body")], ["vcs", "code_host"])
         {
             OpensPullRequest = PullRequestKind.Publication,
         },

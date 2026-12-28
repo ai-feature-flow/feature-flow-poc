@@ -65,24 +65,8 @@ public sealed class ProviderException(ProviderError error) : Exception($"{error.
     public ProviderError Error { get; } = error;
 }
 
-/// <summary>
-/// What a provider says about itself (docs/06 section 1): its type, name and version, and the capabilities it
-/// offers as names <c>&lt;type&gt;.&lt;flag&gt;</c> derived from its typed capability record.
-/// </summary>
-public sealed record ProviderDescription(string Type, string Name, string Version, object Capabilities)
-{
-    /// <summary>The capability names: the type itself, and <c>type.flag</c> for every true flag of the record.</summary>
-    public IEnumerable<string> CapabilityNames()
-    {
-        yield return Type;
-        foreach (var property in Capabilities.GetType().GetProperties())
-            if (property.PropertyType == typeof(bool) && (bool)property.GetValue(Capabilities)!)
-                yield return $"{Type}.{SnakeCase(property.Name)}";
-    }
-
-    static string SnakeCase(string name) =>
-        string.Concat(name.Select((c, i) => char.IsUpper(c) ? (i > 0 ? "_" : "") + char.ToLowerInvariant(c) : c.ToString()));
-}
+/// <summary>What a provider says about itself (docs/06 section 1): its type, name and version.</summary>
+public sealed record ProviderDescription(string Type, string Name, string Version);
 
 /// <summary>The base interface of every provider (docs/06 section 1).</summary>
 public interface IProvider

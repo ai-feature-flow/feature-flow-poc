@@ -11,18 +11,15 @@ namespace FeatureFlow.Providers.Contracts;
 public sealed record CliAction(string Class, string? Path = null, string? Command = null);
 
 /// <summary>
-/// What a scripted session does, independent of the CLI: its tool calls, its last text and usage, and how it ends
+/// What a scripted session does, independent of the CLI: its tool calls, its last text, and how it ends
 /// (an exit code, a model API error and its status, still running, or lost with its sandbox).
 /// </summary>
-public sealed record CliScript(IReadOnlyList<CliAction> Actions, string Text = "Done.", long InputTokens = 0, long OutputTokens = 0, int Exit = 0,
+public sealed record CliScript(IReadOnlyList<CliAction> Actions, string Text = "Done.", int Exit = 0,
     string? ApiError = null, int? ApiStatus = null, bool Running = false, bool Lost = false);
 
 /// <summary>How the runtime started its CLI: the arguments, the file on standard input, the environment and folder, and every file in the sandbox.</summary>
 public sealed record CliInvocation(IReadOnlyList<string> Arguments, string? Stdin, IReadOnlyDictionary<string, string> Environment, string? Directory,
     IReadOnlyDictionary<string, string> Files);
-
-/// <summary>What the CLI printed, and the files it wrote in the sandbox.</summary>
-public sealed record CliRun(string Output, IReadOnlyDictionary<string, string>? Files = null);
 
 /// <summary>A hook command the CLI runs, as its settings name it, and its timeout.</summary>
 public sealed record HookSetting(string Command, int TimeoutSeconds);
@@ -61,7 +58,7 @@ public abstract class AgentRuntimeContract : ContractBase
     protected abstract IReadOnlyList<string> OfferedTools(CliInvocation invocation);
 
     /// <summary>The CLI's output for a script; each tool call, with its result, and the last text, as the CLI prints them.</summary>
-    protected abstract CliRun Play(CliInvocation invocation, CliScript script);
+    protected abstract string Play(CliInvocation invocation, CliScript script);
 
     /// <summary>The hook input the CLI sends for a tool call (<c>tool_name</c>, <c>tool_input</c>).</summary>
     protected abstract JsonObject HookInput(CliAction action);
@@ -124,7 +121,7 @@ public abstract class AgentRuntimeContract : ContractBase
         return (started, seen ?? throw new InvalidOperationException("the runtime started no command"));
     }
 
-    static readonly CliScript Simple = new([new CliAction(ToolClass.Read, "/ff/work/a.txt")], "All done.", 5, 7);
+    static readonly CliScript Simple = new([new CliAction(ToolClass.Read, "/ff/work/a.txt")], "All done.");
 
     [Fact]
     public async Task The_settings_are_written_read_only_and_call_the_sandbox_client_for_every_hook()
@@ -236,7 +233,7 @@ public abstract class AgentRuntimeContract : ContractBase
     public async Task A_session_is_started_polled_and_read_when_it_ends()
     {
         var script = new CliScript([new CliAction(ToolClass.Read, "/ff/work/a.txt"), new CliAction(ToolClass.Shell, Command: "ls"),
-            new CliAction(ToolClass.Edit, "/ff/work/b.txt")], "Finished the work.", 120, 45);
+            new CliAction(ToolClass.Edit, "/ff/work/b.txt")], "Finished the work.");
         var (session, _) = await StartAsync(script);
 
         var progress = Ok(await Runtime.GetProgressAsync(session, Ct));
@@ -250,8 +247,6 @@ public abstract class AgentRuntimeContract : ContractBase
         Assert.All(progress.Activity.Where(e => e.Kind != ActivityKinds.Message), e => Assert.False(string.IsNullOrEmpty(e.CallId) || string.IsNullOrEmpty(e.Name)));
         Assert.Equal(("Finished the work.", false), (progress.Activity[^1].Text, progress.Activity.Any(e => e.Failed)));
         Assert.Equal((SessionEnd.Completed, "Finished the work."), (result.End, result.Detail));
-        Assert.Equal((120L, 45L), (result.InputTokens, result.OutputTokens));
-        Assert.Equal(["/ff/work/a.txt", "/ff/work/b.txt"], result.FilesOpened!.Order(StringComparer.Ordinal));
         Assert.NotNull(result.Transcript);
         Assert.Null(result.Report);
     }
@@ -418,7 +413,7 @@ public abstract class AgentRuntimeContract : ContractBase
         readonly ConcurrentDictionary<string, bool> copied = new(StringComparer.Ordinal);
         readonly ConcurrentDictionary<string, Command> commands = new(StringComparer.Ordinal);
 
-        public Func<CliInvocation, (CliRun Run, CliScript Script)>? Cli { get; set; }
+        public Func<CliInvocation, (string Output, CliScript Script)>? Cli { get; set; }
 
         public List<string> Cancelled { get; } = [];
 
@@ -427,7 +422,7 @@ public abstract class AgentRuntimeContract : ContractBase
 
         public void Put(string path, string content) => files[path] = (content, false);
 
-        public ProviderDescription Describe() => new("sandbox", "contract", "0", new NoCapabilities());
+        public ProviderDescription Describe() => new("sandbox", "contract", "0");
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Done(ProviderResult<Unit>.Success(default));
 
@@ -445,10 +440,8 @@ public abstract class AgentRuntimeContract : ContractBase
                 var (arguments, stdin) = Words(script);
                 var invocation = new CliInvocation(arguments, stdin, command.Environment ?? new Dictionary<string, string>(), command.WorkingDirectory,
                     files.ToDictionary(f => f.Key, f => f.Value.Content, StringComparer.Ordinal));
-                var (run, played) = (Cli ?? throw new InvalidOperationException("no CLI stand-in"))(invocation);
-                foreach (var (path, content) in run.Files ?? new Dictionary<string, string>())
-                    files[path] = (content, false);
-                commands[key] = new Command(run.Output, played.Exit, played.Running, played.Lost);
+                var (output, played) = (Cli ?? throw new InvalidOperationException("no CLI stand-in"))(invocation);
+                commands[key] = new Command(output, played.Exit, played.Running, played.Lost);
             }
             else
                 commands[key] = new Command(Interpret(script), 0, false, false);
@@ -514,7 +507,7 @@ public abstract class AgentRuntimeContract : ContractBase
     {
         readonly ConcurrentDictionary<string, byte[]> blobs = new(StringComparer.Ordinal);
 
-        public ProviderDescription Describe() => new("artifact_store", "contract", "0", new object());
+        public ProviderDescription Describe() => new("artifact_store", "contract", "0");
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => System.Threading.Tasks.Task.FromResult(ProviderResult<Unit>.Success(default));
 
@@ -531,8 +524,5 @@ public abstract class AgentRuntimeContract : ContractBase
             System.Threading.Tasks.Task.FromResult(blobs.TryGetValue(reference.Id, out var bytes)
                 ? ProviderResult<Stream>.Success(new MemoryStream(bytes))
                 : ProviderResult<Stream>.Failure("not_found", reference.Id));
-
-        public Task<ProviderResult<Uri>> GetSignedUrlAsync(ArtifactRef reference, TimeSpan ttl, CancellationToken cancellationToken) =>
-            System.Threading.Tasks.Task.FromResult(ProviderResult<Uri>.Failure("capability_missing", "no signed urls"));
     }
 }
