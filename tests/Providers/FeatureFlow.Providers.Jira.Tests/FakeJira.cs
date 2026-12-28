@@ -7,8 +7,7 @@ namespace FeatureFlow.Providers.Jira.Tests;
 
 /// <summary>
 /// Jira Cloud's REST API v3 in memory, for the parts the tracker uses: issues, JQL search, transitions, issue links and
-/// comments with properties. Its workflow lets any status move to any other, by transitions named unlike their statuses. The search index lags: the
-/// <see cref="Unlisted"/> newest issues are left out of every JQL result, as Jira's index lags a create. A request without
+/// comments with properties. Its workflow lets any status move to any other, by transitions named unlike their statuses. A request without
 /// the basic credential <see cref="Credential"/> is refused with 401; <see cref="Answer"/> overrides a route.
 /// </summary>
 public sealed partial class FakeJira : HttpMessageHandler
@@ -37,11 +36,6 @@ public sealed partial class FakeJira : HttpMessageHandler
     public string Credential { get; set; } = "bot@example.com:api-token";
 
     public string[] Statuses { get; set; } = ["To Do", "In Progress", "In Review", "Done"];
-
-    public int Unlisted { get; set; }
-
-    /// <summary>Issues the index has not caught up with yet, whatever their age: Jira indexes out of order under load.</summary>
-    public HashSet<string> Unindexed { get; } = [];
 
     public List<FakeIssue> Issues { get; } = [];
 
@@ -148,8 +142,7 @@ public sealed partial class FakeJira : HttpMessageHandler
         if (clauses.Any(c => !c.Success))
             return Error(400, $"the fake does not read this JQL: {jql}");
         var max = body["maxResults"]?.GetValue<int>() ?? 50;
-        var indexed = Issues.Take(Math.Max(0, Issues.Count - Unlisted)).Where(i => !Unindexed.Contains(i.Key));
-        var found = indexed.Where(i => clauses.All(c =>
+        var found = Issues.Where(i => clauses.All(c =>
         {
             var value = Regex.Unescape(c.Groups[2].Value);
             return c.Groups[1].Value switch

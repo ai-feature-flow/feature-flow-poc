@@ -15,9 +15,8 @@ namespace FeatureFlow.Providers.Jira;
 /// status. Hierarchy is Jira's <c>parent</c>: a child of an epic is created with the configured issue type, a child of
 /// any other issue as a subtask. A link is a Jira issue link whose type's name or description matches the library's link
 /// type. Text is written as plain paragraphs. A create's idempotency key is a label <c>ff-key-&lt;hash&gt;</c> (JQL finds
-/// labels exactly; it is left out of <see cref="Issue.Labels"/>), a comment's a hidden comment property. Jira's search
-/// index lags a create by seconds, so a search also reads the issues numbered above the newest it lists, one by one (as the
-/// GitHub Issues tracker does, LOG 184). There are no custom fields. Agents never hold this identity (F5).
+/// labels exactly; it is left out of <see cref="Issue.Labels"/>), a comment's a hidden comment property. There are no
+/// custom fields. Agents never hold this identity (F5).
 /// </summary>
 public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyDictionary<string, string>? statusMap = null, string issueType = "Task")
     : ITrackerProvider
@@ -135,9 +134,8 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
     }
 
     /// <summary>
-    /// Every criterion must hold. JQL lists the project's matching issues, newest first, up to ten pages of a hundred; then
-    /// the issues numbered above the newest the index shows are read one by one, because the index lags a create by
-    /// seconds and a retried create must find what the first made.
+    /// Every criterion must hold. JQL lists the project's matching issues, newest first, up to ten pages of a hundred. Jira's
+    /// search index lags a create by seconds.
     /// </summary>
     public async Task<ProviderResult<IReadOnlyList<Issue>>> SearchAsync(IssueQuery query, CancellationToken cancellationToken)
     {
@@ -162,40 +160,22 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
             clauses.Add($"parent = {Quote(parentRef.Key)}");
         if (query.Marker is { } marker)
             clauses.Add($"labels = {Quote(MarkerLabel(marker))}");
-        var listed = await JqlAsync(string.Join(" AND ", clauses) + " ORDER BY created DESC", 10, cancellationToken);
-        if (!listed.Ok)
-            return Failed<IReadOnlyList<Issue>, List<JsonNode>>(listed);
-        var newest = await JqlAsync($"project = {Quote(inProject)} ORDER BY created DESC", 1, cancellationToken, pageSize: Window);
-        if (!newest.Ok)
-            return Failed<IReadOnlyList<Issue>, List<JsonNode>>(newest);
-        var indexed = newest.Value!.Select(j => Parse(new IssueRef(j["key"]!.GetValue<string>()))?.Number ?? 0).ToHashSet();
-        var recent = await RecentAsync(inProject, indexed, cancellationToken);
-        if (!recent.Ok)
-            return Failed<IReadOnlyList<Issue>, List<JsonNode>>(recent);
-
-        var seen = listed.Value!.Select(j => j["key"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
-        var found = recent.Value!.Where(j => !seen.Contains(j["key"]!.GetValue<string>()) && Matches(j, query)).Concat(listed.Value!).Select(View).ToList();
-        return ProviderResult<IReadOnlyList<Issue>>.Success(found);
-    }
-
-    static bool Matches(JsonNode json, IssueQuery query)
-    {
-        var labels = Labels(json);
-        return (query.Label is null || labels.Contains(query.Label))
-               && (query.Marker is null || labels.Contains(MarkerLabel(query.Marker)))
-               && (query.Parent is null || json["fields"]?["parent"]?["key"]?.GetValue<string>() == query.Parent.Key);
+        var listed = await JqlAsync(string.Join(" AND ", clauses) + " ORDER BY created DESC", cancellationToken);
+        return listed.Ok
+            ? ProviderResult<IReadOnlyList<Issue>>.Success(listed.Value!.Select(View).ToList())
+            : Failed<IReadOnlyList<Issue>, List<JsonNode>>(listed);
     }
 
     static string Quote(string value) => "\"" + value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
 
-    /// <summary>Pages of <c>POST /search/jql</c> (200), following <c>nextPageToken</c>, up to <paramref name="maxPages"/>.</summary>
-    async Task<ProviderResult<List<JsonNode>>> JqlAsync(string jql, int maxPages, CancellationToken cancellationToken, int pageSize = 100)
+    /// <summary>Pages of <c>POST /search/jql</c> (200), following <c>nextPageToken</c>, up to ten of a hundred issues.</summary>
+    async Task<ProviderResult<List<JsonNode>>> JqlAsync(string jql, CancellationToken cancellationToken)
     {
         var all = new List<JsonNode>();
         string? next = null;
-        for (var page = 0; page < maxPages; page++)
+        for (var page = 0; page < 10; page++)
         {
-            var body = new JsonObject { ["jql"] = jql, ["maxResults"] = pageSize, ["fields"] = new JsonArray(Fields.Split(',').Select(f => (JsonNode)f).ToArray()) };
+            var body = new JsonObject { ["jql"] = jql, ["maxResults"] = 100, ["fields"] = new JsonArray(Fields.Split(',').Select(f => (JsonNode)f).ToArray()) };
             if (next is not null)
                 body["nextPageToken"] = next;
             var response = await api.SendAsync(HttpMethod.Post, "/rest/api/3/search/jql", body.ToJsonString(), cancellationToken);
@@ -212,58 +192,12 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
         return ProviderResult<List<JsonNode>>.Success(all);
     }
 
-    /// <summary>
-    /// The project's issues the index may not show yet, read one by one (200): those numbered among the newest
-    /// <see cref="Window"/> it does not list (Jira indexes out of order, so a later issue can be listed before an earlier
-    /// one), then those numbered above the newest until <see cref="MaxMisses"/> numbers in a row are not found (a deleted
-    /// or moved issue leaves a gap), at most <see cref="MaxRecent"/>. A gap's number that is not found is passed over.
-    /// </summary>
-    async Task<ProviderResult<List<JsonNode>>> RecentAsync(string inProject, IReadOnlySet<int> indexed, CancellationToken cancellationToken)
-    {
-        var newest = indexed.DefaultIfEmpty(0).Max();
-        var recent = new List<JsonNode>();
-        foreach (var gap in Enumerable.Range(Math.Max(1, newest - Window + 1), Math.Max(0, Math.Min(Window, newest))).Where(n => !indexed.Contains(n)))
-        {
-            var read = await ReadAsync($"{inProject}-{gap.ToString(CultureInfo.InvariantCulture)}", cancellationToken);
-            if (read is { Ok: false, Error.Reason: "not_found" })
-                continue;
-            if (!read.Ok)
-                return Failed<List<JsonNode>, JsonNode>(read);
-            recent.Add(read.Value!);
-        }
-
-        var misses = 0;
-        for (var number = newest + 1; number <= newest + MaxRecent && misses < MaxMisses; number++)
-        {
-            var read = await ReadAsync($"{inProject}-{number.ToString(CultureInfo.InvariantCulture)}", cancellationToken);
-            if (read is { Ok: false, Error.Reason: "not_found" })
-            {
-                misses++;
-                continue;
-            }
-
-            if (!read.Ok)
-                return Failed<List<JsonNode>, JsonNode>(read);
-            misses = 0;
-            recent.Add(read.Value!);
-        }
-
-        return ProviderResult<List<JsonNode>>.Success(recent);
-    }
-
-    /// <summary>How many numbers past the index's newest a search reads: more than the creates the index's lag can hide.</summary>
-    const int MaxRecent = 50;
-
-    const int MaxMisses = 3;
-
-    /// <summary>How many of the newest numbers a search checks against the index: more than the creates its lag can reorder.</summary>
-    const int Window = 50;
-
     // ---- Writing ----
 
     /// <summary>
     /// Adopts the project's issue that carries the key's label; otherwise creates one (201), as a subtask when its parent
-    /// is not an epic. A missing parent is <c>not_found</c> and nothing is created.
+    /// is not an epic. A missing parent is <c>not_found</c> and nothing is created. A retry whose search does not show the
+    /// first issue makes a duplicate, a rare one that is accepted (docs/06 section 3.6).
     /// </summary>
     public async Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken)
     {

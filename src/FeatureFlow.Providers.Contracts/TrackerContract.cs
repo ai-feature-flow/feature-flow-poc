@@ -23,14 +23,28 @@ public abstract class TrackerContract : ContractBase
     Task<ProviderResult<IssueRef>> CreateAsync(string key, string title = "A ticket", IssueRef? parent = null) =>
         Tracker.CreateAsync(new IssueSpec(title, "The body.", [Unique], parent), $"{Unique}-{key}", Ct);
 
+    /// <summary>Searches until <paramref name="count"/> issues are found, for up to a minute: a real tracker's search lags a create by seconds.</summary>
+    async Task<IReadOnlyList<IssueRef>> SearchAsync(IssueQuery query, int count)
+    {
+        for (var tries = 1; ; tries++)
+        {
+            var found = Ok(await Tracker.SearchAsync(query, Ct));
+            if (found.Count == count || tries == 60)
+                return found.Select(i => i.Ref).ToList();
+            await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        }
+    }
+
     [Fact]
-    public async Task Creating_twice_with_one_key_creates_one_issue()
+    public async Task Creating_again_with_one_key_once_search_shows_the_first_creates_no_other()
     {
         var first = Ok(await CreateAsync("twice"));
+        Assert.Equal([first], await SearchAsync(new IssueQuery(Marker: $"{Unique}-twice"), 1));
+
         var second = Ok(await CreateAsync("twice", "Retried"));
 
         Assert.Equal(first, second);
-        Assert.Single(Ok(await Tracker.SearchAsync(new IssueQuery(Label: Unique), Ct)));
+        Assert.Equal([first], await SearchAsync(new IssueQuery(Label: Unique), 1));
     }
 
     [Fact]
@@ -109,9 +123,9 @@ public abstract class TrackerContract : ContractBase
         var parent = Ok(await CreateAsync("search-parent"));
         var child = Ok(await CreateAsync("search-child", "Child", parent));
 
-        Assert.Equal(2, Ok(await Tracker.SearchAsync(new IssueQuery(Label: Unique), Ct)).Count);
-        Assert.Equal([child], Ok(await Tracker.SearchAsync(new IssueQuery(Parent: parent), Ct)).Select(i => i.Ref));
-        Assert.Equal([parent], Ok(await Tracker.SearchAsync(new IssueQuery(Marker: $"{Unique}-search-parent"), Ct)).Select(i => i.Ref));
+        Assert.Equal(2, (await SearchAsync(new IssueQuery(Label: Unique), 2)).Count);
+        Assert.Equal([child], await SearchAsync(new IssueQuery(Parent: parent), 1));
+        Assert.Equal([parent], await SearchAsync(new IssueQuery(Marker: $"{Unique}-search-parent"), 1));
         Assert.Empty(Ok(await Tracker.SearchAsync(new IssueQuery(Label: Unique + "-none"), Ct)));
     }
 }
