@@ -1,9 +1,10 @@
 namespace FeatureFlow.Model;
 
 /// <summary>
-/// People roles (docs/05 section 3.3) and how they nest: an administrator holds what a steerer holds, and a steerer and an
-/// approver what a viewer holds. <c>approver</c> stands apart from <c>steerer</c> and <c>admin</c>: answering a decision
-/// is identity governance, so steering a run does not by itself let a person approve its gates (LOG 216).
+/// People roles (docs/05 section 3.3) and how they nest: an administrator holds what a steerer and an approver hold, and
+/// each of those what a viewer holds. <c>approver</c> stands apart from <c>steerer</c>: answering a decision is identity
+/// governance, so steering a run does not by itself let a person approve its gates. An organisation may keep it apart from
+/// <c>admin</c> too (<see cref="PolicyConfig.AdminIncludesApprover"/>).
 /// </summary>
 public static class PeopleRoles
 {
@@ -15,12 +16,17 @@ public static class PeopleRoles
     /// <summary>The actor of an automatic answer (docs/04 section 4.2). No authenticated person may have it (F8).</summary>
     public const string PolicyActor = "policy";
 
-    /// <summary>The roles held, with every role they imply.</summary>
-    public static IReadOnlyList<string> Expand(IEnumerable<string> held)
+    /// <summary>The roles held, with every role they imply under the organisation's policy.</summary>
+    public static IReadOnlyList<string> Expand(IEnumerable<string> held, PolicyConfig policy)
     {
         var set = new HashSet<string>(held, StringComparer.Ordinal);
         if (set.Contains(Admin))
+        {
             set.Add(Steerer);
+            if (policy.AdminIncludesApprover)
+                set.Add(Approver);
+        }
+
         if (set.Contains(Steerer) || set.Contains(Approver))
             set.Add(Viewer);
         return ConfigurationReader.PeopleRoleNames.Where(set.Contains).Concat(set.Where(r => !ConfigurationReader.PeopleRoleNames.Contains(r)).Order(StringComparer.Ordinal)).ToList();
@@ -41,8 +47,12 @@ public static class PeopleRoles
                 held.Add(role);
         }
 
-        return Expand(held);
+        return Expand(held, organisation.Policy);
     }
+
+    /// <summary>An approval rule's roles as shown to a person: with <c>admin</c> where an administrator holds one of them.</summary>
+    public static IReadOnlyList<string> WithAdmin(IReadOnlyList<string> roles, PolicyConfig policy) =>
+        !roles.Contains(Admin) && Expand([Admin], policy).Intersect(roles).Any() ? [.. roles, Admin] : roles;
 }
 
 /// <summary>

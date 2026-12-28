@@ -25,11 +25,11 @@ public sealed class PolicyTests
 
         var decisions = policy.Decisions.ToDictionary(d => d.DecisionType, d => (Steps: string.Join(",", d.StepIds), Roles: string.Join(",", d.Roles), d.MinCount, d.Automatic, d.Source));
         // The organisation's 'ticket.*' rule decides the spec approval over std's default_approval (which allows auto).
-        Assert.Equal(("approve_spec", "approver", 1, false, "organisation"), decisions["ticket.spec_approval"]);
+        Assert.Equal(("approve_spec", "approver,admin", 1, false, "organisation"), decisions["ticket.spec_approval"]);
         // An action's gate, by the plan's level.
         Assert.Equal(("deliver.merge", "organisation"), (decisions["ticket.merge_action"].Steps, decisions["ticket.merge_action"].Source));
         // No organisation rule matches findings.triage: std's default_approval decides it.
-        Assert.Equal(("verify.fix.person_triage", "approver", 1, false, "library"), decisions["findings.triage"]);
+        Assert.Equal(("verify.fix.person_triage", "approver,admin", 1, false, "library"), decisions["findings.triage"]);
         Assert.Equal(new AttemptPolicyView(3, null, ConfigurationReader.DefaultHardPerStep, ConfigurationReader.DefaultHardPerRun), policy.Attempts);
     }
 
