@@ -38,6 +38,10 @@ public sealed class Library
     public DiagnosticBag Diagnostics { get; } = new();
 
     public IReadOnlyList<DecisionTypeItem> DecisionTypes { get; private set; } = [];
+
+    /// <summary>Whether every decision type file read without an error; if not, <see cref="DecisionTypes"/> may lack a type or its approval rule.</summary>
+    public bool DecisionTypesComplete { get; private set; }
+
     public IReadOnlyList<StatusItem> Statuses { get; private set; } = [];
 
     public IEnumerable<string> Names(string type) =>
@@ -110,14 +114,17 @@ public sealed class Library
                 diagnostics.Add(Checks.Schema, $"item name '{key.Name}' must be snake_case (LOG 43)", new SourceLocation(Relative(path), 1, 1));
 
         var decisionTypes = new List<DecisionTypeItem>();
+        var decisionTypeErrors = new DiagnosticBag();
         foreach (var file in FilesIn("decision_types", ".yaml"))
         {
-            var node = YamlText.Parse(Files.TextOf(file) ?? "", Relative(file), Diagnostics);
+            var node = YamlText.Parse(Files.TextOf(file) ?? "", Relative(file), decisionTypeErrors);
             if (node is not null)
-                decisionTypes.AddRange(LibraryItemReader.ReadDecisionTypes(node, Diagnostics));
+                decisionTypes.AddRange(LibraryItemReader.ReadDecisionTypes(node, decisionTypeErrors));
         }
 
         DecisionTypes = decisionTypes;
+        DecisionTypesComplete = !decisionTypeErrors.HasErrors;
+        Diagnostics.AddRange(decisionTypeErrors);
 
         if (Files.TextOf("status_map.yaml") is { } statusMap)
         {

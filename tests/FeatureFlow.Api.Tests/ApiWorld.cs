@@ -177,13 +177,20 @@ public sealed class ApiWorld : IAsyncDisposable
         await Records.AppendAsync(new RecordBatch([new RunRecord(runId, null, "std:templates/ticket_delivery", "running", "x", repositories, false, DateTimeOffset.UtcNow, null)]),
             TestContext.Current.CancellationToken);
 
-    /// <summary>Locks the run to the standard library as it is in this repository, as <c>POST /runs</c> does.</summary>
-    public async Task LockAsync(string runId)
+    /// <summary>
+    /// Locks the run to the standard library as it is in this repository, as <c>POST /runs</c> does; with
+    /// <paramref name="appended"/> added to the end of its file <paramref name="path"/> where given.
+    /// </summary>
+    public async Task LockAsync(string runId, string? path = null, string appended = "")
     {
         var std = Library.Library.Open(Path.Combine(Repository.Root, "library", "std"), new DiagnosticBag())!;
+        var pinned = LibraryLock.Pin(std);
+        var files = new Dictionary<string, string>(pinned.Files);
         foreach (var (_, text) in std.Files.All)
             await StoreAsync(text);
-        var lockRef = await StoreAsync(JsonSerializer.Serialize(new LibraryLock([LibraryLock.Pin(std)]), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        if (path is not null)
+            files[path] = await StoreAsync(std.Files.All[path] + appended);
+        var lockRef = await StoreAsync(JsonSerializer.Serialize(new LibraryLock([pinned with { Files = files }]), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         (await Records.AppendAsync(new RecordBatch(Locks: [new LockRecord(runId, lockRef, DateTimeOffset.UtcNow)]), TestContext.Current.CancellationToken)).Unwrap();
     }
 

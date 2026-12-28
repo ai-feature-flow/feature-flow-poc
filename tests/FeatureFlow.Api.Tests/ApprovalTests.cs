@@ -268,6 +268,46 @@ public sealed class ApprovalTests
         Assert.Equal(HttpStatusCode.OK, (await ApiWorld.PostAsync(world.As("sam", "steerer"), $"runs/{Run}/answers", """{ "wait_id": "w3", "action": "retry" }""")).Status);
     }
 
+    /// <summary>
+    /// A locked library this API cannot read whole, as after an engine upgrade: its manifest, its decision types file, or one
+    /// decision type. The engine's default (approver) would let ann answer what std reserves for a steerer.
+    /// </summary>
+    [Theory]
+    [InlineData("library.yaml", "\n: [")]
+    [InlineData("decision_types/standard.yaml", "\n: [")]
+    [InlineData("decision_types/standard.yaml", "\n  - description: a type with no name\n")]
+    public async Task A_locked_library_whose_decision_types_do_not_all_load_refuses_the_answer(string path, string appended)
+    {
+        await using var world = new ApiWorld(Organisation());
+        await world.RunAsync(Run, "acme/api");
+        await world.LockAsync(Run, path, appended);
+        await world.WaitAsync(Run, "w1", "gate", "epic.escalation");
+
+        // Twice: the libraries are read, then come from the cache.
+        foreach (var person in new[] { world.As("ann", "approver"), world.As("sam", "steerer") })
+        {
+            Assert.False(await CanAnswerAsync(person));
+            var (status, text) = await AnswerAsync(person);
+            Assert.Equal(HttpStatusCode.Conflict, status);
+            Assert.Contains("who may answer epic.escalation", text, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(world.Temporal.Updates);
+        Assert.Empty(await world.QueryAsync<AnswerRecord>(Queries.Answers, Run));
+    }
+
+    [Fact]
+    public async Task A_locked_library_with_an_unreadable_file_that_holds_no_decision_types_still_judges_the_answer()
+    {
+        await using var world = new ApiWorld(Organisation());
+        await world.RunAsync(Run, "acme/api");
+        await world.LockAsync(Run, "status_map.yaml", "\n: [");
+        await world.WaitAsync(Run, "w1", "gate", "epic.escalation");
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await AnswerAsync(world.As("ann", "approver"))).Status);
+        Assert.Equal(HttpStatusCode.OK, (await AnswerAsync(world.As("sam", "steerer"))).Status);
+    }
+
     static async Task<bool> CanAnswerAsync(HttpClient http) =>
         Assert.Single(JsonSerializer.Deserialize<RunDetail>(await http.GetStringAsync($"runs/{Run}", TestContext.Current.CancellationToken), ApiJson.Options)!.Waits).CanAnswer;
 

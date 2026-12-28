@@ -59,7 +59,7 @@ public static partial class ApiApp
             {
                 // The caller may answer before anything they sent is stored or checked (A10's validators may call providers).
                 if (await DecisionTypesAsync(run, wait, context.RequestAborted) is not { } types)
-                    return NoLock(run, wait);
+                    return NoLibraryRules(run, wait);
                 if (CheckAnswer(caller, run, wait, types, action).Refusal is { } refused)
                     return refused;
                 // What the person produced, such as a triage of findings (LOG 248), stored and sent by reference on the one answer path.
@@ -89,7 +89,7 @@ public static partial class ApiApp
             args = args with { Reason = string.IsNullOrWhiteSpace(args.Reason) ? null : args.Reason };
             var scope = ScopeOf(run.Repositories);
             if (await DecisionTypesAsync(run, wait, ct) is not { } types)
-                return NoLock(run, wait);
+                return NoLibraryRules(run, wait);
             var check = CheckAnswer(caller, run, wait, types, args.Action);
             if (check.Refusal is { } refused)
                 return refused;
