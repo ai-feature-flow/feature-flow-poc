@@ -374,7 +374,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             if (spec.WriteAccess == "none")
                 Must(await sandboxes.MakeReadOnlyAsync(sandbox, paths.Checkout, ct), "make the checkout read-only");
             events.Add($"sandbox created; checkout of {workBranch} at {Revisions.Short(source)}" + (useHidden ? " from the hidden reference" : ""));
-            await EventAsync("sandbox", "created " + sandbox.Id);
+            await EventAsync("sandbox", $"created {sandbox.Id}" + (sandboxes.NetworkAccess is { } access ? $" (network access: {access})" : ""));
             return useHidden;
         }
 

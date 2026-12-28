@@ -33,6 +33,9 @@ public sealed class DockerSandboxContractTests : SandboxContract
         sandboxes = new DockerSandbox(Image, "node", 1, "1g", "1024", () => artifacts, reach: [Reachable]);
     }
 
+    protected override ISandboxProvider WithNetworkAccess(string networkAccess) => new DockerSandbox(Image, "node", 1, "1g", "1024", () => artifacts,
+        reach: networkAccess == NetworkAccessModes.Allowlist ? [Reachable, Listed] : [Reachable], networkAccess: networkAccess);
+
     static TcpListener Listen(IPAddress address)
     {
         var listener = new TcpListener(address, 0);
@@ -89,6 +92,35 @@ public sealed class DockerSandboxContractTests : SandboxContract
         foreach (var endpoint in Forbidden)
             Assert.False(await ConnectsAsync(endpoint), $"after the restart, the sandbox reaches {endpoint}");
         Assert.True(await ConnectsAsync(Reachable));
+    }
+
+    /// <summary>
+    /// With <c>none</c> no name is looked up, since a lookup can carry data out; a restarted container is closed the same way;
+    /// and a sandbox already running keeps its access when a worker with another setting attaches to it.
+    /// </summary>
+    [Fact]
+    public async Task A_closed_sandbox_looks_up_no_name_and_stays_closed_after_a_restart_or_a_changed_setting()
+    {
+        var closed = WithNetworkAccess(NetworkAccessModes.None);
+        var key = Key + "/closed";
+        var sandbox = Ok(await closed.CreateAsync(new SandboxSpec(key, Home, new Dictionary<string, string>(), []), Ct));
+        try
+        {
+            Assert.Equal(0, (await RunAsync("getent hosts github.com")).Exit);
+            Assert.NotEqual(0, (await RunAsync("getent hosts github.com", sandbox: sandbox)).Exit);
+
+            Ok(await WithNetworkAccess(NetworkAccessModes.Internet).AttachAsync(key, Ct));
+            Assert.False(await ConnectsAsync(Listed, sandbox));
+
+            Assert.Equal(0, (await new DockerCli().RunAsync(["restart", "-t", "0", sandbox.Id], Ct)).Unwrap().Exit);
+            Ok(await closed.AttachAsync(key, Ct));
+            Assert.False(await ConnectsAsync(new Uri("https://1.1.1.1"), sandbox));
+            Assert.True(await ConnectsAsync(Reachable, sandbox));
+        }
+        finally
+        {
+            await closed.DisposeAsync(sandbox, CancellationToken.None);
+        }
     }
 
     [Fact]

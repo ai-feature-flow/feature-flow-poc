@@ -22,9 +22,11 @@ public sealed record ShellRun(int Exit, byte[] Output, string Error)
 /// or exit code nor end the script that records them (LOG 105).
 /// </para>
 /// </summary>
-public abstract class ShellSandbox(string user, Func<IArtifactStoreProvider> store) : ISandboxProvider
+public abstract class ShellSandbox(string user, Func<IArtifactStoreProvider> store, string networkAccess) : ISandboxProvider
 {
     protected string User { get; } = user;
+
+    public string? NetworkAccess { get; } = networkAccess;
 
     public abstract ProviderDescription Describe();
 
@@ -205,25 +207,34 @@ public abstract class ShellSandbox(string user, Func<IArtifactStoreProvider> sto
         return run.Value!.Exit == 0 ? null : ProviderResult<Unit>.Failure("server_error", $"the sandbox could not {what}: {run.Value.Error.Trim()}");
     }
 
+    static readonly string[] PrivateRanges4 =
+        ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/3"];
+
+    static readonly string[] PrivateRanges6 = ["::1/128", "fc00::/7", "fe80::/10", "ff00::/8", "::ffff:0:0/96"];
+
+    const string Everything4 = "0.0.0.0/0", Everything6 = "::/0";
+
     /// <summary>
-    /// The script that closes a sandbox's network to everything but <paramref name="reach"/> and the public internet (M4
-    /// follow-up 12): loopback, DNS to the sandbox's resolvers, TCP to each reachable host and port, then every private,
-    /// shared, link-local and loopback range refused; anything else is the internet. Run as root at creation; the agent's
-    /// user has no capability to change it. For a platform that filters inside the sandbox (Docker); Kubernetes uses a
-    /// network policy.
+    /// The script that closes a sandbox's network to everything but loopback, TCP to each host and port of
+    /// <paramref name="reach"/> and, with <paramref name="internet"/>, the public internet: DNS to the sandbox's resolvers is
+    /// open and every private, shared, link-local and loopback range is refused. Without it everything else is refused, DNS
+    /// too, since a lookup can carry data out; the reachable hosts' addresses are written to <c>/etc/hosts</c>, which also
+    /// keeps a name on the addresses that were allowed when its DNS answer changes. Run as root at creation; the agent's user
+    /// can change neither. For a platform that filters inside the sandbox (Docker); Kubernetes uses network policies.
     /// </summary>
-    public static string NetworkScript(IEnumerable<Uri> reach)
+    public static string NetworkScript(IEnumerable<Uri> reach, bool internet)
     {
         var s = new StringBuilder("set -e\n");
         s.Append("for t in iptables ip6tables; do $t -F OUTPUT; $t -A OUTPUT -o lo -j ACCEPT; $t -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT; done\n");
         s.Append("allow() { case $1 in *:*) t=ip6tables;; *) t=iptables;; esac; $t -A OUTPUT -d \"$1\" -p \"$2\" --dport \"$3\" -j ACCEPT; }\n");
-        s.Append("for ns in $(awk '/^nameserver/{print $2}' /etc/resolv.conf); do allow \"$ns\" udp 53; allow \"$ns\" tcp 53; done\n");
+        if (internet)
+            s.Append("for ns in $(awk '/^nameserver/{print $2}' /etc/resolv.conf); do allow \"$ns\" udp 53; allow \"$ns\" tcp 53; done\n");
         foreach (var (host, port) in reach.Select(u => (u.IdnHost, u.Port)).Distinct())
             s.Append($"ips=$(getent ahosts {Quote(host)} | awk '{{print $1}}' | sort -u); [ -n \"$ips\" ] || {{ echo 'cannot resolve {host}' >&2; exit 1; }}\n")
-                .Append($"for ip in $ips; do allow \"$ip\" tcp {port}; done\n");
-        foreach (var net in new[] { "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/3" })
+                .Append($"for ip in $ips; do allow \"$ip\" tcp {port}; {(internet ? "" : $"echo \"$ip\" {Quote(host)} >> /etc/hosts; ")}done\n");
+        foreach (var net in internet ? PrivateRanges4 : [Everything4])
             s.Append($"iptables -A OUTPUT -d {net} -j REJECT\n");
-        foreach (var net in new[] { "::1/128", "fc00::/7", "fe80::/10", "ff00::/8", "::ffff:0:0/96" })
+        foreach (var net in internet ? PrivateRanges6 : [Everything6])
             s.Append($"ip6tables -A OUTPUT -d {net} -j REJECT\n");
         return s.ToString();
     }
@@ -231,11 +242,13 @@ public abstract class ShellSandbox(string user, Func<IArtifactStoreProvider> sto
     /// <summary>
     /// <see cref="NetworkScript"/>, run only when the last rule of each family is missing: for every attach, so a container
     /// restarted without its rules (by a crash, a failed or cancelled attach) is closed again, while a running agent's network
-    /// is never flushed and reopened (review R2, F1).
+    /// is never flushed and reopened (review R2, F1). The last rule of either kind counts, so a running sandbox keeps the
+    /// access it was created with when the installation's setting changes.
     /// </summary>
-    public static string EnsureNetworkScript(IEnumerable<Uri> reach) =>
-        "if iptables -C OUTPUT -d 224.0.0.0/3 -j REJECT 2>/dev/null && ip6tables -C OUTPUT -d ::ffff:0:0/96 -j REJECT 2>/dev/null; then exit 0; fi\n"
-        + NetworkScript(reach);
+    public static string EnsureNetworkScript(IEnumerable<Uri> reach, bool internet) =>
+        "closed() { $1 -C OUTPUT -d \"$2\" -j REJECT 2>/dev/null || $1 -C OUTPUT -d \"$3\" -j REJECT 2>/dev/null; }\n"
+        + $"if closed iptables {PrivateRanges4[^1]} {Everything4} && closed ip6tables {PrivateRanges6[^1]} {Everything6}; then exit 0; fi\n"
+        + NetworkScript(reach, internet);
 
     /// <summary>Quotes a word for <c>sh</c>.</summary>
     public static string Quote(string value) => "'" + value.Replace("'", "'\"'\"'") + "'";

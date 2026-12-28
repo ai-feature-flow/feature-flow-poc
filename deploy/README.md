@@ -87,8 +87,40 @@ kubectl -n feature-flow exec deploy/orchestration-worker -- /app/feature-flow-ho
 
 Network policies (k3s enforces them): Temporal, Postgres, MinIO and the trial Git server accept only the hosts; the agent worker's endpoint
 accepts only sandboxes and hosts; sandboxes, in namespace `feature-flow-sandboxes`, reach only DNS, the agent worker and
-the public internet. The hosts' account may manage pods only in the sandboxes' namespace, where Pod Security's
+what their network access opens (below). The hosts' account may manage pods only in the sandboxes' namespace, where Pod Security's
 `baseline` level refuses host networking, privileged containers and host paths.
+
+## What sandboxes reach
+
+The Kubernetes sandbox's `network_access` (`docs/07` section 2) labels each sandbox pod `feature-flow/network-access`, and
+network policies act on the label. Policies add up: `feature-flow-sandbox` gives every sandbox DNS and the agent worker,
+through which it reaches its model, and a second policy adds the mode's part.
+
+| `network_access` | Second policy |
+|---|---|
+| `internet` (default) | `feature-flow-sandbox-internet`, in `kubernetes/network-policies.yaml` |
+| `allowlist` | `feature-flow-sandbox-allowlist`, which you write; the hosts refuse to start without it |
+| `none` | None |
+
+A standard network policy matches addresses, not host names, so an allowlist names address ranges, and you keep them up to
+date as a service's addresses change. A service behind a shared CDN, such as a public package registry, cannot be told
+apart from the CDN's other sites; an internal registry or mirror with its own address can. A network plugin that matches
+names (Cilium's `toFQDNs`, for example) can select the same label in a policy of its own beside this one.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: feature-flow-sandbox-allowlist, namespace: feature-flow-sandboxes }
+spec:
+  podSelector:
+    matchLabels: { feature-flow/network-access: allowlist }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: 10.20.30.40/32 } }]      # yours: your package mirror
+      ports: [{ port: 443, protocol: TCP }]
+```
+
+The hosts check that the policies exist, not what they allow.
 
 ## Behind a TLS-inspecting proxy
 

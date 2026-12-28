@@ -11,7 +11,8 @@ namespace FeatureFlow.Providers.Docker;
 /// The container's environment holds only what <see cref="SandboxSpec.Environment"/> gives, never a credential (F6). The
 /// agent runs as an unprivileged user, so a path made read-only cannot be changed by it. The home directory is created
 /// empty, with empty shell startup files (DR19). The container reaches the agent worker as <c>host.docker.internal</c>,
-/// and its network is closed at creation to everything but <paramref name="reach"/> and the public internet
+/// and its network is closed at creation to everything but <paramref name="reach"/> (the agent worker, and the hosts of an
+/// allowlist) and, with the <c>internet</c> <paramref name="networkAccess"/>, the public internet
 /// (<see cref="ShellSandbox.NetworkScript"/>): the container has <c>NET_ADMIN</c> for root's rules, and the agent's user,
 /// with no capabilities, cannot change them (M4 follow-up 12).
 /// </para>
@@ -25,13 +26,16 @@ namespace FeatureFlow.Providers.Docker;
 /// </para>
 /// </summary>
 public sealed class DockerSandbox(string image, string user, decimal cpu, string memory, string pids, Func<IArtifactStoreProvider> store,
-    DockerCli? docker = null, IReadOnlyList<Uri>? reach = null, IReadOnlyList<string>? allowedImages = null)
-    : ShellSandbox(user, store)
+    DockerCli? docker = null, IReadOnlyList<Uri>? reach = null, IReadOnlyList<string>? allowedImages = null,
+    string networkAccess = NetworkAccessModes.Internet)
+    : ShellSandbox(user, store, networkAccess)
 {
     public const string Label = "feature-flow.sandbox";
     readonly DockerCli cli = docker ?? new DockerCli();
     readonly IReadOnlyList<Uri> reach = reach ?? [];
     readonly IReadOnlyList<string> allowedImages = allowedImages ?? [];
+
+    bool Internet => NetworkAccess == NetworkAccessModes.Internet;
 
     public override ProviderDescription Describe() => new("sandbox", "docker", "0.2.0");
 
@@ -71,7 +75,7 @@ public sealed class DockerSandbox(string image, string user, decimal cpu, string
             return started.Convert<SandboxHandle>();
         var handle = new SandboxHandle(name, "docker");
         // The network is closed before anything else runs in the container; a failure removes it rather than leave it open.
-        if (await Check(ExecAsync(handle, NetworkScript(reach), null, cancellationToken), "close its network") is { } open)
+        if (await Check(ExecAsync(handle, NetworkScript(reach, Internet), null, cancellationToken), "close its network") is { } open)
         {
             await DisposeAsync(handle, CancellationToken.None);
             return open.Convert<SandboxHandle>();
@@ -95,7 +99,7 @@ public sealed class DockerSandbox(string image, string user, decimal cpu, string
             return failed.Convert<SandboxHandle>();
         // Every attach makes sure the network is closed: a restarted container starts with no rules, and an earlier attach
         // may have started it and failed before closing it (review R2, F1).
-        if (await Check(ExecAsync(handle, EnsureNetworkScript(reach), null, cancellationToken), "close its network") is { } open)
+        if (await Check(ExecAsync(handle, EnsureNetworkScript(reach, Internet), null, cancellationToken), "close its network") is { } open)
             return open.Convert<SandboxHandle>();
         return ProviderResult<SandboxHandle>.Success(new SandboxHandle(name, "docker"));
     }

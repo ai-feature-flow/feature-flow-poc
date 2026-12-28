@@ -14,9 +14,10 @@ namespace FeatureFlow.Providers.Kubernetes;
 /// The pod has CPU and memory limits, the default seccomp profile, no privilege escalation, no service account token and no service environment variables, so it holds no
 /// credential to the cluster and no list of its services (F6). Its <c>/ff</c> folder is an <c>emptyDir</c>, so a restarted
 /// container keeps the step's work and its commands read as lost, as a restarted Docker container's do. Its network is the
-/// <see cref="NetworkPolicyName"/> policy's, which selects every sandbox pod by <see cref="AppLabel"/>: the agent worker and
-/// the internet, nothing else in the cluster or on its nodes (M4 follow-up 12). <see cref="CheckAsync"/> refuses to start
-/// without that policy, so a sandbox is never created with an open network.
+/// <see cref="NetworkPolicyName"/> policy's, which selects every sandbox pod by <see cref="AppLabel"/>: DNS and the agent
+/// worker, nothing else in the cluster or on its nodes. Policies add up, so for <c>internet</c> and <c>allowlist</c> a second
+/// policy, <c>feature-flow-sandbox-&lt;mode&gt;</c>, opens more to the pods whose <see cref="NetworkAccessLabel"/> names it.
+/// <see cref="CheckAsync"/> refuses to start without the mode's policies, so a sandbox is never created with an open network.
 /// </para>
 /// <para>
 /// The pod's image is <paramref name="image"/>, or the repository's when the spec names one that
@@ -24,10 +25,12 @@ namespace FeatureFlow.Providers.Kubernetes;
 /// </para>
 /// </summary>
 public sealed class KubernetesSandbox(IKubernetes client, string @namespace, string image, string user, string cpu, string memory,
-    Func<IArtifactStoreProvider> store, IReadOnlyList<string>? allowedImages = null) : ShellSandbox(user, store)
+    Func<IArtifactStoreProvider> store, IReadOnlyList<string>? allowedImages = null, string networkAccess = NetworkAccessModes.Internet)
+    : ShellSandbox(user, store, networkAccess)
 {
     public const string AppLabel = "feature-flow-sandbox";
     public const string NetworkPolicyName = "feature-flow-sandbox";
+    public const string NetworkAccessLabel = "feature-flow/network-access";
     public const string KeyAnnotation = "feature-flow.sandbox/key";
     const string Container = "sandbox";
 
@@ -35,11 +38,19 @@ public sealed class KubernetesSandbox(IKubernetes client, string @namespace, str
 
     public override async Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken)
     {
-        var policy = await Call(() => client.NetworkingV1.ReadNamespacedNetworkPolicyAsync(NetworkPolicyName, @namespace, cancellationToken: cancellationToken));
-        if (policy.Error?.Reason == "not_found")
-            return ProviderResult<Unit>.Failure("not_found",
-                $"the network policy {NetworkPolicyName} is not in namespace {@namespace}: apply sandbox-network-policy.yaml before any sandbox is created");
-        return policy.Ok ? ProviderResult<Unit>.Success(default) : new ProviderResult<Unit>(default, policy.Error);
+        string[] names = NetworkAccess == NetworkAccessModes.None ? [NetworkPolicyName] : [NetworkPolicyName, $"{NetworkPolicyName}-{NetworkAccess}"];
+        foreach (var name in names)
+        {
+            var policy = await Call(() => client.NetworkingV1.ReadNamespacedNetworkPolicyAsync(name, @namespace, cancellationToken: cancellationToken));
+            if (policy.Error?.Reason == "not_found")
+                return ProviderResult<Unit>.Failure("not_found",
+                    $"the network policy {name} is not in namespace {@namespace}: apply sandbox-network-policy.yaml, and for network_access: allowlist a policy "
+                    + "with your addresses (deploy/README.md), before any sandbox is created");
+            if (!policy.Ok)
+                return new ProviderResult<Unit>(default, policy.Error);
+        }
+
+        return ProviderResult<Unit>.Success(default);
     }
 
     public override async Task<ProviderResult<SandboxHandle>> CreateAsync(SandboxSpec spec, CancellationToken cancellationToken)
@@ -67,7 +78,7 @@ public sealed class KubernetesSandbox(IKubernetes client, string @namespace, str
         Metadata = new V1ObjectMeta
         {
             Name = name,
-            Labels = new Dictionary<string, string> { ["app.kubernetes.io/name"] = AppLabel },
+            Labels = new Dictionary<string, string> { ["app.kubernetes.io/name"] = AppLabel, [NetworkAccessLabel] = NetworkAccess! },
             Annotations = new Dictionary<string, string> { [KeyAnnotation] = spec.Key },
         },
         Spec = new V1PodSpec
@@ -207,7 +218,7 @@ public static class KubernetesProviders
 {
     public static IReadOnlyList<ProviderFactory> Factories { get; } =
     [
-        new("sandbox", "kubernetes", ["image", "allowed_images", "user", "namespace", "cpu", "memory", "context"], c => new KubernetesSandbox(
+        new("sandbox", "kubernetes", ["image", "allowed_images", "user", "namespace", "cpu", "memory", "context", "network_access"], c => new KubernetesSandbox(
             new k8s.Kubernetes(c.Setting("context") is null && KubernetesClientConfiguration.IsInCluster()
                 ? KubernetesClientConfiguration.InClusterConfig()
                 : KubernetesClientConfiguration.BuildConfigFromConfigFile(currentContext: c.Setting("context"))),
@@ -217,6 +228,7 @@ public static class KubernetesProviders
             c.Setting("cpu") ?? "2",
             c.Setting("memory") ?? "4Gi",
             () => c.Provider("artifact_store") as IArtifactStoreProvider ?? throw new InvalidOperationException("the Kubernetes sandbox needs an artifact store"),
-            c.SettingList("allowed_images"))),
+            c.SettingList("allowed_images"),
+            NetworkAccessModes.Read(c))),
     ];
 }
