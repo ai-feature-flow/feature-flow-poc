@@ -9,6 +9,7 @@ metadata:
     branch, with the tickets' findings as prior findings; the trace; merge into
     the parent branch.
   branch_pattern: "ff/epic/{{ params.epic_name }}"
+  multi_repository_template: std:templates/project_delivery   # this one delivers one repository: a run over several is refused, naming that one
 
 parameters:
   epic_name: { type: string, required: true, description: "The epic's scope id; in a project, its name in the project's work list" }

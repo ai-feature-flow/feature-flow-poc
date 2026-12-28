@@ -48,6 +48,7 @@ steps:                          # an ordered list (section 2)
 | `metadata.level` | Yes | The level a run of this template is at. Free name |
 | `metadata.branch_pattern` | No | How this run's work branches are named, for example `ff/{{ run.level }}/{{ params.ticket_id }}`. Default `ff/<level>/<run id>` |
 | `metadata.tracker_parameter` | No | Templates only: the declared `string` parameter whose value is the tracker issue (`run.tracker_issue`) of a run started on its own, so its ticket has one source. A start request may repeat it but not differ from it (`docs/02` section 7). A child's tracker issue is still `run.child`'s `tracker_issue` (section 9.2), since its parameter may be a name in its parent's work list. A declaration that names no declared string parameter is refused at load (check 1; LOG 501) |
+| `metadata.multi_repository_template` | No | Templates only, for one that delivers a single repository: the template to use for several. A run given more than one repository, a child included, is refused at start, naming it (check 38). A wrapper template (section 11.1) declares its own |
 | `parameters` | No | Section 6 |
 | `artifact_types` | No | Library references. A step may use only types listed here or in a fragment it uses |
 | `defaults` | No | Route defaults and limits for every step, overridable per step |

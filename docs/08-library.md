@@ -128,7 +128,10 @@ template by writing its item and a wrapper per template that binds it, without c
 # acme_delivery:templates/epic_delivery
 api_version: feature-flow/v1
 kind: template
-metadata: { name: epic_delivery, level: epic }
+metadata:
+  name: epic_delivery
+  level: epic
+  multi_repository_template: acme_delivery:templates/project_delivery   # an epic delivers one repository (docs/03 section 1)
 parameters:
   epic_name: { type: string, required: true }
   engine_can_merge: { type: boolean, default: false }
@@ -201,7 +204,7 @@ and permission.
 | `requirements` | No | Requirements with ids, `supports`, `owner`, behaviour (FF's verification plan) |
 | `delivery_plan` | No | Acceptance criteria with `supports`, `owner` and verification methods (FF's delivery plan) |
 | `evidence_claims` | No | The implementer's mapping from methods to test identities |
-| `work_list` | No | Child units of work (tickets, epics) with repositories and parameters, for `plan.expand` |
+| `work_list` | No | Child units of work (tickets, epics), each with its one repository and its parameters, for `plan.expand` |
 | `findings_report` | No | Findings from a reviewer, with fingerprint fields, severity, blocking and basis; and `summary`, the reviewer's `verdict` (one or two sentences) and what it `checked` (files, behaviours, criteria, commands run). `summary` is optional in the type, so the ledger view the engine stages in this shape, external sources and older reports stay valid; std's `review_change` task and review skill require it, with or without findings. It is posted on the pull request (`docs/04` section 7.2) and shown in the review report; a report without one shows "not recorded" (LOG 574) |
 | `triage` | No | Per finding: new state, reason, and "regression test not applicable" with a reason where claimed |
 | `contract` | No | A parent's interface or behaviour contract for its children |
@@ -242,8 +245,11 @@ are the fragments' steps, whose ids the templates keep.
 | Template | Level | Shape |
 |---|---|---|
 | `ticket_delivery` | ticket | `baseline`; `plan_and_validate`; spec approval (auto-resolvable); implement; `verify_and_review`; `trace`, a top-level `artifact.validate` step with `requirement_trace` on `requirements` producing `trace_report` and `trace_validation`, both of whose outcomes go on, so a gap is shown in the merge popup and the review report and does not block, since `verify.satisfaction` has already required every criterion's tests to pass (unlike the epic's `trace`, it is not protected; LOG 575); `merge_into_parent`. An implementer's `blocked` goes back to the planner, without `clean_up`, bounded by the planner's attempts (LOG 507). The implementer may propose a patch to its run, each approved by a person (LOG 524). Works standalone (parent branch is the default branch) or as a child. Parameter `ticket_id` is its `metadata.tracker_parameter`: a standalone ticket's tracker issue is `ticket_id`, read and staged for its agents, and a ticket the tracker does not have stops the planner for a person (LOG 501); a child's is the issue its epic's work list names, if any. Parameter `engine_can_merge`, default `false`, so a standalone ticket passes F1 in a default organisation; `epic_delivery` passes `true` to its tickets |
-| `epic_delivery` | epic | `baseline`; design and contract, validated, the designer revising its previous ones when re-entered (LOG 508); `plan_children` (tickets); the epic's own `verify_and_review` over the combined branch with the tickets' ledgers as prior findings; `trace`; `merge_into_parent` (an epic in several repositories would use `deliver_in_order` instead). `epic_name` is a scope id, not a tracker key, so it names no tracker parameter: a standalone epic's ticket is the start request's `tracker_issue`. Parameter `engine_can_merge`, default `false`; `project_delivery` passes `true` |
+| `epic_delivery` | epic | `baseline`; design and contract, validated, the designer revising its previous ones when re-entered (LOG 508); `plan_children` (tickets); the epic's own `verify_and_review` over the combined branch with the tickets' ledgers as prior findings; `trace`; `merge_into_parent`. `epic_name` is a scope id, not a tracker key, so it names no tracker parameter: a standalone epic's ticket is the start request's `tracker_issue`. Parameter `engine_can_merge`, default `false`; `project_delivery` passes `true` |
 | `project_delivery` | project | An interactive session for the project's requirements and architecture; approval that ratifies them; `plan_children` (epics); integration tests when the epic plan says they are needed; tests on each repository's project head; `trace`; `deliver_in_order` into the default branch, where by default a person approves each merge (F1) |
+
+A ticket or an epic delivers one repository: a run over several is refused at start, naming `project_delivery`
+(`metadata.multi_repository_template`, `docs/03` section 1), and a `work_list` item takes one.
 
 Budget: `project_delivery` sets `budget.max_work_items: 20`, within the organisation's
 ceiling.

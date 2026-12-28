@@ -92,6 +92,21 @@ public class ArtifactContentTests
         Assert.Contains("items[0].id (line 4): field 'id' is not allowed (allowed: name, title, repositories, boundary, owns, depends_on, tracker_issue, parameters) [additionalProperties]", errors);
     }
 
+    [Fact]
+    public void A_work_list_item_over_two_repositories_is_refused()
+    {
+        // std's ticket and epic templates each deliver one repository, so the planner hears of it before a person approves the plan.
+        string List(string repositories) => $$"""
+            schema: 1
+            level: ticket
+            items:
+              - { name: billing, title: Billing, repositories: [{{repositories}}], boundary: The API, owns: [R1] }
+            """;
+
+        Assert.Empty(ArtifactContent.Check(Std("work_list"), List("acme/api"), "work_list.yaml"));
+        Assert.Contains("[maxItems]", Assert.Single(ArtifactContent.Check(Std("work_list"), List("acme/api, acme/web"), "work_list.yaml")), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("schema: 2", "schema (line 1): must be 1, not 2 [const]")]
     [InlineData("kind: program", "scope.kind (line 2): must be one of \"project\", \"epic\", \"ticket\", not \"program\" [enum]")]

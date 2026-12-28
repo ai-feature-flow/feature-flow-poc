@@ -23,6 +23,7 @@ public sealed record McpSettings(string Output, string? Checkout, bool Questions
 /// runtime and forwards each call to an agent worker replica. It assigns each question's id once, before the
 /// first attempt, so a retry against another replica resumes the same question (LOG 59). It never returns an
 /// infrastructure error to the agent: when the engine stays unreachable it ends the session resumably (LOG 60).
+/// A wrong argument is not such an error: the agent is told what to correct, here or by the endpoint's answer.
 /// </summary>
 public sealed class McpServer(EngineClient engine, McpSettings settings, ClientLog log, Action? onUnreachable = null)
 {
@@ -228,7 +229,9 @@ public sealed class McpServer(EngineClient engine, McpSettings settings, ClientL
     /// <summary><c>inspect_plan</c>: the endpoint's answer, as JSON the agent reads.</summary>
     async Task<string> InspectPlanAsync(JsonObject arguments, CancellationToken cancellationToken)
     {
-        var target = arguments["target"]?.GetValue<string>() is "parent" ? "parent" : "self";
+        var target = arguments["target"]?.ToString() ?? "self";
+        if (target is not ("self" or "parent"))
+            return $"target must be self or parent, not '{target}'. Correct it and call inspect_plan again.";
         var reply = await engine.SendAsync(HttpMethod.Get, $"/agent/v1/plan?target={target}", null, TimeSpan.FromSeconds(30), cancellationToken);
         log.Write("inspected_plan", ("target", target), ("status", reply["status"]?.ToString()));
         return reply.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
@@ -287,6 +290,8 @@ public sealed class McpServer(EngineClient engine, McpSettings settings, ClientL
     {
         if (settings.Checkout is null)
             return "There is no checkout to commit.";
+        if (arguments["message"] is { } given && given.GetValueKind() != JsonValueKind.String)
+            return "message must be text. Nothing was committed: correct it and call checkpoint again.";
         var message = arguments["message"]?.GetValue<string>() is { Length: > 0 } m ? m : "Checkpoint";
         Run("git", "add", "-A");
         var (exit, text) = Run("git", "commit", "-m", message);

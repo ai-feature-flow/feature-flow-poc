@@ -92,7 +92,7 @@ public static partial class ApiApp
             }
 
             var libraries = await OpenLibrariesAsync(context.RequestAborted);
-            // Check 18 before the run exists (LOG 495): a required parameter missing, or a value of the wrong type, is the caller's to fix.
+            // Checks 18 and 38 before the run exists (LOG 495): a missing or mistyped parameter, or too many repositories, is the caller's to fix.
             var bound = parameters.ToDictionary(p => p.Key, p => YamlWriter.Read(p.Value, $"params.{p.Key}"));
             var check = RunCore.CheckStart(new LibrarySet(libraries), LibraryReference.TryParse(template)!, new RunInfo("", repositories, bound, TrackerIssue: body.TrackerIssue));
             if (check.Problems.Count > 0)
