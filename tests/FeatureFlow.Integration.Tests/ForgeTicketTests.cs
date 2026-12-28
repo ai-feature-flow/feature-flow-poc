@@ -175,6 +175,50 @@ public class ForgeTicketTests
         Assert.StartsWith("implement execution 1", forge.ReadFile(repo, landed, $"work/{id}/implement.txt"), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Issue 68: a check only CI runs fails on the ticket's first head. The repair agent is staged the failed check with its
+    /// log, commits, and only then do the tests and reviewers run again; the new head's check passes and the ticket lands.
+    /// </summary>
+    [Fact]
+    public async Task A_failed_CI_check_goes_to_the_repair_agent_with_its_log_before_the_change_is_verified_again()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (h, forge, repo) = await StartAsync("forge-ci-repair",
+            script: $"{{ deliver.repair: {{ artifacts: {{ {Harness.ImplementationClaims} }} }} }}");
+        await using var _ = h;
+        forge.Commit(repo, "refs/heads/ff/epic/E-3", new Dictionary<string, string?> { ["epic.txt"] = "the epic's work\n" });
+        forge.Protect(repo, new BranchProtection("ff/epic/E-3", true, true, 0, ["lint.yml"]));   // the check is waited for, never missed
+        var ci = new InMemoryCi(forge, () => throw new InvalidOperationException("only triggers runs"));
+
+        var id = h.Start("std:templates/ticket_delivery", "--param", "ticket_id=T-8", "--param", "engine_can_merge=true", "--repo", Repo,
+            "--parent-branch", "ff/epic/E-3");
+        async Task LintAsync(string step, CiScript script)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(120);
+            while (forge.Resolve(repo, "ff/ticket/T-8") is not { } head || forge.ReadFile(repo, head, $"work/{id}/{step}.txt") is null)
+            {
+                Assert.True(DateTime.UtcNow < deadline, $"{step} committed nothing: {(await h.ShowAsync(id)).ToJsonString()}");
+                await Task.Delay(200, ct);
+            }
+
+            forge.ScriptCi("lint.yml", script);
+            (await ci.TriggerAsync(repo, new CiJobRef("lint.yml", new Dictionary<string, string>()), forge.Resolve(repo, "ff/ticket/T-8")!, ct)).Unwrap();
+        }
+
+        await LintAsync("implement", new CiScript(Conclusions.Failure, [], Log: "checking\nWidget.cs(3): unused variable x\n"));
+        await LintAsync("deliver.repair", CiScript.Passing);
+        var (exit, end, error) = h.Cli("wait", id, "--timeout", "240");
+
+        var view = await h.ShowAsync(id);
+        Assert.True(exit == 0, end + error + view.ToJsonString());
+        Assert.Equal($"run {id} completed", end.Trim());
+        var steps = Harness.StartedSteps(view);
+        Assert.Equal((2, 1, 2), (steps.Count(s => s == "deliver.checks"), steps.Count(s => s == "deliver.repair"), steps.Count(s => s == "verify.review.review_0.assess")));
+        Assert.Contains(await h.PromptsAsync(id, "deliver.repair", 1), p => p.Contains("check_results", StringComparison.Ordinal));
+        var checks = (await h.ArtifactsAsync(id, "deliver.checks", 1, "evidence")).Single();
+        Assert.Contains("Widget.cs(3): unused variable x", checks, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task F1_through_the_engine_a_standalone_ticket_asking_for_an_engine_merge_into_the_default_branch_does_not_start()
     {

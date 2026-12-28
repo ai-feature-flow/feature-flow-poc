@@ -614,7 +614,7 @@ register late.
 | Inputs | `expected` (check names that must appear), `grace` (when CI is configured, how long to wait for checks to appear before judging those seen; default 2 minutes), `poll_every` (at least 5 s), `timeout` (default 2 hours) |
 | Outcomes | `passed` (with output `skipped`, the number of skipped checks); `failed` |
 | Behaviour | Does not pass while a check the target branch requires (its protection: the pull request's base, else the parent branch) or an `expected` name has not appeared, so an early third-party check does not read as "all passed". When the CI provider says CI is configured, it does not pass within `grace` of starting to wait, so any check that appears in that window is waited for too; it does not predict which workflows will run (LOG 147). A head commit that changes while waiting, or the timeout, raises an intervention |
-| Evidence | Check results, which `scm.merge` reads |
+| Evidence | Check results, which `scm.merge` reads. They hold the end of the log (1,000 lines) of each check that did not pass, read from the CI provider for the agent that repairs it, or why it has none: a third party's check, or a log that is gone, does not change the outcome (LOG 593) |
 
 ### 8.2 `wait.condition`
 

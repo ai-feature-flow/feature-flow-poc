@@ -153,7 +153,8 @@ public sealed class GitHubActionsCiContract : CiContract, IAsyncLifetime
             return result;
         }
 
-        public Task<ProviderResult<ArtifactRef>> ReadLogsAsync(CiRunRef run, CancellationToken cancellationToken) => inner.ReadLogsAsync(run, cancellationToken);
+        public Task<ProviderResult<ArtifactRef>> ReadLogAsync(RepoRef repo, CheckRun check, CancellationToken cancellationToken) =>
+            inner.ReadLogAsync(repo, check, cancellationToken);
 
         public Task<ProviderResult<bool>> HasCiAsync(RepoRef repo, string revision, CancellationToken cancellationToken) =>
             inner.HasCiAsync(repo, revision, cancellationToken);

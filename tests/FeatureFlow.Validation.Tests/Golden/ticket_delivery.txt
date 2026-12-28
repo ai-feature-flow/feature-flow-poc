@@ -35,11 +35,12 @@ Template ticket_delivery (level ticket)
  31  trace                           action    artifact.validate     -       pending  invalid->deliver.open_pr
  32  deliver.open_pr                 action    scm.pull_request      -       pending  ready->[if params.external_findings != '': deliver.external_review; else deliver.checks]  [protected]
  33  deliver.external_review         action    findings.record       -       pending  recorded->[if findings.open_blocking > 0: verify.tests; else deliver.checks]  unavailable->deliver.checks  [protected]
- 34  deliver.checks                  action    ci.checks             -       pending  failed->verify.tests  [protected]
- 35  deliver.catch_up                action    scm.catch_up          -       pending  updated->[if steps.catch_up.outputs.changed: deliver.retest; else deliver.merge]  conflict->deliver.resolve_conflict  [protected]
- 36  deliver.retest                  action    test.run              -       pending  passed->deliver.checks  failed->verify.tests  [protected]
- 37  deliver.resolve_conflict        agent     conflict_resolver     branch  pending  resolved->verify.tests  [protected]
- 38  deliver.merge                   action    scm.merge             -       pending  base_moved->deliver.catch_up  checks_failed->verify.tests  declined->end(rejected)  [protected]
+ 34  deliver.checks                  action    ci.checks             -       pending  passed->deliver.catch_up  failed->deliver.repair  [protected]
+ 35  deliver.repair                  agent     fixer                 branch  pending  repaired->[if steps.repair.outputs.commits == 0: escalate; else verify.tests]  [protected]
+ 36  deliver.catch_up                action    scm.catch_up          -       pending  updated->[if steps.catch_up.outputs.changed: deliver.retest; else deliver.merge]  conflict->deliver.resolve_conflict  [protected]
+ 37  deliver.retest                  action    test.run              -       pending  passed->deliver.checks  failed->verify.tests  [protected]
+ 38  deliver.resolve_conflict        agent     conflict_resolver     branch  pending  resolved->verify.tests  [protected]
+ 39  deliver.merge                   action    scm.merge             -       pending  base_moved->deliver.catch_up  checks_failed->verify.tests  declined->end(rejected)  [protected]
 
 Protected: verify.*, deliver.*
 Defaults: blocked, failure -> escalate; success -> next; attempts_exhausted -> escalate; in a branch, other outcomes -> join

@@ -21,6 +21,8 @@ parameters:
   child_template: { type: reference, default: std:templates/epic_delivery, description: "The template each epic runs" }
   conflict_resolver_role: { type: reference, default: std:roles/conflict_resolver }
   conflict_resolver_task: { type: reference, default: std:tasks/resolve_conflict }
+  fixer_role: { type: reference, default: std:roles/fixer }
+  repair_task: { type: reference, default: std:tasks/repair_failures }
 
 exits:
   delivered: success
@@ -133,6 +135,8 @@ steps:
       engine_can_merge: false     # delivery to the default branch: a person merges by default (F1)
       conflict_resolver_role: { param: conflict_resolver_role }
       conflict_resolver_task: { param: conflict_resolver_task }
+      fixer_role: { param: fixer_role }
+      repair_task: { param: repair_task }
     protected: true
     routes:
       delivered: { exit: delivered }

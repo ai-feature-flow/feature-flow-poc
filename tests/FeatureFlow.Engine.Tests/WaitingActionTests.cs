@@ -2,6 +2,7 @@ using FeatureFlow.Engine.Actions;
 using FeatureFlow.Model.Yaml;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Local;
+using FeatureFlow.Providers.Testing;
 
 namespace FeatureFlow.Engine.Tests;
 
@@ -63,6 +64,56 @@ public sealed class WaitingActionTests
 
         Assert.Equal("failed", Outcome(failed));
         Assert.Equal(1L, YamlWriter.ReadPlain(failed.Report!.Outputs["skipped"]));
+    }
+
+    static async Task<CheckEvidence> EvidenceOf(ActionWorld w, ActionResult result) =>
+        System.Text.Json.JsonSerializer.Deserialize<CheckEvidence>(await new StreamReader((await w.Store.GetAsync(new ArtifactRef(result.Report!.Artifacts["evidence"]), Ct)).Unwrap()).ReadToEndAsync(Ct),
+            ActionRun.JsonOptions)!;
+
+    [Fact]
+    public async Task Failed_checks_carry_the_end_of_their_logs_and_passing_ones_none()
+    {
+        await using var w = await WithPullRequestAsync();
+        var ci = new InMemoryCi(w.Forge, () => w.Store);
+        w.Forge.ScriptCi("lint.yml", new CiScript(Conclusions.Failure, [],
+            Log: string.Join("\n", Enumerable.Range(1, 1200).Select(i => $"line {i}")) + "\n" + new string('x', 5000) + "\n"));
+        w.Forge.ScriptCi("unit.yml", new CiScript(Conclusions.Success, [], Log: "all good"));
+        foreach (var workflow in new[] { "lint.yml", "unit.yml" })
+            (await ci.TriggerAsync(w.Repo, new CiJobRef(workflow, new Dictionary<string, string>()), w.Work!, Ct)).Unwrap();
+
+        var result = await w.RunAsync("ci.checks", null, "checks", waits: 1);
+
+        Assert.Equal("failed", Outcome(result));
+        var log = Assert.Single((await EvidenceOf(w, result)).Logs!);
+        Assert.Equal(("lint.yml", 201, 1000, (string?)null), (log.Check, log.OmittedLines, log.Lines.Count, log.Unavailable));
+        Assert.Equal("line 202", log.Lines[0]);
+        Assert.Equal(2000, log.Lines[^1].Length);
+    }
+
+    [Fact]
+    public async Task A_failed_check_without_a_log_says_why_and_still_fails_the_step()
+    {
+        await using var w = await WithPullRequestAsync();
+        w.Forge.ReportCheck(w.Repo, w.Work!, new CheckRun("sonar", CheckStates.Completed, Conclusions.Failure, null, "https://sonar.example/1"));
+
+        var result = await w.RunAsync("ci.checks", null, "checks", waits: 1);
+
+        Assert.Equal("failed", Outcome(result));
+        var log = Assert.Single((await EvidenceOf(w, result)).Logs!);
+        Assert.Equal("sonar", log.Check);
+        Assert.Empty(log.Lines);
+        Assert.Contains("not_found", log.Unavailable, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_unreachable_CI_is_retried_rather_than_reported_without_its_log()
+    {
+        await using var w = await WithPullRequestAsync();
+        w.Forge.ReportCheck(w.Repo, w.Work!, new CheckRun("lint", CheckStates.Completed, Conclusions.Failure, null));
+        w.Forge.Fail("ci.ReadLog", new ProviderError("unreachable", "no answer"));
+
+        await Assert.ThrowsAsync<ActionInfrastructureException>(() => w.RunAsync("ci.checks", null, "checks", waits: 1));
+        Assert.Equal("failed", Outcome(await w.RunAsync("ci.checks", null, "checks", waits: 1)));
     }
 
     [Theory]

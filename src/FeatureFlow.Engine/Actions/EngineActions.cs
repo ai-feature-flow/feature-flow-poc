@@ -411,6 +411,24 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
         return await reader.ReadToEndAsync(ct);
     }
 
+    /// <summary>The last <paramref name="maxLines"/> lines of a text artifact, each cut to <paramref name="maxLength"/>, and how many came before them.</summary>
+    public async Task<(int Omitted, IReadOnlyList<string> Lines)> ReadTailAsync(string reference, int maxLines, int maxLength)
+    {
+        await using var stream = Must(await Store.GetAsync(new ArtifactRef(reference), ct), $"read artifact {reference}");
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var (omitted, lines) = (0, new Queue<string>());
+        while (await reader.ReadLineAsync(ct) is { } line)
+        {
+            lines.Enqueue(line.Length > maxLength ? line[..maxLength] : line);
+            if (lines.Count <= maxLines)
+                continue;
+            lines.Dequeue();
+            omitted++;
+        }
+
+        return (omitted, lines.ToList());
+    }
+
     /// <summary>
     /// The run's evidence of a type (by its name, such as <c>test_results</c>), read as <typeparamref name="T"/>: only
     /// artifacts of a type marked <c>evidence: true</c> that one of <paramref name="producers"/> made. An agent's

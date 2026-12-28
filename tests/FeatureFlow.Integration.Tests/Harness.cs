@@ -251,15 +251,18 @@ public sealed class Harness : IAsyncDisposable
     /// The prompts of a step's execution as a viewer reads them: listed by <c>GET /runs/{id}/artifacts</c> as kind
     /// <c>prompt</c>, each read through <c>GET /runs/{id}/artifacts/{reference}</c>.
     /// </summary>
-    public async Task<List<string>> PromptsAsync(string runId, string stepId, int execution)
+    public Task<List<string>> PromptsAsync(string runId, string stepId, int execution) => ArtifactsAsync(runId, stepId, execution, "prompt");
+
+    /// <summary>The artifacts of a kind (<c>prompt</c>, <c>evidence</c>) of a step's execution, read as <see cref="PromptsAsync"/> says.</summary>
+    public async Task<List<string>> ArtifactsAsync(string runId, string stepId, int execution, string kind)
     {
         using var http = new HttpClient();
         http.DefaultRequestHeaders.Authorization = new("Bearer", await File.ReadAllTextAsync(TokenFile));
         var listed = JsonNode.Parse(await http.GetStringAsync($"{Api}/runs/{runId}/artifacts"))!["artifacts"]!.AsArray();
-        var prompts = new List<string>();
-        foreach (var a in listed.Where(a => a!["kind"]!.ToString() == "prompt" && a["step_id"]!.ToString() == stepId && a["execution"]!.GetValue<int>() == execution))
-            prompts.Add(await http.GetStringAsync($"{Api}/runs/{runId}/artifacts/{Uri.EscapeDataString(a!["ref"]!.ToString())}"));
-        return prompts;
+        var contents = new List<string>();
+        foreach (var a in listed.Where(a => a!["kind"]!.ToString() == kind && a["step_id"]!.ToString() == stepId && a["execution"]!.GetValue<int>() == execution))
+            contents.Add(await http.GetStringAsync($"{Api}/runs/{runId}/artifacts/{Uri.EscapeDataString(a!["ref"]!.ToString())}"));
+        return contents;
     }
 
     /// <summary>The run page lists closed waits too (docs/02 section 7); these tests read its open ones as <c>waits</c>.</summary>

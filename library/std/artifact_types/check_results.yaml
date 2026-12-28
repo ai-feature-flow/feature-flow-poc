@@ -3,7 +3,8 @@ kind: artifact_type
 metadata:
   name: check_results
   description: >-
-    Every check on a pull request's head commit, with its conclusion. Read by scm.merge (require_checks).
+    Every check on a pull request's head commit, with its conclusion, and the end of
+    each failed check's log. Read by scm.merge (require_checks) and the repair step.
 
 format: json
 evidence: true          # only engine actions may produce it (docs/01 section 5.2, F7)

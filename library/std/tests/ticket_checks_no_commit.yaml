@@ -1,0 +1,28 @@
+api_version: feature-flow/v1
+kind: workflow_test
+name: ticket_checks_no_commit
+description: >-
+  A CI check fails and the repair agent reports repaired but committed nothing.
+  The same commit would only fail again, so a person decides: the reviewers do
+  not run again on unchanged code.
+template: std:templates/ticket_delivery
+parameters: { ticket_id: FF-1047, engine_can_merge: true }
+repositories: [acme/api]
+
+script:
+  deliver.checks: failed
+outputs:
+  deliver.repair: { commits: 0 }
+
+expect:
+  status: running
+  path_includes:
+    - deliver.checks
+    - deliver.repair
+  escalated: [deliver.repair]
+  executions:
+    deliver.checks: 1
+    deliver.repair: 1
+    verify.tests: 1
+    verify.review.review_0.assess: 1
+    deliver.merge: 0

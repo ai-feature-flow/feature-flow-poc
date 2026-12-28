@@ -376,7 +376,7 @@ interface ICiProvider : IProvider {
     Task<..CiRunRef>    TriggerAsync(RepoRef repo, CiJobRef job, string commit);
     Task<..CiRunStatus> GetRunStatusAsync(CiRunRef run);
     Task<..CiRunResult> ReadResultsAsync(CiRunRef run);    // parsed test results where available
-    Task<..LogRef>      ReadLogsAsync(CiRunRef run);
+    Task<..ArtifactRef> ReadLogAsync(RepoRef repo, CheckRun check);   // the log of the job behind a check
     Task<..bool>        HasCiAsync(RepoRef repo, string head);   // any CI configured at this head
 }
 ```
@@ -394,6 +394,9 @@ interface ICiProvider : IProvider {
   for as `queued` until `DispatchGrace` (5 minutes) after its dispatch, and
   only then as `not_found`, a work failure. The step keeps polling meanwhile, as
   for any queued run; a run with no dispatch time gets no grace (LOG 500).
+- `ReadLogAsync` gives `ci.checks` a failed check's log as plain text. GitHub
+  Actions finds the job from the check's link; a check of any other app is
+  `not_found` (LOG 593).
 - `HasCiAsync` answers only "is CI configured for this head" (for GitHub
   Actions, a workflow file exists), so `ci.checks` knows to wait a while for a
   first check. Which runs must pass comes from the target branch's required

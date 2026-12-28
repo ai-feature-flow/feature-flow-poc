@@ -134,6 +134,8 @@ steps:
       engine_can_merge: { expr: "params.engine_can_merge" }
       conflict_resolver_role: { param: conflict_resolver_role }
       conflict_resolver_task: { param: conflict_resolver_task }
+      fixer_role: { param: fixer_role }
+      repair_task: { param: repair_task }
     protected: true
     tracker: { on: { merged: done } }
     routes:
