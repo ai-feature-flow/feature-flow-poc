@@ -132,7 +132,7 @@ steps:
     with:
       repositories: { expr: "run.repositories" }
       squash: false
-      engine_can_merge: false     # delivery to the default branch: a person merges by default (F1)
+      engine_can_merge: false     # delivery to the default branch: a person approves the merge by default (F1)
       conflict_resolver_role: { param: conflict_resolver_role }
       conflict_resolver_task: { param: conflict_resolver_task }
       fixer_role: { param: fixer_role }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 
 namespace FeatureFlow.Interpreter.Tests;
@@ -6,7 +7,7 @@ namespace FeatureFlow.Interpreter.Tests;
 /// <summary>
 /// The decision an engine action raises (docs/04 section 4.5; LOG 331, 341): <c>scm.merge</c>'s <c>&lt;level&gt;.merge_action</c>,
 /// a decision-kind wait on the running step. The step keeps watching while it is open; approve restarts the same execution
-/// to ask a person to merge, reject ends it <c>declined</c>, and a merge on the code host first closes it as answered there.
+/// to merge, reject ends it <c>declined</c>, and a merge on the code host first closes it as answered there.
 /// </summary>
 public class ActionDecisionTests
 {
@@ -52,12 +53,12 @@ public class ActionDecisionTests
         Assert.Equal([new StartStep("merge", 1)], core.Advance());
         Assert.Equal((1, 0), (core.State.Steps["merge"].Executions, core.State.Steps["merge"].AttemptsUsed));
         Assert.Contains(core.State.Trace, t => t is { Kind: "decision_opened", StepId: "merge" });
-        // Raised once per execution.
+        // One is open at a time.
         Assert.False(core.Apply(new ActionDecisionRequested("merge", "again")).Accepted);
     }
 
     [Fact]
-    public void Approving_restarts_the_watch_at_the_same_execution_which_now_asks_a_person_to_merge()
+    public void Approving_restarts_the_step_at_the_same_execution_which_now_merges()
     {
         var core = AtDecision();
         core.Advance();
@@ -77,6 +78,30 @@ public class ActionDecisionTests
         Assert.True(core.Apply(new StepCompleted("merge", "merged")).Accepted);
         core.Advance();
         Assert.Equal(RunStatus.Completed, core.State.Status);
+    }
+
+    [Fact]
+    public void An_approval_names_who_gave_it_and_an_approved_merge_that_did_not_happen_raises_another_decision()
+    {
+        var core = AtDecision();
+        core.Advance();
+        var first = Assert.Single(core.State.Waits).Id;
+        Assert.Null(core.ScopeFacts("merge").GateActor);
+
+        Assert.True(core.Answer(new AnswerArgs(first, "alice", ActionDecisions.Approve)).Accepted);
+        Assert.Equal(("approve", "alice"), (core.ScopeFacts("merge").GateState, core.ScopeFacts("merge").GateActor));
+        core.Advance();
+
+        // The code host refused the engine's merge: a person is asked again, in the same execution, and the first answer is spent.
+        Assert.True(core.Apply(new ActionDecisionRequested("merge", "the code host refused")).Accepted);
+        var second = Assert.Single(core.State.Waits);
+        Assert.NotEqual(first, second.Id);
+        Assert.Equal(("open", (string?)null), (core.ScopeFacts("merge").GateState, core.ScopeFacts("merge").GateActor));
+        Assert.Equal([new StartStep("merge", 1)], core.Advance());
+
+        Assert.True(core.Answer(new AnswerArgs(second.Id, "bob", ActionDecisions.Approve)).Accepted);
+        Assert.Equal(("approve", "bob"), (core.ScopeFacts("merge").GateState, core.ScopeFacts("merge").GateActor));
+        Assert.Equal(1, core.State.Steps["merge"].Executions);
     }
 
     [Fact]
