@@ -181,7 +181,7 @@ public sealed partial class FakeEngine
     /// Indexes the run's plan revision 1 as the record activity does; with <paramref name="expandStep"/>, also revision 2, the
     /// patch that <c>plan.expand</c> builds from <paramref name="items"/> (each a work-list item's name) applied.
     /// </summary>
-    async Task PlanAsync(string runId, string template, IReadOnlyList<string> repositories, Dictionary<string, string> parameters,
+    async Task PlanAsync(string runId, string template, IReadOnlyList<string> repositories, Dictionary<string, object> parameters,
         string? expandStep = null, IReadOnlyList<string>? items = null)
     {
         var bound = parameters.ToDictionary(p => p.Key, p => YamlWriter.Read(JsonSerializer.Serialize(p.Value)));

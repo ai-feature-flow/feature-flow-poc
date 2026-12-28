@@ -11,6 +11,7 @@ metadata:
 parameters:
   ticket_id: { type: string, required: true, description: "The tracker key, or the ticket's name in its epic's work list" }
   engine_can_merge: { type: boolean, default: false, description: Whether the engine may merge the ticket into its parent branch }
+  ticket_angles: { type: array, default: [correctness, tests, specification], description: "The ticket's review angles, one reviewer each" }
   planner_role: { type: reference, default: std:roles/planner }
   planner_task: { type: reference, default: std:tasks/plan_ticket }
   implementer_role: { type: reference, default: std:roles/implementer }
@@ -101,6 +102,7 @@ steps:
     with:
       tier_tags: { expr: "steps.plan.plan.outputs.tier_tags" }
       spec_refs: { expr: "[steps.plan.plan.artifacts.requirements, steps.plan.plan.artifacts.delivery_plan]" }
+      angles: { expr: "params.ticket_angles" }
       reviewer_role: { param: reviewer_role }
       reviewer_task: { param: reviewer_task }
       verifier_task: { param: verifier_task }

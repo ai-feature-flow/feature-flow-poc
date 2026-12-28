@@ -164,7 +164,7 @@ public class LatestArtifactTests
                 if (id.EndsWith(".assess", StringComparison.Ordinal))
                 {
                     read.Add((id, Read(core, id, "implementation_claims")));
-                    if (read.Count == 10)
+                    if (read.Count == 6)
                         return null;
                 }
 
@@ -185,10 +185,10 @@ public class LatestArtifactTests
         };
         driver.Run();
 
-        // Five angles, two passes.
-        Assert.Equal(10, read.Count);
+        // Three angles, two passes.
+        Assert.Equal(6, read.Count);
         for (var pass = 0; pass < 2; pass++)
-            Assert.All(read.Skip(pass * 5).Take(5), r => Assert.Equal($"sha256:{claimsPerPass[pass]}-1-implementation_claims", r.Claims));
+            Assert.All(read.Skip(pass * 3).Take(3), r => Assert.Equal($"sha256:{claimsPerPass[pass]}-1-implementation_claims", r.Claims));
     }
 
     /// <summary>One open, blocking finding until the fixer runs.</summary>

@@ -17,6 +17,13 @@ parameters:
     type: boolean
     default: false              # a standalone epic merges into the default branch, where a person approves the merge by default (F1)
     description: Whether the engine may merge the epic into its parent branch
+  epic_angles:
+    type: array
+    default: [correctness, design, tests, security, specification]
+    description: The angles of the epic's own review, one reviewer each
+  ticket_angles:                # no default here, so each ticket's template gives its own (docs/03 section 6.2)
+    type: array
+    description: The review angles of each of its tickets, one reviewer each. When not given, the ticket template's default
 
 # The body is std:fragments/epic_flow, whose steps keep their ids here (docs/03 section 11.1). A library changes
 # one of its roles, tasks or its child template with a wrapper of its own that binds it (docs/08 section 4.1).

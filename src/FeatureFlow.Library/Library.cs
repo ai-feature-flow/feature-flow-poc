@@ -200,6 +200,12 @@ public sealed class LibrarySet
             ? library
             : null;
 
+    /// <summary>The names of the parameters a template declares; none when it does not resolve.</summary>
+    public IReadOnlyList<string> ParametersOf(string? template) =>
+        LibraryReference.TryParse(template ?? "") is { } reference && (Resolve(reference)?.Yaml(reference.Type, reference.Name) as YMap)?["parameters"] is YMap parameters
+            ? parameters.Keys.ToList()
+            : [];
+
     public IEnumerable<DecisionTypeItem> DecisionTypes => libraries.Values.SelectMany(l => l.DecisionTypes);
 
     public IEnumerable<StatusItem> Statuses => libraries.Values.SelectMany(l => l.Statuses);

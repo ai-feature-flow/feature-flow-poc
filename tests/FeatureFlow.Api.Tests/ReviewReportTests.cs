@@ -61,7 +61,7 @@ public sealed class ReviewReportTests : IAsyncDisposable
     [Fact]
     public async Task Each_pass_shows_every_angles_latest_report_with_its_verdict_and_what_it_checked_or_null_where_none_was_recorded()
     {
-        var parameters = new Dictionary<string, string> { ["ticket_id"] = "\"T-1\"" };
+        var parameters = new Dictionary<string, string> { ["ticket_id"] = "\"T-1\"", ["ticket_angles"] = JsonSerializer.Serialize(Angles) };
         var run = await world.StartAsync("std:templates/ticket_delivery", "ticket", parameters, Api);
         await world.IndexAsync(run, "std:templates/ticket_delivery", Api, parameters);
         // Pass 1: every reviewer runs once; correctness reports twice (it read a changed file late), security's report does not read.

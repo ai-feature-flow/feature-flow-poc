@@ -36,7 +36,7 @@ public class FindingsLoopTests
         var script = "{ " + string.Join(", ",
         [
             $"verify.review.review_0.assess: [{Report(Blocking)}, {Report("")}]",
-            .. Enumerable.Range(1, 4).Select(i => $"verify.review.review_{i}.assess: {Report("")}"),
+            .. Enumerable.Range(1, 2).Select(i => $"verify.review.review_{i}.assess: {Report("")}"),
             "verify.fix.triage: { artifacts: { triage: { triage_each_open: open } } }",
             "verify.fix.verify_fix: { outcome: verified, artifacts: { fix_verification: { triage_each_open: fixed } } }",
             FixClaims,
@@ -93,7 +93,7 @@ public class FindingsLoopTests
         var script = "{ " + string.Join(", ",
         [
             $"verify.review.review_0.assess: {Report(demonstrated)}",
-            .. Enumerable.Range(1, 4).Select(i => $"verify.review.review_{i}.assess: {Report("")}"),
+            .. Enumerable.Range(1, 2).Select(i => $"verify.review.review_{i}.assess: {Report("")}"),
             $"verify.fix.triage: {{ artifacts: {{ triage: {{ triage_each_open: {state} }} }} }}",
         ]) + " }";
         var (h, forge, repo) = await ForgeTicketTests.StartAsync($"findings-{state}", policy: "  merge: { default_branch: { engine_may_merge: [acme/api] } }", script: script);
@@ -128,7 +128,7 @@ public class FindingsLoopTests
         var script = "{ " + string.Join(", ",
         [
             $"verify.review.review_0.assess: {Report(demonstrated)}",
-            .. Enumerable.Range(1, 4).Select(i => $"verify.review.review_{i}.assess: {Report("")}"),
+            .. Enumerable.Range(1, 2).Select(i => $"verify.review.review_{i}.assess: {Report("")}"),
             "verify.fix.triage: { artifacts: { triage: { triage_each_open: open } } }",
             $"verify.fix.verify_fix: {{ outcome: verified, artifacts: {{ fix_verification: {{ triage_each_open: {state} }} }} }}",
             FixClaims,
@@ -171,7 +171,7 @@ public class FindingsLoopTests
         var script = "{ " + string.Join(", ",
         [
             $"verify.review.review_0.assess: [{Report(Blocking + ", " + minor)}, {Report("")}]",
-            .. Enumerable.Range(1, 4).Select(i => $"verify.review.review_{i}.assess: {Report("")}"),
+            .. Enumerable.Range(1, 2).Select(i => $"verify.review.review_{i}.assess: {Report("")}"),
             "verify.fix.triage: { artifacts: { triage: { triage_each_open: open } } }",
             $"verify.fix.verify_fix: {{ outcome: verified, artifacts: {{ fix_verification: {{ triage_each_open: {verified}, non_blocking: open }} }} }}",
             FixClaims,
@@ -222,7 +222,7 @@ public class FindingsLoopTests
         var script = "{ " + string.Join(", ",
         [
             $"verify.review.review_0.assess: [{Report(demonstrated)}, {Report("")}]",
-            .. Enumerable.Range(1, 4).Select(i => $"verify.review.review_{i}.assess: {Report("")}"),
+            .. Enumerable.Range(1, 2).Select(i => $"verify.review.review_{i}.assess: {Report("")}"),
             "verify.fix.triage: { artifacts: { triage: { triage_each_open: declined } } }",
         ]) + " }";
         var (h, _, _) = await ForgeTicketTests.StartAsync("person-triage", policy: "  merge: { default_branch: { engine_may_merge: [acme/api] } }", script: script);

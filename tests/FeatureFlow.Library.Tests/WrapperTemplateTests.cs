@@ -22,11 +22,11 @@ public class WrapperTemplateTests
         Assert.False(result.Diagnostics.Count > 0, string.Join("\n", result.Diagnostics));
         Plan Acme(string template) => result.Plans[$"acme:templates/{template}"];
 
-        foreach (var template in new[] { "ticket_delivery", "epic_delivery" })
+        foreach (var (template, angles) in new[] { ("ticket_delivery", 3), ("epic_delivery", 5) })
         {
             var agents = Acme(template).AllSteps.Where(s => s.Agent is not null).ToList();
             var reviews = agents.Where(s => s.Agent!.Task!.Text == "acme:tasks/review_change").ToList();
-            Assert.Equal(5, reviews.Count);   // one per angle of standard_review
+            Assert.Equal(angles, reviews.Count);
             Assert.All(reviews, s => Assert.Equal("std:roles/reviewer", s.Agent!.Role!.Text));
             Assert.DoesNotContain(agents, s => s.Agent!.Task!.Text == "std:tasks/review_change");
             // Only the task bound changes: the verifying reviewer keeps std's task.
@@ -162,7 +162,9 @@ public class WrapperTemplateTests
         return d;
     }
 
-    const string TicketParameters = "  ticket_id: { type: string, required: true }\n  engine_can_merge: { type: boolean, default: false }";
+    const string TicketAngles = "\n  ticket_angles: { type: array, default: [correctness] }";
+
+    const string TicketParameters = "  ticket_id: { type: string, required: true }\n  engine_can_merge: { type: boolean, default: false }" + TicketAngles;
 
     static Diagnostic OneErrorAtTheWrapper(DiagnosticBag d)
     {
@@ -176,7 +178,7 @@ public class WrapperTemplateTests
     // The template declares the parameter: with would be ignored, since the fragment reads params.engine_can_merge.
     [InlineData(TicketParameters, "with: { engine_can_merge: true }", "engine_can_merge")]
     // The template does not declare it: the fragment's params.ticket_id would read nothing.
-    [InlineData("  engine_can_merge: { type: boolean, default: false }", "with: { ticket_id: ABC-1 }", "ticket_id")]
+    [InlineData("  engine_can_merge: { type: boolean, default: false }" + TicketAngles, "with: { ticket_id: ABC-1 }", "ticket_id")]
     public void A_wrapper_binding_of_a_parameter_its_fragment_reads_through_params_is_refused_once_at_the_wrapper(string parameters, string with, string name)
     {
         var error = OneErrorAtTheWrapper(ValidateTicketWrapper(parameters, with + "\nroutes: { declined: { end: rejected } }"));
@@ -189,7 +191,7 @@ public class WrapperTemplateTests
     [Fact]
     public void A_fragment_parameter_read_through_params_that_the_wrapper_does_not_declare_is_refused_once_at_the_wrapper()
     {
-        var error = OneErrorAtTheWrapper(ValidateTicketWrapper("  ticket_id: { type: string, required: true }", "routes: { declined: { end: rejected } }"));
+        var error = OneErrorAtTheWrapper(ValidateTicketWrapper("  ticket_id: { type: string, required: true }" + TicketAngles, "routes: { declined: { end: rejected } }"));
 
         Assert.Equal(Checks.Fragment, error.Check);
         Assert.Contains("fragment std:fragments/ticket_flow reads params.engine_can_merge; declare 'engine_can_merge' as a parameter of the template", error.Message, StringComparison.Ordinal);
@@ -199,7 +201,7 @@ public class WrapperTemplateTests
     public void A_wrapper_parameter_whose_type_differs_from_the_fragments_is_refused_once_at_the_wrapper()
     {
         var error = OneErrorAtTheWrapper(ValidateTicketWrapper(
-            "  ticket_id: { type: string, required: true }\n  engine_can_merge: { type: string, default: \"yes\" }", "routes: { declined: { end: rejected } }"));
+            "  ticket_id: { type: string, required: true }\n  engine_can_merge: { type: string, default: \"yes\" }" + TicketAngles, "routes: { declined: { end: rejected } }"));
 
         Assert.Equal(Checks.Fragment, error.Check);
         Assert.Contains("parameter 'engine_can_merge' is a string here and a boolean in fragment std:fragments/ticket_flow", error.Message, StringComparison.Ordinal);

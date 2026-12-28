@@ -16,6 +16,12 @@ parameters:
     type: boolean
     default: false              # a standalone ticket then passes F1 in a default organisation; an epic passes true
     description: Whether the engine may merge the ticket into its parent branch
+  ticket_angles:
+    type: array
+    default: [correctness, tests, specification]   # design and security are judged on the epic's combined branch
+    description: >-
+      The ticket's review angles, one reviewer each: correctness, design, tests, security, specification.
+      A ticket delivered on its own has no epic review: add design and security where they matter
 
 # The body is std:fragments/ticket_flow, whose steps keep their ids here (docs/03 section 11.1). A library changes
 # one of its roles or tasks with a wrapper of its own that binds it (docs/08 section 4.1).
