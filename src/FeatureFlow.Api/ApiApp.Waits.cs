@@ -154,25 +154,20 @@ public static partial class ApiApp
         }
 
         /// <summary>
-        /// Who has answered an open wait each way while it needs <paramref name="needed"/> people (LOG 221): its pending answers,
-        /// grouped as <see cref="SameWay"/> counts them, each person once.
+        /// Who has answered an open wait each way while it needs <paramref name="needed"/> people (LOG 221): its
+        /// <see cref="PendingAnswers"/>, grouped as <see cref="SameWay"/> counts them.
         /// </summary>
         static IReadOnlyList<AnswerProgress> ProgressOf(WaitRecord w, IReadOnlyList<AnswerRecord> answers, int needed)
         {
             var ways = new List<(AnswerArgs Way, List<string> Actors)>();
-            foreach (var a in answers.Where(a => a.WaitId == w.WaitId && a.Result.StartsWith(Pending, StringComparison.Ordinal)))
+            foreach (var a in PendingAnswers(w, answers))
             {
                 if (ArgsOf(a.Answer) is not { } args)
                     continue;
                 if (ways.FindIndex(g => SameWay(a.Answer, g.Way)) is var i and >= 0)
-                {
-                    if (!ways[i].Actors.Contains(a.Actor, StringComparer.Ordinal))
-                        ways[i].Actors.Add(a.Actor);
-                }
+                    ways[i].Actors.Add(a.Actor);
                 else
-                {
                     ways.Add((args, [a.Actor]));
-                }
             }
 
             return ways.Select(g => new AnswerProgress(ChoiceOf(g.Way), g.Actors, needed)).ToList();
