@@ -6,7 +6,8 @@ import { Markdown } from "../../ui/Markdown";
 type Turns = Schema<"TranscriptTurns">;
 type Turn = Schema<"TranscriptTurn">;
 
-const runtimes: Record<Turns["runtime"], string> = { copilot_cli: "Copilot CLI", claude_code: "Claude Code" };
+/** The names of the runtimes the engine ships; any other is shown by its provider kind. */
+const runtimes: Record<string, string> = { copilot_cli: "Copilot CLI", claude_code: "Claude Code" };
 const number = new Intl.NumberFormat("en-GB");
 
 /** A length of time as "4 min 12 s", "26.8 s" or "640 ms". */
@@ -159,7 +160,7 @@ export function TurnList({ turns, started, running, label = "Turns" }: {
 export function Transcript({ turns, step }: { turns: Turns; step: string | undefined }) {
   const facts: [string, string | null | undefined][] = [
     ["Step", step],
-    ["Runtime", runtimes[turns.runtime]],
+    ["Runtime", runtimes[turns.runtime] ?? turns.runtime],
     ["Model", turns.model],
     ["Duration", turns.duration_ms !== null && turns.duration_ms !== undefined ? duration(turns.duration_ms) : null],
     ["Tool calls", number.format(turns.tool_calls)],

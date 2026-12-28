@@ -89,6 +89,7 @@ public sealed class ConsoleWorld : IAsyncDisposable
         {
             Authenticators = ApiAuthentication.For(Auth),
             PeopleRoles = new OrganisationRoles(organisation),
+            TranscriptReaders = Transcripts.Readers(FeatureFlow.Providers.Standard.StandardProviders.Factories),
             EventPoll = TimeSpan.FromMilliseconds(100),
         };
         app = Start("http://127.0.0.1:0");

@@ -17,6 +17,7 @@
     <Project Path="src/FeatureFlow.Model/FeatureFlow.Model.csproj" />
     <Project Path="src/FeatureFlow.Providers.Abstractions/FeatureFlow.Providers.Abstractions.csproj" />
     <Project Path="src/FeatureFlow.Providers.Contracts/FeatureFlow.Providers.Contracts.csproj" />
+    <Project Path="src/FeatureFlow.Providers.Shared/FeatureFlow.Providers.Shared.csproj" />
     <Project Path="src/FeatureFlow.SandboxClient/FeatureFlow.SandboxClient.csproj" />
     <Project Path="src/FeatureFlow.Testing.Workflows/FeatureFlow.Testing.Workflows.csproj" />
     <Project Path="src/FeatureFlow.Validation/FeatureFlow.Validation.csproj" />
@@ -53,6 +54,7 @@
     <Project Path="tests/FeatureFlow.Model.Tests/FeatureFlow.Model.Tests.csproj" />
     <Project Path="tests/FeatureFlow.Providers.Abstractions.Tests/FeatureFlow.Providers.Abstractions.Tests.csproj" />
     <Project Path="tests/FeatureFlow.Providers.Contracts.Tests/FeatureFlow.Providers.Contracts.Tests.csproj" />
+    <Project Path="tests/FeatureFlow.Providers.Shared.Tests/FeatureFlow.Providers.Shared.Tests.csproj" />
     <Project Path="tests/FeatureFlow.Replay.Tests/FeatureFlow.Replay.Tests.csproj" />
     <Project Path="tests/FeatureFlow.SandboxClient.Tests/FeatureFlow.SandboxClient.Tests.csproj" />
     <Project Path="tests/FeatureFlow.Testing.Support/FeatureFlow.Testing.Support.csproj" />

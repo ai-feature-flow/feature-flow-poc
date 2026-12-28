@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FeatureFlow.Model.Yaml;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.CopilotCli;
 
@@ -46,7 +47,10 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
     public static string Home(string stepKey) =>
         Homes + "/" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(stepKey)))[..16];
 
-    protected override string Kind => "copilot_cli";
+    /// <summary>The provider kind, as configured.</summary>
+    public const string KindName = "copilot_cli";
+
+    protected override string Kind => KindName;
 
     public override IReadOnlyDictionary<string, IReadOnlyList<string>> ToolClasses { get; } = new Dictionary<string, IReadOnlyList<string>>
     {
@@ -74,7 +78,7 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
 
     protected override string EngineToolPrefix => "engine-";
 
-    protected override TranscriptFormat Format => TranscriptFormat.CopilotCli;
+    protected override TranscriptReader LiveReader() => new CopilotReader(live: true);
 
     /// <summary>The session id for a step's key: stable, so a continuation resumes the same conversation.</summary>
     public static string SessionId(string stepKey) => StableSessionId("copilot/" + stepKey);
@@ -132,7 +136,7 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
         };
         if (options.GitHub)
         {
-            env["COPILOT_GITHUB_TOKEN"] = EngineEndpoints.GitHubTokenPrefix + engine.StepToken;
+            env["COPILOT_GITHUB_TOKEN"] = "ghs_" + engine.StepToken;
             env["COPILOT_API_URL"] = engine.ModelBaseUrl;
             env["COPILOT_TELEMETRY_DISABLED"] = "true";
         }
@@ -262,7 +266,7 @@ public static class CopilotCliProviders
 
     /// <summary>The runtime's factory. <paramref name="tune"/> lets a test change the fixed defaults (LOG 91).</summary>
     public static ProviderFactory Runtime(Func<CopilotCliOptions, CopilotCliOptions>? tune = null) =>
-        new("agent_runtime", "copilot_cli", ["model", "executable", "model_access"], c =>
+        new("agent_runtime", CopilotCliRuntime.KindName, ["model", "executable", "model_access"], c =>
         {
             // The model is reached through the engine's proxy alone (F6); with auth github the CLI's GitHub token is the step's.
             if (c.Instance.Settings["model_access"] is not YMap access || access["mode"].ScalarText() != "proxy")
@@ -273,5 +277,8 @@ public static class CopilotCliProviders
                 tune?.Invoke(options) ?? options,
                 () => c.Provider("sandbox") as ISandboxProvider ?? throw new InvalidOperationException("Copilot CLI runs in a sandbox: configure a sandbox provider"),
                 () => c.Provider("artifact_store") as IArtifactStoreProvider ?? throw new InvalidOperationException("Copilot CLI needs an artifact store"));
-        });
+        })
+        {
+            ReadTranscript = text => AgentTranscripts.Read(text, new CopilotReader()),
+        };
 }
