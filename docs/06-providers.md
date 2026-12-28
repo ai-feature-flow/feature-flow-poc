@@ -159,7 +159,7 @@ abbreviated: every method also takes a cancellation token, and `..X` stands for
 - Every sandbox has the engine's hook client and MCP endpoint configured, with
   the per-step token (`docs/02` section 4.2).
 - Network policy, CPU and memory limits are applied by every built sandbox; no
-  capability flag declares them (F16). FF's containers had none (`../feature-factory/issues.md`).
+  capability flag declares them (F16). Docker also limits processes. FF's containers had none (`../feature-factory/issues.md`).
 - Built in M8: a sandbox reaches the agent worker (its `urls` and model proxy)
   and the internet, never Temporal, the stores or anything else on its host or
   cluster. Docker closes it with rules inside the container (LOG 291); the
