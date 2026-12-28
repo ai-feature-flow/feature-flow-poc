@@ -31,7 +31,13 @@ export function PatchApproval({ runId, wait, context }: DecisionProps) {
           label: "Reject…",
           tone: "danger",
           form: (send, busy) => (
-            <ReasonForm does="The plan stays as it is; the proposer is told your reason." verb="Reject" busy={busy} onSend={reason => send({ action: "reject", reason })} />
+            <ReasonForm
+              does="The plan stays as it is; the proposer is told your reason, if you give one."
+              verb="Reject"
+              required={wait.reason_required.includes("reject")}
+              busy={busy}
+              onSend={reason => send({ action: "reject", reason })}
+            />
           ),
         },
       ]}

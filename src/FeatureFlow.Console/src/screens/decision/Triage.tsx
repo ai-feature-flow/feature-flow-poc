@@ -23,21 +23,22 @@ const choices: { state: State; label: string }[] = [
   { state: "fixed", label: "Mark fixed" },
 ];
 
+/** Whether a finding is decided: it has a state and a reason, which every entry of a triage needs. */
+const decided = (d: Decision | undefined) => d?.state !== undefined && d.reason.trim() !== "";
+
 /** A YAML scalar for text from the form: plain when it cannot be misread, else double-quoted (JSON's escapes are YAML's). */
 const scalar = (text: string): string => (/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(text) ? text : JSON.stringify(text));
 
-/** The person's triage (std:artifact_types/triage), built from the form's fields only; an undecided finding is a comment. */
+/** The person's triage (std:artifact_types/triage), built from the form's fields only: an undecided finding is a comment. */
 export function triageYaml(findings: readonly Finding[], decisions: ReadonlyMap<string, Decision>): string {
-  const lines = ["schema: 1", "entries:"];
+  const lines = ["schema: 1", findings.some(f => decided(decisions.get(f.ledger_id))) ? "entries:" : "entries: []"];
   for (const f of findings) {
     const d = decisions.get(f.ledger_id);
-    if (d?.state && d.reason.trim()) lines.push(`  - finding: ${scalar(f.ledger_id)}`, `    state: ${d.state}`, `    reason: ${JSON.stringify(d.reason.trim())}`);
+    if (d && decided(d)) lines.push(`  - finding: ${scalar(f.ledger_id)}`, `    state: ${d.state}`, `    reason: ${JSON.stringify(d.reason.trim())}`);
     else lines.push(`  # ${f.ledger_id}: not decided yet`);
   }
   return lines.join("\n") + "\n";
 }
-
-const decided = (d: Decision | undefined) => d?.state !== undefined && d.reason.trim() !== "";
 
 function Pills({ f }: { f: Finding }) {
   return (
@@ -121,28 +122,17 @@ function Card({ runId, f, decision, onChange }: { runId: string; f: Finding; dec
       </div>
       <div class="ff-fdecide">
         <div class="ff-seg" role="radiogroup" aria-label={`Decision on ${f.ledger_id}`}>
-          {choices.map(c => {
-            const off = c.state === "fixed" && !f.can_mark_fixed;
-            return (
-              <button
-                key={c.state}
-                type="button"
-                role="radio"
-                aria-checked={d.state === c.state}
-                disabled={off}
-                title={off ? (f.mark_fixed_refusal ?? undefined) : undefined}
-                onClick={() => onChange({ ...d, state: c.state })}
-              >
-                {c.label}
-              </button>
-            );
-          })}
+          {choices.map(c => (
+            <button key={c.state} type="button" role="radio" aria-checked={d.state === c.state} onClick={() => onChange({ ...d, state: c.state })}>
+              {c.label}
+            </button>
+          ))}
         </div>
-        {!f.can_mark_fixed && <span class="ff-dec-muted"> Mark fixed: unavailable, {f.mark_fixed_refusal ?? "nothing committed since it was raised"}.</span>}
+        {!f.can_mark_fixed && <span class={d.state === "fixed" ? "ff-dec-warn" : "ff-dec-muted"}> Mark fixed may be refused: {f.mark_fixed_refusal ?? "nothing committed since it was raised"}.</span>}
         <textarea
           aria-label={`Reason for ${f.ledger_id}`}
           rows={2}
-          placeholder="Your reason (required), recorded as you and posted on the pull request if you decline"
+          placeholder="Your reason (needed for the decision to count), recorded as you and posted on the pull request if you decline"
           value={d.reason}
           onInput={e => onChange({ ...d, reason: e.currentTarget.value })}
         />
@@ -187,8 +177,8 @@ function Table({ label, findings }: { label: string; findings: readonly Finding[
 }
 
 /**
- * A person's triage of findings (design-v2 s4.5, mock-up 03; Q13, Q14): Send triage, disabled until every finding that
- * needs the person has a state and a reason; Escalate instead…; the tally and "next undecided ↓". One card per finding
+ * A person's triage of findings (design-v2 s4.5, mock-up 03; Q13, Q14): Send triage, with a warning while a finding that
+ * needs the person has no state or no reason; Escalate instead…; the tally and "next undecided ↓". One card per finding
  * needing the person (A6 `needs_person`); those a person already decided, unchanged, read only and folded; the rest of the
  * ledger folded. Sent as the step's `person_triage` artifact, YAML built from the form's fields only and shown under "what
  * will be sent"; a triage the API refuses (A10) shows its errors in place.
@@ -201,6 +191,7 @@ export function Triage({ runId, wait, plan, context }: DecisionProps) {
   const byPerson = findings.filter(f => !f.needs_person && f.decided_by_person);
   const rest = findings.filter(f => !f.needs_person && !f.decided_by_person);
   const count = needing.filter(f => decided(decisions.get(f.ledger_id))).length;
+  const undecided = needing.length - count;
   const yaml = triageYaml(needing, decisions);
   // Send is the outcome on which the decision produces the person's triage, as its step declares (std's fix loop: triaged).
   const produces = plan?.steps.find(s => s.id === wait.step_id)?.outcomes.find(o => o.produces?.includes(artifactName))?.name;
@@ -216,7 +207,7 @@ export function Triage({ runId, wait, plan, context }: DecisionProps) {
     {
       label: "Send triage",
       tone: "primary",
-      disabled: ledger.data === undefined ? "Reading the findings" : count < needing.length ? "Decide every finding, with a reason, first" : null,
+      disabled: ledger.data === undefined ? "Reading the findings" : null,
       body: { outcome: send, artifacts: { [artifactName]: yaml } },
     },
   ];
@@ -227,6 +218,7 @@ export function Triage({ runId, wait, plan, context }: DecisionProps) {
         <ReasonForm
           does="Leave the fix loop without triaging; the run goes to whoever handles its escalations."
           verb="Escalate"
+          required={wait.reason_required.includes("escalate")}
           busy={busy}
           onSend={reason => s({ outcome: "escalate", reason })}
         />
@@ -245,7 +237,7 @@ export function Triage({ runId, wait, plan, context }: DecisionProps) {
             {count} of {needing.length}
           </b>{" "}
           decided
-          {count < needing.length && (
+          {undecided > 0 && (
             <>
               {" · "}
               <button type="button" class="ff-linkbtn" onClick={next}>
@@ -254,6 +246,16 @@ export function Triage({ runId, wait, plan, context }: DecisionProps) {
             </>
           )}
         </span>
+      }
+      note={
+        undecided > 0 && (
+          <p>
+            <span class="ff-dec-warn">
+              {undecided} finding{undecided === 1 ? " has" : "s have"} no state or no reason and {undecided === 1 ? "is" : "are"} left out
+            </span>{" "}
+            of what is sent. Where the workflow needs every one decided, as the standard fix loop does, it applies nothing and asks you again.
+          </p>
+        )
       }
     >
       {ledger.error && <ErrorBox error={ledger.error} />}

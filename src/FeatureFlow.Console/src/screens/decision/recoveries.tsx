@@ -52,7 +52,7 @@ function End({ send, busy }: { send: Send; busy: boolean }) {
   const [status, setStatus] = useState(endable[0]);
   const id = useId();
   return (
-    <ReasonForm does="Stops the run with the status you choose." verb="End the run" busy={busy} onSend={reason => send({ action: "end", status, reason })}>
+    <ReasonForm does="Stops the run with the status you choose." verb="End the run" required busy={busy} onSend={reason => send({ action: "end", status, reason })}>
       <label for={id}>Status</label>
       <select id={id} value={status} onChange={e => setStatus(e.currentTarget.value)}>
         {endable.map(s => (
