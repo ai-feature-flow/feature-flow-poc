@@ -56,7 +56,6 @@ public class OrganisationTests
     /// <summary>Keys version 1 leaves out (LOG 268 to 270), each as a minimal file sets it and as the refusal names it.</summary>
     static readonly (string Line, string Key)[] NotInVersion1 =
     [
-        ("library_overrides: { \"std:tasks/a\": \"acme:tasks/a\" }", "library_overrides"),
         ("library_inputs: { planning_repository: acme/plans }", "library_inputs"),
         ("policy: { toolsets: { allowed: [jira] } }", "policy.toolsets"),
         ("timeouts: { heartbeat: 30s }", "timeouts"),
@@ -162,6 +161,40 @@ public class OrganisationTests
         var (_, d) = Read(Full.Replace(old, replacement, StringComparison.Ordinal));
 
         Assert.Contains(d, x => x.Blocks && x.Message.Contains(message, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Library_overrides_map_an_item_to_its_replacement()
+    {
+        var (org, d) = Read("""
+            api_version: feature-flow/v1
+            kind: organisation
+            name: acme
+            libraries: []
+            library_overrides:
+              std:tasks/review_change: acme:tasks/our_review
+              std:roles/reviewer: acme:roles/our_reviewer
+              std:prompts/spec_approval: acme:prompts/our_approval
+            """);
+
+        Assert.Empty(d);
+        Assert.Equal(3, org!.LibraryOverrides.Count);
+        Assert.Equal(new LibraryReference("acme", "tasks", "our_review"), org.LibraryOverrides[new LibraryReference("std", "tasks", "review_change")]);
+    }
+
+    [Theory]
+    [InlineData("{ \"std:tasks/a\": \"acme:roles/a\" }", "library_overrides: std:tasks/a cannot be replaced by acme:roles/a, which is of another type")]
+    [InlineData("{ \"std:templates/a\": \"acme:templates/a\" }", "library_overrides: std:templates/a: only roles, tasks, prompts can be replaced, not templates")]
+    [InlineData("{ review_change: \"acme:tasks/a\" }", "library_overrides: 'review_change' is not a library reference")]
+    [InlineData("{ \"std:tasks/a\": [\"acme:tasks/a\"] }", "library_overrides: '' is not a library reference")]
+    [InlineData("{ \"std:tasks/a\": \"acme@2:tasks/a\" }", "library_overrides: 'acme@2:tasks/a': a version constraint")]
+    // Replacements do not chain.
+    [InlineData("{ \"std:tasks/a\": \"acme:tasks/a\", \"acme:tasks/a\": \"acme:tasks/b\" }", "library_overrides: std:tasks/a is replaced by acme:tasks/a, which is itself replaced; name the item to use")]
+    public void A_library_override_that_cannot_apply_is_refused_naming_the_item(string overrides, string message)
+    {
+        var (_, d) = Read($"api_version: feature-flow/v1\nkind: organisation\nname: acme\nlibraries: []\nlibrary_overrides: {overrides}\n");
+
+        Assert.StartsWith(message, Assert.Single(d, x => x.Blocks).Message, StringComparison.Ordinal);
     }
 
     [Fact]

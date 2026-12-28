@@ -180,7 +180,7 @@ public sealed class StdValidatorTests : IDisposable
     }
 
     /// <summary>
-    /// A ticket run's trace step (std:fragments/ticket_flow, <c>trace</c>) over the artifacts a real ticket run produced
+    /// A ticket run's trace step (std:templates/ticket_delivery, <c>trace</c>) over the artifacts a real ticket run produced
     /// (review R10): the requirements and delivery plan its planner wrote, its implementer's claims and the test results
     /// <c>test.run</c> recorded, as run-947be4435f5c on the live instance holds them, cut to one requirement and repository
     /// acme/api. The ticket's own requirement has no owner, so it traces through the criterion that supports it to the

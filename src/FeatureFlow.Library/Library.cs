@@ -87,6 +87,28 @@ public sealed class Library
         return library;
     }
 
+    /// <summary>
+    /// The libraries with each item of <paramref name="overrides"/> (the organisation's <c>library_overrides</c>) holding its
+    /// replacement's text under its own name, so every reference to it, and a role's entry in <c>role_mapping</c>, stays as it is.
+    /// An item or replacement no library has is a problem, naming both.
+    /// </summary>
+    public static (IReadOnlyList<Library> Libraries, IReadOnlyList<string> Problems) Replace(IReadOnlyList<Library> libraries,
+        IReadOnlyDictionary<LibraryReference, LibraryReference> overrides)
+    {
+        var set = new LibrarySet(libraries);
+        var problems = overrides.SelectMany(o => new[] { o.Key, o.Value }.Where(i => set.Resolve(i) is null)
+            .Select(i => $"library_overrides: {o.Key} is to be replaced by {o.Value}, but the organisation's libraries have no {i}")).ToList();
+        if (problems.Count > 0 || overrides.Count == 0)
+            return (libraries, problems);
+        return (libraries.Select(library =>
+        {
+            var files = library.Files.All.ToDictionary();
+            foreach (var (item, replacement) in overrides.Where(o => o.Key.Library == library.Name))
+                files[library.PathOf(item.Type, item.Name)!] = set[replacement.Library]!.Text(replacement.Type, replacement.Name)!;
+            return FromFiles(new LibraryFiles(files), new DiagnosticBag(), library.Root)!;
+        }).ToList(), []);
+    }
+
     void Index(DiagnosticBag diagnostics)
     {
         foreach (var type in new[] { "templates", "fragments", "roles", "artifact_types" })
