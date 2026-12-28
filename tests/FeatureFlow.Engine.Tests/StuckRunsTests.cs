@@ -136,7 +136,8 @@ public sealed class StuckRunsRecordTests : IDisposable
         {
             Notifications = new NotificationsConfig(events.ToDictionary(e => e, _ => new NotificationRoute("#ff")), events),
         };
-        return new StuckRuns(new EngineServices(providers, installation, organisation), null, NullLogger.Instance,
+        var services = new EngineServices(providers, installation, organisation);
+        return new StuckRuns(services, new NotifyingTemporal(services).Client, NullLogger.Instance,
             new StuckRunTimings(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.FromMinutes(1)),
             (run, _, _, _) => findings.TryGetValue(run, out var f) ? Task.FromResult(f) : throw new InvalidOperationException($"Temporal refused {run}"));
     }

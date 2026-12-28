@@ -151,7 +151,7 @@ public sealed class FeatureFlowHost : IAsyncDisposable
         var queue = configuration.Installation.TaskQueue;
         if (orchestrationWorker)
         {
-            host.Run(new TemporalWorker(client, new TemporalWorkerOptions(queue).AddWorkflow<RunWorkflow>().AddAllActivities(activities)));
+            host.Run(new TemporalWorker(client, new TemporalWorkerOptions(queue).AddWorkflow<RunWorkflow>().AddWorkflow<NotifyWorkflow>().AddAllActivities(activities)));
             // Stuck-run detection (docs/02 section 8) runs beside the orchestration worker; it only records and notifies.
             host.workers.Add(new StuckRuns(services, client, client.Options.LoggerFactory.CreateLogger<StuckRuns>()).RunAsync(host.stop.Token));
         }
