@@ -3,7 +3,7 @@ kind: artifact_type
 metadata:
   name: merge_record
   description: >-
-    Who merged, the method (merge or squash), the head merged, the parent revision it replaced and the resulting commit. Read by delivery.report.
+    Who merged, who approved it in Feature Flow if anyone was asked, the method (merge or squash), the head merged, the parent revision it replaced and the resulting commit. Read by delivery.report.
 
 format: json
 evidence: true          # only engine actions may produce it (docs/01 section 5.2, F7)

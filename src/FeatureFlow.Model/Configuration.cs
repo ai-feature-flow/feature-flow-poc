@@ -98,7 +98,7 @@ public sealed record PolicyConfig(
 {
     /// <summary>
     /// F1 (docs/05 section 2): <c>merge.default_branch.engine_may_merge</c>, the repository patterns whose default branch
-    /// the engine may merge into. Empty, the default: a person merges into every default branch.
+    /// the engine may merge into without asking. Empty, the default: a person approves each merge into a default branch.
     /// </summary>
     public IReadOnlyList<string> EngineMayMerge { get; init; } = [];
 

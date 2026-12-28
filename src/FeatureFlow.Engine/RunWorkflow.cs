@@ -449,7 +449,7 @@ public partial class RunWorkflow
         return new ActionScope(input.Repositories, facts.Repository, facts.WorkBranch, input.ParentBranch,
             facts.Artifacts.Select(a => new ArtifactEntry(a.StepId, a.Name, a.Type, a.Reference, a.Producer, a.Evidence)).ToList(),
             facts.PullRequests, policy?.EngineMayMerge ?? [], Consumed: facts.Consumed, TrackerIssue: input.TrackerIssue, Declared: facts.Declared,
-            LockRef: LockRef, Decision: facts.GateState is { } state ? new StepDecision(facts.GateType!, state) : null);
+            LockRef: LockRef, Decision: facts.GateState is { } state ? new StepDecision(facts.GateType!, state, facts.GateActor) : null);
     }
 
     /// <summary>

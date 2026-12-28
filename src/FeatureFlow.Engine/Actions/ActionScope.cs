@@ -42,10 +42,11 @@ public sealed record ActionScope(
 }
 
 /// <summary>
-/// The decision an action raised in its execution (docs/04 section 4.5): its type, and <see cref="State"/>,
-/// <c>open</c> while no one has answered it, else the answer (<c>approve</c>; a rejection ends the step).
+/// The latest decision an action raised in its execution (docs/04 section 4.5): its type, and <see cref="State"/>,
+/// <c>open</c> while no one has answered it, else the answer (<c>approve</c>; a rejection ends the step) and the
+/// <see cref="Actor"/> who gave it, as the API authenticated them.
 /// </summary>
-public sealed record StepDecision(string Type, string State)
+public sealed record StepDecision(string Type, string State, string? Actor = null)
 {
     public const string Open = "open";
 }

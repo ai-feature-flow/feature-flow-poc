@@ -1,7 +1,6 @@
 import { api, read, type Schema } from "../../api/client";
 import { runKey, useLive } from "../../api/live";
 import * as links from "../../app/links";
-import { Fold } from "../../ui/Fold";
 import { AnswerBar, clock } from "./AnswerBar";
 import { listOf, textOf, useDocument } from "./documents";
 import { gateAnswers, routeOf } from "./Gate";
@@ -105,8 +104,8 @@ function PullRequest({ pr }: { pr: Schema<"PullRequestView"> }) {
 
 /**
  * A merge decision (design-v2 s4.5, mock-up 04): Approve merge · Reject… · Open pull request ↗ · Open review report ⧉ (in a
- * window of its own, to read beside the pull request) · ticks; what Approve does when the engine may not merge (a `*.merge_action` gate: a person merges on the code host); the
- * pull request (A5) with its files and checks; the engine's own checks; each requirement's trace to tests, or the criteria
+ * window of its own, to read beside the pull request) · ticks; what Approve does (the engine merges the
+ * commit the decision names); the decision as the engine put it, with why an earlier try did not merge; the pull request (A5) with its files and checks; the engine's own checks; each requirement's trace to tests, or the criteria
  * marked "no trace in this run".
  */
 export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProps) {
@@ -117,7 +116,7 @@ export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProp
   const traced = listOf(trace.doc?.data, "requirements");
   const criteria = listOf(delivery.doc?.data, "acceptance_criteria");
   const engineChecks = detail.timeline.filter(t => t.kind === "completed" && t.step_id.startsWith("verify."));
-  const merged = routeOf(plan, wait.step_id, "approved");
+  const merged = routeOf(plan, wait.step_id, "merged");
 
   const ci = pr === null || pr.checks.length === 0 ? null : pr.checks.every(passed);
   const upToDate = pr?.mergeable_state ? pr.mergeable_state !== "behind" && pr.mergeable_state !== "dirty" : null;
@@ -131,8 +130,8 @@ export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProp
       context={context}
       answers={gateAnswers(
         wait,
-        choice => (choice === "rejected" ? "The pull request is declined and the run ends as rejected." : "A person merges it on the code host."),
-        { approved: "Approve merge", rejected: "Reject" },
+        choice => (choice === "reject" ? "The merge is declined." : "The engine merges it."),
+        { approve: "Approve merge", reject: "Reject" },
       )}
       aside={
         <>
@@ -152,13 +151,18 @@ export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProp
       }
       note={
         <p>
-          <b>Approve</b> asks a person to merge it on the code host: the engine may not merge here. The run waits until it is merged
-          {merged ? `, then goes on to ${merged}` : ""}.
+          <b>Approve</b> makes the engine merge the commit named below, and no other{merged ? `; the run then goes on to ${merged}` : ""}. If the code
+          host refuses, you are asked again with its reason. Merging the pull request on the code host works too.
         </p>
       }
     >
-      <h3>Pull request</h3>
-      {pr === null ? <p class="ff-dec-text">{wait.prompt}</p> : <PullRequest pr={pr} />}
+      <p class="ff-dec-text">{wait.prompt}</p>
+      {pr && (
+        <>
+          <h3>Pull request</h3>
+          <PullRequest pr={pr} />
+        </>
+      )}
       <div class="ff-dec-two">
         <div>
           <h3>CI{pr ? ` on ${pr.head_revision.slice(0, 7)}` : ""}</h3>
@@ -252,9 +256,6 @@ export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProp
           )}
         </>
       )}
-      <Fold summary="The decision as the engine put it">
-        <p class="ff-dec-text">{wait.prompt}</p>
-      </Fold>
     </AnswerBar>
   );
 }
