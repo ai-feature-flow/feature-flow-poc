@@ -16,8 +16,8 @@ const latest = (artifacts: readonly Artifact[], type: string): Artifact | undefi
 
 /**
  * What proves the run's criteria: the latest trace report (std:fragments/trace, or a ticket's `trace` step) in the run or
- * its nearest ancestor that has one, and the run's own delivery plan for its criteria when none has (a run that predates
- * the ticket trace).
+ * its nearest ancestor that has one, and the run's own delivery plan for its criteria when none has.
+ * A quick_ticket run has neither.
  */
 function useEvidence(runId: string) {
   return useLive([runKey(runId)], async () => {
@@ -251,8 +251,8 @@ export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProp
       ) : (
         <>
           <p class="ff-dec-muted">
-            No trace in this run: its plan has no requirement trace step (a ticket run started before tickets traced their
-            requirements), or the step has not run yet. The criteria:
+            No trace in this run: its plan has no requirement trace step, as in a quick_ticket run,
+            or the step has not run yet. The criteria:
           </p>
           {criteria.length === 0 ? (
             <p class="ff-dec-muted">No criteria recorded.</p>

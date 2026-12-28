@@ -154,7 +154,8 @@ public class MutationTests
 
         ["fragment_too_deep"] = new(14, "is nested 4 deep", "the review uses trace, which uses baseline: four fragments deep from a template", [
             new("fragments/standard_review.yaml", "steps:\n  - id: review\n", "steps:\n  - id: trace_review\n    use: std:fragments/trace\n\n  - id: review\n"),
-            new("fragments/trace.yaml", "steps:\n  - id: trace\n", "steps:\n  - id: base\n    use: std:fragments/baseline\n\n  - id: trace\n")]),
+            new("fragments/trace.yaml", "steps:\n  - id: trace\n", "steps:\n  - id: base\n    use: std:fragments/baseline\n\n  - id: trace\n"),
+            new("fragments/trace.yaml", "consumes: [{ name: { param: requirements } }]", "consumes: [{ name: { param: requirements }, optional: true }]")]),   // quick_ticket has none
 
         ["branch_routes"] = new(15, "a branch has no routes", "the revert branch step routes its own outcome", [
             new(DeliverInOrder, "        action: scm.revert\n        repository: { expr: \"item\" }\n",

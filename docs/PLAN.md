@@ -30,7 +30,7 @@ Stated fully in `docs/00-principles.md`. In short:
 | The guardrail test | A rule belongs in the engine only if it is needed for safety or for a trustworthy record, whatever the workflow |
 | Humans may override anything within organisation limits | An authorised human can amend, bypass or override, including protected steps. Safety floors are never relaxed. Every override is audited |
 | Simplicity and repeated patterns | One mechanism per concern, used the same way at every level |
-| Pluggability | Every external system behind a provider interface with capabilities and contract tests |
+| Pluggability | Every external system behind a provider interface with contract tests |
 | One fact, one place | Each rule has one owning section. Elsewhere: one sentence and a reference |
 
 ## 3. Decisions taken for the rewrite
@@ -89,7 +89,7 @@ Each document owns the facts listed and does not restate another's.
 | 03 | `03-workflow-language.md` | Plan schema, routing and defaults, expressions, parameters, child runs and data passing, patches |
 | 04 | `04-engine-mechanisms.md` | The step catalogue: agent step, human decision, engine actions, findings and evidence actions, validators |
 | 05 | `05-guardrails-and-policy.md` | Safety floors, the policy model, approval, overrides and bypass, steering, who may do what |
-| 06 | `06-providers.md` | Provider interfaces, capabilities, contracts, error classification |
+| 06 | `06-providers.md` | Provider interfaces, contracts, error classification |
 | 07 | `07-configuration.md` | Layers, schemas, profiles. Settings only; policy semantics stay in 05 |
 | 08 | `08-library.md` | Library format and sources, lock, mid-run override, and the standard library's templates and fragments |
 | 09 | `09-validation-and-testing.md` | Validation phases and checks, workflow testing, interpreter replay tests |

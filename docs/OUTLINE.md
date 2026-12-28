@@ -87,7 +87,7 @@ contract. Target: about 15 to 20 entries, down from 40.
 
 | Section | Content |
 |---|---|
-| 1 Contract format | Inputs, capabilities, outcomes, idempotency, limits, error overrides, artifacts, audit |
+| 1 Contract format | Inputs, providers needed, outcomes, idempotency, limits, error overrides, artifacts, audit |
 | 2 The agent step | Role, task, skills, tools and toolsets (external MCP servers, from FF), write access, limits, resume, push behaviour, the **agent reporting contract** (how an agent states its outcome and artifacts), questions to a human (`ask_human`, from FF), run context for later steps, `after_changes` repository commands (from FF) |
 | 3 Decisions | The one decision primitive: gates, auto-resolution within policy, choices, interventions, questions, breakpoints |
 | 4 Composition | Child run, parallel |
@@ -130,7 +130,7 @@ validator interface.
 
 | Section | Content |
 |---|---|
-| 1 Rules every provider follows | Base interface, capabilities, classified errors, every success mapped, no waiting, transport-neutral, contract tests |
+| 1 Rules every provider follows | Base interface, configured providers, classified errors, every success mapped, no waiting, transport-neutral, contract tests |
 | 2 to 15 | One section per provider: sandbox, agent runtime, VCS, code host, CI, tracker, findings source, validator, toolset, artifact store, record store, secrets, notifications, credential broker, session surface |
 | 16 Packaging | In-process packages; distribution repository instead of a fork |
 

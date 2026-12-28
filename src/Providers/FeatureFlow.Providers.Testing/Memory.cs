@@ -512,7 +512,7 @@ public sealed class InMemoryVcs(InMemoryForge forge) : IVcsProvider
 
     public InMemoryForge Forge => forge;
 
-    public ProviderDescription Describe() => new("vcs", "memory", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("vcs", "memory", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Done(ProviderResult<Unit>.Success(default));
 
@@ -660,7 +660,7 @@ public sealed class InMemoryCodeHost(InMemoryForge forge) : ICodeHostProvider
 {
     public InMemoryForge Forge => forge;
 
-    public ProviderDescription Describe() => new("code_host", "memory", "0.1.0", new CodeHostCapabilities(true, true));
+    public ProviderDescription Describe() => new("code_host", "memory", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
@@ -815,7 +815,7 @@ public sealed class InMemoryCi(InMemoryForge forge, Func<IArtifactStoreProvider>
 {
     public InMemoryForge Forge => forge;
 
-    public ProviderDescription Describe() => new("ci", "memory", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("ci", "memory", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 

@@ -58,7 +58,7 @@ public sealed class StdValidators(Func<IArtifactStoreProvider?> store, Func<ICod
             DocumentRules.CheckAsync),
     ];
 
-    public ProviderDescription Describe() => new("validator", "std", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("validator", "std", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) =>
         Task.FromResult(store() is null

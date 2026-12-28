@@ -37,6 +37,17 @@ public sealed class GitHubIssuesTrackerLiveContract : TrackerContract, IAsyncLif
         return comments.Select(c => c["body"]!.GetValue<string>()).ToList();
     }
 
+    protected override async Task UntilSearchShowsAsync(IssueRef issue)
+    {
+        for (var tries = 0; tries < 60; tries++)
+        {
+            var listed = (await api.ListAsync(LiveFixture.Repo, Write, $"/repos/{LiveFixture.Repo.FullName}/issues?state=all&sort=created&direction=desc", j => j as JsonArray, Ct, maxPages: 1)).Unwrap();
+            if (listed.Any(i => issue.Key.EndsWith($"#{i["number"]}", StringComparison.Ordinal)))
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        }
+    }
+
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     public async ValueTask DisposeAsync()
@@ -58,8 +69,6 @@ public sealed class GitHubIssuesTrackerLiveContract : TrackerContract, IAsyncLif
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => inner.CheckAsync(cancellationToken);
 
         public Task<ProviderResult<Issue>> GetIssueAsync(IssueRef issue, CancellationToken cancellationToken) => inner.GetIssueAsync(issue, cancellationToken);
-
-        public Task<ProviderResult<IReadOnlyList<Issue>>> SearchAsync(IssueQuery query, CancellationToken cancellationToken) => inner.SearchAsync(query, cancellationToken);
 
         public async Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken)
         {
@@ -83,14 +92,11 @@ public sealed class GitHubIssuesTrackerLiveContract : TrackerContract, IAsyncLif
     /// <summary>A token from the environment, for a run where the App lacks the <c>issues</c> permission.</summary>
     sealed class TokenBroker(string token) : ICredentialBroker
     {
-        public ProviderDescription Describe() => new("credential_broker", "token", "0", new NoCapabilities());
+        public ProviderDescription Describe() => new("credential_broker", "token", "0");
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
         public Task<ProviderResult<Credential>> IssueAsync(Actor actor, string targetSystem, CredentialScope scope, TimeSpan ttl, CancellationToken cancellationToken) =>
             Task.FromResult(ProviderResult<Credential>.Success(new Credential(targetSystem, scope, token, DateTimeOffset.UtcNow.AddHours(1), actor)));
-
-        public Task<ProviderResult<Credential>> RefreshAsync(Credential credential, CancellationToken cancellationToken) =>
-            IssueAsync(credential.Actor, credential.TargetSystem, credential.Scope, TimeSpan.FromHours(1), cancellationToken);
     }
 }

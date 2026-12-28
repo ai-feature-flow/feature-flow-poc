@@ -26,13 +26,13 @@ public sealed class TemplateTests
         var list = JsonSerializer.Deserialize<TemplateList>(await response.Content.ReadAsStringAsync(ct), ApiJson.Options)!;
 
         Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Unauthorized), (response.StatusCode, anonymous.StatusCode));
-        Assert.Equal(["std:templates/ticket_delivery", "std:templates/epic_delivery", "std:templates/project_delivery"], list.Templates.Select(t => t.Reference));
+        Assert.Equal(["std:templates/ticket_delivery", "std:templates/quick_ticket", "std:templates/epic_delivery", "std:templates/project_delivery"], list.Templates.Select(t => t.Reference));
         var ticket = list.Templates[0];
         Assert.Equal("One ticket, from plan to merge into its parent branch", ticket.When);
         Assert.Equal(new TemplateParameter("ticket_id", "string", true, null, null, "The tracker key, or the ticket's name in its epic's work list"),
             ticket.Parameters.Single(p => p.Name == "ticket_id"));
         Assert.Equal(("boolean", false, "false"), ticket.Parameters.Single(p => p.Name == "engine_can_merge") is var m ? (m.Type, m.Required, m.Default) : default);
-        Assert.Equal(["ticket_id", null, null], list.Templates.Select(t => t.TrackerParameter));
+        Assert.Equal(["ticket_id", "ticket_id", null, null], list.Templates.Select(t => t.TrackerParameter));
         var unreadable = Assert.Single(list.Unreadable);
         Assert.Equal("gone", unreadable.Library);
         Assert.Contains("does not exist", unreadable.Error);

@@ -79,7 +79,7 @@ public sealed class ArtifactCheckTests : IAsyncDisposable
         public List<string> Continued { get; } = [];
         public List<string> Replies { get; } = [];
 
-        public ProviderDescription Describe() => new("agent_runtime", "planner", "test", new NoCapabilities());
+        public ProviderDescription Describe() => new("agent_runtime", "planner", "test");
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
@@ -112,9 +112,6 @@ public sealed class ArtifactCheckTests : IAsyncDisposable
 
             return ProviderResult<AgentSession>.Success(new AgentSession($"session-{next}", "planner"));
         }
-
-        public Task<ProviderResult<AgentSession>> ResumeAsync(SandboxHandle sandbox, string sessionRef, CancellationToken cancellationToken) =>
-            Task.FromResult(ProviderResult<AgentSession>.Failure("not_found", "no resume"));
 
         public Task<ProviderResult<AgentProgress>> GetProgressAsync(AgentSession session, CancellationToken cancellationToken) =>
             Task.FromResult(ProviderResult<AgentProgress>.Success(new AgentProgress(true, 1)));

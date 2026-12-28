@@ -19,6 +19,11 @@ public class ReminderTests
     static async Task<List<(string Kind, string Step, string? Detail)>> TimelineAsync(Harness h, string id) =>
         (await h.ShowAsync(id))["timeline"]!.AsArray().Select(e => (e!["kind"]!.ToString(), e["step_id"]!.ToString(), e["detail"]?.ToString())).ToList();
 
+    /// <summary>The keys of the reminders sent.</summary>
+    static async Task<List<string>> RemindersAsync(Harness h, string id) =>
+        (await h.Host.Providers.Required<IRecordStoreProvider>("record_store").QueryAsync<NotificationRecord>(Queries.Notifications,
+            new Dictionary<string, string> { ["run_id"] = id }, Ct)).Unwrap().Where(n => n.Event == NotificationEvents.Reminder).Select(n => n.Key).ToList();
+
     [Fact]
     public async Task An_open_decision_is_reminded_once_per_interval_until_it_is_answered()
     {
@@ -35,7 +40,8 @@ public class ReminderTests
         Assert.NotNull(waitId);
 
         var until = DateTime.UtcNow.AddSeconds(60);
-        while ((await TimelineAsync(h, id)).Count(e => e.Kind == "reminded") < 2)
+        // Sent, not only traced: a reminder whose wait is answered before it is sent is not sent.
+        while ((await RemindersAsync(h, id)).Count < 2)
         {
             Assert.True(DateTime.UtcNow < until, "no second reminder within 60 s: " + (await h.ShowAsync(id)).ToJsonString());
             await Task.Delay(200, Ct);
@@ -55,8 +61,7 @@ public class ReminderTests
         var answered = timeline.FindIndex(e => e.Kind == "answered" && e.Step == waitId);
         Assert.True(answered >= 0 && timeline.FindLastIndex(e => e.Kind == "reminded") < answered, string.Join("\n", timeline));
 
-        var sent = (await h.Host.Providers.Required<IRecordStoreProvider>("record_store").QueryAsync<NotificationRecord>(Queries.Notifications,
-            new Dictionary<string, string> { ["run_id"] = id }, Ct)).Unwrap().Where(n => n.Event == NotificationEvents.Reminder).Select(n => n.Key).ToList();
+        var sent = await RemindersAsync(h, id);
         Assert.Contains(NotificationEvents.Key(id, waitId, 1, NotificationEvents.Reminder), sent);
         Assert.Contains(NotificationEvents.Key(id, waitId, 2, NotificationEvents.Reminder), sent);
         Assert.Equal(sent.Distinct().Count(), sent.Count);

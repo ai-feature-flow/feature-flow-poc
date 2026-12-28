@@ -22,7 +22,7 @@ public class NotificationTests
 
         public int Posts => Volatile.Read(ref posts);
 
-        public ProviderDescription Describe() => new("notifications", "test_chat", "0", new NoCapabilities());
+        public ProviderDescription Describe() => new("notifications", "test_chat", "0");
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
