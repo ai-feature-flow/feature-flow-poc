@@ -38,9 +38,9 @@ public sealed partial class RunActivities
 {
     /// <summary>
     /// Opens a session (docs/04 section 4.4): makes its branch in the named repository, at the run's work branch if the
-    /// run has one there, else at the parent branch; prepares it through the session surface (version 1: the local
-    /// hand-off, RW18); stores the workspace document the person fetches; and records the session as prepared. Every part
-    /// is idempotent, so a retry, or a run that opened it before a hand-over, finds the same branch and handle. The person
+    /// run has one there, else at the parent branch; stores the workspace document the person fetches, with the
+    /// instructions for reaching it (<see cref="SessionHandOff"/>); and records the session as prepared. Every part
+    /// is idempotent, so a retry, or a run that opened it before a hand-over, finds the same branch and instructions. The person
     /// is not known yet: whoever may answer the decision may take it, and the submitter is recorded on submission (LOG 236).
     /// </summary>
     [Activity]
@@ -72,22 +72,16 @@ public sealed partial class RunActivities
             }
 
             var store = services.ArtifactStore;
-            var context = await PutJsonAsync(store, open.Context, ct);
-            var workspace = new SessionWorkspace(open.SessionId, open.RunId, open.WaitId, "", repo, open.Branch, baseRevision, open.Folder,
-                open.Files.Select(f => new SessionFile(f.Path, f.Artifact, f.Type, f.SeedRef)).ToList(), open.Prompt, context, open.ChecksFrom);
-            var handle = services.Providers.ForRun("session_surface", open.DryRun) is ISessionSurfaceProvider surface
-                ? EngineActions.Must(await surface.PrepareAsync(workspace, ct), "prepare the session")
-                : new SessionHandle(open.SessionId, SessionHandOff.Instructions(workspace));
-
+            var instructions = SessionHandOff.Instructions(open);
             var document = new SessionDocument(open.SessionId, open.RunId, open.WaitId, open.StepId, open.Repository, open.Branch, baseRevision, open.Folder,
-                open.Files, open.Prompt, open.Context, open.ChecksFrom, open.SubmitOutcome, open.AbandonOutcome, handle.Instructions);
+                open.Files, open.Prompt, open.Context, open.ChecksFrom, open.SubmitOutcome, open.AbandonOutcome, instructions);
             var documentRef = await PutJsonAsync(store, document, ct);
             var now = DateTimeOffset.UtcNow;
             EngineActions.Must(await services.RecordStore.AppendAsync(new RecordBatch(
                 AgentEvents: [new AgentEventRecord(SessionNames.EventKey(open.SessionId), SessionNames.WorkspaceEvent, documentRef, now)],
                 Sessions: [new SessionRecord(open.SessionId, open.RunId, open.WaitId, open.StepId, "", open.Repository, open.Branch, baseRevision,
                     SessionStatuses.Prepared, null, null, now)]), ct), "record the session");
-            return new SessionOpened(baseRevision, handle.Instructions);
+            return new SessionOpened(baseRevision, instructions);
         });
     }
 

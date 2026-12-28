@@ -92,6 +92,8 @@ public class ConfigurationTests
     [InlineData("defaults:", "agent_worker: { commit_interval: 10s }\ndefaults:", "unknown key 'commit_interval'")]
     // F19 (LOG 339): toolsets are not in version 1.
     [InlineData("  record_store: { default: sqlite,", "  toolset: { instances: { jira: {} } }\n  record_store: { default: sqlite,", "providers.toolset is not supported in version 1; remove it")]
+    // Issue 103: a session always hands off to the person's own agent tool, so there is no provider to choose.
+    [InlineData("  record_store: { default: sqlite,", "  session_surface: { default: local, instances: { local: {} } }\n  record_store: { default: sqlite,", "providers.session_surface is no longer a setting: every session hands off to the person's own agent tool; remove it")]
     [InlineData("  record_store: { default: sqlite, instances: { sqlite: { path: records.db } } }", "  record_stor: { instances: { sqlite: {} } }", "unknown provider type 'record_stor'")]
     // F3: the action stand-in (LOG 81) is gone; every action runs through its handler.
     [InlineData("  record_store: { default: sqlite,", "  action_stand_in: { instances: { scripted: { script: s.yaml } } }\n  record_store: { default: sqlite,", "unknown provider type 'action_stand_in'")]

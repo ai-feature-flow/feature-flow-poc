@@ -201,8 +201,3 @@ public sealed class InMemoryNotificationsContract : NotificationsContract
     protected override Task<IReadOnlyList<string>> MessagesAsync(string channel, MessageRef? thread) =>
         Task.FromResult<IReadOnlyList<string>>(notifications.Messages(channel, thread).Select(m => m.Text).ToList());
 }
-
-public sealed class InMemorySessionSurfaceContract : SessionSurfaceContract
-{
-    protected override ISessionSurfaceProvider Surface { get; } = new InMemorySessionSurface();
-}
