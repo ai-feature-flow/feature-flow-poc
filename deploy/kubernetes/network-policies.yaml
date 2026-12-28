@@ -42,9 +42,9 @@ spec:
             matchLabels: { feature-flow/host: "true" }
       ports: [{ port: 8481 }]
 ---
-# Sandboxes (M4 follow-up 12): no inbound traffic; outbound only to DNS, the agent worker's endpoint and the public
-# internet. Private, loopback and link-local ranges are excluded, so a sandbox reaches neither Temporal, the stores, the
-# API, other sandboxes, the nodes nor a cloud provider's instance metadata. The Kubernetes sandbox refuses to start
+# Sandboxes (M4 follow-up 12): no inbound traffic; outbound only to DNS and the agent worker's endpoint, so a sandbox
+# reaches neither Temporal, the stores, the API, other sandboxes, the nodes nor a cloud provider's instance metadata.
+# What else it reaches is its network_access setting's own policy, below. The Kubernetes sandbox refuses to start
 # without a policy of this name (src/Providers/FeatureFlow.Providers.Kubernetes/sandbox-network-policy.yaml, the same
 # rules for a sandbox in the agent worker's own namespace); this one covers every pod in the sandboxes' namespace.
 apiVersion: networking.k8s.io/v1
@@ -68,6 +68,19 @@ spec:
           podSelector:
             matchLabels: { app.kubernetes.io/name: feature-flow-agent-worker }
       ports: [{ port: 8481 }]
+---
+# network_access: internet (the default) adds the public internet, without the private, loopback and link-local ranges.
+# For allowlist, add a policy feature-flow-sandbox-allowlist with your addresses (deploy/README.md); none needs no more.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: feature-flow-sandbox-internet
+  namespace: feature-flow-sandboxes
+spec:
+  podSelector:
+    matchLabels: { feature-flow/network-access: internet }
+  policyTypes: [Egress]
+  egress:
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
