@@ -154,4 +154,3 @@
 }
 .ff-seg button:last-child { border-right: 0; }
 .ff-seg button[aria-checked="true"] { background: var(--accent); color: var(--accent-text); }
-.ff-seg button:disabled { color: var(--dim); cursor: not-allowed; }

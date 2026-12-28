@@ -26,6 +26,7 @@ public sealed class KubernetesSandboxContractTests : SandboxContract
 
     readonly string folder = Directory.CreateTempSubdirectory("ff-k8s-contract-").FullName;
     readonly FileSystemArtifactStore artifacts;
+    IKubernetes? client;
     KubernetesSandbox? sandboxes;
 
     public KubernetesSandboxContractTests() => artifacts = new FileSystemArtifactStore(folder);
@@ -42,9 +43,26 @@ public sealed class KubernetesSandboxContractTests : SandboxContract
         new($"http://host.k3d.internal:{ClusterWorld.HostPort}"),
     ];
 
+    protected override ISandboxProvider WithNetworkAccess(string networkAccess) =>
+        new KubernetesSandbox(client!, Namespace, Image, "node", "1", "1Gi", () => artifacts, networkAccess: networkAccess);
+
+    /// <summary>The policy an operator writes for <c>network_access: allowlist</c>, as deploy/README.md shows, with <see cref="SandboxContract.Listed"/>'s addresses.</summary>
+    public const string AllowlistPolicy = """
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata: { name: feature-flow-sandbox-allowlist }
+        spec:
+          podSelector:
+            matchLabels: { feature-flow/network-access: allowlist }
+          policyTypes: [Egress]
+          egress:
+            - to: [{ ipBlock: { cidr: 1.1.1.1/32 } }, { ipBlock: { cidr: 1.0.0.1/32 } }]
+              ports: [{ port: 443, protocol: TCP }]
+        """;
+
     public override async ValueTask InitializeAsync()
     {
-        var client = await ClusterWorld.ClientAsync();
+        client = await ClusterWorld.ClientAsync();
         sandboxes = new KubernetesSandbox(client, Namespace, Image, "node", "1", "1Gi", () => artifacts);
         Ok(await sandboxes.CheckAsync(Ct));
         await base.InitializeAsync();
@@ -136,9 +154,13 @@ public static class ClusterWorld
         foreach (var ns in new[] { KubernetesSandboxContractTests.Namespace, KubernetesSandboxContractTests.WorkerNamespace })
             await Ignore409(() => client.CoreV1.CreateNamespaceAsync(new V1Namespace { Metadata = new V1ObjectMeta { Name = ns } }));
         var manifest = Path.Combine(AppContext.BaseDirectory, "sandbox-network-policy.yaml");
-        var policy = KubernetesYaml.Deserialize<V1NetworkPolicy>(await File.ReadAllTextAsync(manifest));
-        await client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(policy.Metadata.Name, KubernetesSandboxContractTests.Namespace).ContinueWith(_ => { });
-        await client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(policy, KubernetesSandboxContractTests.Namespace);
+        foreach (var policy in KubernetesYaml.LoadAllFromString(await File.ReadAllTextAsync(manifest)).Cast<V1NetworkPolicy>()
+                     .Append(KubernetesYaml.Deserialize<V1NetworkPolicy>(KubernetesSandboxContractTests.AllowlistPolicy)))
+        {
+            await client.NetworkingV1.DeleteNamespacedNetworkPolicyAsync(policy.Metadata.Name, KubernetesSandboxContractTests.Namespace).ContinueWith(_ => { });
+            await client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(policy, KubernetesSandboxContractTests.Namespace);
+        }
+
         await StandInAsync(client, KubernetesSandboxContractTests.WorkerNamespace, "agent-worker", "feature-flow-agent-worker", 8471);
         await StandInAsync(client, KubernetesSandboxContractTests.Namespace, "store", "store", 5432);
         var nodes = await client.CoreV1.ListNodeAsync();

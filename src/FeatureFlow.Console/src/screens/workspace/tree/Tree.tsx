@@ -4,7 +4,7 @@ import { invalidate, runKey } from "../../../api/live";
 import * as links from "../../../app/links";
 import { ErrorBox } from "../../../ui/ErrorBox";
 import { Marker } from "../../../ui/Marker";
-import { hasReason } from "../../../ui/Reason";
+import { reasonLabel, reasonOf } from "../../../ui/Reason";
 import { ancestors, isActive, lively, type Navigator, navigable, type Node, runOf, type RunNode, spent, type StepNode } from "./model";
 import "./Tree.css";
 
@@ -42,10 +42,10 @@ function breakpointable(node: StepNode, run: RunNode): boolean {
 }
 
 /**
- * The margin's breakpoint, asked in a small popover beside it: what it does and a reason, which steering needs (Q4), as
+ * The margin's breakpoint, asked in a small popover beside it: what it does and an optional reason, as
  * Steer ▾'s Pause before asks. Escape or Cancel closes it; the engine's refusal shows in it.
  */
-function BreakpointAsk({ step, refused, onSend, onCancel }: { step: StepNode; refused?: Error; onSend: (reason: string) => void; onCancel: () => void }) {
+function BreakpointAsk({ step, refused, onSend, onCancel }: { step: StepNode; refused?: Error; onSend: (reason: string | null) => void; onCancel: () => void }) {
   const [reason, setReason] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -64,14 +64,14 @@ function BreakpointAsk({ step, refused, onSend, onCancel }: { step: StepNode; re
       onClick={e => e.stopPropagation()}
       onSubmit={e => {
         e.preventDefault();
-        if (hasReason(reason)) onSend(reason);
+        onSend(reasonOf(reason.trim()));
       }}
     >
       <p>{step.step.breakpoint ? `The run no longer pauses before ${id}.` : `The run pauses before ${id} starts, and waits for you.`}</p>
-      <textarea ref={input} rows={2} aria-label="Reason (required)" placeholder="Reason (required)" value={reason} onInput={e => setReason(e.currentTarget.value)} />
+      <textarea ref={input} rows={2} aria-label={reasonLabel(false)} placeholder={reasonLabel(false)} value={reason} onInput={e => setReason(e.currentTarget.value)} />
       {refused && <ErrorBox error={refused} />}
       <p>
-        <button type="submit" class="ff-btn ff-btn-primary" disabled={!hasReason(reason)}>
+        <button type="submit" class="ff-btn ff-btn-primary">
           {step.step.breakpoint ? "Clear" : "Pause before"}
         </button>{" "}
         <button type="button" class="ff-btn ff-btn-ghost" onClick={onCancel}>
@@ -145,13 +145,13 @@ export function Tree({ root, rows, selected, onSelect, follow, onFollow }: TreeP
     onSelect(list[index]);
   };
 
-  const toggleBreakpoint = async (node: StepNode, reason: string) => {
+  const toggleBreakpoint = async (node: StepNode, reason: string | null) => {
     setRefused(undefined);
     try {
       await read(
         api.POST("/runs/{id}/overrides", {
           params: { path: { id: node.runId } },
-          body: { key: "breakpoint", reason: reason.trim(), step_id: node.step.id, change: { set: String(!node.step.breakpoint) } },
+          body: { key: "breakpoint", reason, step_id: node.step.id, change: { set: String(!node.step.breakpoint) } },
         }),
       );
       setAsking(null);

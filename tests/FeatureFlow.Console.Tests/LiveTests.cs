@@ -4,8 +4,8 @@ namespace FeatureFlow.Console.Tests;
 
 /// <summary>
 /// Live updates (LOG 459): the console follows <c>GET /events</c> and reads again what a change touches, in place, with
-/// no reload; a <c>reset</c> (the server no longer holds the changes since the console's last) reads everything again. In
-/// the workspace, a frame naming any run of the tree reads the tree again.
+/// no reload; after a reconnection it reads everything again. In the workspace, a frame naming any run of the tree reads
+/// the tree again.
 /// </summary>
 public sealed class LiveTests(BrowserFixture browser) : BrowserTest(browser)
 {
@@ -64,7 +64,7 @@ public sealed class LiveTests(BrowserFixture browser) : BrowserTest(browser)
     }
 
     [Fact]
-    public async Task After_a_reset_the_workspace_reads_its_tree_again()
+    public async Task After_a_reconnection_the_workspace_reads_its_tree_again()
     {
         Allow("net::ERR_");
         var tree = await Engine.ProjectTreeAsync();
@@ -93,7 +93,7 @@ public sealed class LiveTests(BrowserFixture browser) : BrowserTest(browser)
     }
 
     [Fact]
-    public async Task After_a_reset_the_page_reads_everything_again()
+    public async Task After_a_reconnection_the_page_reads_everything_again()
     {
         // While the API is down, the stream's reconnection is refused.
         Allow("net::ERR_");
@@ -102,12 +102,12 @@ public sealed class LiveTests(BrowserFixture browser) : BrowserTest(browser)
         await World.SeedRunWithWaitAsync("run-before");
         await Expect(page.Locator(Row("run-before"))).ToBeVisibleAsync(new() { Timeout = 5_000 });
         await EvaluateAsync<int>("window.ffMarker = 1");
-        // Let run-before's change land (a 200 ms coalesce, a 100 ms poll), so the console's last event id is that change and
-        // no re-read is pending when the API stops.
+        // Let run-before's change land (a 200 ms coalesce, a 100 ms poll), so no re-read is pending when the
+        // API stops.
         await Task.Delay(1_000, Ct);
 
-        // A restart starts a new change feed, which holds nothing older than its start. The console reconnects with the id
-        // of the last change it saw; that is older, so the feed sends reset, not the change appended while it was down.
+        // The change appended while the API is down is never sent: the feed starts after it. Only the console's reading
+        // everything again when it reconnects shows it.
         await World.RestartAsync(() => World.SeedRunWithWaitAsync("run-while-down"));
 
         await Expect(page.Locator(Row("run-while-down"))).ToBeVisibleAsync(new() { Timeout = 15_000 });

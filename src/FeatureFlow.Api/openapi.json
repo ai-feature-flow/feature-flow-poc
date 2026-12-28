@@ -2404,8 +2404,7 @@
           "run_changed",
           "wait_opened",
           "wait_closed",
-          "step_changed",
-          "reset"
+          "step_changed"
         ]
       },
       "CheckView": {
@@ -3933,6 +3932,12 @@
             "items": {
               "$ref": "#/components/schemas/CurrentStep"
             }
+          },
+          "network_access": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

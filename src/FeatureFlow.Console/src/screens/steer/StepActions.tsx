@@ -50,7 +50,7 @@ function instructRefusal(step: Step, may: (key: string) => boolean): string | nu
  * A step's Steer ▾ and Edit step (design-v2 s4.4), shown only in the step's detail, never on tree rows. Steer ▾: pause
  * before (or clear the breakpoint), skip, grant attempts, go to a step and re-plan (on a live run, cancelling what runs;
  * build-console-b2 plan s1.2). Edit step: amend the step's parameters or limits for its next attempt, change its role, or
- * add instructions to its next prompt (plan s1.3). Each opens a form that previews its consequence and needs a reason; one
+ * add instructions to its next prompt (plan s1.3). Each opens a form that previews its consequence and takes a reason; one
  * the core would refuse now is disabled with why.
  */
 export function StepActions({ runId, plan, step, overridesAllowed }: {
