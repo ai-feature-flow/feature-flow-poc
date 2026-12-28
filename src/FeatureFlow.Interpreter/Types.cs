@@ -330,6 +330,12 @@ public sealed record StepSkipped(string StepId, string Outcome, string Actor, st
 public sealed record AttemptsGranted(string? StepId, long Attempts, bool BeyondHardCeiling, string Actor, string? Reason = null) : RunInput;
 
 /// <summary>
+/// A person raises the run tree's work-item limit by <see cref="More"/> (docs/05 section 5, <c>raise_work_items</c>; F11).
+/// It changes nothing in the core but the timeline: the budget check adds up the root run's recorded raises.
+/// </summary>
+public sealed record WorkItemsRaised(int More, string Actor) : RunInput;
+
+/// <summary>
 /// A person changes an agent step's role (docs/05 section 5, <c>change_role</c>): applied as a person's patch that
 /// replaces the step with the role changed, the one way a role changes (docs/03 section 10.2).
 /// </summary>

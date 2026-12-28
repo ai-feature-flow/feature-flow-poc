@@ -204,6 +204,17 @@ public class ConfigurationTests
         _ => value.GetType().Name + ":" + value,
     };
 
+    /// <summary>F11: a patch, the one way an agent changes a plan, has nowhere to put a budget, so an agent cannot raise its tree's limit.</summary>
+    [Theory]
+    [InlineData("budget: { max_work_items: 50 }\nchanges: []", "budget")]
+    [InlineData("changes: [{ op: set, target: build, field: budget, value: { max_work_items: 50 } }]", "budget")]
+    public void A_patch_that_changes_the_work_item_budget_does_not_read(string rest, string named)
+    {
+        var d = new DiagnosticBag();
+        PatchReader.Read(YamlText.Parse($"api_version: feature-flow/v1\nkind: patch\nmetadata: {{ proposed_by: {{ type: agent, step_id: plan }} }}\nbase_revision: 1\n{rest}", "p", d)!, d);
+        Assert.Contains(d, x => x.Blocks && x.Message.Contains(named, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_written_patch_reads_back_as_the_same_patch()
     {

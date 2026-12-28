@@ -52,11 +52,11 @@ public static partial class ApiApp
                                   " (a protected or beyond-ceiling variant is not asked for: the run applies it where the caller holds it)");
             if (OtherRoutes.TryGetValue(key, out var route))
                 return Error(400, $"{key} is not made here: {route}");
-            // A library override is privileged and its reason is its audit trail (LOG 502); going to a step and re-planning
-            // cancel the work in flight, so they need one too (plan s1.2); every other override's is optional.
+            // A library override or a raised work-item limit is privileged and its reason is its audit trail (LOG 502); going
+            // to a step and re-planning cancel the work in flight, so they need one too (plan s1.2); every other override's is optional.
             if (key is Overrides.GoTo or Overrides.Replan && string.IsNullOrWhiteSpace(body.Reason))
                 return Error(400, $"reason is required: {key} cancels every step and wait in flight, and is recorded with the person's reason");
-            if (ReasonRefused(body.Reason, required: key == Overrides.OverrideLibrary) is { } refusedReason)
+            if (ReasonRefused(body.Reason, required: key is Overrides.OverrideLibrary or Overrides.RaiseWorkItems) is { } refusedReason)
                 return refusedReason;
             var reason = string.IsNullOrWhiteSpace(body.Reason) ? null : body.Reason;
             var change = new Dictionary<string, string>(body.Change ?? new Dictionary<string, string>(), StringComparer.Ordinal);
@@ -69,6 +69,9 @@ public static partial class ApiApp
             var scope = ScopeOf(run.Repositories);
             if (Refuse(caller, scope, RolesForKey(key), $"use the {key} override") is { } refused)
                 return refused;
+            // The limit is the whole tree's, so it is raised, and authorised, on the root.
+            if (key == Overrides.RaiseWorkItems && run.ParentRunId is { } parent)
+                return Error(409, $"run {id} is a child of {parent}: its tree's work-item limit is raised on the root run");
 
             // F8: the actor is the authenticated caller; an actor in the body is ignored.
             var args = new OverrideArgs("override-" + Guid.NewGuid().ToString("N")[..12], key, caller.Actor, reason, body.StepId, change,
