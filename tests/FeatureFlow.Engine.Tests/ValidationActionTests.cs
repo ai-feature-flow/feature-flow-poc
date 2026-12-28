@@ -323,17 +323,19 @@ public sealed class ValidationActionTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// A subject of this run that is not among the step's consumed artifacts is the one an agent step at the same place would consume
-    /// (review F3): a producer in the step's own scope first, then the first by step id. Here verify.satisfaction sees the
-    /// fixer's claims (verify.fix.fix), as the repair agent beside it does, not implement's or verify.repair's.
+    /// A subject the step does not consume is resolved as the workflow resolves consumes (review F3): the artifact it ranked
+    /// first (the rule itself is the interpreter's, <c>LatestArtifactTests</c>).
     /// </summary>
     [Fact]
-    public async Task A_subject_with_several_producers_is_the_one_an_agent_step_beside_it_would_consume()
+    public async Task A_subject_with_several_producers_is_the_one_the_workflow_ranked_first()
     {
         Work();
         Produce("implement", "implementation_claims", "evidence_claims", "schema: 1\nclaims: []\n# implement\n");
         var fixer = Produce("verify.fix.fix", "implementation_claims", "evidence_claims", "schema: 1\nclaims: []\n# fix\n");
         Produce("verify.repair", "implementation_claims", "evidence_claims", "schema: 1\nclaims: []\n# repair\n");
+        // The fixer ran after the repair and the implementer.
+        artifacts[^1] = artifacts[^1] with { Rank = 1 };
+        artifacts[^3] = artifacts[^3] with { Rank = 2 };
 
         var result = await ValidateAtAsync("verify.satisfaction", "  - { validator: spy, subjects: [implementation_claims] }\n", "verification_report");
 

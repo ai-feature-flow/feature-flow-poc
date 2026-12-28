@@ -13,8 +13,11 @@ namespace FeatureFlow.Interpreter;
 /// </summary>
 public sealed record ConsumedArtifact(string Key, string Name, bool Optional, bool LedgerView, string? Reference);
 
-/// <summary>An artifact the run holds, as an engine action sees it (<see cref="ScopeFacts"/>); <see cref="Producer"/> is the engine action that produced it.</summary>
-public sealed record HeldArtifact(string StepId, string Name, string? Type, string Reference, string? Producer, bool Evidence);
+/// <summary>
+/// An artifact the run holds, as an engine action sees it (<see cref="ScopeFacts"/>); <see cref="Producer"/> is the engine action
+/// that produced it. Of several of one name, the step reads the one of lowest <see cref="Rank"/>.
+/// </summary>
+public sealed record HeldArtifact(string StepId, string Name, string? Type, string Reference, string? Producer, bool Evidence, int Rank = 0);
 
 /// <summary>
 /// What an engine action knows of the run beyond its inputs, computed from the plan and state when it starts: the artifacts
@@ -87,14 +90,46 @@ public sealed partial class RunCore
     /// </summary>
     string? LatestArtifact(Step? near, string name, bool previous = false)
     {
-        var prefix = near?.Scope.Prefix ?? "";
-        IReadOnlyDictionary<string, string>? Of(StepRecord record) => previous ? record.EarlierArtifacts : record.Current?.Artifacts;
-        return State.Steps
-            .Where(kv => Of(kv.Value)?.ContainsKey(name) == true && !HoldsChildArtifacts(kv.Key))
-            .OrderByDescending(kv => kv.Key.StartsWith(prefix, StringComparison.Ordinal))
-            .ThenBy(kv => kv.Key, StringComparer.Ordinal)
-            .Select(kv => Of(kv.Value)![name])
-            .FirstOrDefault();
+        var held = new List<(string StepId, long At, string Reference)>();
+        foreach (var (id, record) in State.Steps)
+        {
+            IReadOnlyDictionary<string, string>? artifacts = previous ? record.EarlierArtifacts : record.Current?.Artifacts;
+            if (artifacts?.GetValueOrDefault(name) is { } reference && !HoldsChildArtifacts(id))
+                held.Add((id, previous ? record.EarlierArtifactsAt.GetValueOrDefault(name) : record.Current!.ArtifactsAt, reference));
+        }
+
+        return ByPrecedence(near, held, a => a.StepId, a => a.At).Select(a => a.Reference).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The one rule for which of several artifacts of a name a step reads (docs/03 section 7.2): those produced in the step's own
+    /// scope (its branch or fragment, and what is nested in it) before the others, and of those the newest. Step ids only break
+    /// the tie between artifacts with no order of production (state carried from before it was recorded).
+    /// </summary>
+    IEnumerable<T> ByPrecedence<T>(Step? near, IEnumerable<T> artifacts, Func<T, string> stepId, Func<T, long> producedAt) =>
+        artifacts.OrderByDescending(a => IsWithin(stepId(a), near?.Scope))
+            .ThenByDescending(producedAt)
+            .ThenBy(stepId, StringComparer.Ordinal);
+
+    bool IsWithin(string stepId, Scope? scope)
+    {
+        if (scope is null)
+            return true;
+        for (var s = StepById(stepId)?.Scope; s is not null; s = s.Parent)
+            if (s.Id == scope.Id)
+                return true;
+        return false;
+    }
+
+    /// <summary>Adds what a step's execution or answer produced to it, stamped with the run's order of production, and indexes it.</summary>
+    void Hold(Step step, StepRecord record, IReadOnlyDictionary<string, string>? artifacts)
+    {
+        if (artifacts is not { Count: > 0 })
+            return;
+        foreach (var (name, reference) in artifacts)
+            record.Current!.Artifacts[name] = reference;
+        record.Current!.ArtifactsAt = ++State.ArtifactsProduced;
+        Produce(step, record, artifacts);
     }
 
     bool HoldsChildArtifacts(string stepId) => StepById(stepId)?.Descriptor?.Handling == ActionHandling.ChildRun;
@@ -146,7 +181,7 @@ public sealed partial class RunCore
     public ScopeFacts ScopeFacts(string stepId, (string SessionStepId, IReadOnlyDictionary<string, string> Artifacts)? submitted = null)
     {
         var step = StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {State.Revision}");
-        var artifacts = new List<HeldArtifact>();
+        var artifacts = new List<(HeldArtifact Artifact, long At)>();
         var pullRequests = new List<string>();
         foreach (var other in Plan.AllSteps.OrderBy(x => x.Id, StringComparer.Ordinal))
         {
@@ -158,7 +193,7 @@ public sealed partial class RunCore
             foreach (var (name, reference) in current.Artifacts.Where(_ => !HoldsChildArtifacts(other.Id)).OrderBy(kv => kv.Key, StringComparer.Ordinal))
             {
                 var type = other.Produces.FirstOrDefault(p => p.Name == name)?.Type;
-                artifacts.Add(new HeldArtifact(other.Id, name, type?.Text, reference, other.Form == StepForm.Action ? other.Action : null, IsEvidence(type)));
+                artifacts.Add((new HeldArtifact(other.Id, name, type?.Text, reference, other.Form == StepForm.Action ? other.Action : null, IsEvidence(type)), current.ArtifactsAt));
             }
 
             if (other.Descriptor?.OpensPullRequest == PullRequestKind.Work && current.Outputs.GetValueOrDefault("pull_request") is string pr && pr.Length > 0)
@@ -176,23 +211,21 @@ public sealed partial class RunCore
             foreach (var (name, reference) in given.Artifacts)
             {
                 var type = session.Produces.FirstOrDefault(p => p.Name == name)?.Type;
-                artifacts.Add(new HeldArtifact(session.Id, name, type?.Text, reference, null, IsEvidence(type)));
+                // Submitted now, so newer than anything the run holds.
+                artifacts.Add((new HeldArtifact(session.Id, name, type?.Text, reference, null, IsEvidence(type)), long.MaxValue));
             }
+        }
 
-            artifacts = artifacts.OrderBy(a => a.StepId, StringComparer.Ordinal).ThenBy(a => a.Name, StringComparer.Ordinal).ToList();
+        var ranked = ByPrecedence(step, artifacts, a => a.Artifact.StepId, a => a.At).Select((a, rank) => a.Artifact with { Rank = rank }).ToList();
+        if (submitted is not null)
             foreach (var c in step.Consumes.Where(c => c.From == "current" && !IsLedgerView(c)))
             {
-                // As LatestArtifact picks: nearest the step's scope, then by step id; the step's own are cleared at its start.
-                var latest = artifacts.Where(a => a.Name == c.Name && !HoldsChildArtifacts(a.StepId))
-                    .OrderByDescending(a => a.StepId.StartsWith(step.Scope.Prefix, StringComparison.Ordinal))
-                    .ThenBy(a => a.StepId, StringComparer.Ordinal)
-                    .FirstOrDefault();
-                if (latest is not null)
+                // As LatestArtifact picks; the step's own are cleared at its start.
+                if (ranked.FirstOrDefault(a => a.Name == c.Name) is { } latest)
                     consumed[ConsumedKey(c)] = latest.Reference;
                 else
                     consumed.Remove(ConsumedKey(c));
             }
-        }
 
         string? repository;
         try
@@ -206,7 +239,8 @@ public sealed partial class RunCore
         }
 
         var gateState = ActionDecisionState(stepId);
-        return new ScopeFacts(artifacts, pullRequests, repository, WorkBranch(), consumed, all.Select(c => c.Key).Distinct().ToList(),
+        var held = ranked.OrderBy(a => a.StepId, StringComparer.Ordinal).ThenBy(a => a.Name, StringComparer.Ordinal).ToList();
+        return new ScopeFacts(held, pullRequests, repository, WorkBranch(), consumed, all.Select(c => c.Key).Distinct().ToList(),
             gateState is null ? null : ActionDecisionTypeOf(stepId), gateState);
     }
 

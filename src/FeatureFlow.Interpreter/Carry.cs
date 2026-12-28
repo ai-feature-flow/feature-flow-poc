@@ -40,6 +40,9 @@ public sealed record CarriedExecution(int Number, string? Outcome, IReadOnlyDict
     public bool Skipped { get; init; }
 
     public string? ActionAnswer { get; init; }
+
+    /// <summary><see cref="Execution.ArtifactsAt"/>; 0 in state carried before it existed.</summary>
+    public long ArtifactsAt { get; init; }
 }
 
 public sealed record CarriedStep(int Executions, int AttemptsUsed, int RacesUsed, long AttemptsGranted, CarriedExecution? Current, CarriedExecution? Previous)
@@ -51,6 +54,9 @@ public sealed record CarriedStep(int Executions, int AttemptsUsed, int RacesUsed
     /// previous execution's artifacts, which is what <c>from: previous</c> read then.
     /// </summary>
     public IReadOnlyDictionary<string, string>? EarlierArtifacts { get; init; }
+
+    /// <summary><see cref="StepRecord.EarlierArtifactsAt"/>; null when empty.</summary>
+    public IReadOnlyDictionary<string, long>? EarlierArtifactsAt { get; init; }
 }
 
 public sealed record CarriedContainer(IReadOnlyList<int> BranchIndexes, IReadOnlyList<string> Branches, bool Active);
@@ -119,6 +125,9 @@ public sealed record CarriedCore(
 
     /// <summary>How many plan revisions have been taken for the artifact index (<see cref="RunCore.TakeRevisions"/>).</summary>
     public int RevisionsTaken { get; init; }
+
+    /// <summary><see cref="RunState.ArtifactsProduced"/>.</summary>
+    public long ArtifactsProduced { get; init; }
 }
 
 public sealed partial class RunCore
@@ -135,7 +144,7 @@ public sealed partial class RunCore
             ? null
             : new CarriedExecution(e.Number, e.Outcome,
                 new SortedDictionary<string, string>(e.Outputs.ToDictionary(kv => kv.Key, kv => YamlWriter.WritePlain(kv.Value)), StringComparer.Ordinal),
-                new SortedDictionary<string, string>(e.Artifacts, StringComparer.Ordinal)) { Skipped = e.Skipped, ActionAnswer = e.ActionAnswer };
+                new SortedDictionary<string, string>(e.Artifacts, StringComparer.Ordinal)) { Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, ArtifactsAt = e.ArtifactsAt };
         var s = State;
         return new CarriedCore(
             CarriedRunInfo.From(Run),
@@ -147,6 +156,7 @@ public sealed partial class RunCore
                 {
                     LastSuccess = kv.Value.LastSuccess,
                     EarlierArtifacts = kv.Value.EarlierArtifacts.Count == 0 ? null : new SortedDictionary<string, string>(kv.Value.EarlierArtifacts, StringComparer.Ordinal),
+                    EarlierArtifactsAt = kv.Value.EarlierArtifactsAt.Count == 0 ? null : new SortedDictionary<string, long>(kv.Value.EarlierArtifactsAt, StringComparer.Ordinal),
                 }), StringComparer.Ordinal),
             new SortedDictionary<string, CarriedContainer>(s.Containers.ToDictionary(kv => kv.Key,
                 kv => new CarriedContainer(kv.Value.BranchIndexes.ToList(), kv.Value.Branches.Select(b => b.ToString()).ToList(), kv.Value.Active)), StringComparer.Ordinal),
@@ -178,6 +188,7 @@ public sealed partial class RunCore
             Children = s.Children.Count == 0 ? null : s.Children.ToList(),
             Context = s.Context.Count == 0 ? null : s.Context.ToList(),
             RevisionsTaken = revisionsTaken,
+            ArtifactsProduced = s.ArtifactsProduced,
         };
     }
 
@@ -215,6 +226,8 @@ public sealed partial class RunCore
             };
             foreach (var (name, reference) in step.EarlierArtifacts ?? step.Previous?.Artifacts ?? new Dictionary<string, string>())
                 record.EarlierArtifacts[name] = reference;
+            foreach (var (name, at) in step.EarlierArtifactsAt ?? new Dictionary<string, long>())
+                record.EarlierArtifactsAt[name] = at;
             s.Steps[id] = record;
         }
         foreach (var (id, container) in carried.Containers)
@@ -255,13 +268,14 @@ public sealed partial class RunCore
         s.Children.AddRange(carried.Children ?? []);
         s.Context.AddRange(carried.Context ?? []);
         core.revisionsTaken = carried.RevisionsTaken;
+        s.ArtifactsProduced = carried.ArtifactsProduced;
         return core;
 
         static Execution? Exec(CarriedExecution? e)
         {
             if (e is null)
                 return null;
-            var execution = new Execution { Number = e.Number, Outcome = e.Outcome, Skipped = e.Skipped, ActionAnswer = e.ActionAnswer };
+            var execution = new Execution { Number = e.Number, Outcome = e.Outcome, Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, ArtifactsAt = e.ArtifactsAt };
             foreach (var (name, value) in e.Outputs)
                 execution.Outputs[name] = YamlWriter.ReadPlain(value);
             foreach (var (name, reference) in e.Artifacts)

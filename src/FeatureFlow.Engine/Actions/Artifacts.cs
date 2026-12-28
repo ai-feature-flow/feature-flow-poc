@@ -52,7 +52,7 @@ static class Artifacts
         var members = new List<ArtifactSetMember>();
         foreach (var name in names.Distinct(StringComparer.Ordinal))
         {
-            var entry = Latest(run, name) ?? throw ActionStop.CannotAnswer($"artifact.compose: no step of this run has produced '{name}'");
+            var entry = run.Scope.Latest(name) ?? throw ActionStop.CannotAnswer($"artifact.compose: no step of this run has produced '{name}'");
             members.Add(new ArtifactSetMember(name, entry.Type, entry.Ref));
         }
 
@@ -164,7 +164,7 @@ static class Artifacts
         foreach (var file in files)
         {
             var name = Text(file, "artifact");
-            var entry = Latest(run, name) ?? throw ActionStop.CannotAnswer($"artifact.publish: no step of this run has produced '{name}'");
+            var entry = run.Scope.Latest(name) ?? throw ActionStop.CannotAnswer($"artifact.publish: no step of this run has produced '{name}'");
             var path = Join(folder, SafePath(Text(file, "path"), "a file's path"));
             if (sources.Any(s => s.Path == path))
                 throw ActionStop.CannotAnswer($"artifact.publish writes {path} twice");
@@ -262,7 +262,7 @@ static class Artifacts
         if (run.String("previous") is not { } name)
             return (null, null);
         // Only a publication's own record counts: an agent's artifact of the same name is never trusted (F7).
-        var entry = Latest(run, name, "artifact.publish")
+        var entry = run.Scope.Latest(name, "artifact.publish")
                     ?? throw ActionStop.CannotAnswer($"artifact.publish: previous names '{name}', which no artifact.publish step of this run produced");
         Publication? record;
         try
@@ -280,21 +280,6 @@ static class Artifacts
             ? ActionRun.Must(await run.CodeHost.GetPullRequestAsync(pr, run.Ct), "read the earlier publication's pull request")
             : null;
         return (record, state);
-    }
-
-    /// <summary>
-    /// The latest artifact of a name the run holds: nearest the step's own scope, as the workflow resolves consumed
-    /// artifacts. With <paramref name="action"/>, only one that action produced.
-    /// </summary>
-    static ArtifactEntry? Latest(ActionRun run, string name, string? action = null)
-    {
-        var step = run.Call.Step.StepId;
-        var prefix = step.LastIndexOf('.') is var dot and > 0 ? step[..(dot + 1)] : "";
-        return run.Scope.Artifacts
-            .Where(a => a.Name == name && (action is null || a.Action == action))
-            .OrderByDescending(a => a.StepId.StartsWith(prefix, StringComparison.Ordinal))
-            .ThenBy(a => a.StepId, StringComparer.Ordinal)
-            .FirstOrDefault();
     }
 
     static async Task<string?> ContentHashAsync(ActionRun run, RepoRef repo, string path, string revision) =>

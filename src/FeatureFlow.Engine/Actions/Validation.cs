@@ -169,7 +169,7 @@ static class Validating
         // that resolves to nothing, never of one the plan forgot to consume (review F1).
         if (spec.From != "current" && run.Scope.Declared?.Contains(key) != true)
             throw ActionStop.CannotAnswer($"subject {key} is not consumed by the step; add it to the step's consumes");
-        var reference = run.Scope.Consumed?.GetValueOrDefault(key) ?? (spec.From == "current" ? Latest(run, spec.Name) : null);
+        var reference = run.Scope.Consumed?.GetValueOrDefault(key) ?? (spec.From == "current" ? run.Scope.Latest(spec.Name)?.Ref : null);
         if (reference is null)
             return spec.Optional
                 ? new ValidationSubject(spec.Name, null, null, spec.From)
@@ -192,21 +192,6 @@ static class Validating
                   ?? throw ActionStop.CannotAnswer($"subject {key} is not an artifact set");
         return new ValidationSubject(spec.Name, record.Type, new ArtifactRef(reference), spec.From,
             set.Members.Select(m => new ValidationSubject(m.Name, m.Type, new ArtifactRef(m.Ref), spec.From)).ToList());
-    }
-
-    /// <summary>
-    /// The artifact of a name an agent step at this step's place would consume: the workflow's rule (<c>LatestArtifact</c>),
-    /// producers in the step's own scope first (its id up to the last dot: <c>verify.</c> for <c>verify.satisfaction</c>),
-    /// then the first by step id (review F3, LOG 173).
-    /// </summary>
-    static string? Latest(ActionRun run, string name)
-    {
-        var id = run.Call.Step.StepId;
-        var prefix = id.LastIndexOf('.') is var dot and >= 0 ? id[..(dot + 1)] : "";
-        return run.Scope.Artifacts.Where(a => a.Name == name)
-            .OrderByDescending(a => a.StepId.StartsWith(prefix, StringComparison.Ordinal))
-            .ThenBy(a => a.StepId, StringComparer.Ordinal)
-            .FirstOrDefault()?.Ref;
     }
 
     /// <summary>The validator provider instance that offers a validator: the default first, then the others by name.</summary>
