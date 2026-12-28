@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using FeatureFlow.Model;
 using FeatureFlow.Model.Yaml;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.CopilotCli.Tests;
 

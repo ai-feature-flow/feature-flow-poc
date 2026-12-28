@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The runtimes' packages: the transcript reader's rules are checked on every reader there is. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FeatureFlow.Providers.Shared\FeatureFlow.Providers.Shared.csproj" />
+    <ProjectReference Include="..\..\src\Providers\FeatureFlow.Providers.ClaudeCode\FeatureFlow.Providers.ClaudeCode.csproj" />
+    <ProjectReference Include="..\..\src\Providers\FeatureFlow.Providers.CopilotCli\FeatureFlow.Providers.CopilotCli.csproj" />
+  </ItemGroup>
+
+</Project>

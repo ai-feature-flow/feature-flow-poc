@@ -1,4 +1,5 @@
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 using FeatureFlow.Providers.Contracts;
 using FeatureFlow.Providers.Local;
 using k8s;
