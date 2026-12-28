@@ -151,6 +151,15 @@ public sealed class ArtifactTests(BrowserFixture browser) : BrowserTest(browser)
 
             [click](javascript:window.ffx=1) [data](data:text/html,x) <javascript:window.ffx=1> ![img](javascript:window.ffx=1)
             [docs](https://example.com/docs) and [mail](mailto:a@example.com)
+
+            Before a block
+            <div onclick="window.ffx=1">
+            **<i>still formatted</i>**
+            </div>
+
+            <!-- a comment -->
+
+            [hidden]: docs/hidden.md "a definition"
             """;
         await Engine.RunAsync("run-1");
         var notes = await Engine.ProduceAsync("run-1", "build", "notes.md", hostile);
@@ -161,6 +170,10 @@ public sealed class ArtifactTests(BrowserFixture browser) : BrowserTest(browser)
         await Expect(md.Locator("h1")).ToHaveTextAsync("Notes");
         await Expect(md.Locator("p").First).ToHaveTextAsync("<script>window.ffx = 1</script>\n<img src=x onerror=\"window.ffx=1\"> <b class=\"ffx\">bold</b>");
         await Expect(md.Locator("p").Nth(1)).ToContainTextAsync("click data <javascript:window.ffx=1> img");
+        // Block markup, a comment and a link definition are text as well: nothing a document says is hidden.
+        await Expect(md.Locator("p").Nth(2)).ToHaveTextAsync("Before a block\n<div onclick=\"window.ffx=1\">\n<i>still formatted</i>\n</div>");
+        await Expect(md.Locator("p").Nth(3)).ToHaveTextAsync("<!-- a comment -->");
+        await Expect(md.Locator("p").Nth(4)).ToHaveTextAsync("[hidden]: docs/hidden.md \"a definition\"");
         // Only the http(s) and mailto links are links, opened without an opener or a referrer.
         var anchors = md.Locator("a");
         await Expect(anchors).ToHaveTextAsync(["docs", "mail"]);
@@ -179,6 +192,53 @@ public sealed class ArtifactTests(BrowserFixture browser) : BrowserTest(browser)
         await Expect(Viewer.Locator(".ff-doc-kv th")).ToHaveTextAsync(["owner"]);
         await Expect(Viewer.Locator(".ff-md h2")).ToHaveTextAsync("Steps");
         await Expect(Viewer.Locator(".ff-md ol > li")).ToHaveTextAsync(["first", "second"]);
+    }
+
+    [Fact]
+    public async Task Each_kind_of_Markdown_becomes_its_element()
+    {
+        const string source = """
+            # Title
+
+            Some *em*, **`code` in strong**, ~~gone~~, 2 * 3 and snake_case_name, package@1.2.3\
+            see https://example.com/p.
+
+            - one
+              - inner
+            - [ ] two
+
+            3. three
+
+            4. four
+
+            > quoted
+
+            ```yaml
+            a: *b* <b>
+            ```
+
+            | a | b |
+            |:--|--:|
+            | x \| y |
+
+            ---
+            """;
+        const string expected = """
+            <h1>Title</h1>
+            <p>Some <em>em</em>, <strong><code>code</code> in strong</strong>, <del>gone</del>, 2 * 3 and snake_case_name, package@1.2.3<br>see <a href="https://example.com/p" target="_blank" rel="noopener noreferrer">https://example.com/p</a>.</p>
+            <ul><li><p>one</p><ul><li>inner</li></ul></li><li>[ ] two</li></ul>
+            <ol start="3"><li>three</li><li>four</li></ol>
+            <blockquote><p>quoted</p></blockquote>
+            <pre class="ff-md-code" data-language="yaml"><code>a: *b* &lt;b&gt;</code></pre>
+            <table class="ff-doc-table"><thead><tr><th style="text-align: left;">a</th><th style="text-align: right;">b</th></tr></thead><tbody><tr><td style="text-align: left;">x | y</td><td style="text-align: right;"></td></tr></tbody></table>
+            <hr>
+            """;
+        await Engine.RunAsync("run-1");
+        var reference = await Engine.ProduceAsync("run-1", "build", "notes.md", source);
+        await OpenAsync("#/runs/run-1/artifacts/" + Uri.EscapeDataString(reference));
+
+        await Expect(Viewer.Locator(".ff-md hr")).ToHaveCountAsync(1);
+        Assert.Equal(expected.ReplaceLineEndings(""), await Viewer.Locator(".ff-md").InnerHTMLAsync());
     }
 
     [Fact]
