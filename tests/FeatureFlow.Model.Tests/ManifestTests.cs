@@ -99,7 +99,7 @@ public class ManifestTests
         Assert.Equal(matches, RepositoryPatterns.Matches(pattern, repository));
 
     [Fact]
-    public void The_organisation_reads_F1s_engine_may_merge_and_defaults_to_none()
+    public void The_organisation_reads_its_default_branch_rules_and_defaults_to_none()
     {
         const string text = """
             api_version: feature-flow/v1
@@ -107,7 +107,7 @@ public class ManifestTests
             name: acme
             policy:
               merge:
-                default_branch: { engine_may_merge: ["acme/poc-*"] }
+                default_branch: { engine_may_merge: ["acme/poc-*"], require_protection: true }
             """;
         var d = new DiagnosticBag();
 
@@ -117,5 +117,6 @@ public class ManifestTests
         Assert.Empty(d);
         Assert.Equal(["acme/poc-*"], config.Policy.EngineMayMerge);
         Assert.Empty(plain.Policy.EngineMayMerge);
+        Assert.Equal((true, false), (config.Policy.RequireProtection, plain.Policy.RequireProtection));
     }
 }

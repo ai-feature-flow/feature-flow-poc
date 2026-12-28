@@ -29,7 +29,8 @@ public sealed class RunStartCheckTests
     }
 
     static async Task<DiagnosticBag> CheckAsync(Setup s, bool? engineCanMerge, IReadOnlyList<string>? engineMayMerge = null, string? parentBranch = null,
-        string template = "std:templates/ticket_delivery", Func<ICodeHostProvider, ICodeHostProvider>? codeHost = null, IReadOnlyList<string>? repositories = null)
+        string template = "std:templates/ticket_delivery", Func<ICodeHostProvider, ICodeHostProvider>? codeHost = null, IReadOnlyList<string>? repositories = null,
+        IReadOnlyList<string>? accepted = null, bool requireProtection = false)
     {
         repositories ??= [s.Repo.FullName];
         var d = new DiagnosticBag();
@@ -42,11 +43,11 @@ public sealed class RunStartCheckTests
             new RunOptions());
         Assert.DoesNotContain(loaded, x => x.Blocks);
         var start = new RunStart("run-1", "std:templates/ticket_delivery", repositories, new Dictionary<string, string>(), "lock", false, "tester",
-            ParentBranch: parentBranch);
+            ParentBranch: parentBranch, AcceptedUnprotected: accepted);
         var policy = new RunPolicy(3, 10, 200, null, null, [], EngineMayMerge: engineMayMerge ?? []);
         var checks = new DiagnosticBag();
         var host = new InMemoryCodeHost(s.Forge);
-        await RunActivities.RepositoryChecksAsync(codeHost?.Invoke(host) ?? host, core!, start, policy, checks, TestContext.Current.CancellationToken);
+        await RunActivities.RepositoryChecksAsync(codeHost?.Invoke(host) ?? host, core!, start, policy, requireProtection, checks, TestContext.Current.CancellationToken);
         return checks;
     }
 
@@ -128,13 +129,20 @@ public sealed class RunStartCheckTests
     }
 
     [Fact]
-    public async Task Check_24_an_unprotected_default_branch_is_refused()
+    public async Task Check_24_an_unprotected_default_branch_is_refused_until_accepted_and_always_where_the_organisation_requires_protection()
     {
         var s = Setup.Protected();
         s.Forge.Protect(s.Repo, new BranchProtection("main", false, false, 0, []));
 
-        var refused = await CheckAsync(s, engineCanMerge: false);
+        var refused = Assert.Single(await CheckAsync(s, engineCanMerge: false));
+        var another = Assert.Single(await CheckAsync(s, engineCanMerge: false, accepted: ["acme/web"]));   // such as a child's, outside its root's
+        var accepted = Assert.Single(await CheckAsync(s, engineCanMerge: false, accepted: ["acme/api"]));
+        var strict = Assert.Single(await CheckAsync(s, engineCanMerge: false, accepted: ["acme/api"], requireProtection: true));
 
-        Assert.Equal(Checks.BranchProtection, Assert.Single(refused).Check);
+        Assert.All([refused, another, accepted, strict], x => Assert.Equal(Checks.BranchProtection, x.Check));
+        Assert.Equal((true, true, false, true), (refused.Blocks, another.Blocks, accepted.Blocks, strict.Blocks));
+        Assert.Contains("accept_unprotected", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("accepted by tester", accepted.Message, StringComparison.Ordinal);
+        Assert.Contains("policy.merge.default_branch.require_protection", strict.Message, StringComparison.Ordinal);
     }
 }

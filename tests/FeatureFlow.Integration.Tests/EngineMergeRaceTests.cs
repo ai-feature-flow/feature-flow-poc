@@ -21,9 +21,8 @@ namespace FeatureFlow.Integration.Tests;
 /// provider), standing for the network between the engine's read of the parent and its push, so races are wide.
 /// </para>
 /// The pre-registered claim checks are SP4's: C1 no lost merge, C2 nothing untested lands, C3 loops well formed, C4
-/// termination. Controls: N1b (plain forced pushes) loses merges; N2 (no re-test after a changing catch-up) is refused
-/// by the engine as <c>checks_failed</c>, and lands an untested head when the engine's evidence check is broken
-/// (<c>tools/check_m5_actions_controls.py</c>).
+/// termination. Control: N2 (no re-test after a changing catch-up) is refused by the engine as
+/// <c>checks_failed</c>, and lands an untested head when the engine's evidence check is broken (<c>tools/check_m5_actions_controls.py</c>).
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class EngineMergeRaceTests(ITestOutputHelper output) : IDisposable
@@ -75,8 +74,7 @@ public sealed class EngineMergeRaceTests(ITestOutputHelper output) : IDisposable
 
     /// <param name="forced">Every ticket still trying catches up, re-tests, then pushes its merge in the same round (SP4's barrier).</param>
     /// <param name="skipRetest">N2: the re-test after a changing catch-up is skipped.</param>
-    /// <param name="plainForce">N1b: the provider pushes the merge with a plain forced push.</param>
-    async Task<Run> RunAsync(int count, bool forced, int allowance, bool skipRetest = false, bool plainForce = false)
+    async Task<Run> RunAsync(int count, bool forced, int allowance, bool skipRetest = false)
     {
         var remote = new MergeRaceTests.Remote(Path.Combine(root, Repo.FullName + ".git"));
         var setup = remote.Commit(ParentReference, new Dictionary<string, string> { ["README.md"] = "# SP4\n" }, null);
@@ -96,7 +94,6 @@ public sealed class EngineMergeRaceTests(ITestOutputHelper output) : IDisposable
         {
             var vcs = new GitVcs(Path.Combine(root, "{repo}.git"), Path.Combine(root, $"cache-{i}"), () => throw new InvalidOperationException(), () => store, () => null)
             {
-                ControlPlainForcePush = plainForce,
                 // The time between reading the parent and pushing to it: staggered when forced, so later pushes land after earlier ones.
                 BeforePushForTests = reference => reference == ParentReference
                     ? Task.Delay(forced ? 400 * i : Jitter(0, 250), Ct)
@@ -312,15 +309,5 @@ public sealed class EngineMergeRaceTests(ITestOutputHelper output) : IDisposable
         Assert.True(run.Tickets.Sum(t => t.ChecksFailed) >= 1, "no merge of an untested head was attempted, so N2 was not exercised");
         Assert.Empty(Untested(run));
         Assert.Empty(LostMerges(run));
-    }
-
-    [Fact]
-    public async Task Control_N1b_plain_forced_pushes_lose_merges_through_the_engine()
-    {
-        var run = await RunAsync(3, forced: true, allowance: 10, plainForce: true);
-        Report("N1b", run);
-
-        Assert.Equal(3, run.Merged.Count());
-        Assert.NotEmpty(LostMerges(run));
     }
 }

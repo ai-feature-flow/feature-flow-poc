@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { api, read, type Schema } from "../../api/client";
+import { ApiError, api, read, type Schema } from "../../api/client";
 import { useLive } from "../../api/live";
 import * as links from "../../app/links";
 import { Busy } from "../../ui/Busy";
@@ -68,13 +68,14 @@ export function StartRun() {
   const [dryRun, setDryRun] = useState(false);
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<Error>();
+  // The API answers 409 only where a default branch is unprotected, which the person may accept for what the form now asks.
+  const acceptable = refused instanceof ApiError && refused.status === 409;
 
   if (list.data === undefined) return list.error ? <ErrorBox error={list.error} /> : <Busy />;
   const { templates, unreadable } = list.data;
   const template = templates.find(t => t.reference === chosen) ?? templates[0];
 
-  async function start(e: Event) {
-    e.preventDefault();
+  async function start(acceptUnprotected: boolean) {
     if (template === undefined) return;
     const parameters: Record<string, string> = {};
     for (const p of template.parameters) {
@@ -93,6 +94,7 @@ export function StartRun() {
             repositories,
             parameters,
             dry_run: dryRun,
+            accept_unprotected: acceptUnprotected,
             tracker_issue: template.tracker_parameter || trackerIssue.trim() === "" ? null : trackerIssue.trim(),
           },
         }),
@@ -116,7 +118,13 @@ export function StartRun() {
       {template === undefined ? (
         <p>There are no templates to start.</p>
       ) : (
-        <form onSubmit={start}>
+        <form
+          onSubmit={e => {
+            e.preventDefault();
+            // The browser has checked the required fields for either button.
+            void start(e.submitter?.getAttribute("name") === "accept");
+          }}
+        >
           <label>
             Template{" "}
             <select
@@ -141,7 +149,14 @@ export function StartRun() {
               <ParameterField key={`${template.reference}\n${p.name}`} p={p} value={values[p.name] ?? initial(p)} onInput={v => setValues({ ...values, [p.name]: v })} />
             ))}
           </fieldset>
-          <RepositoryPicker chosen={repositories} onChange={setRepositories} />
+          <RepositoryPicker
+            chosen={repositories}
+            onChange={chosen => {
+              setRepositories(chosen);
+              // What was refused was for the repositories chosen then: a warning is accepted only as it was shown.
+              setRefused(undefined);
+            }}
+          />
           {template.tracker_parameter ? (
             <p class="ff-start-tracker">The tracker issue is {template.tracker_parameter}.</p>
           ) : (
@@ -150,13 +165,26 @@ export function StartRun() {
             </label>
           )}
           <label>
-            <input type="checkbox" checked={dryRun} onChange={e => setDryRun(e.currentTarget.checked)} /> Dry run
+            <input
+              type="checkbox"
+              checked={dryRun}
+              onChange={e => {
+                setDryRun(e.currentTarget.checked);
+                setRefused(undefined);
+              }}
+            />{" "}
+            Dry run
           </label>
           {refused && <ErrorBox error={refused} />}
           <p>
             <button type="submit" disabled={sending}>
               Start
             </button>
+            {acceptable && (
+              <button type="submit" name="accept" disabled={sending}>
+                Accept and start
+              </button>
+            )}
           </p>
         </form>
       )}
