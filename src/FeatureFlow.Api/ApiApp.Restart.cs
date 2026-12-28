@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using FeatureFlow.Api.Contracts;
 using FeatureFlow.Interpreter;
@@ -37,22 +39,23 @@ public static partial class ApiApp
                 return refusedReason;
             if (await VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
-            if (Refuse(caller, ScopeOf(run.Repositories), RolesForKey(Overrides.Restart), "restart a run") is { } refused)
+            if (Refuse(caller, ScopeOf(run), RolesForKey(Overrides.Restart), "restart a run") is { } refused)
                 return refused;
             if (run.ParentRunId is { } parent)
                 return Error(400, $"run {id} was started by run {parent}: restart the run at the top of its tree, from the step that started this one");
             if (Active(run))
                 return Error(400, $"run {id} has not ended");
             var p = new Dictionary<string, string> { ["run_id"] = id };
-            // One run at a time goes on with a work branch: the line continues from its last run.
             if (RestartedAs((await Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap()) is { } later)
-                return Error(400, $"run {id} was already restarted, as {later}: restart that run");
+                return AlreadyRestarted(id, later);
             var kept = (await Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap().Where(a => a.RunId == id && a.StepId == "").ToList();
             if (kept.FirstOrDefault(a => a.Name == ArtifactNames.RunStart) is not { } first || await LockOfAsync(run, ct) is not { } lockRef)
                 return Error(400, $"run {id} was started before runs could be restarted");
             var was = JsonSerializer.Deserialize<RunStart>(await ReadTextAsync(first.Ref, ct), Stored)!;
 
-            var runId = NewRunId();
+            // One run at a time goes on with a work branch, so a run's restart has one id: of two requests at once, Temporal starts
+            // the first and refuses the second. A restart whose start failed is a run of its own, and is restarted as one.
+            var runId = RunId(SHA256.HashData(Encoding.UTF8.GetBytes("restart " + id)));
             var reason = string.IsNullOrWhiteSpace(body.Reason) ? null : body.Reason;
             // A run that never reached its first step has no state of its own: it goes on from what it was itself to go on from, if anything.
             var at = kept.FirstOrDefault(a => a.Name == ArtifactNames.RunState) is { } state ? new RestartPoint(id, state.Ref, null, "", null) : was.Restart;
@@ -78,8 +81,11 @@ public static partial class ApiApp
                 WorkRunId = was.WorkRunId ?? id,
                 Restart = at,
             };
-            return await LaunchAsync(start, new OverrideRecord(id, "override-" + Guid.NewGuid().ToString("N")[..12], Overrides.Restart, caller.Actor, reason, body.StepId,
+            // Dated as the ended run: a second request's record then never replaces one the started run has written.
+            return await LaunchAsync(start, run.UpdatedAt, new OverrideRecord(id, "override-" + Guid.NewGuid().ToString("N")[..12], Overrides.Restart, caller.Actor, reason, body.StepId,
                 new Dictionary<string, string> { ["run_id"] = runId }, "restarted", DateTimeOffset.UtcNow), ct);
         }
+
+        static IResult AlreadyRestarted(string id, string later) => Error(400, $"run {id} was already restarted, as {later}: restart that run");
     }
 }

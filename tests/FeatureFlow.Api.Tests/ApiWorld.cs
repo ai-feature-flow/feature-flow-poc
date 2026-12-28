@@ -16,6 +16,7 @@ using Temporalio.Api.Common.V1;
 using Temporalio.Client;
 using Temporalio.Client.Interceptors;
 using Temporalio.Converters;
+using Temporalio.Exceptions;
 
 namespace FeatureFlow.Api.Tests;
 
@@ -49,13 +50,18 @@ public sealed class FakeTemporal : IClientInterceptor
 
     sealed class Outbound(FakeTemporal fake, ClientOutboundInterceptor next) : ClientOutboundInterceptor(next)
     {
-        public override Task<WorkflowHandle<TWorkflow, TResult>> StartWorkflowAsync<TWorkflow, TResult>(StartWorkflowInput input)
+        public override async Task<WorkflowHandle<TWorkflow, TResult>> StartWorkflowAsync<TWorkflow, TResult>(StartWorkflowInput input)
         {
             if (fake.Down)
-                return base.StartWorkflowAsync<TWorkflow, TResult>(input);
+                return await base.StartWorkflowAsync<TWorkflow, TResult>(input);
             lock (fake.Starts)
+            {
+                if (fake.Starts.Any(s => s.RunId == input.Options.Id))
+                    throw new WorkflowAlreadyStartedException("already started", input.Options.Id!, input.Workflow, "1");
                 fake.Starts.Add((RunStart)input.Args.Single()!);
-            return Task.FromResult(new WorkflowHandle<TWorkflow, TResult>(fake.Client, input.Options.Id!));
+            }
+
+            return new WorkflowHandle<TWorkflow, TResult>(fake.Client, input.Options.Id!);
         }
 
         public override async Task<WorkflowUpdateHandle<TResult>> StartWorkflowUpdateAsync<TResult>(StartWorkflowUpdateInput input)

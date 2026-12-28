@@ -23,6 +23,7 @@ public sealed class ContractRoundTripTests
         new AbortRequest("not needed", true),
         new RestartRunRequest("implement", "the ticket is right now", true),
         new OverrideRequest("skip", "flaky", "verify", new Dictionary<string, string> { ["outcome"] = "passed" }),
+        new GrantRequest("bob", "approver", "ann is away", true),
         new SessionCheckRequest("check_requirements", Commit),
         new SessionSubmitRequest(Commit, "ready"),
         new SessionAbandonRequest("not needed"),
@@ -35,6 +36,7 @@ public sealed class ContractRoundTripTests
     [InlineData(nameof(AbortRequest))]
     [InlineData(nameof(RestartRunRequest))]
     [InlineData(nameof(OverrideRequest))]
+    [InlineData(nameof(GrantRequest))]
     [InlineData(nameof(SessionCheckRequest))]
     [InlineData(nameof(SessionSubmitRequest))]
     [InlineData(nameof(SessionAbandonRequest))]

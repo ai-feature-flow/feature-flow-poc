@@ -475,7 +475,7 @@ host refused its merge. It is a
 | Inputs | `template` (a library reference to a template), `repositories` (a list), `parameters` (a map), `tracker_issue` (the child's own; it never inherits its parent's, LOG 185). Any other key is refused at load (check 31; LOG 346): `run_gate` was dropped (LOG 264), and a child's level is its template's (LOG 358). Evaluated values are checked at step start, before the child is created (LOG 488) |
 | Outcomes | From the child's status (`docs/03` section 9.3) |
 | Idempotency | By run id and step key: a retry adopts the existing child |
-| Checks | The root's work-item budget before creating the child (F11; counted in the record store, LOG 187) |
+| Checks | The root's work-item budget before creating the child (F11; counted in the record store, LOG 187), with what an administrator added to it (`raise_work_items`, `docs/05` section 5) |
 | Artifacts | Out: a reference to the child run. The child's artifacts are consumable with `from: { child: <id> }` |
 
 `parallel` and `for_each` are interpreter constructs, not actions (`docs/03`

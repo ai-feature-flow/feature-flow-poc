@@ -1,4 +1,6 @@
+using FeatureFlow.Interpreter;
 using FeatureFlow.Interpreter.Wire;
+using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using Temporalio.Activities;
 using Temporalio.Exceptions;
@@ -112,8 +114,8 @@ public sealed partial class RunActivities
     /// <summary>
     /// The work-item budget (F11): counts the root's descendant runs in the record store (every run whose parent chain
     /// reaches the root, the child being asked for excepted, so a retry does not count it twice) and refuses when adding
-    /// would pass the limit. A child the budget allows is recorded at once, so the next request counts it. Returns why
-    /// it is refused, or null.
+    /// would pass the limit: the budget's, plus every <c>raise_work_items</c> override recorded on the root run.
+    /// A child the budget allows is recorded at once, so the next request counts it. Returns why it is refused, or null.
     /// </summary>
     [Activity]
     public async Task<string?> ReserveWorkItemsAsync(WorkItemRequest request)
@@ -132,9 +134,11 @@ public sealed partial class RunActivities
 
         if (request.Child is { } reserved)
             descendants.Remove(reserved.RunId);
-        if (descendants.Count + request.Adding > request.Budget.Limit)
-            return $"F11: the run tree of {request.Budget.RootRunId} may create {request.Budget.Limit} descendant run(s) (budget.max_work_items within the "
-                   + $"organisation's ceiling); it has {descendants.Count}, and this would add {request.Adding}";
+        var limit = request.Budget.Limit + await RaisedWorkItemsAsync(request.Budget.RootRunId, ct);
+        if (descendants.Count + request.Adding > limit)
+            return $"F11: the run tree of {request.Budget.RootRunId} may create {limit} descendant run(s) (budget.max_work_items within the "
+                   + $"organisation's ceiling, and any raise); it has {descendants.Count}, and this would add {request.Adding}. An administrator may raise "
+                   + $"the limit on {request.Budget.RootRunId} ({Overrides.RaiseWorkItems}); then retry";
         if (request.Child is { } record)
         {
             var written = await services.RecordStore.AppendAsync(new RecordBatch([record]), ct);
@@ -143,5 +147,18 @@ public sealed partial class RunActivities
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// How much people have raised a root run's work-item limit. The API records an override as sent and again with the
+    /// run's reply, under one id: it counts once, and not at all when the run refused it.
+    /// </summary>
+    async Task<long> RaisedWorkItemsAsync(string rootRunId, CancellationToken ct)
+    {
+        var overrides = await services.RecordStore.QueryAsync<OverrideRecord>(Queries.Overrides, new Dictionary<string, string> { ["run_id"] = rootRunId }, ct);
+        if (!overrides.Ok)
+            throw new ApplicationFailureException($"the record store cannot list overrides: {overrides.Error!.Message}", errorType: "infrastructure");
+        return overrides.Value!.Where(o => o.Key == Overrides.RaiseWorkItems).GroupBy(o => o.OverrideId).Select(g => g.Last())
+            .Where(o => !o.Result.StartsWith("refused: ", StringComparison.Ordinal)).Sum(o => (long)(WorkItems.More(o.Change) ?? 0));
     }
 }

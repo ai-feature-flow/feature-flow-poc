@@ -27,8 +27,10 @@ public static class RunCommands
                ff run recover <run id> <wait id> retry | go_to <step> [--clean-up] | replan <step> | grant_attempts <n> | end <status> [--reason <text>]
                ff run abort <run id> --reason <text> [--close-pull-requests]
                ff run override <run id> <key> [--reason <text>] [--step <step id>] [--change <name>=<value> | <name>=@<file>]...
-                 (key: breakpoint, skip, amend, change_role, grant_attempts or override_library; the run applies a
+                 (key: breakpoint, skip, amend, change_role, grant_attempts, override_library or raise_work_items; the run applies a
                  protected or beyond-ceiling variant where your roles hold it; @<file> sends the file's text, @@ a literal @)
+               ff run grant | withdraw <run id> <person> viewer | approver | steerer --reason <text>
+                 (administrators only: gives the person the role on this run alone, or takes that grant back)
                (a reason is needed for an outcome that routes the step as a failure, for end and for abort; the API says where)
                (every ff run command takes [--api <url>] [--token-file <file>])
         """;
@@ -87,6 +89,8 @@ public static class RunCommands
                     return await client.AnswerAsync(id, new AnswerRequest(wait, Action: "end", Status: status, Reason: Option("--reason")));
                 case ["abort", var id] when Option("--reason") is { } reason:
                     return await client.SendAsync($"runs/{id}/abort", new AbortRequest(reason, flags.Contains("--close-pull-requests")));
+                case [("grant" or "withdraw") and var verb, var id, var person, var role] when Option("--reason") is { } reason:
+                    return await client.GrantAsync(id, new GrantRequest(person, role, reason, verb == "withdraw"));
                 case ["override", var id, var key]:
                     return await client.OverrideAsync(id, key, Option("--reason"), Option("--step"), options.GetValueOrDefault("--change") ?? []);
             }
@@ -236,6 +240,16 @@ public static class RunCommands
             }
 
             var reply = await PostAsync<OverrideRequest, OverrideResponse>($"runs/{id}/overrides", new OverrideRequest(key, reason, step, change));
+            if (reply is null)
+                return 1;
+            output.WriteLine(reply.Result);
+            return 0;
+        }
+
+        /// <summary>Gives a person a role on the run, or withdraws it (docs/05 section 3.4).</summary>
+        public async Task<int> GrantAsync(string id, GrantRequest body)
+        {
+            var reply = await PostAsync<GrantRequest, OverrideResponse>($"runs/{id}/grants", body);
             if (reply is null)
                 return 1;
             output.WriteLine(reply.Result);

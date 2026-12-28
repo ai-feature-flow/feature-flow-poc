@@ -399,10 +399,11 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
     /// <summary>
     /// Writes records for the API to read (docs/02 section 5), and indexes each plan revision given: stored as JSON in the
     /// artifact store and recorded under no step, its revision as the execution (LOG 404). <paramref name="ended"/>, a root
-    /// run's state when it ends, is indexed the same way with the record that ends it, for a restart.
+    /// run's state when it ends, is indexed the same way with the record that ends it, for a restart;
+    /// it has a default so that a call scheduled without it still runs.
     /// </summary>
     [Activity]
-    public async Task RecordAsync(RecordBatch batch, IReadOnlyList<PlanSource>? revisions, CarriedCore? ended)
+    public async Task RecordAsync(RecordBatch batch, IReadOnlyList<PlanSource>? revisions, CarriedCore? ended = null)
     {
         var ct = ActivityExecutionContext.Current.CancellationToken;
         var indexed = new List<ArtifactRecord>(batch.Artifacts ?? []);

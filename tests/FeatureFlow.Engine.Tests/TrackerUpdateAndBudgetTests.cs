@@ -99,6 +99,33 @@ public sealed class TrackerUpdateAndBudgetTests
     }
 
     [Fact]
+    public async Task A_raise_recorded_on_the_root_counts_once_and_a_refused_one_or_another_runs_does_not()
+    {
+        var records = new SqliteRecordStore(Path.Combine(Path.GetTempPath(), "ff-budget-" + Guid.NewGuid().ToString("N"), "records.db"));
+        (await records.AppendAsync(new RecordBatch([Run("root", null), Run("root.a.1", "root")]), TestContext.Current.CancellationToken)).Unwrap();
+        var activities = Activities(records);
+        // The child asks for more runs, against the budget its root passed down.
+        Task<string?> Ask(int adding) => new ActivityEnvironment().RunAsync(() => activities.ReserveWorkItemsAsync(new WorkItemRequest(new WorkItemBudget("root", 1), adding)));
+        async Task Record(string run, string id, string key, string result) =>
+            (await records.AppendAsync(new RecordBatch(Overrides: [new OverrideRecord(run, id, key, "ada", "more", null, new Dictionary<string, string> { ["work_items"] = "2" }, result, DateTimeOffset.UnixEpoch)]),
+                TestContext.Current.CancellationToken)).Unwrap();
+
+        await Record("root", "o1", "raise_work_items", "sent");
+        await Record("root", "o1", "raise_work_items", "refused: the run has ended");
+        await Record("root", "o2", "grant_attempts", "applied");
+        await Record("root.a.1", "o3", "raise_work_items", "applied");
+        Assert.Contains("may create 1 descendant run", await Ask(1), StringComparison.Ordinal);
+
+        await Record("root", "o4", "raise_work_items", "sent");
+        await Record("root", "o4", "raise_work_items", "applied");
+        Assert.Null(await Ask(2));
+        Assert.Contains("may create 3 descendant run", await Ask(3), StringComparison.Ordinal);
+
+        await Record("root", "o5", "raise_work_items", "applied");
+        Assert.Null(await Ask(4));
+    }
+
+    [Fact]
     public void Std_epics_children_get_a_work_list_items_tracker_issue_when_it_names_one()
     {
         var core = Start("std:templates/epic_delivery", ("epic_name", "billing")).Core!;

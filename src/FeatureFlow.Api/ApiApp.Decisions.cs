@@ -90,7 +90,7 @@ public static partial class ApiApp
             if (ReasonRefused(args.Reason, required: wait.ReasonRequired?.Contains(args.Outcome ?? args.Action) == true) is { } refusedReason)
                 return refusedReason;
             args = args with { Reason = string.IsNullOrWhiteSpace(args.Reason) ? null : args.Reason };
-            var scope = ScopeOf(run.Repositories);
+            var scope = ScopeOf(run);
             if (await DecisionTypesAsync(run, wait, ct) is not { } types)
                 return NoLibraryRules(run, wait);
             var check = CheckAnswer(caller, run, wait, types, args.Outcome ?? args.Action);
@@ -159,11 +159,11 @@ public static partial class ApiApp
 
         /// <summary>
         /// A 400 when a person gives no reason where one is <paramref name="required"/> (a choice that routes the step as a
-        /// failure, merges without evidence or ends the run, an abort, and a library override; docs/05 section 5; LOG 502), or a reason over
-        /// <see cref="MaxReasonBytes"/>: it is carried in the run's state and its context for the next agent.
+        /// failure, merges without evidence or ends the run, an abort, a library override, raising a work-item limit, and granting or withdrawing a role;
+        /// docs/05 section 5; LOG 502), or a reason over <see cref="MaxReasonBytes"/>: it is carried in the run's state and its context for the next agent.
         /// </summary>
         static IResult? ReasonRefused(string? reason, bool required) =>
-            required && string.IsNullOrWhiteSpace(reason) ? Error(400, "reason is required: a rejection, merging without evidence, ending a run, an abort and a library override are recorded with the person's reason (docs/05 section 5)")
+            required && string.IsNullOrWhiteSpace(reason) ? Error(400, "reason is required: a rejection, merging without evidence, ending a run, an abort, a library override, raising a work-item limit and granting or withdrawing a role are recorded with the person's reason (docs/05 section 5)")
             : reason is not null && Encoding.UTF8.GetByteCount(reason) > MaxReasonBytes ? Error(400, $"reason may be at most {MaxReasonBytes} bytes of UTF-8 text")
             : null;
 
@@ -391,7 +391,7 @@ public static partial class ApiApp
             // A caller who does not view the run is told it does not exist, as on reads.
             if (await VisibleRunAsync(caller, id, context.RequestAborted) is not { } run)
                 return Error(404, $"no run {id}");
-            if (Refuse(caller, ScopeOf(run.Repositories), RolesForKey(Overrides.Abort), "abort a run") is { } refused)
+            if (Refuse(caller, ScopeOf(run), RolesForKey(Overrides.Abort), "abort a run") is { } refused)
                 return refused;
             var (body, malformed) = await BodyAsync<AbortRequest>(context);
             if (body is null)

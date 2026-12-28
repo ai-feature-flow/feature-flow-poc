@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useId, useState } from "preact/hooks";
 import { api, read, type Schema } from "../../../api/client";
 import { invalidate, runKey } from "../../../api/live";
 import { usePopup } from "../../../app/popup";
@@ -12,12 +12,14 @@ import { PolicyPopup } from "./PolicyPopup";
 import { notRestartable, Restart } from "./Restart";
 
 /**
- * A run's Run actions ▾ (design-v2 s4.4): abort, when the caller may and the run still runs; its history of answers and
- * overrides; restart from a step and re-run, when the caller may and the run has ended; and the policy in force.
+ * A run's Run actions ▾ (design-v2 s4.4): abort, when the caller may and the run still runs; grant or withdraw a role on
+ * the run, for an administrator; its history of answers and overrides; restart from a step and re-run, when the caller may
+ * and the run has ended; and the policy in force.
  */
 export function RunActions({ run, detail }: { run: Schema<"RunView">; detail: Schema<"RunDetail"> }) {
   const popups = usePopup();
   const mayAbort = isActive(run) && detail.overrides_allowed.includes("abort");
+  const mayGrant = detail.overrides_allowed.includes("grant_role");
   const cannotRestart = notRestartable(detail);
   const restart = (label: string, choose: boolean) => ({
     label,
@@ -35,6 +37,12 @@ export function RunActions({ run, detail }: { run: Schema<"RunView">; detail: Sc
           disabled: !mayAbort,
           note: mayAbort ? undefined : isActive(run) ? "you may not abort this run" : "the run has ended",
           onSelect: () => popups.open(<Abort runId={run.run_id} onDone={() => popups.close()} />, { label: `Abort ${run.run_id}` }),
+        },
+        {
+          label: "Grant a role…",
+          disabled: !mayGrant,
+          note: mayGrant ? undefined : "only an administrator may",
+          onSelect: () => popups.open(<Grant runId={run.run_id} onDone={() => popups.close()} />, { label: `Grant a role on ${run.run_id}` }),
         },
         {
           label: "History",
@@ -83,6 +91,60 @@ function Abort({ runId, onDone }: { runId: string; onDone: () => void }) {
       <p>
         <button type="submit" class="ff-btn" disabled={busy || !hasReason(reason)}>
           {labelOf("Abort", true)}
+        </button>
+      </p>
+      {error && <ErrorBox error={error} />}
+    </form>
+  );
+}
+
+/** Grant (POST /runs/{id}/grants): gives a person a role on this run only, or withdraws one given so; a comment is required. */
+function Grant({ runId, onDone }: { runId: string; onDone: () => void }) {
+  const ids = { person: useId(), role: useId() };
+  const [person, setPerson] = useState("");
+  const [role, setRole] = useState("approver");
+  const [withdraw, setWithdraw] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Error>();
+
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      await read(api.POST("/runs/{id}/grants", { params: { path: { id: runId } }, body: { person, role, reason, withdraw } }));
+      await invalidate([runKey(runId)]);
+      onDone();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure : new Error(String(failure)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form class="ff-steer" onSubmit={submit}>
+      <p>The person holds the role on this run only, at once, until it is withdrawn. Roles from their groups are not changed.</p>
+      <div class="ff-steer-field">
+        <label for={ids.person}>Person, as their answers are recorded</label>
+        <input id={ids.person} value={person} required onInput={e => setPerson(e.currentTarget.value)} />
+      </div>
+      <div class="ff-steer-field">
+        <label for={ids.role}>Role</label>
+        <select id={ids.role} value={role} onChange={e => setRole(e.currentTarget.value)}>
+          <option value="viewer">viewer: read the run</option>
+          <option value="approver">approver: answer its decisions</option>
+          <option value="steerer">steerer: steer it</option>
+        </select>
+      </div>
+      <label class="ff-steer-check">
+        <input type="checkbox" checked={withdraw} onChange={e => setWithdraw(e.currentTarget.checked)} /> Withdraw it instead
+      </label>
+      <Reason value={reason} onInput={setReason} required />
+      <p>
+        <button type="submit" class="ff-btn" disabled={busy || person.trim() === "" || !hasReason(reason)}>
+          {labelOf(withdraw ? "Withdraw" : "Grant", true)}
         </button>
       </p>
       {error && <ErrorBox error={error} />}

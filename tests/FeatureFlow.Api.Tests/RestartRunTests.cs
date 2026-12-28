@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using FeatureFlow.Api.Contracts;
@@ -17,6 +18,7 @@ public sealed class RestartRunTests : IAsyncDisposable
     const string Repo = "acme/api";
     readonly string root = Path.Combine(Path.GetTempPath(), "ff-restart-" + Guid.NewGuid().ToString("N"));
     readonly InMemoryForge forge = new();
+    readonly PausingCodeHost codeHost;
     readonly ApiWorld world;
 
     public RestartRunTests()
@@ -41,14 +43,31 @@ public sealed class RestartRunTests : IAsyncDisposable
                 routes: { inspected: { end: completed } }
             """);
         forge.Protect(forge.CreateRepository(Repo, null), new BranchProtection("main", true, true, 1, []));
+        codeHost = (PausingCodeHost)(object)DispatchProxy.Create<ICodeHostProvider, PausingCodeHost>();
+        codeHost.Inner = new InMemoryCodeHost(forge);
         world = new ApiWorld(new OrganisationConfig("t", [new LibrarySourceConfig("probe", "directory", root)], new PolicyConfig([], null, null, null, null), ""),
-            codeHost: new InMemoryCodeHost(forge));
+            codeHost: (ICodeHostProvider)(object)codeHost);
     }
 
     public async ValueTask DisposeAsync()
     {
         await world.DisposeAsync();
         Directory.Delete(root, recursive: true);
+    }
+
+    /// <summary>A code host that runs <see cref="Reading"/> before it answers a call, so a test can act while the API waits.</summary>
+    public class PausingCodeHost : DispatchProxy
+    {
+        public ICodeHostProvider Inner { get; set; } = null!;
+        public Func<Task>? Reading { get; set; }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            // The API's request is not on a thread the inner request needs.
+            if (Reading is { } reading)
+                Task.Run(reading).GetAwaiter().GetResult();
+            return method!.Invoke(Inner, args);
+        }
     }
 
     static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -126,6 +145,44 @@ public sealed class RestartRunTests : IAsyncDisposable
         // It goes on from the state of the run that had one, from the first step now.
         var start = world.Temporal.Starts[^1];
         Assert.Equal((failed, old, old, null), (start.RestartedFrom, start.WorkRunId, start.Restart!.RunId, start.Restart.StepId));
+    }
+
+    /// <summary>Both requests find the run not yet restarted; the second starts it while the first reads the branch protection.</summary>
+    [Fact]
+    public async Task Of_two_restarts_at_once_one_starts_and_the_other_is_refused()
+    {
+        var old = await StartAsync();
+        await EndAsync(old);
+        (HttpStatusCode Status, string Text) second = (default, "");
+        codeHost.Reading = async () =>
+        {
+            codeHost.Reading = null;
+            second = await RestartAsync(old, """{ "step_id": "look" }""");
+            // The run it started has written its own record by the time the first request goes on.
+            var run = (await world.Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = second.Text }, Ct)).Unwrap().Single();
+            (await world.Records.AppendAsync(new RecordBatch([run with { Status = "running", UpdatedAt = DateTimeOffset.UtcNow }]), Ct)).Unwrap();
+        };
+
+        var first = await RestartAsync(old);
+
+        Assert.Equal(HttpStatusCode.Created, second.Status);
+        Assert.Equal((HttpStatusCode.BadRequest, $"run {old} was already restarted, as {second.Text}: restart that run"), first);
+        Assert.Equal([old, second.Text], world.Temporal.Starts.Select(s => s.RunId));
+        Assert.Equal("running", (await ShowAsync(second.Text)).Run.Status);
+        var shown = await ShowAsync(old);
+        Assert.Equal((second.Text, "refused: already restarted"), (shown.Run.RestartedAs, shown.Overrides[^1].Result));
+    }
+
+    [Fact]
+    public async Task A_person_granted_steerer_on_the_run_may_restart_it()
+    {
+        var old = await StartAsync();
+        await EndAsync(old);
+        Assert.Equal(HttpStatusCode.Forbidden, (await RestartAsync(old, roles: "viewer")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await ApiWorld.PostAsync(world.As("ada", "admin"), $"runs/{old}/grants",
+            """{ "person": "ann", "role": "steerer", "reason": "eve is away" }""")).Status);
+
+        Assert.Equal(HttpStatusCode.Created, (await RestartAsync(old, roles: "viewer")).Status);
     }
 
     [Fact]

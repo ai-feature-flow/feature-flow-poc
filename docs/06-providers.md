@@ -645,6 +645,9 @@ interface ISecretsProvider : IProvider {
   an intervention's `cause` and a patch approval's `patch`; a run record its
   level, parent step, tracker issue with title and link, and start (LOG 528).
   Older records lack them, and nothing is back-filled.
+- `overrides_by_key` answers every run's overrides with one key, in the order
+  appended. The API reads the roles granted on runs (`docs/05` section 3.4) with
+  it on every request, so it has an index in SQLite and Postgres (schema script 6).
 - Secret values are scrubbed at the logging layer.
 
 ### 3.13 Credential broker

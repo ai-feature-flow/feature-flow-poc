@@ -103,6 +103,7 @@ public static partial class ApiApp
         MapTrees(app, api);
         MapDecisions(app, api);
         MapOverrides(app, api);
+        MapGrants(app, api);
         MapSessions(app, api);
         MapAttention(app, api);
         MapInbound(app, api);

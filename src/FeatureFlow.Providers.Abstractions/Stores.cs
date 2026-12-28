@@ -511,6 +511,9 @@ public static class Queries
     /// <summary><see cref="OverrideRecord"/>: a run's overrides in the order appended, by <c>run_id</c>.</summary>
     public const string Overrides = "overrides";
 
+    /// <summary><see cref="OverrideRecord"/>: every run's overrides with the key <c>key</c>, in the order appended.</summary>
+    public const string OverridesByKey = "overrides_by_key";
+
     /// <summary><see cref="NotificationRecord"/>: the notification named by <c>key</c>, or none.</summary>
     public const string Notification = "notification";
 

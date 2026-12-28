@@ -68,6 +68,10 @@ static class Schema
             sequence integer NOT NULL, body jsonb NOT NULL, PRIMARY KEY (org_id, run_id, step_id, execution, session, sequence));
         ALTER TABLE changes ADD COLUMN step_id text;
         """,
+        // 6: overrides by key, for the roles granted on runs, which every request reads (Queries.OverridesByKey).
+        """
+        CREATE INDEX overrides_key ON overrides (org_id, (body->>'key'), id);
+        """,
     ];
 
     /// <summary>The schema version this build writes.</summary>

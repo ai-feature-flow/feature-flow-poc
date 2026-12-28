@@ -60,8 +60,11 @@ public class RestartRunTests
         Assert.NotEmpty(await h.PromptsAsync(next, "build", 1));
         Assert.Contains("the cause is mended", Assert.Single(await h.PromptsAsync(next, "review", 2)));
 
-        // Re-run: the same from the first step.
-        var again = await RestartAsync(h, next, null);
+        // Re-run: the same from the first step. Of two requests at once, one starts it.
+        var requests = new[] { RestartAsync(h, next, null), RestartAsync(h, next, null) };
+        await Task.WhenAny(Task.WhenAll(requests), Task.Delay(TimeSpan.FromSeconds(30), Ct));
+        var again = await Assert.Single(requests, r => r.IsCompletedSuccessfully);
+        Assert.Contains("already restarted", Assert.Single(requests, r => r.IsFaulted).Exception!.InnerException!.Message);
         await EndsAsync(h, again, "completed");
         Assert.Equal(["prepare", "build", "review", "ship"], Harness.StartedSteps(await h.ShowAsync(again)));
         foreach (var id in new[] { old, next, again })

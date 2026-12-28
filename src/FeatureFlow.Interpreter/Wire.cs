@@ -71,7 +71,7 @@ public static class RunWorkflowNames
 /// (<c>skip_protected</c>, <c>grant_attempts_beyond</c>): the workflow refuses an override on protected content, or beyond
 /// the hard ceiling, without the matching one, since only it knows what is protected. <see cref="Change"/> holds the
 /// key's arguments by name (for example <c>outcome</c> for <c>skip</c>, <c>patch</c> for <c>amend</c>, <c>role</c> for
-/// <c>change_role</c>, <c>attempts</c> for <c>grant_attempts</c>, <c>set</c> for <c>breakpoint</c>, <c>item</c> and <c>with</c>
+/// <c>change_role</c>, <c>attempts</c> for <c>grant_attempts</c>, <c>work_items</c> for <c>raise_work_items</c>, <c>set</c> for <c>breakpoint</c>, <c>item</c> and <c>with</c>
 /// for <c>override_library</c>). Idempotent by <see cref="OverrideId"/>, which the API assigns.
 /// </summary>
 public sealed record OverrideArgs(
@@ -226,7 +226,7 @@ public sealed record RestartPoint(string RunId, string StateRef, string? StepId,
 
 /// <summary>
 /// A run tree's work-item budget (F11; docs/05 section 3.1): its root run and the most descendant runs the tree may create,
-/// the root template's <c>budget.max_work_items</c> within the organisation's ceiling.
+/// the root template's <c>budget.max_work_items</c> within the organisation's ceiling, before any <c>raise_work_items</c>.
 /// </summary>
 public sealed record WorkItemBudget(string RootRunId, long Limit);
 

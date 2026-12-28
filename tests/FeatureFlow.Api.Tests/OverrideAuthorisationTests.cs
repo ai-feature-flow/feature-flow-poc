@@ -62,6 +62,7 @@ public sealed class OverrideAuthorisationTests
     [InlineData(Overrides.Instruct, "steerer", "approver")]
     [InlineData(Overrides.MergeAnyway, "admin", "steerer")]
     [InlineData(Overrides.MergeAnyway, "admin", "approver")]
+    [InlineData(Overrides.RaiseWorkItems, "admin", "steerer")]
     public async Task Each_override_by_default_is_for_its_roles_only_and_records_the_authenticated_actor(string key, string may, string mayNot)
     {
         await using var world = await WorldAsync();
@@ -406,6 +407,26 @@ public sealed class OverrideAuthorisationTests
         Assert.Equal((HttpStatusCode.BadRequest, true), (status, text.Contains("reason is required", StringComparison.Ordinal)));
         Assert.Empty(world.Temporal.Updates);
         Assert.Empty(await world.QueryAsync<OverrideRecord>(Queries.Overrides, Run));
+    }
+
+    [Fact]
+    public async Task Raising_the_work_item_limit_needs_a_reason_and_the_root_run_and_the_engines_own_actor_may_not()
+    {
+        await using var world = await WorldAsync();
+        await world.Records.AppendAsync(new RecordBatch([new RunRecord("kid", Run, "std:templates/ticket_delivery", "running", "x", ["acme/api"], false, DateTimeOffset.UtcNow, null)]),
+            TestContext.Current.CancellationToken);
+        const string raise = """{ "key": "raise_work_items", "reason": "two more tickets", "change": { "work_items": "2" } }""";
+
+        var (unexplained, why) = await ApiWorld.PostAsync(world.As("ada", "admin"), $"runs/{Run}/overrides", """{ "key": "raise_work_items", "change": { "work_items": "2" } }""");
+        var (child, root) = await ApiWorld.PostAsync(world.As("ada", "admin"), "runs/kid/overrides", raise);
+        var (automatic, _) = await ApiWorld.PostAsync(world.As(PeopleRoles.PolicyActor, "admin"), $"runs/{Run}/overrides", raise);
+
+        Assert.Equal((HttpStatusCode.BadRequest, true), (unexplained, why.Contains("reason is required", StringComparison.Ordinal)));
+        Assert.Equal((HttpStatusCode.Conflict, true), (child, root.Contains($"kid is a child of {Run}", StringComparison.Ordinal)));
+        Assert.Equal(HttpStatusCode.Forbidden, automatic);
+        Assert.Empty(world.Temporal.Updates);
+        Assert.Empty(await world.QueryAsync<OverrideRecord>(Queries.Overrides, Run));
+        Assert.Empty(await world.QueryAsync<OverrideRecord>(Queries.Overrides, "kid"));
     }
 
     /// <summary>Going to a step and re-planning cancel the work in flight (plan s1.2): a reason is required, and one given is delivered.</summary>
