@@ -26,9 +26,19 @@ public static class StartupChecks
             Fail(d, "organisation: roles: api.auth.mode is oidc in the installation, so people roles come from identity-provider groups, and the organisation maps none");
 
         // docs/07 section 7: library sources are reachable. Startup is synchronous; a git source is fetched here once.
+        var libraries = new List<Library.Library>();
         foreach (var source in organisation.Libraries)
-            if (LibrarySources.OpenAsync(source, organisation.Location, CancellationToken.None).GetAwaiter().GetResult() is { Library: null, Problem: { } problem })
+        {
+            var (library, problem) = LibrarySources.OpenAsync(source, organisation.Location, CancellationToken.None).GetAwaiter().GetResult();
+            if (library is null)
                 Fail(d, $"organisation: libraries.{source.Name}: {problem}");
+            else
+                libraries.Add(library);
+        }
+
+        if (libraries.Count == organisation.Libraries.Count)
+            foreach (var problem in Library.Library.Replace(libraries, organisation.LibraryOverrides).Problems)
+                Fail(d, $"organisation: {problem}");
     }
 
     static void Fail(DiagnosticBag d, string message) => d.Add(Checks.Schema, message);
