@@ -270,7 +270,8 @@ public static partial class ApiApp
 
             return Results.Json(new RunDetail(ViewOf(run, pullRequests.Select(PullRequestLinkOf).ToList()), views, timeline.Select(EntryOf).ToList(),
                 children.Select(SummaryOf).ToList(), answers.Select(AnswerViewOf).ToList(), overrides.Select(OverrideViewOf).ToList(),
-                OverridesAllowed(caller, ScopeOf(run.Repositories)), pullRequests.Select(PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, ct)), Json);
+                OverridesAllowed(caller, ScopeOf(run.Repositories)), pullRequests.Select(PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, ct),
+                Active(run) ? (services.Providers.ForRun("sandbox", run.DryRun) as ISandboxProvider)?.NetworkAccess : null), Json);
         }
 
         /// <summary>

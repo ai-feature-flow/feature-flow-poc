@@ -91,8 +91,10 @@ public sealed class ApiWorld : IAsyncDisposable
                 ["record_store"] = new Dictionary<string, IProvider> { ["sqlite"] = Records },
                 ["secrets"] = new Dictionary<string, IProvider> { ["file"] = new FileSecrets(Path.Combine(folder, "secrets.json")) },
                 ["artifact_store"] = new Dictionary<string, IProvider> { ["files"] = new FileSystemArtifactStore(Path.Combine(folder, "artifacts")) },
+                ["sandbox"] = new Dictionary<string, IProvider>
+                    { ["memory"] = new FeatureFlow.Providers.Testing.MemorySandbox(() => throw new InvalidOperationException("the API creates no sandbox")) { NetworkAccess = NetworkAccessModes.None } },
             },
-            new Dictionary<string, string> { ["record_store"] = "sqlite", ["secrets"] = "file", ["artifact_store"] = "files" },
+            new Dictionary<string, string> { ["record_store"] = "sqlite", ["secrets"] = "file", ["artifact_store"] = "files", ["sandbox"] = "memory" },
             new Dictionary<string, string>());
         var installation = new InstallationConfig("localhost:7233", "default", "q", 5120, new Dictionary<string, ProviderTypeConfig>(),
             auth ?? new ApiAuthConfig("local_token", "secrets/api_token", "local", ["viewer", "approver", "steerer", "admin"]), 3, 10, Path.Combine(folder, "installation.yaml"));

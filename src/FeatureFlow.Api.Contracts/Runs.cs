@@ -104,7 +104,9 @@ public sealed record CheckView(string Name, string State, string? Conclusion, st
 
 /// <summary>
 /// <c>GET /runs/{id}</c>: the run, its waits, its timeline (after <c>?after=</c>), its children, and its history of answers
-/// and overrides, with the override keys the caller may use on it.
+/// and overrides, with the override keys the caller may use on it. <see cref="NetworkAccess"/> is what the sandboxes of an
+/// active run reach besides the engine, as the installation now sets it (<c>internet</c>, <c>allowlist</c> or <c>none</c>);
+/// each agent step's events record what its own sandbox was created with.
 /// </summary>
 public sealed record RunDetail(
     RunView Run,
@@ -116,7 +118,8 @@ public sealed record RunDetail(
     IReadOnlyList<string> OverridesAllowed,
     IReadOnlyList<PullRequestView>? PullRequests = null,
     IReadOnlyDictionary<string, string>? Inputs = null,
-    IReadOnlyList<CurrentStep>? CurrentSteps = null);
+    IReadOnlyList<CurrentStep>? CurrentSteps = null,
+    string? NetworkAccess = null);
 
 /// <summary>One entry of a run's timeline, numbered in the order the run recorded it.</summary>
 public sealed record TimelineEntry(long Sequence, string Kind, string StepId, string? Detail, DateTimeOffset At);

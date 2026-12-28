@@ -160,10 +160,14 @@ abbreviated: every method also takes a cancellation token, and `..X` stands for
   the per-step token (`docs/02` section 4.2).
 - Network policy, CPU and memory limits are applied by every built sandbox; no
   capability flag declares them (F16). Docker also limits processes. FF's containers had none (`../feature-factory/issues.md`).
-- Built in M8: a sandbox reaches the agent worker (its `urls` and model proxy)
-  and the internet, never Temporal, the stores or anything else on its host or
-  cluster. Docker closes it with rules inside the container (LOG 291); the
-  Kubernetes pod sandbox with a network policy (LOG 294). Both share one command
+- A sandbox always reaches the agent worker (its `urls` and model proxy), and
+  never Temporal, the stores or anything else on its host or cluster. What else
+  it reaches is the instance's `network_access` (`docs/07` section 2): the
+  `internet`, an `allowlist` or `none`. Only the installation file sets it; the
+  agent has neither that file nor the rights to change the rules. The run page
+  shows the setting, and a step's events what its sandbox was created with.
+  Docker closes the network with rules inside the container (LOG 291); the
+  Kubernetes pod sandbox with network policies (LOG 294). Both share one command
   machinery (LOG 292) and pass `SandboxContract`, which checks the network.
 
 **The base sandbox image.** The engine ships one base image, `src/Providers/FeatureFlow.Providers.Docker/sandbox.Dockerfile`
@@ -183,7 +187,7 @@ schedules the pod. What the engine requires of an image (LOG 443):
 | Nothing relied on in `/ff`, the home directory, `USER`, `WORKDIR` or `ENV HOME` | The engine creates `/ff` and the home per step (DR19), sets `HOME`, and runs each command as a named user in a named folder |
 
 A repository image adds to the base with root (`RUN apt-get install …`) and removes nothing from it. At
-run time its sandbox has the same network as any other: the agent worker and the internet (LOG 291, 294).
+run time its sandbox has the same network as any other (LOG 291, 294).
 
 ### 3.2 Agent runtime
 

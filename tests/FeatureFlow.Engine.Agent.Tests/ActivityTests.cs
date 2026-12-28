@@ -30,7 +30,7 @@ public sealed class ActivityTests : IAsyncDisposable
         Directory.CreateDirectory(folder);
         repo = forge.CreateRepository("acme/api", new Dictionary<string, string> { ["README.md"] = "api" });
         store = new FileSystemArtifactStore(Path.Combine(folder, "artifacts"));
-        sandbox = new MemorySandbox(() => store, forge);
+        sandbox = new MemorySandbox(() => store, forge) { NetworkAccess = NetworkAccessModes.Allowlist };
         records = new Watched(new SqliteRecordStore(Path.Combine(folder, "records.db")));
     }
 
@@ -180,6 +180,16 @@ public sealed class ActivityTests : IAsyncDisposable
         var batches = records.Batches.Select((b, i) => (b, i)).Where(x => x.b.Activity is { Count: > 0 }).Select(x => x.i).ToList();
         Assert.True(batches.Count > 1, $"the activity was recorded in {batches.Count} batch");
         Assert.True(batches[^1] < Ended(), "the activity was recorded after the session ended");
+    }
+
+    /// <summary>The step's events, which its page shows, say what its sandbox could reach.</summary>
+    [Fact]
+    public async Task The_sandbox_event_records_its_network_access()
+    {
+        await RunAsync("claude_code", Output("claude_code"), TimeSpan.Zero);
+
+        var created = Assert.Single(records.Batches.SelectMany(b => b.AgentEvents ?? []), e => e.Kind == "sandbox");
+        Assert.Matches("^created .+, network access: allowlist$", created.Detail);
     }
 
     /// <summary>With a long flush, the session's activity is recorded once, when it ends.</summary>

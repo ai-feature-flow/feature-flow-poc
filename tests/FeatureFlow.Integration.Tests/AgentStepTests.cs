@@ -73,6 +73,27 @@ public sealed class AgentStepTests
         Assert.DoesNotContain(FeatureFlow.Providers.Docker.DockerSandbox.NameOf(StepKey(runId)), await AgentHarness.SandboxesAsync());
     }
 
+    /// <summary>With <c>network_access: none</c> the real agent still reaches its model and the engine's tools, and nothing on the internet.</summary>
+    [Fact]
+    public async Task An_agent_with_no_network_access_still_reaches_its_model_and_the_engine()
+    {
+        await using var model = new ScriptedModel("model-key-" + Guid.NewGuid().ToString("N"));
+        model.ThenBash("(curl -sS -m 8 -o /dev/null https://github.com && echo open || echo closed) > /ff/out/notes.md")
+            .ThenTool("mcp__engine__report", AgentScripts.Report())
+            .ThenText("Done.");
+        await model.StartAsync();
+        await using var h = await AgentHarness.StartAsync("no-network", model, new AgentHarnessOptions { NetworkAccess = NetworkAccessModes.None });
+        var runId = h.Start("T-75", "Note whether the internet is open.");
+        var status = await h.WaitForEndAsync(runId, RunTimeout);
+        var timeline = await h.TimelineAsync(runId);
+
+        Assert.True(status == "completed", $"the run ended {status}:\n{timeline}");
+        Assert.True(model.Accepted > 0, "the model saw no request");
+        Assert.Equal("closed", (await h.ArtifactTextAsync(AgentScripts.Reference(timeline, "artifact notes: "))).Trim());
+        Assert.Contains(await h.RecordsAsync<AgentEventRecord>(Queries.AgentEvents, StepKey(runId)),
+            e => e.Kind == "sandbox" && e.Detail.EndsWith("network access: none", StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// LOG 193, review F3 of PR 14: the agent's checkout holds its parent branch at the parent's head as a local branch of
     /// its name, so a conflict resolver, with no remote (F5), can merge it. Here the parent is the default branch.

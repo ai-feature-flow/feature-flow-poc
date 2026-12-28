@@ -3790,6 +3790,12 @@
             "items": {
               "$ref": "#/components/schemas/CurrentStep"
             }
+          },
+          "network_access": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
