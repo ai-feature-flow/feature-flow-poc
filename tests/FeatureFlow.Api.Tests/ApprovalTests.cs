@@ -155,6 +155,24 @@ public sealed class ApprovalTests
     }
 
     [Fact]
+    public async Task A_person_who_changes_their_answer_counts_only_for_their_latest_one()
+    {
+        await using var world = await WorldAsync(Organisation(Rule("*.spec_approval", minCount: 2)));
+        Assert.Equal(HttpStatusCode.Accepted, (await AnswerAsync(world.As("ann", "approver"))).Status);
+        Assert.Equal(HttpStatusCode.Accepted, (await AnswerAsync(world.As("ann", "approver"), "rejected", "omits the audit log")).Status);
+
+        // Her withdrawn approval does not make bob's the second.
+        var (status, text) = await AnswerAsync(world.As("bob", "approver"));
+        Assert.Equal(HttpStatusCode.Accepted, status);
+        Assert.Contains("1 of 2 people", text, StringComparison.Ordinal);
+        Assert.Empty(world.Temporal.Updates);
+
+        Assert.Equal(HttpStatusCode.OK, (await AnswerAsync(world.As("cat", "approver"), "rejected", "no tests")).Status);
+        var delivered = (AnswerArgs)Assert.Single(world.Temporal.Updates).Argument!;
+        Assert.Equal(("rejected", "ann, cat", "ann: omits the audit log; cat: no tests"), (delivered.Outcome, delivered.Actor, delivered.Reason));
+    }
+
+    [Fact]
     public async Task A_rule_with_min_count_one_delivers_the_first_answer()
     {
         await using var world = await WorldAsync(Organisation(Rule("*")));
