@@ -156,8 +156,8 @@ Screenshots (dark, 1440 × 900) from `PopupTests.Screenshots_of_the_tweaks_after
    (popups sit outside the workspace's viewer), so there the icon adds a second way, kept for consistency.
 4. **Markdown is formatted** (LOG 542) where the API reads it as Markdown (a declared type whose format is `markdown`,
    or front matter), where the artifact's name ends `.md` or `.markdown`, and for prompts. Artifacts carry no content
-   type, so there is none to go by. Built by a small reader of our own (`ui/markdownTree.ts`, no dependency) into a
-   tree that `ui/Markdown.tsx` turns into elements: raw HTML is text, and links are links only for `http`, `https` and
+   type, so there is none to go by. The `marked` library reads it into tokens that `ui/Markdown.tsx` turns into
+   elements (issue #105; first a reader of our own): raw HTML is text, and links are links only for `http`, `https` and
    `mailto`, opened in a new tab with `rel="noopener noreferrer"`. The source view is unchanged, and **Download** now
    shows in both views, transcripts included (it reads the bytes when pressed). YAML and JSON stay tables and lists;
    transcripts (JSON lines) and other text stay text.
@@ -165,8 +165,8 @@ Screenshots (dark, 1440 × 900) from `PopupTests.Screenshots_of_the_tweaks_after
 Evidence: Playwright tests for each, which fail on the console before the change (`PopupTests`, `TreeTests`,
 `ViewerTests`, `DecisionTests`, `ArtifactTests`), the last including a real run's prompt (run-947be4435f5c's
 `plan.plan`, execution 2, read from the live instance as `tests/FeatureFlow.Console.Tests/data/plan-prompt.md`) and a
-hostile document; the reader's unit tests (`src/FeatureFlow.Console/tests/markdownTree.test.ts`, run by `npm test`,
-which `npm run build` now runs), the hostile document among them.
+hostile document; the link rule's unit test (`src/FeatureFlow.Console/tests/links.test.ts`, run by `npm test`, which
+`npm run build` now runs).
 
 ## Readable transcripts
 
