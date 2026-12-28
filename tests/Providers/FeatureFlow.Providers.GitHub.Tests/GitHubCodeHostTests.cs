@@ -290,6 +290,26 @@ public sealed class GitHubCodeHostTests
     }
 
     [Fact]
+    public async Task A_binary_file_over_a_megabyte_is_read_unchanged()
+    {
+        var sha = new string('c', 40);
+        var binary = Enumerable.Range(0, 1_500_000).Select(i => (byte)(i * 7)).ToArray();
+        var calls = 0;
+        var raw = new FakeGitHub();
+        raw.On(Get, $"~/commits/{sha}", 200, sha)
+            .On(Get, $"~/contents/big.bin?ref={sha}", _ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = ++calls == 1 ? new StringContent("""{"type":"file","encoding":"none","size":1500000,"content":""}""") : new ByteArrayContent(binary),
+            });
+
+        var file = (await new GitHubCodeHost(raw.Api()).ReadFileAsync(Repo, "big.bin", sha, Ct)).Unwrap()!;
+
+        // The hash is of the bytes read; the content is their text.
+        Assert.Equal(GitHubApi.Sha256(binary), file.Hash);
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
     public async Task Opening_creates_a_pull_request_with_the_key_as_a_hidden_marker()
     {
         var (host, github, _) = Host();
