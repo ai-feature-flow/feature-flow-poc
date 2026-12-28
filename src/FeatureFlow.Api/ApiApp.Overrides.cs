@@ -4,8 +4,6 @@ using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Temporalio.Client;
-using Temporalio.Exceptions;
 
 namespace FeatureFlow.Api;
 
@@ -20,7 +18,7 @@ public static partial class ApiApp
     static void MapOverrides(WebApplication app, Handlers api)
     {
         app.MapPost("/runs/{id}/overrides", (HttpContext c, string id) => api.Guard(c, caller => api.OverrideAsync(c, caller, id)))
-            .Taking<OverrideRequest>().Described<OverrideResponse>("applyOverride", 200, 400, 403, 404, 409);
+            .Taking<OverrideRequest>().Described<OverrideResponse>("applyOverride", 200, 400, 403, 404, 409, 503);
     }
 
     /// <summary>The keys that have their own route: answers (and recovery at an intervention) and aborts.</summary>
@@ -74,20 +72,9 @@ public static partial class ApiApp
             // F8: the actor is the authenticated caller; an actor in the body is ignored.
             var args = new OverrideArgs("override-" + Guid.NewGuid().ToString("N")[..12], key, caller.Actor, reason, body.StepId, change,
                 VariantsHeld(caller, scope, key));
-            OverrideRecord Record(string result) => new(id, args.OverrideId, key, caller.Actor, reason, args.StepId, change, result, DateTimeOffset.UtcNow);
-            await Records.AppendAsync(new RecordBatch(Overrides: [Record("sent")]), ct);
-            try
-            {
-                var reply = await services.Client.GetWorkflowHandle(id).ExecuteUpdateAsync<AnswerReply>(RunWorkflowNames.Override, [args]);
-                await Records.AppendAsync(new RecordBatch(Overrides: [Record(reply.Result)]), ct);
-                return Results.Json(new OverrideResponse(args.OverrideId, reply.Result), Json);
-            }
-            catch (Exception e) when (e is WorkflowUpdateFailedException or RpcException)
-            {
-                var message = e is RpcException ? $"run {id} has ended or cannot take updates: {e.Message}" : e.InnerException?.Message ?? e.Message;
-                await Records.AppendAsync(new RecordBatch(Overrides: [Record("refused: " + message)]), ct);
-                return Error(409, message);
-            }
+            return await DeliverAndRecordAsync(id, RunWorkflowNames.Override, args,
+                result => new RecordBatch(Overrides: [new OverrideRecord(id, args.OverrideId, key, caller.Actor, reason, args.StepId, change, result, DateTimeOffset.UtcNow)]),
+                result => new OverrideResponse(args.OverrideId, result), ct);
         }
     }
 }

@@ -10,8 +10,6 @@ using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Validation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Temporalio.Client;
-using Temporalio.Exceptions;
 using Step = FeatureFlow.Model.Plans.Step;
 
 namespace FeatureFlow.Api;
@@ -24,7 +22,7 @@ public static partial class ApiApp
         app.MapPost("/runs/{id}/answers", (HttpContext c, string id) => api.Guard(c, caller => api.AnswerAsync(c, caller, id)))
             .Taking<AnswerRequest>().Described<AnswerResponse>("answer", 200, 400, 403, 404, 409, 503).Produces<AnswerResponse>(202);
         app.MapPost("/runs/{id}/abort", (HttpContext c, string id) => api.Guard(c, caller => api.AbortAsync(c, caller, id)))
-            .Taking<AbortRequest>().Described<AnswerResponse>("abortRun", 200, 400, 403, 404, 409);
+            .Taking<AbortRequest>().Described<AnswerResponse>("abortRun", 200, 400, 403, 404, 409, 503);
         app.MapGet("/runs/{id}/findings", (HttpContext c, string id) => api.Guard(c, caller => api.FindingsAsync(c, caller, id)))
             .Described<FindingsResponse>("getFindings", 200, 404);
         app.MapGet("/runs/{id}/findings/{finding}", (HttpContext c, string id, string finding) => api.Guard(c, caller => api.FindingAsync(c, caller, id, finding)))
@@ -115,8 +113,10 @@ public static partial class ApiApp
                 if (people.Count < minCount)
                 {
                     var progress = $"{people.Count} of {minCount} people have answered this way ({rule.Source})";
-                    await Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, JsonSerializer.Serialize(args, Stored),
+                    var recorded = await Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, JsonSerializer.Serialize(args, Stored),
                         Pending + progress, DateTimeOffset.UtcNow, args.Reason)]), ct);
+                    if (!recorded.Ok)
+                        return NotRecorded(run.RunId, recorded.Error!);
                     return Results.Json(new AnswerResponse("recorded: " + progress), Json, statusCode: 202);
                 }
 
@@ -129,7 +129,10 @@ public static partial class ApiApp
                 };
             }
 
-            return await DeliverAnswerAsync(run.RunId, wait.WaitId, caller.Actor, args, ct);
+            var answerText = JsonSerializer.Serialize(args, Stored);
+            return await DeliverAndRecordAsync(run.RunId, RunWorkflowNames.Answer, args,
+                result => new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, answerText, result, DateTimeOffset.UtcNow, args.Reason)]),
+                result => new AnswerResponse(result), ct);
         }
 
         /// <summary>Whether a recorded answer is the same answer as <paramref name="args"/>, whoever gave it and whatever their reason.</summary>
@@ -155,24 +158,6 @@ public static partial class ApiApp
             required && string.IsNullOrWhiteSpace(reason) ? Error(400, "reason is required: a rejection, ending a run, an abort and a library override are recorded with the person's reason (docs/05 section 5)")
             : reason is not null && Encoding.UTF8.GetByteCount(reason) > MaxReasonBytes ? Error(400, $"reason may be at most {MaxReasonBytes} bytes of UTF-8 text")
             : null;
-
-        async Task<IResult> DeliverAnswerAsync(string runId, string waitId, string recordedActor, AnswerArgs args, CancellationToken ct)
-        {
-            var answerText = JsonSerializer.Serialize(args, Stored);
-            await Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(runId, waitId, recordedActor, answerText, "sent", DateTimeOffset.UtcNow, args.Reason)]), ct);
-            try
-            {
-                var reply = await services.Client.GetWorkflowHandle(runId).ExecuteUpdateAsync<AnswerReply>(RunWorkflowNames.Answer, [args]);
-                await Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(runId, waitId, recordedActor, answerText, reply.Result, DateTimeOffset.UtcNow, args.Reason)]), ct);
-                return Results.Json(new AnswerResponse(reply.Result), Json);
-            }
-            catch (Exception e) when (e is WorkflowUpdateFailedException or RpcException)
-            {
-                var message = e is RpcException ? $"run {runId} has ended or cannot take updates: {e.Message}" : e.InnerException?.Message ?? e.Message;
-                await Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(runId, waitId, recordedActor, answerText, "refused: " + message, DateTimeOffset.UtcNow, args.Reason)]), ct);
-                return Error(409, message);
-            }
-        }
 
         /// <summary>The most an answer may carry: a person's triage or another small document, not a repository's files.</summary>
         const int AnswerArtifacts = 16, AnswerArtifactBytes = 1 << 20;
@@ -428,19 +413,9 @@ public static partial class ApiApp
                 return refusedReason;
             var args = new AbortArgs(caller.Actor, body.Reason, body.ClosePullRequests);
             var text = args.ClosePullRequests ? args.Reason + " (close pull requests)" : args.Reason;
-            await Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(id, "abort", caller.Actor, text, "sent", DateTimeOffset.UtcNow, args.Reason)]), context.RequestAborted);
-            try
-            {
-                var reply = await services.Client.GetWorkflowHandle(id).ExecuteUpdateAsync<AnswerReply>(RunWorkflowNames.Abort, [args]);
-                await Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(id, "abort", caller.Actor, text, reply.Result, DateTimeOffset.UtcNow, args.Reason)]), context.RequestAborted);
-                return Results.Json(new AnswerResponse(reply.Result), Json);
-            }
-            catch (Exception e) when (e is WorkflowUpdateFailedException or RpcException)
-            {
-                var message = e is RpcException ? $"run {id} has ended or cannot take updates: {e.Message}" : e.InnerException?.Message ?? e.Message;
-                await Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(id, "abort", caller.Actor, text, "refused: " + message, DateTimeOffset.UtcNow, args.Reason)]), context.RequestAborted);
-                return Error(409, message);
-            }
+            return await DeliverAndRecordAsync(id, RunWorkflowNames.Abort, args,
+                result => new RecordBatch(Answers: [new AnswerRecord(id, "abort", caller.Actor, text, result, DateTimeOffset.UtcNow, args.Reason)]),
+                result => new AnswerResponse(result), context.RequestAborted);
         }
     }
 }

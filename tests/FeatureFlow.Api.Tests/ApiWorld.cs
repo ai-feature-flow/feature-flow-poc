@@ -35,6 +35,9 @@ public sealed class FakeTemporal : IClientInterceptor
 
     public string Reply { get; set; } = "recorded";
 
+    /// <summary>Awaited as each update is delivered, before it is answered, so a test can act while the API waits.</summary>
+    public Func<Task>? Delivering { get; set; }
+
     public ClientOutboundInterceptor InterceptClient(ClientOutboundInterceptor nextInterceptor) => new Outbound(this, nextInterceptor);
 
     static readonly PropertyInfo KnownOutcome = typeof(WorkflowUpdateHandle).GetProperty("KnownOutcome", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
@@ -48,14 +51,16 @@ public sealed class FakeTemporal : IClientInterceptor
             return Task.FromResult(new WorkflowHandle<TWorkflow, TResult>(fake.Client, input.Options.Id!));
         }
 
-        public override Task<WorkflowUpdateHandle<TResult>> StartWorkflowUpdateAsync<TResult>(StartWorkflowUpdateInput input)
+        public override async Task<WorkflowUpdateHandle<TResult>> StartWorkflowUpdateAsync<TResult>(StartWorkflowUpdateInput input)
         {
             lock (fake.Updates)
                 fake.Updates.Add((input.Id, input.Update, input.Args.SingleOrDefault()));
+            if (fake.Delivering is { } delivering)
+                await delivering();
             var handle = new WorkflowUpdateHandle<TResult>(fake.Client, input.Options.Id ?? "update", input.Id, input.RunId);
             var payload = DataConverter.Default.PayloadConverter.ToPayload(new AnswerReply(fake.Reply));
             KnownOutcome.SetValue(handle, new Temporalio.Api.Update.V1.Outcome { Success = new Payloads { Payloads_ = { payload } } });
-            return Task.FromResult(handle);
+            return handle;
         }
     }
 }
