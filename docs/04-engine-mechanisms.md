@@ -539,7 +539,8 @@ designer steps have it (LOG 509).
 
 The engine creates a run's work branch in a repository the first time a step
 touches that repository, from the run's parent branch, and records the
-baseline commit. A run that integrates into the default branch fetches its
+baseline commit. When two steps do so at once, one creates it and the other uses
+it. A run that integrates into the default branch fetches its
 start point first, so it never starts from a stale clone (from FF).
 
 ### 7.1 `scm.catch_up`

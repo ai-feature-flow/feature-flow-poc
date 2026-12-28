@@ -292,9 +292,17 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             if (branchRevision is null)
             {
                 // The engine creates the run's work branch the first time a step touches the repository (docs/04 section 2).
-                Must(await vcs.PushAsync(repo, $"refs/heads/{workBranch}", parentHead, null, null, ct), "create the work branch");
-                events.Add($"created branch {workBranch} at {Revisions.Short(parentHead)}");
-                branchRevision = parentHead;
+                var pushed = await vcs.PushAsync(repo, $"refs/heads/{workBranch}", parentHead, null, null, ct);
+                if (pushed is { Ok: false, Error.Reason: "base_moved" })
+                    // Another step created it meanwhile: this one uses that branch, as it is now.
+                    branchRevision = Must(await vcs.ResolveAsync(repo, $"refs/heads/{workBranch}", ct), "read the work branch")
+                                     ?? throw new ApplicationFailureException($"{workBranch} in {repo.FullName} was refused as moved, yet does not exist: retried", errorType: "infrastructure");
+                else
+                {
+                    Must(pushed, "create the work branch");
+                    events.Add($"created branch {workBranch} at {Revisions.Short(parentHead)}");
+                    branchRevision = parentHead;
+                }
             }
 
             // The run's change is what the work branch adds to its parent: from where they part, which is the parent's head
