@@ -617,7 +617,9 @@ interface ISecretsProvider : IProvider {
   that ended without closing its waits (a terminated workflow, set by
   `  reconcile`) shows none. SQLite and Postgres index the open waits by
   organisation (`waits_open`, a partial index on `open`; Postgres schema script
-  2). A wait that
+  2). The two stores have the same indexes. An existing SQLite database gains a
+  missing one when the store opens it, which also refreshes the statistics SQLite
+  needs to choose them (`PRAGMA optimize`). A wait that
   opened and closed between two records is never written (LOG 374), so it never
   appears. Known limit: the 500 are the organisation's oldest open waits, taken
   before `GET /attention` filters them by caller, so with more than 500 open a
