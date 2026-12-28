@@ -76,8 +76,7 @@ public sealed partial class FakeGitHubIssues : HttpMessageHandler
             switch (request.Method.Method, number is null, tail)
             {
                 case ("GET", true, ""):
-                    var label = Regex.Match(query, "labels=([^&]*)") is { Success: true } l ? Uri.UnescapeDataString(l.Groups[1].Value) : null;
-                    return Json(200, new JsonArray(Listed.Where(i => label is null || i.Labels.Contains(label)).Select(View).ToArray()));
+                    return Json(200, new JsonArray(Listed.Select(View).ToArray()));
                 case ("POST", true, ""):
                     var created = new Item { Number = items.Max(i => i.Number) + 1, Id = ++ids, Title = body!["title"]!.GetValue<string>(), Body = body["body"]?.GetValue<string>() ?? "" };
                     created.Labels = (body["labels"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).ToList();
@@ -101,8 +100,6 @@ public sealed partial class FakeGitHubIssues : HttpMessageHandler
                     var comment = (++ids, body!["body"]!.GetValue<string>());
                     item!.Comments.Add(comment);
                     return Json(201, new JsonObject { ["id"] = comment.Item1, ["body"] = comment.Item2 });
-                case ("GET", false, "/sub_issues"):
-                    return Json(200, new JsonArray(Listed.Where(i => i.Parent == number).Select(View).ToArray()));
                 case ("POST", false, "/sub_issues"):
                     var child = items.FirstOrDefault(i => i.Id == body!["sub_issue_id"]!.GetValue<long>());
                     if (child is null)
@@ -127,7 +124,6 @@ public sealed partial class FakeGitHubIssues : HttpMessageHandler
             ["body"] = i.Body,
             ["state"] = i.State,
             ["labels"] = new JsonArray(i.Labels.Select(l => (JsonNode)new JsonObject { ["name"] = l }).ToArray()),
-            ["repository_url"] = $"{Base}/repos/o/r",
             ["html_url"] = $"https://github.example/o/r/issues/{i.Number}",
             ["parent_issue_url"] = i.Parent is { } p ? $"{Base}/repos/o/r/issues/{p}" : null,
         };

@@ -6,7 +6,7 @@ namespace FeatureFlow.Integration.Tests;
 /// <summary>
 /// M3's first "done when": a std <c>ticket_delivery</c> run completes on a Temporal dev server on the memory providers,
 /// driven through the CLI. Also the CLI's other commands: recovery at an intervention, abort, a dry run, and a run
-/// refused at start by capability negotiation (check 21).
+/// refused at start (check 21).
 /// </summary>
 [Trait("Category", "Integration")]
 public class TicketRunTests
@@ -137,7 +137,7 @@ public class TicketRunTests
     }
 
     [Fact]
-    public async Task A_run_needing_a_capability_no_provider_offers_is_refused_at_start()
+    public async Task A_run_needing_a_provider_that_is_not_configured_is_refused_at_start()
     {
         await using var h = await Harness.StartAsync("refused", without: ["code_host"]);
         var id = h.Start("std:templates/ticket_delivery", ["--param", "ticket_id=FF-10", .. Ticket]);

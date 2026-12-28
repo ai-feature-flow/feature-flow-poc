@@ -27,7 +27,7 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
 
     public IReadOnlySet<string> MappedStatuses => map.Keys.ToHashSet(StringComparer.Ordinal);
 
-    public ProviderDescription Describe() => new("tracker", "github_issues", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("tracker", "github_issues", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => api.CheckAsync(cancellationToken);
 
@@ -124,49 +124,15 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
     }
 
     /// <summary>
-    /// Every criterion must hold. A parent's sub-issues are read from it; otherwise the project's issues, newest first, up to
-    /// GitHub's ten pages of a hundred. A marker is looked for among the newest hundred only: it finds what a create being
-    /// retried made, which is recent. GitHub's lists lag a create by seconds. Labels and markers are matched here, not by
-    /// GitHub's label filter, which lags more.
+    /// The issue an earlier create with <paramref name="key"/> made, by the marker in its body; null when the list shows none.
+    /// Only the newest hundred are read: what a create being retried made is recent. GitHub's lists lag a create by seconds.
     /// </summary>
-    public async Task<ProviderResult<IReadOnlyList<Issue>>> SearchAsync(IssueQuery query, CancellationToken cancellationToken)
+    async Task<ProviderResult<JsonNode?>> CreatedWithAsync(RepoRef repo, string key, CancellationToken cancellationToken)
     {
-        ProviderResult<List<JsonNode>> listed;
-        if (query.Parent is { } parent)
-        {
-            if (Parse(parent) is not { } p)
-                return NotFound<IReadOnlyList<Issue>>(parent);
-            listed = await api.ListAsync(p.Repo, ReadPermissions, p.Path + "/sub_issues", j => j as JsonArray, cancellationToken);
-        }
-        else
-        {
-            if (Project(query.Project) is not { } repo)
-                return ProviderResult<IReadOnlyList<Issue>>.Failure("validation_failed", "a search names no project and no repository is configured");
-            listed = await api.ListAsync(repo, ReadPermissions, $"/repos/{repo.FullName}/issues?state=all&sort=created&direction=desc", j => j as JsonArray,
-                cancellationToken, maxPages: query.Marker is null ? 10 : 1);
-        }
-
-        if (!listed.Ok)
-            return new ProviderResult<IReadOnlyList<Issue>>(null, listed.Error);
-        var found = new List<Issue>();
-        foreach (var json in listed.Value!.Where(j => j["pull_request"] is null))
-        {
-            if (RefOf(json) is not { } number || query.Project is { } project && number.Repo.FullName != project)
-                continue;
-            var issue = View(number, json);
-            if ((query.Label is null || issue.Labels.Contains(query.Label)) && (query.Marker is null || KeyOf(json["body"]?.GetValue<string>()) == query.Marker))
-                found.Add(issue);
-        }
-
-        return ProviderResult<IReadOnlyList<Issue>>.Success(found);
-    }
-
-    /// <summary>An issue's key from its own JSON: <c>repository_url</c> and <c>number</c>.</summary>
-    static Number? RefOf(JsonNode json)
-    {
-        var url = json["repository_url"]?.GetValue<string>();
-        var parts = url is null ? [] : new Uri(url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return parts is [.., "repos", var owner, var name] && json["number"]?.GetValue<int>() is { } n ? new Number(new RepoRef($"{owner}/{name}"), n) : null;
+        var listed = await api.ListAsync(repo, ReadPermissions, $"/repos/{repo.FullName}/issues?state=all&sort=created&direction=desc", j => j as JsonArray,
+            cancellationToken, maxPages: 1);
+        return new ProviderResult<JsonNode?>(
+            listed.Value?.FirstOrDefault(j => j["pull_request"] is null && KeyOf(j["body"]?.GetValue<string>()) == key), listed.Error);
     }
 
     // ---- Writing ----
@@ -193,19 +159,15 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
                 return new ProviderResult<IssueRef>(null, read.Error);
         }
 
-        var existing = await SearchAsync(new IssueQuery(Marker: key, Project: repo.FullName), cancellationToken);
+        var existing = await CreatedWithAsync(repo, key, cancellationToken);
         if (!existing.Ok)
             return new ProviderResult<IssueRef>(null, existing.Error);
         Number number;
         long id;
-        if (existing.Value!.FirstOrDefault() is { } adopted)
+        if (existing.Value is { } adopted)
         {
-            number = Parse(adopted.Ref)!;
-            var json = await ReadAsync(number, cancellationToken);
-            if (!json.Ok)
-                return new ProviderResult<IssueRef>(null, json.Error);
-            id = json.Value!["id"]!.GetValue<long>();
-            if (parent is null || adopted.Parent == parent.Ref)
+            (number, id) = (new Number(repo, adopted["number"]!.GetValue<int>()), adopted["id"]!.GetValue<long>());
+            if (parent is null || ParentOf(adopted) == parent.Ref)
                 return ProviderResult<IssueRef>.Success(number.Ref);
         }
         else

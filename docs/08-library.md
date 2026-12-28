@@ -62,7 +62,7 @@ description: Acme's delivery process
 requires:
   engine: ">=1.0.0"
   plan_schema: 1
-  capabilities: [code_host.pull_request, code_host.check_status]
+  capabilities: [code_host]     # provider types an installation must have configured
 
 dependencies:
   - { name: std }
