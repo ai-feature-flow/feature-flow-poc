@@ -390,7 +390,7 @@ stop the run before anything merges.
 | Work branch | Each run has its own branch in each repository it changes, taken from a **parent branch**: the parent run's branch, or a base the workflow names (usually the default branch) |
 | Baseline | The commit a run started from in each repository, recorded when the run first touches it. Baseline test and analysis results let later failures be attributed to the run's own work (from FF) |
 | Hidden work-in-progress reference | Where the engine pushes an agent's commits while its step runs. It is not a branch, so it triggers no CI and exposes no half-finished work. The work branch moves only when the step succeeds |
-| Merge | Work merges back into its parent branch. The workflow catches the work up with the parent and re-tests if that changed anything; the engine refuses to merge a commit that has no passing test or check evidence, where the merge step requires it (`docs/04` section 7.3) |
+| Merge | Work merges back into its parent branch. The workflow catches the work up with the parent and re-tests if that changed anything; the engine refuses to merge a commit that has no passing test or check evidence, where the merge step requires it, unless an administrator merges it anyway, on the record (`docs/04` section 7.3) |
 | Default branch | The repository's main branch, read from the code host. Whether the engine may ever merge into it is a safety floor (`docs/05`) |
 
 Agents never hold a credential that can push or merge. They commit in their

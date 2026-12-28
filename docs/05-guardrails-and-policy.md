@@ -186,7 +186,7 @@ A person may change a running run in any way the organisation's roles allow
 recorded with the actor, the change and the person's reason (a comment) when
 they give one. A reason is optional, except where it matters (LOG 502): an
 answer whose choice routes the step as a failure (a gate's outcome of class
-`failure`, such as `rejected`, or `reject` on `merge_action`), ending a run at
+`failure`, such as `rejected`, or `reject` on `merge_action`), `merge_anyway`, ending a run at
 an intervention or a breakpoint (`end`), an abort, a library override, and a
 `go_to` or `replan` override (which cancel the work in flight, LOG 572) are
 refused without one (400), and so is a grant beyond the hard ceiling, which the
@@ -208,13 +208,14 @@ none is recorded or invented.
 | Change a step's role | `change_role` | Only by a person, never by an agent's patch | `admin` |
 | Grant attempts | `grant_attempts` | Up to the hard ceiling (F4); beyond it, for one run, with a reason, its audit trail (LOG 502) | `steerer`; `admin` beyond the hard ceiling (`grant_attempts_beyond`) |
 | Override library content | `override_library` | For future steps (`docs/08` section 5.2), with a reason (LOG 502) | `steerer`; `admin` where a protected step resolves the content |
+| Merge without evidence | `merge_anyway` | An answer to a merge decision whose commit lacks a test or CI result its step requires (`docs/04` section 4.5), with a reason. It holds even where `merge.require_checks` or `merge.require_tested` is locked: those bind workflows. `min_count` on the decision still applies | `admin` |
 | Answer for an agent | `answer_question` | Answer an agent's question | Per approval rules |
 | Abort | `abort` | End the run with status `aborted`. Branches and pull requests are left as they are unless the person asks otherwise | `steerer` |
 
 **Never overridable:** the floors in section 1. A patch or override that would
 relax one is rejected outright and recorded.
 
-The API delivers every override but answers and recoveries (which go as answers,
+The API delivers every override but answers, recoveries and `merge_anyway` (which go as answers,
 `docs/04` section 4) to the run as one update, which the run's core routes: an
 override is idempotent by the id the API gave it, so the same override again
 succeeds with its first result and the same id with another key is refused as a

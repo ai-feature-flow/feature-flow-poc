@@ -167,7 +167,7 @@ public static partial class ApiApp
             var (types, unreadable) = await DecisionTypesAsync(wait, ct);
             if (types is null)
                 return (null, null, null, unreadable);
-            if (CheckAnswer(caller, run, wait, types, action: null).Refusal is { } refused)
+            if (CheckAnswer(caller, run, wait, types, choice: null).Refusal is { } refused)
                 return (null, null, null, refused);
             return (session, run, wait, null);
         }

@@ -38,6 +38,7 @@ public sealed class ApprovalTests
     [InlineData("gate", "ticket.spec_approval", "rejected", """ "outcome": "rejected" """, "")]
     [InlineData("gate", "ticket.spec_approval", "rejected", """ "outcome": "rejected" """, """, "reason": "  " """)]
     [InlineData("gate", "ticket.merge_action", "reject", """ "outcome": "reject" """, "")]
+    [InlineData("gate", "ticket.merge_action", "merge_anyway", """ "outcome": "merge_anyway" """, "")]
     [InlineData("intervention", "ticket.escalation", "end", """ "action": "end", "status": "failed" """, "")]
     [InlineData("intervention", "ticket.escalation", "end", """ "action": "end", "status": "failed" """, """, "reason": "" """)]
     [InlineData("breakpoint", "ticket.breakpoint", "end", """ "action": "end", "status": "failed" """, "")]
@@ -207,6 +208,32 @@ public sealed class ApprovalTests
         Assert.Equal(HttpStatusCode.OK, (await AnswerAsync(world.As("sam", "steerer"), "approve")).Status);
         var delivered = (AnswerArgs)Assert.Single(world.Temporal.Updates).Argument!;
         Assert.Equal(("approve", "sam"), (delivered.Outcome, delivered.Actor));
+    }
+
+    [Fact]
+    public async Task Merging_anyway_is_an_administrators_answer_not_the_approval_rules_and_not_from_chat()
+    {
+        await using var world = new ApiWorld(Organisation(Rule("*", fromChat: true)));
+        await world.RunAsync(Run, "acme/api");
+        await world.WaitAsync(Run, "w1", "gate", "ticket.merge_action", ["merge_anyway", "reject"], ["check_again", "merge_anyway", "reject"]);
+        await world.WaitAsync(Run, "w2", "gate", "ticket.merge_action", ["reject"], ["approve", "reject"]);
+
+        var (refused, text) = await AnswerAsync(world.As("ann", "approver,steerer"), "merge_anyway");
+        Assert.Equal(HttpStatusCode.Forbidden, refused);
+        Assert.Contains("(merge_anyway): it needs one of the roles admin", text, StringComparison.Ordinal);
+        var (chat, chatText) = await AnswerAsync(world.As("ada", "admin", channel: "chat"), "merge_anyway");
+        Assert.Equal(HttpStatusCode.Forbidden, chat);
+        Assert.Contains("may not be answered from chat", chatText, StringComparison.Ordinal);
+        Assert.Empty(world.Temporal.Updates);
+
+        // An administrator who is no approver may answer the decision that offers it, and not an ordinary merge decision.
+        var waits = System.Text.Json.Nodes.JsonNode.Parse(await world.As("ada", "admin").GetStringAsync($"runs/{Run}", TestContext.Current.CancellationToken))!["waits"]!.AsArray();
+        Assert.Equal([true, false], new[] { "w1", "w2" }.Select(id => (bool)waits.Single(w => w!["wait_id"]!.ToString() == id)!["can_answer"]!));
+
+        Assert.Equal(HttpStatusCode.OK, (await AnswerAsync(world.As("ada", "admin"), "merge_anyway", "lint is broken")).Status);
+        var delivered = (AnswerArgs)Assert.Single(world.Temporal.Updates).Argument!;
+        Assert.Equal(("merge_anyway", "ada", "lint is broken"), (delivered.Outcome, delivered.Actor, delivered.Reason));
+        Assert.Equal("lint is broken", (await world.QueryAsync<AnswerRecord>(Queries.Answers, Run))[^1].Reason);
     }
 
     [Fact]

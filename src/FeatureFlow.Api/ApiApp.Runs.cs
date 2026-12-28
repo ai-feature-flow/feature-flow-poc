@@ -276,7 +276,7 @@ public static partial class ApiApp
         /// <summary>
         /// The run-time override keys the caller may use in the scope, variants included, as <c>POST /runs/{id}/overrides</c> and
         /// <c>POST /runs/{id}/abort</c> would authorise them. Answering and recovering are not listed: a wait's <c>can_answer</c>
-        /// says whether the caller may (LOG 417).
+        /// says whether the caller may (LOG 417). <c>merge_anyway</c> is, since <c>can_answer</c> does not tell a decision's choices apart.
         /// </summary>
         IReadOnlyList<string> OverridesAllowed(Caller caller, RoleScope scope)
         {

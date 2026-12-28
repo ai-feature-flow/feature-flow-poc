@@ -625,7 +625,7 @@ public partial class RunWorkflow
     {
         StepOutcome.CannotAnswer => new StepCannotAnswer(stepId, outcome.Reason ?? "cannot answer"),
         StepOutcome.WorkFailed => new StepFailed(stepId, ErrorClass.Work, outcome.Reason ?? "work failure"),
-        StepOutcome.Decide => new ActionDecisionRequested(stepId, outcome.Reason ?? "a person decides"),
+        StepOutcome.Decide => new ActionDecisionRequested(stepId, outcome.Reason ?? "a person decides", outcome.Choices),
         _ => null,
     };
 

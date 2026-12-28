@@ -61,7 +61,7 @@ public static partial class ApiApp
                 var (types, unreadable) = await DecisionTypesAsync(wait, context.RequestAborted);
                 if (types is null)
                     return unreadable!;
-                if (CheckAnswer(caller, run, wait, types, action).Refusal is { } refused)
+                if (CheckAnswer(caller, run, wait, types, outcome ?? action).Refusal is { } refused)
                     return refused;
                 // What the person produced, such as a triage of findings (LOG 248), stored and sent by reference on the one answer path.
                 var (stored, problem) = await StoreAnswerArtifactsAsync(given, context.RequestAborted);
@@ -92,7 +92,7 @@ public static partial class ApiApp
             var (types, unreadable) = await DecisionTypesAsync(wait, ct);
             if (types is null)
                 return unreadable!;
-            var check = CheckAnswer(caller, run, wait, types, args.Action);
+            var check = CheckAnswer(caller, run, wait, types, args.Outcome ?? args.Action);
             if (check.Refusal is { } refused)
                 return refused;
             var rule = check.Approval;
@@ -158,11 +158,11 @@ public static partial class ApiApp
 
         /// <summary>
         /// A 400 when a person gives no reason where one is <paramref name="required"/> (a choice that routes the step as a
-        /// failure or ends the run, an abort, and a library override; docs/05 section 5; LOG 502), or a reason over
+        /// failure, merges without evidence or ends the run, an abort, and a library override; docs/05 section 5; LOG 502), or a reason over
         /// <see cref="MaxReasonBytes"/>: it is carried in the run's state and its context for the next agent.
         /// </summary>
         static IResult? ReasonRefused(string? reason, bool required) =>
-            required && string.IsNullOrWhiteSpace(reason) ? Error(400, "reason is required: a rejection, ending a run, an abort and a library override are recorded with the person's reason (docs/05 section 5)")
+            required && string.IsNullOrWhiteSpace(reason) ? Error(400, "reason is required: a rejection, merging without evidence, ending a run, an abort and a library override are recorded with the person's reason (docs/05 section 5)")
             : reason is not null && Encoding.UTF8.GetByteCount(reason) > MaxReasonBytes ? Error(400, $"reason may be at most {MaxReasonBytes} bytes of UTF-8 text")
             : null;
 
