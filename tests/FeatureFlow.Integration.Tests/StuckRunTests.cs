@@ -57,10 +57,16 @@ public class StuckRunTests
     static async Task<List<string>> OpenWaitsAsync(Harness h, string id) =>
         (await h.ShowAsync(id))["waits"]!.AsArray().Select(w => w!["kind"]!.ToString()).ToList();
 
-    /// <summary>The run's stalled, stuck and resumed messages about stuck-run detection's waits, in order.</summary>
-    static async Task<List<string>> EventsAsync(Harness h, string id, string kind) =>
-        (await h.Host.Providers.Required<IRecordStoreProvider>("record_store").QueryAsync<NotificationRecord>(Queries.Notifications,
+    /// <summary>
+    /// The run's stalled, stuck and resumed messages about stuck-run detection's waits, in order, once the workflow that sends
+    /// them has sent all it was given.
+    /// </summary>
+    static async Task<List<string>> EventsAsync(Harness h, string id, string kind)
+    {
+        await h.Client.GetWorkflowHandle(NotifyWorkflow.IdOf(id)).GetResultAsync();
+        return (await h.Host.Providers.Required<IRecordStoreProvider>("record_store").QueryAsync<NotificationRecord>(Queries.Notifications,
             new Dictionary<string, string> { ["run_id"] = id }, Ct)).Unwrap().Where(n => n.Key.Contains($"|{kind}-", StringComparison.Ordinal)).Select(n => n.Event).ToList();
+    }
 
     [Fact]
     public async Task A_provider_unreachable_shows_stalled_once_and_resumed_when_it_answers_and_the_run_completes()

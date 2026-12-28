@@ -522,7 +522,13 @@ interface INotificationsProvider : IProvider {
 - `PostDecisionAsync` does not wait for the answer. A chat answer reaches the
   inbound gateway and becomes an API decision call.
 - De-duplicated per run, step, attempt and event, so a restart does not repeat a
-  message. A failed send never affects the run.
+  message.
+- Sent beside the run, so a slow or broken chat service never delays it. What a
+  run records is handed to a small workflow of its root run (`Notify`, id
+  `notify:<root run>`), which sends one message at a time, each in its own
+  activity. Temporal retries a failed send for ten minutes; one the chat refuses
+  (an unknown channel) is not retried. A message that finally fails is dropped
+  with a warning in the orchestration worker's log, and the next is sent.
 
 ### 3.11 Interactive sessions: no provider
 
