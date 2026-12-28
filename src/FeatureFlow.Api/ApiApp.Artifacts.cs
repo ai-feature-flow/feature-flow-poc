@@ -38,7 +38,7 @@ public static partial class ApiApp
             if (await VisibleRunAsync(caller, id, context.RequestAborted) is null)
                 return Error(404, $"no run {id}");
             var indexed = (await Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap();
-            return Results.Json(new ArtifactList(indexed.Where(a => a.RunId == id).Select(ArtifactViewOf).ToList()), Json);
+            return Results.Json(new ArtifactList(indexed.Where(a => a.RunId == id && !ArtifactNames.ForRestartOnly(a)).Select(ArtifactViewOf).ToList()), Json);
         }
 
         /// <summary>

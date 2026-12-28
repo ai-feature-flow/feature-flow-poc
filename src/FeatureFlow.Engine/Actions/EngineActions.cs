@@ -145,10 +145,13 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
         if (providers.ForRun("vcs", dryRun) is not IVcsProvider vcs)
             return ["clean_up: no VCS provider is configured; nothing to reset"];
         var starts = new Dictionary<string, string>(StringComparer.Ordinal);
+        // A restarted run's executions go on from the ended run's, whose events are under its id.
+        var line = await LineAsync(runId, ct);
         for (var n = executions; n >= 1 && starts.Count == 0; n--)
-            foreach (var e in await EventsOfAsync($"{runId}/{stepId}/{n}", ct))
-                if (e.Kind == ActionRun.StartEvent && e.Detail.Split(' ') is [var repo, var revision])
-                    starts.TryAdd(repo, revision);
+            foreach (var id in line)
+                foreach (var e in await EventsOfAsync($"{id}/{stepId}/{n}", ct))
+                    if (e.Kind == ActionRun.StartEvent && e.Detail.Split(' ') is [var repo, var revision])
+                        starts.TryAdd(repo, revision);
         if (starts.Count == 0)
             return [$"clean_up: {stepId} recorded no start revision in any repository; nothing to reset"];
 
@@ -168,7 +171,7 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
 
             foreach (var step in stepIds)
             {
-                var hidden = WorkRefs.Hidden(runId, step);
+                var hidden = WorkRefs.Hidden(line[^1], step);
                 if (Must(await vcs.ResolveAsync(repo, hidden, ct), "read a hidden reference") is not { } at || at == start
                     || Must(await vcs.DescendsFromAsync(repo, start, at, ct), "compare a hidden reference"))
                     continue;
@@ -185,6 +188,20 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
     {
         if (Must(await vcs.ResolveAsync(repo, reference, ct), "read a superseded reference") is null)
             Must(await vcs.PushAsync(repo, reference, revision, null, null, ct), "keep superseded commits");
+    }
+
+    /// <summary>The run, then the runs it goes on from (<see cref="RunRecord.RestartedFrom"/>), the first of the line last.</summary>
+    internal async Task<IReadOnlyList<string>> LineAsync(string runId, CancellationToken ct)
+    {
+        var line = new List<string>();
+        for (string? id = runId; id is not null;)
+        {
+            line.Add(id);
+            id = Must(await providers.Required<IRecordStoreProvider>("record_store").QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct),
+                "read the run").FirstOrDefault()?.RestartedFrom;
+        }
+
+        return line;
     }
 
     internal async Task<IReadOnlyList<AgentEventRecord>> EventsOfAsync(string stepKey, CancellationToken ct) =>
@@ -283,6 +300,15 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
     IRecordStoreProvider Records => owner.Providers.Required<IRecordStoreProvider>("record_store");
 
     public static T Must<T>(ProviderResult<T> result, string what) => EngineActions.Must(result, what);
+
+    /// <summary>The run's records of a query by <c>run_id</c>, after those of the runs it was restarted from, whose people and decisions are its own too.</summary>
+    public async Task<IReadOnlyList<T>> OfLineAsync<T>(string query, string what)
+    {
+        var all = new List<T>();
+        foreach (var id in (await owner.LineAsync(call.Step.RunId, ct)).Reverse())
+            all.AddRange(Must(await Records.QueryAsync<T>(query, new Dictionary<string, string> { ["run_id"] = id }, ct), what));
+        return all;
+    }
 
     // ---- The repository ----
 

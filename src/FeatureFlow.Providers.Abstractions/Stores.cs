@@ -23,7 +23,7 @@ public interface ISecretsProvider : IProvider
 /// A run: its status, template and parent. Written again whenever it changes; a write replaces a record no newer than itself (by <see cref="UpdatedAt"/>), so a late write never undoes a newer one.
 /// <see cref="Level"/> is its plan's level, <see cref="ParentStepId"/> the parent's step that started it, <see cref="TrackerIssue"/>
 /// the issue key it was started for with the issue's title and link where read, and <see cref="StartedAt"/> when it first
-/// started; all null on a run recorded before them.
+/// started; all null on a run recorded before them. <see cref="RestartedFrom"/> is the ended run it restarts, else null.
 /// </summary>
 public sealed record RunRecord(
     string RunId,
@@ -40,7 +40,8 @@ public sealed record RunRecord(
     string? TrackerIssue = null,
     string? TrackerTitle = null,
     string? TrackerUrl = null,
-    DateTimeOffset? StartedAt = null);
+    DateTimeOffset? StartedAt = null,
+    string? RestartedFrom = null);
 
 /// <summary>
 /// A durable wait for a person: a decision, an intervention or a patch approval, open or answered. A record with <see cref="Open"/> false closes the wait and keeps the rest of what the opening record said.

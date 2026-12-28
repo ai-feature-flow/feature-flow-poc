@@ -218,10 +218,13 @@ public sealed partial class RunCore
 
     /// <summary>
     /// The run's work branch (docs/03 section 1, LOG 44): the template's <c>metadata.branch_pattern</c> rendered with
-    /// <c>params</c> and <c>run</c>, else <c>ff/&lt;level&gt;/&lt;run id&gt;</c>. The same in every repository of the run.
+    /// <c>params</c> and <c>run</c>, else <c>ff/&lt;level&gt;/&lt;run id&gt;</c>. The same in every repository of the run. A
+    /// restarted run's is the ended run's.
     /// </summary>
     public string WorkBranch()
     {
+        if (Run.WorkBranch is { } given)
+            return given;
         var level = Plan.Document.Level ?? "run";
         var fallback = $"ff/{level}/{Run.Id}";
         if (Plan.Document.BranchPattern is not { } pattern || renderingBranch)

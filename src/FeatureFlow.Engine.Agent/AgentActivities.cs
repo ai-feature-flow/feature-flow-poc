@@ -170,7 +170,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
                 throw new StepCannotAnswerException("the agent step names no repository");
             repo = new RepoRef(spec.Branches.Keys.First());
             workBranch = spec.Branches[repo.FullName];
-            hiddenRef = WorkRefs.Hidden(call.Step.RunId, call.Step.StepId);
+            hiddenRef = WorkRefs.Hidden(call.Step.WorkRunId ?? call.Step.RunId, call.Step.StepId);
             await RecordAsync(new RecordBatch(AgentSteps:
             [
                 new AgentStepRecord(key, call.Step.RunId, spec.WorkflowId, call.Step.StepId, spec.Level, call.Contract, spec.CorrectionTurns, spec.QuestionsMax,

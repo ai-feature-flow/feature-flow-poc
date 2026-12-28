@@ -358,8 +358,7 @@ static class FindingsActions
     /// </summary>
     static async Task<HashSet<string>> PeopleAsync(ActionRun run)
     {
-        var answers = ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store").QueryAsync<AnswerRecord>(Queries.Answers,
-            new Dictionary<string, string> { ["run_id"] = run.Call.Step.RunId }, run.Ct), "read the run's answers");
+        var answers = await run.OfLineAsync<AnswerRecord>(Queries.Answers, "read the run's answers");
         return answers.Select(a => Args(a.Answer)?.Actor).OfType<string>().ToHashSet(StringComparer.Ordinal);
     }
 
@@ -373,13 +372,11 @@ static class FindingsActions
     {
         if (entry.Action is not null)
             return entry.StepId;
-        var records = run.Provider<IRecordStoreProvider>("record_store");
-        var p = new Dictionary<string, string> { ["run_id"] = run.Call.Step.RunId };
-        var waits = ActionRun.Must(await records.QueryAsync<WaitRecord>(Queries.Waits, p, run.Ct), "read the run's waits")
+        var waits = (await run.OfLineAsync<WaitRecord>(Queries.Waits, "read the run's waits"))
             .Where(w => w.Kind == WaitKind.Gate.Name() && w.StepId == entry.StepId).Select(w => w.WaitId).ToHashSet(StringComparer.Ordinal);
         if (waits.Count == 0)
             return entry.StepId;
-        var answers = ActionRun.Must(await records.QueryAsync<AnswerRecord>(Queries.Answers, p, run.Ct), "read the run's answers");
+        var answers = await run.OfLineAsync<AnswerRecord>(Queries.Answers, "read the run's answers");
         // The API records an answer as sent before delivering it, then its result; the run accepted this artifact from one of
         // them. A sent answer the run refused (a later record of the same wait and answer) names no one (review F3).
         bool Refused(AnswerRecord sent) => answers.Any(a => a.WaitId == sent.WaitId && a.Answer == sent.Answer && a.Result.StartsWith("refused", StringComparison.Ordinal));

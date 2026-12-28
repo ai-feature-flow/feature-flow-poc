@@ -36,7 +36,7 @@ public sealed class RunRecordTitleTests
 
     async Task<RunRecord> RecordAsync(RunRecord run, bool withTracker = true)
     {
-        await new ActivityEnvironment().RunAsync(() => Activities(withTracker).RecordAsync(new RecordBatch([run]), null));
+        await new ActivityEnvironment().RunAsync(() => Activities(withTracker).RecordAsync(new RecordBatch([run]), null, null));
         return (await records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = run.RunId }, Ct)).Unwrap().Single();
     }
 

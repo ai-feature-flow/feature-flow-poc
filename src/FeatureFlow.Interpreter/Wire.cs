@@ -189,6 +189,9 @@ public sealed record ShellState(
 /// rendered run context when it started (docs/04 section 3.5). <see cref="StartedAt"/> is when the run first started, kept
 /// across hand-overs (set from B1; null before). <see cref="AcceptedUnprotected"/> are the repositories the requester accepted
 /// without branch protection (check 24), set by the root's start and passed down unchanged: a child accepts nothing itself.
+/// <see cref="Restart"/> is where a restart of an ended run begins, null when that run never reached its first step;
+/// <see cref="RestartedFrom"/> is the run it restarts, and <see cref="WorkRunId"/> the first run of the line, under whose id
+/// the work goes on: its pull requests and its agents' kept commits.
 /// </summary>
 public sealed record RunStart(
     string RunId,
@@ -210,7 +213,16 @@ public sealed record RunStart(
     WorkItemBudget? WorkItems = null,
     string? ParentContext = null,
     DateTimeOffset? StartedAt = null,
-    IReadOnlyList<string>? AcceptedUnprotected = null);
+    IReadOnlyList<string>? AcceptedUnprotected = null,
+    string? RestartedFrom = null,
+    string? WorkRunId = null,
+    RestartPoint? Restart = null);
+
+/// <summary>
+/// Where a restarted run begins (docs/05 section 5): the ended run whose state it goes on from, that state as an artifact
+/// (<see cref="CarriedCore"/>), the step it enters (null for the plan's first), and who restarted it and why.
+/// </summary>
+public sealed record RestartPoint(string RunId, string StateRef, string? StepId, string Actor, string? Reason);
 
 /// <summary>
 /// A run tree's work-item budget (F11; docs/05 section 3.1): its root run and the most descendant runs the tree may create,

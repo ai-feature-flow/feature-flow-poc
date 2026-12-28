@@ -88,6 +88,7 @@ public class ShellRuleTests
         ["Plan"] = "the plan, given whole to the interpreter's functions (tracker updates, work items); never read here",
         ["Start"] = "starts a core",
         ["Resume"] = "resumes a core from a carried snapshot",
+        ["Restart"] = "starts a core from an ended run's state",
     };
 
     /// <summary>Core members the shell may only pass on as an argument, never read a member of.</summary>

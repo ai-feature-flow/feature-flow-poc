@@ -193,7 +193,8 @@ public sealed partial class FakeEngine : IClientInterceptor
     {
         lock (Starts)
             Starts.Add(start);
-        await RunAsync(start.RunId, start.Template, "running", start.Requester, start.Repositories);
+        await AppendAsync(new RecordBatch([new RunRecord(start.RunId, null, start.Template, "running", start.Requester, start.Repositories, false, Now(), null,
+            RestartedFrom: start.RestartedFrom)]));
         var parameters = start.Parameters.ToDictionary(p => p.Key, p => YamlWriter.Read(p.Value));
         if (LibraryReference.TryParse(start.Template) is { } template
             && RunCore.Start(Libraries, template, new RunInfo(start.RunId, start.Repositories, parameters)).Core is { } core)
@@ -204,7 +205,12 @@ public sealed partial class FakeEngine : IClientInterceptor
                     [new ArtifactRecord(start.RunId, "", revision.Revision, ArtifactNames.PlanRevision, ArtifactNames.PlanRevision, stored.Id, null, false, Now())]));
             }
 
-        if (start.Template == "m7s:templates/decide")
+        if (start.Restart is { StepId: { } step } restart)
+        {
+            await TraceAsync(start.RunId, "restarted", step, $"by {restart.Actor}: {restart.Reason}");
+            await StartStepAsync(start.RunId, step);
+        }
+        else if (start.Template == "m7s:templates/decide")
         {
             await StartStepAsync(start.RunId, "go_ahead");
             await OpenWaitAsync(start.RunId);
@@ -307,6 +313,14 @@ public sealed partial class FakeEngine : IClientInterceptor
             Aborts.Add(abort);
         foreach (var wait in await OpenWaitsAsync(update.RunId))
             await CloseWaitAsync(update.RunId, wait.WaitId);
+        if (LibraryReference.TryParse(run.Template) is { } template
+            && RunCore.Start(Libraries, template, new RunInfo(run.RunId, run.Repositories, new Dictionary<string, YNode>())).Core is { } core)
+        {
+            // The run's state goes with the record that ends it, for a restart.
+            core.Apply(new RunAborted(abort.Reason));
+            await ProduceAsync(run.RunId, "", ArtifactNames.RunState, RunCore.WriteState(core.Snapshot()), execution: 0);
+        }
+
         await RunAsync(run.RunId, run.Template, "aborted", run.Requester, run.Repositories, run.ParentRunId, abort.Reason);
         // The abort update's reply (RunWorkflow.AbortAsync); closing the pull requests is the shell's.
         return "aborted";

@@ -25,6 +25,9 @@ public static class Overrides
     /// <summary>As <see cref="GoTo"/>, to a planning step, which plans again.</summary>
     public const string Replan = "replan";
 
+    /// <summary>Starts a new run that goes on from an ended one, at a chosen step or the first.</summary>
+    public const string Restart = "restart";
+
     /// <summary>A person's instructions, added to an agent step's next prompt until the step next succeeds.</summary>
     public const string Instruct = "instruct";
 
@@ -59,6 +62,7 @@ public static class Overrides
         [Abort] = [Steerer],
         [GoTo] = [Steerer],
         [Replan] = [Steerer],
+        [Restart] = [Steerer],
         [Instruct] = [Steerer],
         [InstructProtected] = [Admin],
     };

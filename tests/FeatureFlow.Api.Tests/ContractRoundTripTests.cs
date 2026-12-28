@@ -21,6 +21,7 @@ public sealed class ContractRoundTripTests
         new AnswerRequest("gate-1", "approved", "retry", "implement", true, 2, "failed", "the spec is complete",
             new Dictionary<string, string> { ["person_triage"] = "schema: 1\n" }),
         new AbortRequest("not needed", true),
+        new RestartRunRequest("implement", "the ticket is right now", true),
         new OverrideRequest("skip", "flaky", "verify", new Dictionary<string, string> { ["outcome"] = "passed" }),
         new SessionCheckRequest("check_requirements", Commit),
         new SessionSubmitRequest(Commit, "ready"),
@@ -32,6 +33,7 @@ public sealed class ContractRoundTripTests
     [InlineData(nameof(StartRunRequest))]
     [InlineData(nameof(AnswerRequest))]
     [InlineData(nameof(AbortRequest))]
+    [InlineData(nameof(RestartRunRequest))]
     [InlineData(nameof(OverrideRequest))]
     [InlineData(nameof(SessionCheckRequest))]
     [InlineData(nameof(SessionSubmitRequest))]

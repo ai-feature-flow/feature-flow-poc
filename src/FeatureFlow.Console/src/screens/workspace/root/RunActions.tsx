@@ -9,17 +9,23 @@ import { hasReason, labelOf, Reason } from "../../../ui/Reason";
 import { Table } from "../../../ui/Table";
 import { isActive } from "../tree/model";
 import { PolicyPopup } from "./PolicyPopup";
-
-/** Engine work for a later build (design-v2 s4.4, E4). */
-const later = "needs engine work (B2)";
+import { notRestartable, Restart } from "./Restart";
 
 /**
  * A run's Run actions ▾ (design-v2 s4.4): abort, when the caller may and the run still runs; its history of answers and
- * overrides; the policy in force; and restart from a step and re-run shown disabled, for they need engine work (E4).
+ * overrides; restart from a step and re-run, when the caller may and the run has ended; and the policy in force.
  */
 export function RunActions({ run, detail }: { run: Schema<"RunView">; detail: Schema<"RunDetail"> }) {
   const popups = usePopup();
   const mayAbort = isActive(run) && detail.overrides_allowed.includes("abort");
+  const cannotRestart = notRestartable(detail);
+  const restart = (label: string, choose: boolean) => ({
+    label,
+    disabled: cannotRestart !== undefined,
+    note: cannotRestart,
+    onSelect: () =>
+      popups.open(<Restart runId={run.run_id} choose={choose} onDone={() => popups.close()} />, { label: `${choose ? "Restart" : "Re-run"} ${run.run_id}` }),
+  });
   return (
     <Menu
       label="Run actions"
@@ -34,8 +40,8 @@ export function RunActions({ run, detail }: { run: Schema<"RunView">; detail: Sc
           label: "History",
           onSelect: () => popups.open(<History answers={detail.answers} overrides={detail.overrides} />, { label: `History of ${run.run_id}`, wide: true }),
         },
-        { label: "Restart from a step…", disabled: true, note: later, onSelect: () => undefined },
-        { label: "Re-run", disabled: true, note: later, onSelect: () => undefined },
+        restart("Restart from a step…", true),
+        restart("Re-run…", false),
         {
           label: "Policy in force",
           onSelect: () => popups.open(<PolicyPopup runId={run.run_id} />, { label: `Policy in force for ${run.run_id}`, wide: true }),

@@ -87,9 +87,18 @@ public partial class RunWorkflow
                 return await RefuseAsync(prepared.Errors);
             policy = prepared.Policy;
             var libraries = RunActivities.Build(prepared.Libraries, new DiagnosticBag());
-            var (started, diagnostics) = RunCore.Start(libraries, Template, RunActivities.RunInfoOf(input) with { DefaultBranches = prepared.DefaultBranches },
-                policy.ToOptions());
-            core = started ?? throw new ApplicationFailureException("the plan passed run start but does not load: " + string.Join("; ", diagnostics.Take(3)));
+            if (input.Restart is { } restart)
+            {
+                var (restarted, error) = RunCore.Restart(libraries, Template, prepared.Ended!, input.RunId, restart, policy.ToOptions(), prepared.DefaultBranches);
+                core = restarted ?? throw new ApplicationFailureException($"the restart passed run start but cannot begin: {error}");
+            }
+            else
+            {
+                var (started, diagnostics) = RunCore.Start(libraries, Template, RunActivities.RunInfoOf(input) with { DefaultBranches = prepared.DefaultBranches },
+                    policy.ToOptions());
+                core = started ?? throw new ApplicationFailureException("the plan passed run start but does not load: " + string.Join("; ", diagnostics.Take(3)));
+            }
+
             // docs/09 section 1: a warning changes nothing, and is listed in the run start record (the timeline).
             if (prepared.Warnings.Count > 0)
                 foreach (var warning in prepared.Warnings)
@@ -401,7 +410,7 @@ public partial class RunWorkflow
             return;
         }
 
-        var call = CallOf(spec, new StepIdentity(input.RunId, Template.Name, s.StepId, s.Execution, core.StepKey(s.StepId, s.Execution)));
+        var call = CallOf(spec, new StepIdentity(input.RunId, Template.Name, s.StepId, s.Execution, core.StepKey(s.StepId, s.Execution)) { WorkRunId = input.WorkRunId });
         _ = RunStepAsync(s, spec, call, spec.Activity == StepActivity.Engine ? ScopeOf(s.StepId) : null);
     }
 
@@ -983,7 +992,9 @@ public partial class RunWorkflow
             .ToList();
         var batch = new RecordBatch(runs, waits, timeline, Locks: locks.Count == 0 ? null : locks, Questions: questions.Count == 0 ? null : questions,
             Artifacts: artifacts.Count == 0 ? null : artifacts, StepStates: steps.Count == 0 ? null : steps);
-        await Workflow.ExecuteActivityAsync((RunActivities a) => a.RecordAsync(batch, revisions.Count == 0 ? null : revisions), Light);
+        // With the record that ends a root run goes its state, which a restart begins from; a child is restarted through its root.
+        var ended = runs.Count > 0 && core.Status != RunStatus.Running && input.ParentWorkflowId is null ? core.Snapshot() : null;
+        await Workflow.ExecuteActivityAsync((RunActivities a) => a.RecordAsync(batch, revisions.Count == 0 ? null : revisions, ended), Light);
         return true;
     }
 
@@ -993,14 +1004,14 @@ public partial class RunWorkflow
     /// </summary>
     RunRecord RunRecordOf(string status, string? detail, DateTimeOffset now) =>
         new(input.RunId, input.ParentWorkflowId, input.Template, status, input.Requester, input.Repositories, input.DryRun, now, detail,
-            core?.Plan.Document.Level, input.ParentStepId, input.TrackerIssue, StartedAt: startedAt);
+            core?.Plan.Document.Level, input.ParentStepId, input.TrackerIssue, StartedAt: startedAt, RestartedFrom: input.RestartedFrom);
 
     async Task<string> RefuseAsync(IReadOnlyList<string> errors)
     {
         var now = Workflow.UtcNow;
         var timeline = errors.Select(e => new TimelineRecord(input.RunId, ++timelineSequence, "refused", "", e, now)).ToList();
         var batch = new RecordBatch([RunRecordOf("failed", "refused at run start: " + string.Join("; ", errors.Take(3)), now)], null, timeline);
-        await Workflow.ExecuteActivityAsync((RunActivities a) => a.RecordAsync(batch, null), Light);
+        await Workflow.ExecuteActivityAsync((RunActivities a) => a.RecordAsync(batch, null, null), Light);
         await TellParentAsync();
         return "failed";
     }

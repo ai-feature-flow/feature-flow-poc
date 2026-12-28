@@ -21,13 +21,14 @@ public static partial class ApiApp
             .Taking<OverrideRequest>().Described<OverrideResponse>("applyOverride", 200, 400, 403, 404, 409, 503);
     }
 
-    /// <summary>The keys that have their own route: answers (and recovery at an intervention) and aborts.</summary>
+    /// <summary>The keys that have their own route: answers (and recovery at an intervention), aborts and restarts.</summary>
     static readonly IReadOnlyDictionary<string, string> OtherRoutes = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         [Overrides.Answer] = "answer a decision with POST /runs/{id}/answers",
         [Overrides.AnswerQuestion] = "answer an agent's question with POST /runs/{id}/answers",
         [Overrides.Recover] = "recover at an intervention with POST /runs/{id}/answers",
         [Overrides.Abort] = "abort a run with POST /runs/{id}/abort",
+        [Overrides.Restart] = "restart an ended run with POST /runs/{id}/restart",
     };
 
     sealed partial class Handlers

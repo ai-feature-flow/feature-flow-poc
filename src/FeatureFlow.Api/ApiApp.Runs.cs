@@ -105,13 +105,25 @@ public static partial class ApiApp
             if (!body.AcceptUnprotected && await UnprotectedAsync(repositories, dryRun, context.RequestAborted) is { Count: > 0 } unprotected)
                 return Error(409, string.Join("; ", unprotected));
             var lockRef = await WriteLockAsync(libraries, context.RequestAborted);
-            var runId = "run-" + Guid.NewGuid().ToString("N")[..12];
-            var now = DateTimeOffset.UtcNow;
-            var run = new RunRecord(runId, null, template, "starting", caller.Actor, repositories, dryRun, now, null);
-            await Records.AppendAsync(new RecordBatch([run],
-                Locks: [new LockRecord(runId, lockRef, now)]), context.RequestAborted);
+            var runId = NewRunId();
             var start = new RunStart(runId, template, repositories, parameters, lockRef, dryRun, caller.Actor, HandOverEvents: handOver, ParentBranch: parentBranch,
                 TrackerIssue: trackerIssue, AcceptedUnprotected: body.AcceptUnprotected ? repositories : null);
+            return await LaunchAsync(start, null, context.RequestAborted);
+        }
+
+        static string NewRunId() => "run-" + Guid.NewGuid().ToString("N")[..12];
+
+        /// <summary>
+        /// Records a root run, its lock and what it is started with, for a restart, and starts its workflow. A start that fails
+        /// is recorded as the run's failure and answered 503. <paramref name="restart"/> is recorded with it on the run it restarts.
+        /// </summary>
+        async Task<IResult> LaunchAsync(RunStart start, OverrideRecord? restart, CancellationToken ct)
+        {
+            var (runId, now) = (start.RunId, DateTimeOffset.UtcNow);
+            var run = new RunRecord(runId, null, start.Template, "starting", start.Requester, start.Repositories, start.DryRun, now, null, RestartedFrom: start.RestartedFrom);
+            var stored = (await Artifacts.PutAsync(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(start, Stored)), ct)).Unwrap().Id;
+            (await Records.AppendAsync(new RecordBatch([run], Locks: [new LockRecord(runId, start.LockRef, now)], Overrides: restart is null ? null : [restart],
+                Artifacts: [new ArtifactRecord(runId, "", 0, ArtifactNames.RunStart, ArtifactNames.RunStart, stored, null, false, now)]), ct)).Unwrap();
             try
             {
                 await services.Client.StartWorkflowAsync(RunWorkflowNames.Workflow, [start],
@@ -308,7 +320,7 @@ public static partial class ApiApp
 
             await CollectAsync(run, children);
 
-            return Results.Json(new RunDetail(ViewOf(run, pullRequests.Select(PullRequestLinkOf).ToList()), views, timeline.Select(EntryOf).ToList(),
+            return Results.Json(new RunDetail(ViewOf(run, pullRequests.Select(PullRequestLinkOf).ToList()) with { RestartedAs = RestartedAs(overrides) }, views, timeline.Select(EntryOf).ToList(),
                 children.Select(SummaryOf).ToList(), answers.Select(AnswerViewOf).ToList(), overrides.Select(OverrideViewOf).ToList(),
                 OverridesAllowed(caller, ScopeOf(run.Repositories)), pullRequests.Select(PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, ct)), Json);
         }
@@ -341,7 +353,7 @@ public static partial class ApiApp
 
     static RunView ViewOf(RunRecord r, IReadOnlyList<PullRequestLink>? pullRequests) =>
         new(r.RunId, r.ParentRunId, r.Template, r.Status, r.Requester, r.Repositories, r.DryRun, r.UpdatedAt, r.Detail,
-            r.Level, r.ParentStepId, TrackerIssueOf(r), r.TrackerTitle, r.StartedAt, pullRequests);
+            r.Level, r.ParentStepId, TrackerIssueOf(r), r.TrackerTitle, r.StartedAt, pullRequests, r.RestartedFrom);
 
     /// <summary>The run's tracker issue, with its title and link where they were read; null for a run started for none.</summary>
     static TrackerIssueView? TrackerIssueOf(RunRecord r) => r.TrackerIssue is { } key ? new TrackerIssueView(key, r.TrackerTitle, r.TrackerUrl) : null;
