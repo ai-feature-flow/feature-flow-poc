@@ -130,8 +130,8 @@ public sealed class CopilotCliRuntimeTests
             {"type":"session.error","data":{"errorType":"authentication","message":"Authentication failed with provider (HTTP 401)."}}
             {"type":"result","exitCode":1}
             """;
-        var down = CopilotCliRuntime.Parse(unreachable, "");
-        var no = CopilotCliRuntime.Parse(refused, "");
+        var down = CopilotCliRuntime.Parse(unreachable);
+        var no = CopilotCliRuntime.Parse(refused);
 
         Assert.Equal(SessionEnd.ModelUnreachable, SandboxedAgentRuntime.ApiEnd(down.ApiStatus));
         Assert.NotNull(down.ApiError);
@@ -197,7 +197,7 @@ public sealed class CopilotCliRuntimeTests
 
         public string? NetworkAccess => null;
 
-        public ProviderDescription Describe() => new("sandbox", "test", "0", new object());
+        public ProviderDescription Describe() => new("sandbox", "test", "0");
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Done(ProviderResult<Unit>.Success(default));
 
@@ -254,8 +254,6 @@ public sealed class CopilotCliRuntimeTests
         public Task<ProviderResult<Unit>> DisposeAsync(SandboxHandle sandbox, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<ProviderResult<Stream>> GetAsync(ArtifactRef reference, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<ProviderResult<Uri>> GetSignedUrlAsync(ArtifactRef reference, TimeSpan ttl, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         static Task<T> Done<T>(T value) => System.Threading.Tasks.Task.FromResult(value);
     }

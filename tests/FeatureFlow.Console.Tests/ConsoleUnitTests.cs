@@ -4,7 +4,7 @@ using System.Diagnostics;
 namespace FeatureFlow.Console.Tests;
 
 /// <summary>
-/// The console's own unit tests (<c>src/FeatureFlow.Console/tests/*.test.ts</c>, such as the Markdown reader's, LOG 542), run
+/// The console's own unit tests (<c>src/FeatureFlow.Console/tests/*.test.ts</c>, such as the development proxy's), run
 /// by <c>npm test</c>, so the default suite guards them whether or not the console's build ran them.
 /// </summary>
 public sealed class ConsoleUnitTests

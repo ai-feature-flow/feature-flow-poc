@@ -50,8 +50,8 @@ public record AgentRuntimeOptions(string Model, string Executable, TimeSpan? Hoo
     public TimeSpan Retry => ClientRetry ?? TimeSpan.FromMinutes(10);
 }
 
-/// <summary>What a runtime read from a session's output: its last text, an API error and status, usage, and the files its tools opened.</summary>
-public sealed record Transcript(string? Result, string? ApiError, long InputTokens, long OutputTokens, IReadOnlyList<string> Files, int? ApiStatus = null);
+/// <summary>What a runtime read from a session's output: its last text, and an API error and its status.</summary>
+public sealed record Transcript(string? Result, string? ApiError, int? ApiStatus = null);
 
 /// <summary>
 /// An agent runtime whose CLI runs in a sandbox (docs/06 section 3.2), with the session lifecycle every such runtime
@@ -80,14 +80,11 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
 
     /// <summary>
     /// Each running session's sandbox, its output read so far (a byte cursor, and the live reader holding any partial last
-    /// line), its messages, and its number; removed when the session is collected or stopped.
+    /// line), and its messages; removed when the session is collected or stopped.
     /// </summary>
-    readonly ConcurrentDictionary<string, (SandboxHandle Sandbox, long Cursor, TranscriptReader Reader, int Turns, int Session)> progress = new();
+    readonly ConcurrentDictionary<string, (SandboxHandle Sandbox, long Cursor, TranscriptReader Reader, int Turns)> progress = new();
 
     protected AgentRuntimeOptions Options => options;
-
-    /// <summary>The sandbox provider, for a runtime's own commands.</summary>
-    protected ISandboxProvider Sandboxes => sandboxes();
 
     /// <summary>The provider kind, as configured (<c>claude_code</c>).</summary>
     protected abstract string Kind { get; }
@@ -138,8 +135,8 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     /// <summary>The settings files the runtime reads, written read-only before each session; the prompt file is added.</summary>
     protected abstract IEnumerable<(string Path, string Content)> Files(AgentTask task, AgentLimits limits);
 
-    /// <summary>Reads a session's output, and anything else the runtime wrote in the sandbox for it.</summary>
-    protected abstract Task<Transcript> ReadAsync(SandboxHandle sandbox, string output, int session, string key, CancellationToken cancellationToken);
+    /// <summary>Reads a session's output.</summary>
+    protected abstract Transcript Read(string output);
 
     public abstract HookReply Deny(string reason);
 
@@ -149,7 +146,7 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     /// </summary>
     protected abstract HookReply Unreachable { get; }
 
-    public ProviderDescription Describe() => new("agent_runtime", Kind, "0.1.0", new AgentRuntimeCapabilities(true, true));
+    public ProviderDescription Describe() => new("agent_runtime", Kind, "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
@@ -228,7 +225,7 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
         var provider = sandboxes();
         var key = CommandKey(task);
         if ((await provider.AttachCommandAsync(sandbox, key, cancellationToken)) is { Ok: true })
-            return Session(sandbox, key, task.Session);
+            return Session(sandbox, key);
         var prepared = await PrepareAsync(provider, sandbox, task, resume, key, cancellationToken);
         if (!prepared.Ok)
             return new ProviderResult<AgentSession>(null, prepared.Error);
@@ -246,7 +243,7 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
 
         var command = new SandboxCommand(["sh", "-c", CommandLine(task, promptFile, resume)], Environment(task, limits), task.Paths!.Checkout);
         var started = await provider.StartCommandAsync(sandbox, command, key, cancellationToken);
-        return started.Ok ? Session(sandbox, key, task.Session) : new ProviderResult<AgentSession>(null, started.Error);
+        return started.Ok ? Session(sandbox, key) : new ProviderResult<AgentSession>(null, started.Error);
     }
 
     /// <summary>
@@ -254,9 +251,9 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     /// or by this one on a retried attempt, reads the whole output again with a reader of its own: its entries are
     /// numbered as before (<see cref="ActivityEntry.Sequence"/>), so recording them again adds nothing.
     /// </summary>
-    ProviderResult<AgentSession> Session(SandboxHandle sandbox, string key, int session)
+    ProviderResult<AgentSession> Session(SandboxHandle sandbox, string key)
     {
-        progress[key] = (sandbox, 0, AgentTranscripts.Reader(Format, live: true), 0, session);
+        progress[key] = (sandbox, 0, AgentTranscripts.Reader(Format, live: true), 0);
         return ProviderResult<AgentSession>.Success(new AgentSession(key, Kind));
     }
 
@@ -264,11 +261,8 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     {
         var key = CommandKey(task);
         var found = await sandboxes().AttachCommandAsync(sandbox, key, cancellationToken);
-        return found.Ok ? Session(sandbox, key, task.Session) : new ProviderResult<AgentSession>(null, found.Error);
+        return found.Ok ? Session(sandbox, key) : new ProviderResult<AgentSession>(null, found.Error);
     }
-
-    public Task<ProviderResult<AgentSession>> ResumeAsync(SandboxHandle sandbox, string sessionRef, CancellationToken cancellationToken) =>
-        Task.FromResult(ProviderResult<AgentSession>.Failure("capability_missing", "resume with a message: ContinueAsync"));
 
     /// <summary>Reads the output written since the last call: the activity entries its complete lines hold, and whether the session has finished.</summary>
     public async Task<ProviderResult<AgentProgress>> GetProgressAsync(AgentSession session, CancellationToken cancellationToken)
@@ -296,7 +290,7 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
         var put = await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(output)), cancellationToken);
         var marker = await provider.RunAsync(state.Sandbox, new SandboxCommand(["sh", "-c", $"cat {StateFolder}/engine_unreachable 2>/dev/null; rm -f {StateFolder}/engine_unreachable"], AsRoot: true),
             $"{session.Id}/marker/{Guid.NewGuid():N}", cancellationToken);
-        var parsed = await ReadAsync(state.Sandbox, output, state.Session, session.Id, cancellationToken);
+        var parsed = Read(output);
         var end = marker.Ok && marker.Value.Output.Trim().Length > 0 ? SessionEnd.EngineUnreachable
             : parsed.ApiError is not null ? ApiEnd(parsed.ApiStatus)
             : status.Value.Lost ? SessionEnd.Lost
@@ -313,7 +307,7 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
         };
         // Collected: the session's reader is no longer needed; collecting it again re-attaches.
         progress.TryRemove(session.Id, out _);
-        return ProviderResult<AgentResult>.Success(new AgentResult(null, end, detail, parsed.InputTokens, parsed.OutputTokens, parsed.Files, put.Ok ? put.Value!.Id : null)
+        return ProviderResult<AgentResult>.Success(new AgentResult(null, end, detail, put.Ok ? put.Value!.Id : null)
         {
             QuietWindow = options.Hold < options.Retry ? options.Hold : options.Retry,
         });

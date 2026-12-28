@@ -7,9 +7,8 @@ namespace FeatureFlow.Providers.Contracts;
 /// <summary>
 /// The artifact store's contract (docs/06 section 3.12): immutable and content-addressed, so a reference is
 /// <c>sha256:&lt;hex&gt;</c> of the bytes and storing the same bytes twice gives the same reference; what is stored reads
-/// back byte for byte, however large; a reference that names nothing, or is not a reference, is <c>not_found</c>; a signed
-/// URL reads the artifact without the store's credentials. An artifact store's test project subclasses it; each test
-/// stores bytes of its own, so it can run against a shared bucket.
+/// back byte for byte, however large; a reference that names nothing, or is not a reference, is <c>not_found</c>. An
+/// artifact store's test project subclasses it; each test stores bytes of its own, so it can run against a shared bucket.
 /// </summary>
 public abstract class ArtifactStoreContract : ContractBase
 {
@@ -66,29 +65,6 @@ public abstract class ArtifactStoreContract : ContractBase
     [InlineData("../../etc/passwd")]
     [InlineData("sha256:../../etc/passwd")]
     [InlineData("")]
-    public async Task A_malformed_or_unknown_reference_is_not_found(string id)
-    {
+    public async Task A_malformed_or_unknown_reference_is_not_found(string id) =>
         Refused(await Store.GetAsync(new ArtifactRef(id), Ct), "not_found");
-        Refused(await Store.GetSignedUrlAsync(new ArtifactRef(id), TimeSpan.FromMinutes(5), Ct), "not_found");
-    }
-
-    [Fact]
-    public async Task A_signed_url_reads_the_artifact()
-    {
-        var bytes = Encoding.UTF8.GetBytes("signed " + unique);
-        var reference = await PutAsync(bytes);
-
-        var url = Ok(await Store.GetSignedUrlAsync(reference, TimeSpan.FromMinutes(5), Ct));
-
-        Assert.Equal(bytes, await FetchAsync(url));
-    }
-
-    /// <summary>What a reader with only the URL gets: a file for a local store, an unauthenticated GET otherwise.</summary>
-    protected virtual async Task<byte[]> FetchAsync(Uri url)
-    {
-        if (url.IsFile)
-            return await File.ReadAllBytesAsync(url.LocalPath, Ct);
-        using var http = new HttpClient();
-        return await http.GetByteArrayAsync(url, Ct);
-    }
 }

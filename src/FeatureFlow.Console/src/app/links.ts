@@ -66,7 +66,7 @@ export const download = (content: Blob): string => URL.createObjectURL(content);
 
 const webProtocols = ["http:", "https:", "mailto:"];
 
-/** Whether a link written in a document (Markdown, ui/markdown.ts) may be a link: http, https or mailto only (LOG 542). */
+/** Whether a link written in a document (ui/Markdown.tsx) may be a link: http, https or mailto only (LOG 542). */
 export function isWeb(url: string): boolean {
   try {
     return webProtocols.includes(new URL(url).protocol);

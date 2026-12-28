@@ -104,7 +104,7 @@ public sealed class MemorySandbox(Func<IArtifactStoreProvider> store, InMemoryFo
 
     public string? NetworkAccess { get; init; }
 
-    public ProviderDescription Describe() => new("sandbox", "memory", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("sandbox", "memory", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Done(ProviderResult<Unit>.Success(default));
 

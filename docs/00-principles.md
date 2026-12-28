@@ -160,10 +160,10 @@ change (`archive/docs/16`).
 ### P9. Every external system is a provider
 
 Trackers, code hosts, CI systems, sandboxes, agent runtimes, reviewers, stores,
-secrets and notifications sit behind provider interfaces. Each provider declares
-its capabilities, classifies its errors and passes a shipped contract test
-suite. A run checks every capability it needs when it starts, so it fails in
-its first minute rather than at step 40.
+secrets and notifications sit behind provider interfaces. Each provider
+classifies its errors and passes a shipped contract test suite. A run checks
+when it starts that every provider it needs is configured, so it fails in its
+first minute rather than at step 40.
 
 Why: the brief requires no assumption about a particular tracker, code host, CI
 or cloud, and an organisation must extend the system without changing its core.

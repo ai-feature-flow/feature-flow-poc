@@ -8,7 +8,7 @@ namespace FeatureFlow.Providers.CopilotCli.Tests;
 /// The agent runtime contract (F12, LOG 447) run against the Copilot CLI runtime, with a stand-in for <c>copilot</c>: it reads
 /// <c>COPILOT_HOME</c>'s settings, the MCP configuration and the command line as Copilot does, prints the JSON lines Copilot CLI
 /// 1.0.105 printed (an <c>assistant.message</c> per turn, <c>tool.execution_start</c> by its own tool names, <c>session.error</c>),
-/// writes its usage file, and sends the hook input Copilot sends: Claude Code's tool names, the file as <c>path</c>, the
+/// and sends the hook input Copilot sends: Claude Code's tool names, the file as <c>path</c>, the
 /// engine's tools as <c>engine-*</c> (LOG 293).
 /// </summary>
 public sealed class CopilotCliRuntimeContract : AgentRuntimeContract
@@ -63,7 +63,7 @@ public sealed class CopilotCliRuntimeContract : AgentRuntimeContract
         _ => tool,
     };
 
-    protected override CliRun Play(CliInvocation invocation, CliScript script)
+    protected override string Play(CliInvocation invocation, CliScript script)
     {
         var lines = new List<JsonObject>();
         foreach (var (i, (tool, arguments)) in script.Actions.Select(Tool).Index())
@@ -90,15 +90,7 @@ public sealed class CopilotCliRuntimeContract : AgentRuntimeContract
                 ["data"] = new JsonObject { ["errorType"] = script.ApiStatus is null ? "query" : "api", ["message"] = script.ApiError, ["statusCode"] = script.ApiStatus },
             });
         lines.Add(new JsonObject { ["type"] = "result", ["exitCode"] = script.Exit });
-        var usage = new JsonObject
-        {
-            ["modelMetrics"] = new JsonObject
-            {
-                ["claude-haiku-4-5"] = new JsonObject { ["usage"] = new JsonObject { ["inputTokens"] = script.InputTokens, ["outputTokens"] = script.OutputTokens } },
-            },
-        };
-        return new CliRun(string.Join("\n", lines.Select(l => l.ToJsonString())) + "\n",
-            new Dictionary<string, string> { [After(invocation, "--usage-output-file")!] = usage.ToJsonString() });
+        return string.Join("\n", lines.Select(l => l.ToJsonString())) + "\n";
     }
 
     protected override JsonObject HookInput(CliAction action)

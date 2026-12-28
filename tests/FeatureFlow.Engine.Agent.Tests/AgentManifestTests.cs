@@ -55,9 +55,6 @@ public sealed class AgentManifestTests : IAsyncDisposable
             return inner.StartAsync(sandbox, task, limits, cancellationToken);
         }
 
-        public Task<ProviderResult<AgentSession>> ResumeAsync(SandboxHandle sandbox, string sessionRef, CancellationToken cancellationToken) =>
-            inner.ResumeAsync(sandbox, sessionRef, cancellationToken);
-
         public Task<ProviderResult<AgentProgress>> GetProgressAsync(AgentSession session, CancellationToken cancellationToken) => inner.GetProgressAsync(session, cancellationToken);
 
         public async Task<ProviderResult<AgentResult>> GetResultAsync(AgentSession session, CancellationToken cancellationToken)

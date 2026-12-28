@@ -33,6 +33,4 @@ public sealed record Credential(string TargetSystem, CredentialScope Scope, stri
 public interface ICredentialBroker : IProvider
 {
     Task<ProviderResult<Credential>> IssueAsync(Actor actor, string targetSystem, CredentialScope scope, TimeSpan ttl, CancellationToken cancellationToken);
-
-    Task<ProviderResult<Credential>> RefreshAsync(Credential credential, CancellationToken cancellationToken);
 }

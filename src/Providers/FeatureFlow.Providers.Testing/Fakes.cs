@@ -333,7 +333,7 @@ public sealed class ScriptedAgentRuntime(FakeScript script, Func<IArtifactStoreP
 
     internal SandboxActing? Acting { get; init; }
 
-    public ProviderDescription Describe() => new("agent_runtime", "scripted", "0.1.0", CapabilityRecords.All("agent_runtime"));
+    public ProviderDescription Describe() => new("agent_runtime", "scripted", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
@@ -348,11 +348,6 @@ public sealed class ScriptedAgentRuntime(FakeScript script, Func<IArtifactStoreP
         sessions.TryAdd(task.Step.IdempotencyKey, (task, DateTimeOffset.UtcNow, delay, visit, sandbox));
         return ProviderResult<AgentSession>.Success(new AgentSession(task.Step.IdempotencyKey, "scripted"));
     }
-
-    public Task<ProviderResult<AgentSession>> ResumeAsync(SandboxHandle sandbox, string sessionRef, CancellationToken cancellationToken) =>
-        Task.FromResult(sessions.ContainsKey(sessionRef)
-            ? ProviderResult<AgentSession>.Success(new AgentSession(sessionRef, "scripted"))
-            : ProviderResult<AgentSession>.Failure("not_found", $"no session {sessionRef}"));
 
     public Task<ProviderResult<AgentProgress>> GetProgressAsync(AgentSession session, CancellationToken cancellationToken) =>
         Task.FromResult(sessions.TryGetValue(session.Id, out var s)
@@ -416,7 +411,7 @@ public sealed class RecordingAgentRuntime(Recorder recorder) : IAgentRuntimeProv
 
     internal SandboxActing? Acting { get; init; }
 
-    public ProviderDescription Describe() => new("agent_runtime", "recording", "0.1.0", CapabilityRecords.All("agent_runtime"));
+    public ProviderDescription Describe() => new("agent_runtime", "recording", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
@@ -435,9 +430,6 @@ public sealed class RecordingAgentRuntime(Recorder recorder) : IAgentRuntimeProv
         return ProviderResult<AgentSession>.Success(new AgentSession(task.Step.IdempotencyKey, "recording"));
     }
 
-    public Task<ProviderResult<AgentSession>> ResumeAsync(SandboxHandle sandbox, string sessionRef, CancellationToken cancellationToken) =>
-        Task.FromResult(ProviderResult<AgentSession>.Success(new AgentSession(sessionRef, "recording")));
-
     public Task<ProviderResult<AgentProgress>> GetProgressAsync(AgentSession session, CancellationToken cancellationToken) =>
         Task.FromResult(ProviderResult<AgentProgress>.Success(new AgentProgress(true, 0)));
 
@@ -455,15 +447,15 @@ public sealed class RecordingAgentRuntime(Recorder recorder) : IAgentRuntimeProv
 }
 
 /// <summary>
-/// A provider of any type that only describes itself (kind <c>fake</c>), offering every capability of the type, so
-/// capability negotiation (check 21) passes for a type the installation cannot serve. It is never called: a step that
+/// A provider of any type that only describes itself (kind <c>fake</c>), so
+/// check 21 (a provider of every needed type is configured) passes for a type the installation cannot serve. It is never called: a step that
 /// reaches it stops at an intervention. It is used where a plan needs a type its runs never call: the k3d smoke
-/// installation's <c>code_host</c> (<c>deploy/k3d/smoke</c>; std's templates need <c>code_host.pull_request</c>) and the
+/// installation's <c>code_host</c> (<c>deploy/k3d/smoke</c>; std requires a <c>code_host</c>) and the
 /// integration tests' agent harness (<c>AgentHarness</c>).
 /// </summary>
 public sealed class DescribedOnlyProvider(string type) : IProvider
 {
-    public ProviderDescription Describe() => new(type, "fake", "0.1.0", CapabilityRecords.All(type));
+    public ProviderDescription Describe() => new(type, "fake", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 }

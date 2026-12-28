@@ -31,7 +31,7 @@ providers:
   agent_runtime: { default: scripted, instances: { scripted: { script: script.yaml } } }
   sandbox: { default: kubernetes, instances: { kubernetes: { namespace: feature-flow-sandboxes, image: feature-flow-sandbox:dev } } }
   vcs: { default: git, instances: { git: { remote: "git://git.feature-flow.svc/{repo}.git" } } }
-  # std, which the smoke library depends on, requires code_host.pull_request; this one only describes itself and is
+  # std, which the smoke library depends on, requires a code_host; this one only describes itself and is
   # never called, so an agent step takes main as the parent branch.
   code_host: { instances: { fake: {} } }
 agent_worker:

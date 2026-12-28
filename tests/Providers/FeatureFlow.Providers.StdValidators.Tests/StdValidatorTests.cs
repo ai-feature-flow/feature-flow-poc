@@ -395,7 +395,7 @@ public sealed class StdValidatorTests : IDisposable
 
         sealed class GitFileHost(GitRepository repository) : ICodeHostProvider
         {
-            public ProviderDescription Describe() => new("code_host", "git-files", "0", new NoCapabilities());
+            public ProviderDescription Describe() => new("code_host", "git-files", "0");
             public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
             public Task<ProviderResult<RepoFile?>> ReadFileAsync(RepoRef repo, string path, string reference, CancellationToken cancellationToken)

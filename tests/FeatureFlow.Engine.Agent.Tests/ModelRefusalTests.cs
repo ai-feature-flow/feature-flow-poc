@@ -40,7 +40,7 @@ public sealed class ModelRefusalTests : IAsyncDisposable
     /// <summary>A runtime whose session makes model requests the proxy records with these statuses, then exits with an error of its own.</summary>
     sealed class FailingRuntime(SqliteRecordStore records, IReadOnlyList<int> statuses) : IAgentRuntimeProvider
     {
-        public ProviderDescription Describe() => new("agent_runtime", "failing", "test", new NoCapabilities());
+        public ProviderDescription Describe() => new("agent_runtime", "failing", "test");
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
@@ -54,9 +54,6 @@ public sealed class ModelRefusalTests : IAsyncDisposable
 
         public Task<ProviderResult<AgentSession>> ContinueAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, string message, CancellationToken cancellationToken) =>
             Task.FromResult(ProviderResult<AgentSession>.Failure("not_found", "no continue"));
-
-        public Task<ProviderResult<AgentSession>> ResumeAsync(SandboxHandle sandbox, string sessionRef, CancellationToken cancellationToken) =>
-            Task.FromResult(ProviderResult<AgentSession>.Failure("not_found", "no resume"));
 
         public Task<ProviderResult<AgentProgress>> GetProgressAsync(AgentSession session, CancellationToken cancellationToken) =>
             Task.FromResult(ProviderResult<AgentProgress>.Success(new AgentProgress(true, 1)));

@@ -24,7 +24,7 @@ public sealed class PostgresRecordStore(Func<CancellationToken, Task<ProviderRes
     readonly SemaphoreSlim opening = new(1, 1);
     NpgsqlDataSource? source;
 
-    public ProviderDescription Describe() => new("record_store", "postgres", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("record_store", "postgres", "0.1.0");
 
     public async Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) =>
         await Guarded(async ct =>

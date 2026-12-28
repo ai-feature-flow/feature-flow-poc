@@ -51,7 +51,7 @@ public static class Checks
     public const int RequiredParameters = 18;
     public const int ReferenceResolves = 19;
     // 20 (a repository's library section adds only) is retired with the section (LOG 487); numbers are not reused.
-    public const int Capabilities = 21;
+    public const int Providers = 21;
     public const int LockedCap = 22;
     public const int EngineMerge = 23;
     public const int BranchProtection = 24;
@@ -92,7 +92,7 @@ public static class Checks
         [17] = "plan size",
         [18] = "required parameters bound",
         [19] = "library reference resolves",
-        [21] = "capability negotiation",
+        [21] = "configured providers",
         [22] = "organisation cap",
         [23] = "engine merge into a default branch (F1)",
         [24] = "default branch protection",

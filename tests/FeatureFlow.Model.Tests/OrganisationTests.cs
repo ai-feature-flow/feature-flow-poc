@@ -236,7 +236,7 @@ public class OrganisationTests
         Assert.Empty(Role(""));
         Assert.Equal("toolsets is not supported in version 1; remove it", Assert.Single(Role("toolsets: [{ name: tracker, tools: [get_issue] }]\n"), x => x.Blocks).Message);
         Assert.Equal("toolsets is not supported in version 1; remove it", Assert.Single(Role("toolsets: []\n"), x => x.Blocks).Message);
-        Assert.Empty(Manifest("{ capabilities: [code_host.pull_request] }"));
+        Assert.Empty(Manifest("{ capabilities: [code_host] }"));
         Assert.Equal("requires.toolsets is not supported in version 1; remove it", Assert.Single(Manifest("{ toolsets: [tracker] }"), x => x.Blocks).Message);
     }
 

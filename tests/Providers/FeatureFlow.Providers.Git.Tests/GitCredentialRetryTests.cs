@@ -16,15 +16,12 @@ public sealed class GitCredentialRetryTests
     {
         public int Issued { get; private set; }
 
-        public ProviderDescription Describe() => new("credential_broker", "test", "0", new NoCapabilities());
+        public ProviderDescription Describe() => new("credential_broker", "test", "0");
 
         public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
         public Task<ProviderResult<Credential>> IssueAsync(Actor actor, string targetSystem, CredentialScope scope, TimeSpan ttl, CancellationToken cancellationToken) =>
             Task.FromResult(ProviderResult<Credential>.Success(new Credential(targetSystem, scope, $"ghs_{++Issued}", DateTimeOffset.UtcNow.AddHours(1), actor)));
-
-        public Task<ProviderResult<Credential>> RefreshAsync(Credential credential, CancellationToken cancellationToken) =>
-            IssueAsync(credential.Actor, credential.TargetSystem, credential.Scope, TimeSpan.FromHours(1), cancellationToken);
     }
 
     static GitVcs Vcs(CountingBroker broker) => new("https://git.example/{repo}.git", Path.Combine(Path.GetTempPath(), "ff-git-retry-unused"),

@@ -43,7 +43,7 @@ with a change, and by what), or **superseded** (replaced).
 | DP11 | The agent runtime runs inside the sandbox (pattern C) | Kept | `docs/02` section 4.1 |
 | S1 | Task queues by capability | Changed by LOG 318: one agent queue in version 1; queues by capability are not built | `docs/02` section 1.1 |
 | S2 | One patch path | Kept | `docs/03` section 10 |
-| S3 | Capability negotiation at run start | Kept | `docs/09` check 21 |
+| S3 | Capability negotiation at run start | Changed: a run checks only that a provider of each type it needs is configured | `docs/09` check 21 |
 | S4 | Idempotency keys and hidden markers | Kept | `docs/04` section 1 |
 | S5 | Contract tests per interface | Kept | `docs/06` section 1 |
 | S6 | Fingerprints without line numbers | Kept | `docs/01` section 6 |

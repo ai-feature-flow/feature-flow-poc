@@ -191,7 +191,6 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
             // --allow-all, which trust the folder and load the repository's hooks and MCP servers.
             "--allow-all-paths", "--allow-all-urls",
             "--add-dir", paths.Output, "--add-dir", Path.GetDirectoryName(paths.InputsManifest)!.Replace('\\', '/'),
-            "--usage-output-file", $"{StateFolder}/copilot-usage-{task.Session}.json",
             "--log-dir", $"{StateFolder}/copilot-logs",
         };
         // Copilot asks its write permission for a shell redirection into a file too, so a role with the shell gets it, or
@@ -219,23 +218,13 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
     /// </summary>
     protected override HookReply Unreachable { get; } = new(2);
 
-    /// <summary>The output and the usage file Copilot wrote, which is the agent's user's to write: it serves accounting only; the proxy records what was really used.</summary>
-    protected override async Task<Transcript> ReadAsync(SandboxHandle sandbox, string output, int session, string key, CancellationToken cancellationToken)
-    {
-        var usage = await Sandboxes.RunAsync(sandbox, new SandboxCommand(["sh", "-c", $"cat {StateFolder}/copilot-usage-{session}.json 2>/dev/null; true"], AsRoot: true),
-            $"{key}/usage/{Guid.NewGuid():N}", cancellationToken);
-        return Parse(output, usage.Ok ? usage.Value.Output : "");
-    }
+    protected override Transcript Read(string output) => Parse(output);
 
-    /// <summary>
-    /// Reads Copilot's JSON-lines output: the last assistant message, a session error and its status, and the files its tools
-    /// opened; and the usage file it wrote, for the token counts its output lacks.
-    /// </summary>
-    public static Transcript Parse(string output, string usage)
+    /// <summary>Reads Copilot's JSON-lines output: the last assistant message, and a session error and its status.</summary>
+    public static Transcript Parse(string output)
     {
         string? result = null, apiError = null;
         int? apiStatus = null;
-        var files = new List<string>();
         foreach (var line in output.Split('\n'))
         {
             if (!line.StartsWith('{'))
@@ -254,9 +243,6 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
             var type = record?["type"]?.GetValue<string>();
             if (type == "assistant.message" && data?["content"]?.ToString() is { Length: > 0 } content)
                 result = content;
-            else if (type == "tool.execution_start" && data?["toolName"]?.ToString() is "view" or "create" or "edit"
-                     && data["arguments"]?["path"]?.ToString() is { } file)
-                files.Add(file);
             else if (type == "session.error")
             {
                 apiError = data?["message"]?.ToString() ?? "session error";
@@ -265,21 +251,7 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
             }
         }
 
-        long input = 0, outputTokens = 0;
-        try
-        {
-            if (usage.Trim().Length > 0 && JsonNode.Parse(usage)?["modelMetrics"] is JsonObject metrics)
-                foreach (var (_, model) in metrics)
-                {
-                    input += model?["usage"]?["inputTokens"]?.GetValue<long>() ?? 0;
-                    outputTokens += model?["usage"]?["outputTokens"]?.GetValue<long>() ?? 0;
-                }
-        }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
-        {
-        }
-
-        return new Transcript(result, apiError, input, outputTokens, files.Distinct().ToList(), apiStatus);
+        return new Transcript(result, apiError, apiStatus);
     }
 }
 

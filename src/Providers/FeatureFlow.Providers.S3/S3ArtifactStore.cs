@@ -13,9 +13,8 @@ public sealed record S3StoreOptions(string Bucket, string Region, string? Endpoi
 /// <summary>
 /// The artifact store on the S3 API (docs/06 section 3.12; LOG 266): AWS S3, or any store that speaks it (MinIO, path
 /// style, when <see cref="S3StoreOptions.Endpoint"/> is set). Immutable and content-addressed, like the filesystem
-/// store: an artifact is the object <c>sha256/&lt;hex&gt;</c>, written once; a signed URL is a presigned GET. With no
-/// key references the SDK's own credential chain applies (an EKS service account's role, for example), so no key is in
-/// configuration either way.
+/// store: an artifact is the object <c>sha256/&lt;hex&gt;</c>, written once. With no key references the SDK's own
+/// credential chain applies (an EKS service account's role, for example), so no key is in configuration either way.
 /// </summary>
 public sealed class S3ArtifactStore(S3StoreOptions options, Func<string, CancellationToken, Task<ProviderResult<string>>> resolveSecret)
     : IArtifactStoreProvider, IDisposable
@@ -23,7 +22,7 @@ public sealed class S3ArtifactStore(S3StoreOptions options, Func<string, Cancell
     readonly SemaphoreSlim opening = new(1, 1);
     AmazonS3Client? client;
 
-    public ProviderDescription Describe() => new("artifact_store", "s3", "0.1.0", new NoCapabilities());
+    public ProviderDescription Describe() => new("artifact_store", "s3", "0.1.0");
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) =>
         Guarded(async ct =>
@@ -84,27 +83,6 @@ public sealed class S3ArtifactStore(S3StoreOptions options, Func<string, Cancell
         {
             return new ProviderResult<Stream>(null, error);
         }
-    }
-
-    public async Task<ProviderResult<Uri>> GetSignedUrlAsync(ArtifactRef reference, TimeSpan ttl, CancellationToken cancellationToken)
-    {
-        if (Hex(reference) is not { } hex)
-            return ProviderResult<Uri>.Failure("not_found", $"no artifact {reference.Id}");
-        var signed = await Guarded<Uri?>(async ct =>
-        {
-            var s3 = await ClientAsync(ct);
-            if (!await ExistsAsync(s3, hex, ct))
-                return null;
-            return new Uri(await s3.GetPreSignedURLAsync(new GetPreSignedUrlRequest
-            {
-                BucketName = options.Bucket,
-                Key = KeyOf(hex),
-                Verb = HttpVerb.GET,
-                Expires = DateTime.UtcNow + ttl,
-                Protocol = options.Endpoint is { } e && e.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ? Protocol.HTTP : Protocol.HTTPS,
-            }));
-        }, cancellationToken);
-        return signed is { Ok: true, Value: null } ? ProviderResult<Uri>.Failure("not_found", $"no artifact {reference.Id}") : new ProviderResult<Uri>(signed.Value, signed.Error);
     }
 
     public void Dispose() => client?.Dispose();
