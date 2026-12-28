@@ -29,7 +29,7 @@ static class FindingsActions
         var reopenOn = run.String("reopen_on") ?? CodeChange;
 
         string reportRef, raisedBy;
-        if (Artifact(run, source) is { } entry)
+        if (run.Scope.Latest(source) is { } entry)
             (reportRef, raisedBy) = (entry.Ref, entry.StepId);
         else if (run.Instance<IFindingsSourceProvider>("findings_source", source) is { } provider)
         {
@@ -251,7 +251,7 @@ static class FindingsActions
     public static async Task<ActionResult> TriageAsync(ActionRun run)
     {
         var from = run.String("from") is { Length: > 0 } f ? f : throw ActionStop.CannotAnswer("findings.triage names no triage artifact (from)");
-        var entry = Artifact(run, from) ?? throw ActionStop.CannotAnswer($"findings.triage: no artifact '{from}' has been produced");
+        var entry = run.Scope.Latest(from) ?? throw ActionStop.CannotAnswer($"findings.triage: no artifact '{from}' has been produced");
         var ledger = await LedgerAsync(run);
         var byId = ledger.GroupBy(x => x.FindingId).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
@@ -591,20 +591,6 @@ static class FindingsActions
     }
 
     // ---- Shared ----
-
-    /// <summary>
-    /// The artifact of a name the step reads: the latest one nearest the step's own scope, as the workflow resolves
-    /// <c>consumes</c>, so a recorder inside a <c>for_each</c> branch reads its own branch's reviewer's report.
-    /// </summary>
-    static ArtifactEntry? Artifact(ActionRun run, string name)
-    {
-        var stepId = run.Call.Step.StepId;
-        var prefix = stepId.Contains('.', StringComparison.Ordinal) ? stepId[..(stepId.LastIndexOf('.') + 1)] : "";
-        return run.Scope.Artifacts.Where(a => a.Name == name)
-            .OrderByDescending(a => a.StepId.StartsWith(prefix, StringComparison.Ordinal))
-            .ThenBy(a => a.StepId, StringComparer.Ordinal)
-            .FirstOrDefault();
-    }
 
     static async Task<IReadOnlyList<FindingRecord>> LedgerAsync(ActionRun run) =>
         ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store").QueryAsync<FindingRecord>(Queries.Findings,

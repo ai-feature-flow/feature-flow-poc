@@ -32,6 +32,21 @@ public sealed class ArtifactActionTests
     // ---- artifact.compose ----
 
     [Fact]
+    public async Task An_action_reads_the_artifact_the_workflow_ranked_first_not_the_first_step_by_id()
+    {
+        await using var w = new ActionWorld();
+        var stale = await PutAsync(w, "stale");
+        var newest = await PutAsync(w, "newest");
+        w.Artifacts.Add(new ArtifactEntry("a_repair", "notes", null, stale, Rank: 1));
+        w.Artifacts.Add(new ArtifactEntry("z_fix", "notes", null, newest, Rank: 0));
+
+        var result = await w.RunAsync("artifact.compose", "{ members: [notes] }", "bundle", produces: [new ArtifactSpec(null, "release")]);
+
+        Assert.Equal("composed", Outcome(result));
+        Assert.Equal(newest, Assert.Single((await ReadAsync<ArtifactSet>(w, result, "release")).Members).Ref);
+    }
+
+    [Fact]
     public async Task Compose_groups_members_at_their_exact_references()
     {
         await using var w = new ActionWorld();
