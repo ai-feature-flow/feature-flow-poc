@@ -25,7 +25,7 @@ public sealed partial class RunCore
     /// <summary>The keys the <c>override</c> update carries out: answers keep the <c>answer</c> update (LOG 203).</summary>
     static readonly IReadOnlyList<string> UpdateKeys =
         [Overrides.Breakpoint, Overrides.Skip, Overrides.Amend, Overrides.ChangeRole, Overrides.GrantAttempts, Overrides.OverrideLibrary, Overrides.Abort,
-         Overrides.GoTo, Overrides.Replan, Overrides.Instruct];
+         Overrides.GoTo, Overrides.Replan, Overrides.Instruct, Overrides.RaiseWorkItems];
 
     /// <summary>The most a person's instructions for a step may be, in UTF-8 bytes; the API refuses more as it does a long reason.</summary>
     public const int MaxInstructionBytes = 4096;
@@ -131,6 +131,8 @@ public sealed partial class RunCore
                 return missing;
             case Overrides.GrantAttempts when !long.TryParse(o.Change.GetValueOrDefault("attempts"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _):
                 return "grant_attempts needs change.attempts, a whole number";
+            case Overrides.RaiseWorkItems when WorkItems.More(o.Change) is null:
+                return "raise_work_items needs change.work_items, how many more descendant runs to allow: a positive whole number";
             case Overrides.Breakpoint when o.Change.ContainsKey("set") && Bool(o.Change, "set") is null:
                 return "breakpoint's change.set is true or false";
             case Overrides.OverrideLibrary:
@@ -159,6 +161,7 @@ public sealed partial class RunCore
         Overrides.Skip => new StepSkipped(o.StepId!, o.Change["outcome"], o.Actor, o.Reason, Holds(o, Overrides.SkipProtected)),
         Overrides.GrantAttempts => new AttemptsGranted(o.StepId, long.Parse(o.Change["attempts"], System.Globalization.CultureInfo.InvariantCulture),
             Holds(o, Overrides.GrantAttemptsBeyond), o.Actor, o.Reason),
+        Overrides.RaiseWorkItems => new WorkItemsRaised(WorkItems.More(o.Change)!.Value, o.Actor),
         Overrides.ChangeRole => new RoleChanged(o.StepId!, o.Change["role"], o.Actor, o.Reason),
         Overrides.Amend when ReadPatch(o.Change["patch"], out _) is { } patch =>
             new PatchProposed(patch with { Reason = $"amend {By(o.Actor, o.Reason)}" }, new Proposer("human", null), Holds(o, Overrides.AmendProtected)),
@@ -217,6 +220,9 @@ public sealed partial class RunCore
             case AttemptsGranted g:
                 Grant(g.StepId, g.Attempts);
                 Trace("attempts_granted", g.StepId ?? "", $"{g.Attempts} attempt(s){(g.StepId is null ? " to the run ceiling" : "")} by {g.Actor}");
+                return ApplyResult.Ok;
+            case WorkItemsRaised w:
+                Trace("work_items_raised", "", $"{w.More} more descendant run(s) by {w.Actor}");
                 return ApplyResult.Ok;
             case RoleChanged r:
                 return ChangeRole(r);
