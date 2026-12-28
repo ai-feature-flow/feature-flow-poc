@@ -40,6 +40,31 @@ public class DeliveryRunTests
     }
 
     [Fact]
+    public async Task An_administrator_raises_the_limit_on_the_root_and_the_childs_refused_step_is_tried_again()
+    {
+        await using var h = await Harness.StartAsync("budget-raise", libraries: Delivery);
+        var root = h.Start("delivery:templates/budget_tree", "--repo", Harness.RepoName);
+        var middle = await ChildAsync(h, root);
+        Assert.Contains($"raise the limit on {root}", await WaitReasonAsync(h, middle), StringComparison.Ordinal);
+        var wait = (await h.ShowAsync(middle))["waits"]!.AsArray().Single()!["wait_id"]!.ToString();
+
+        var (onChild, _, refusal) = h.Cli("override", middle, "raise_work_items", "--reason", "one more", "--change", "work_items=1");
+        Assert.True(onChild != 0 && refusal.Contains("raised on the root run", StringComparison.Ordinal), refusal);
+        var (raised, _, error) = h.Cli("override", root, "raise_work_items", "--reason", "the second leaf is needed", "--change", "work_items=1");
+        Assert.True(raised == 0, error);
+        var (retried, _, retryError) = h.Cli("recover", middle, wait, "retry");
+        Assert.True(retried == 0, retryError);
+        var (_, end, _) = h.Cli("wait", root, "--timeout", "120");
+
+        Assert.Equal($"run {root} completed", end.Trim());
+        Assert.Equal(2, (await h.ShowAsync(middle))["children"]!.AsArray().Count);
+        // Who, how much and why, on the root's timeline.
+        var timeline = (await h.ShowAsync(root))["timeline"]!.AsArray();
+        Assert.Contains(timeline, e => e!["kind"]!.ToString() == "work_items_raised" && e["detail"]!.ToString() == "1 more descendant run(s) by tester");
+        Assert.Contains(timeline, e => e!["kind"]!.ToString() == "override" && e["detail"]!.ToString() == "raise_work_items by tester: the second leaf is needed -> applied");
+    }
+
+    [Fact]
     public async Task Children_started_together_are_counted_as_each_is_allowed()
     {
         await using var h = await Harness.StartAsync("budget-parallel", libraries: Delivery);

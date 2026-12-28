@@ -31,6 +31,9 @@ public static class Overrides
     /// <summary>Merges a commit that lacks the evidence its merge step requires: an answer to the step's decision.</summary>
     public const string MergeAnyway = "merge_anyway";
 
+    /// <summary>Lets a run tree create more descendant runs than its work-item budget (F11): made on the root run.</summary>
+    public const string RaiseWorkItems = "raise_work_items";
+
     public const string SkipProtected = "skip_protected";
     public const string AmendProtected = "amend_protected";
     public const string OverrideLibraryProtected = "override_library_protected";
@@ -61,6 +64,7 @@ public static class Overrides
         [OverrideLibraryProtected] = [Admin],
         [Abort] = [Steerer],
         [MergeAnyway] = [Admin],
+        [RaiseWorkItems] = [Admin],
         [GoTo] = [Steerer],
         [Replan] = [Steerer],
         [Instruct] = [Steerer],

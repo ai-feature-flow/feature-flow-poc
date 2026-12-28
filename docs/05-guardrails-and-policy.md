@@ -32,12 +32,13 @@ floors have no setting at all.
 | F8 | **Record integrity.** Every decision and override records the actor from authentication, never from the request. An answer that requires a person cannot be given by policy, automation or an agent | None |
 | F9 | **Run status integrity.** A run reports `completed` only by reaching `{ end: completed }`. A run that stops without reaching any `end` route is `incomplete` | None |
 | F10 | **Privilege from role.** A step may tighten its role's write access, never widen it, and may not change its tools. A setting that governs safety is never read from a file an agent can edit | None |
-| F11 | **Work-item budget.** A run tree creates no more descendant runs than its budget, within the organisation's ceiling | Organisation |
+| F11 | **Work-item budget.** A run tree creates no more descendant runs than its budget, within the organisation's ceiling. An administrator may raise the limit for one run tree, audited, so a long project is never stranded by it | Organisation |
 
 The first design's floors F1 to F4 keep their numbers and meanings. F3 now
 binds agents only: a person with the right role may change a protected step
-(RW8, section 5). F4 binds workflows, agents and steerers; an administrator
-may grant beyond the hard ceiling (section 5).
+(RW8, section 5). F4 and F11 bind workflows, agents and steerers; an administrator
+may grant beyond the hard ceiling and raise a run tree's work-item limit
+(section 5).
 
 ---
 
@@ -76,7 +77,7 @@ limit. Validation reports where a request was capped.
 | Tests before merging | `require_tested` on `scm.merge` | `merge.require_tested`, applied as `merge.require_checks` is (LOG 342) |
 | Attempts | `limits.attempts` | Ceilings per step form and per run (F4) |
 | Merge races | `limits.races` on `scm.merge` | None of its own: the per-step attempts ceiling (LOG 340). A `limits.races` above it is refused; a merge step that sets none, itself or in its document's `defaults.limits`, gets the installation's default held to the ceiling (LOG 348) |
-| Work items | `budget.max_work_items` on the root template | Ceiling (F11), always locked (LOG 187) |
+| Work items | `budget.max_work_items` on the root template | Ceiling (F11), always locked (LOG 187); an administrator may raise a running tree's limit (`raise_work_items`, section 5) |
 | Review of agent patches | `planning.review` | `planning.require_review`, per template name pattern (section 6) |
 | Agent roles | The roles a template's steps name | `planning.allowed_roles` for steps an agent adds (section 6) |
 | Toolsets | The role's toolsets | None: toolsets are not in version 1 (`docs/06` section 3.9) |
@@ -194,7 +195,7 @@ recorded with the actor, the change and the person's reason (a comment) when
 they give one. A reason is optional, except where it matters (LOG 502): an
 answer whose choice routes the step as a failure (a gate's outcome of class
 `failure`, such as `rejected`, or `reject` on `merge_action`), `merge_anyway`, ending a run at
-an intervention or a breakpoint (`end`), an abort, a library override, and a
+an intervention or a breakpoint (`end`), an abort, a library override, `raise_work_items`, and a
 `go_to` or `replan` override (which cancel the work in flight, LOG 572) are
 refused without one (400), and so is a grant beyond the hard ceiling, which the
 run refuses (409) since only it knows the ceilings. For the privileged ones the
@@ -216,11 +217,13 @@ none is recorded or invented.
 | Grant attempts | `grant_attempts` | Up to the hard ceiling (F4); beyond it, for one run, with a reason, its audit trail (LOG 502) | `steerer`; `admin` beyond the hard ceiling (`grant_attempts_beyond`) |
 | Override library content | `override_library` | For future steps (`docs/08` section 5.2), with a reason (LOG 502) | `steerer`; `admin` where a protected step resolves the content |
 | Merge without evidence | `merge_anyway` | An answer to a merge decision whose commit lacks a test or CI result its step requires (`docs/04` section 4.5), with a reason. It holds even where `merge.require_checks` or `merge.require_tested` is locked: those bind workflows. The decision's approval rule still applies | `admin` |
+| Raise the work-item limit | `raise_work_items` | `change.work_items` more descendant runs for one run tree, beyond its budget and the organisation's ceiling (F11), with a reason. Made on the running root run, and refused on a child, since the limit is the tree's. It counts for every run of the tree at once; a step already refused is then tried again with `recover` | `admin` |
 | Answer for an agent | `answer_question` | Answer an agent's question | Per approval rules |
 | Abort | `abort` | End the run with status `aborted`. Branches and pull requests are left as they are unless the person asks otherwise | `steerer` |
 
-**Never overridable:** the floors in section 1. A patch or override that would
-relax one is rejected outright and recorded.
+**Never overridable:** the floors in section 1, but for what an administrator
+may add to an attempt ceiling (F4) or a work-item limit (F11). A patch or
+override that would relax one otherwise is rejected outright and recorded.
 
 The API delivers every override but answers, recoveries and `merge_anyway` (which go as answers,
 `docs/04` section 4) to the run as one update, which the run's core routes: an

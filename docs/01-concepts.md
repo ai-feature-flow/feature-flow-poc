@@ -33,7 +33,8 @@ A **level** is a kind of unit of work named by the workflow: for example
 may start **child runs**, usually at the level below; a child may start its
 own. The runs form a **run tree** with one **root run**. A root run may cap the
 number of descendants its tree creates (a work-item budget, from FF), within an
-organisation ceiling.
+organisation ceiling. An administrator may raise the limit of a running tree
+(`docs/05` section 5).
 
 ### 1.1 Run status
 
