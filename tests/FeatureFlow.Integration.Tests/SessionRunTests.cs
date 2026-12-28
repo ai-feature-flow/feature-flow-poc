@@ -263,7 +263,7 @@ public class SessionRunTests
         await PostAsync(http, $"runs/{id}/abort", new JsonObject { ["reason"] = "the test is done" });
     }
 
-    /// <summary>A dry run opens its session as any run does, on its dry-run providers: the dry world's VCS and memory session surface.</summary>
+    /// <summary>A dry run opens its session as any run does, on its dry-run providers: the branch is in the dry world.</summary>
     [Fact]
     public async Task A_dry_run_opens_its_session_on_its_dry_run_providers()
     {
@@ -277,7 +277,7 @@ public class SessionRunTests
         var branch = opened["workspace"]!["branch"]!.ToString();
         Assert.Equal(opened["workspace"]!["base_revision"]!.ToString(), h.DryForge.Resolve(repo, "refs/heads/" + branch));
         Assert.Null(forge.Resolve(repo, "refs/heads/" + branch));
-        Assert.NotNull(h.DrySessions.Workspace(sid));
+        Assert.Contains($"ff session submit {sid}", opened["workspace"]!["instructions"]!.ToString());
         await PostAsync(http, $"runs/{id}/abort", new JsonObject { ["reason"] = "the test is done" });
     }
 

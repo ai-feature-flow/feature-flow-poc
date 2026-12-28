@@ -79,7 +79,7 @@ src/
   FeatureFlow.Cli/                      `ff`
   FeatureFlow.Console/                  The console: TypeScript, built by FeatureFlow.Api's build and embedded in it. Not a .NET project (LOG 453)
   Providers/
-    FeatureFlow.Providers.Local/        Filesystem artifact store, SQLite record store, file secrets, local hand-off session surface
+    FeatureFlow.Providers.Local/        Filesystem artifact store, SQLite record store, file secrets
     FeatureFlow.Providers.Testing/      The test doubles: the memory providers, fake, and the scripted and recording runtimes; development only (L4)
     FeatureFlow.Providers.Git/          VCS provider and the engine's clone cache (docs/02 section 6)
     FeatureFlow.Providers.GitHub/       Code host, GitHub Actions CI, GitHub Issues tracker, GitHub App credential broker, Copilot review findings source

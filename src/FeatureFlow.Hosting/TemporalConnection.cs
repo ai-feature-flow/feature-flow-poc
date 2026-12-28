@@ -1,6 +1,7 @@
 using FeatureFlow.Engine;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
+using Microsoft.Extensions.Logging;
 using Temporalio.Client;
 
 namespace FeatureFlow.Hosting;
@@ -12,11 +13,21 @@ namespace FeatureFlow.Hosting;
 /// </summary>
 public static class TemporalConnection
 {
+    /// <summary>
+    /// Where workers and workflows log: warnings, on standard error. Without it the client drops them, such as that of a
+    /// notification that was not sent. An activity's are left out, because the SDK warns there of every failed attempt,
+    /// which a waiting step makes on purpose at each read; Temporal shows them.
+    /// </summary>
+    static readonly ILoggerFactory Logs = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Warning)
+        .AddFilter("Temporalio.Activity", LogLevel.Error)
+        .AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace));
+
     public static async Task<ITemporalClient> ConnectAsync(InstallationConfig installation, ProviderSet providers)
     {
         var options = new TemporalClientConnectOptions(installation.TemporalAddress)
         {
             Namespace = installation.TemporalNamespace,
+            LoggerFactory = Logs,
             // A run is one trace (docs/02 section 8, LOG 305), whatever else the client carries.
             Interceptors = [Tracing.Interceptor()],
         };

@@ -93,7 +93,9 @@ public static partial class ApiApp
                 handOver = requested;
             }
 
-            var libraries = await OpenLibrariesAsync(context.RequestAborted);
+            var (libraries, unreplaced) = Library.Library.Replace(await OpenLibrariesAsync(context.RequestAborted), services.Organisation.LibraryOverrides);
+            if (unreplaced.Count > 0)
+                return Error(400, string.Join("; ", unreplaced));
             // Checks 18 and 38 before the run exists (LOG 495): a missing or mistyped parameter, or too many repositories, is the caller's to fix.
             var bound = parameters.ToDictionary(p => p.Key, p => YamlWriter.Read(p.Value, $"params.{p.Key}"));
             var check = RunCore.CheckStart(new LibrarySet(libraries), LibraryReference.TryParse(template)!, new RunInfo("", repositories, bound, TrackerIssue: body.TrackerIssue));
@@ -168,7 +170,7 @@ public static partial class ApiApp
 
         /// <summary>
         /// The run's lock (docs/08 sections 3 and 5.1): every content file of the organisation's libraries stored
-        /// by content hash, and the lock that lists them stored as an artifact itself.
+        /// by content hash, and the lock that lists them, with the items replaced, stored as an artifact itself.
         /// </summary>
         async Task<string> WriteLockAsync(IReadOnlyList<Library.Library> libraries, CancellationToken ct)
         {
@@ -180,7 +182,8 @@ public static partial class ApiApp
                 locked.Add(LibraryLock.Pin(library));
             }
 
-            var lockText = JsonSerializer.Serialize(new LibraryLock(locked), Stored);
+            var lockText = JsonSerializer.Serialize(new LibraryLock(locked,
+                services.Organisation.LibraryOverrides.ToDictionary(o => o.Key.ToString(), o => o.Value.ToString())), Stored);
             return (await Artifacts.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(lockText)), ct)).Unwrap().Id;
         }
 

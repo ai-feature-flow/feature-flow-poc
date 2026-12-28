@@ -59,9 +59,6 @@ providers:
     instances: { copilot_review: {} }
   validator:
     instances: { std: {} }
-  session_surface:
-    default: local
-    instances: { local: {} }
 
 # Sandboxes call the agent worker here (docs/02 section 4.2).
 agent_worker:
