@@ -172,7 +172,8 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
         }
 
         return ProviderResult<CiRunResult>.Success(new CiRunResult(status.Conclusion!,
-            jobs.Value!.Select(j => new CiJobResult(j["name"]!.GetValue<string>(), GitHubCodeHost.Conclusion(j["conclusion"]?.GetValue<string>()))).ToList(), files));
+            jobs.Value!.Select(j => new CiJobResult(j["name"]!.GetValue<string>(), GitHubCodeHost.Conclusion(j["conclusion"]?.GetValue<string>()),
+                j["html_url"]?.GetValue<string>())).ToList(), files));
     }
 
     static bool MayBeResult(string name) =>
@@ -192,16 +193,32 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
         return head.Contains("<testsuites", StringComparison.Ordinal) || head.Contains("<testsuite", StringComparison.Ordinal) ? ResultFormats.Junit : null;
     }
 
-    /// <summary>The run's logs: GitHub answers 302 to a short-lived download of a zip, which is copied into the artifact store as it is.</summary>
-    public async Task<ProviderResult<ArtifactRef>> ReadLogsAsync(CiRunRef run, CancellationToken cancellationToken)
+    /// <summary>
+    /// The log of the job a check links to (<c>.../actions/runs/&lt;run&gt;/job/&lt;job&gt;</c>): GitHub answers 302 to a
+    /// short-lived download of its text, which is copied into the artifact store. A check that links to no job of the
+    /// repository is another app's.
+    /// </summary>
+    public async Task<ProviderResult<ArtifactRef>> ReadLogAsync(RepoRef repo, CheckRun check, CancellationToken cancellationToken)
     {
-        if (!IsRunId(run.Id))
-            return ProviderResult<ArtifactRef>.Failure("not_found", $"{run.Id} is not a run id");
-        var zip = await DownloadAsync(run.Repo, $"/actions/runs/{GitHubApi.Escape(run.Id)}/logs", MaxDownloadBytes, cancellationToken);
-        if (!zip.Ok)
-            return new ProviderResult<ArtifactRef>(null, zip.Error);
-        await using var logs = zip.Value!;
-        return await store().PutAsync(logs, cancellationToken);
+        if (JobId(repo, check.Url) is not { } job)
+            return ProviderResult<ArtifactRef>.Failure("not_found", $"{check.Name} is not a GitHub Actions job of {repo.FullName}");
+        var text = await DownloadAsync(repo, $"/actions/jobs/{job}/logs", MaxDownloadBytes, cancellationToken);
+        if (!text.Ok)
+            return new ProviderResult<ArtifactRef>(null, text.Error);
+        await using var log = text.Value!;
+        return await store().PutAsync(log, cancellationToken);
+    }
+
+    /// <summary>The job id in a check's link, when it is a job of <paramref name="repo"/>.</summary>
+    static string? JobId(RepoRef repo, string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var link))
+            return null;
+        var parts = link.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts is [var owner, var name, "actions", "runs", _, "job", var job] && IsRunId(job)
+               && string.Equals($"{owner}/{name}", repo.FullName, StringComparison.OrdinalIgnoreCase)
+            ? job
+            : null;
     }
 
     async Task<ProviderResult<Stream>> DownloadAsync(RepoRef repo, string path, long maxBytes, CancellationToken cancellationToken)

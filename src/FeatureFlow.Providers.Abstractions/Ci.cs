@@ -16,8 +16,8 @@ public sealed record CiRunRef(RepoRef Repo, string Id, string Revision, string? 
 /// <summary>A run's progress (<see cref="CheckStates"/>) and, once completed, its conclusion (<see cref="Conclusions"/>).</summary>
 public sealed record CiRunStatus(string State, string? Conclusion);
 
-/// <summary>One job of a completed run and its conclusion.</summary>
-public sealed record CiJobResult(string Name, string Conclusion);
+/// <summary>One job of a completed run, its conclusion, and the link its check carries (<see cref="CheckRun.Url"/>).</summary>
+public sealed record CiJobResult(string Name, string Conclusion, string? Url = null);
 
 /// <summary>The formats of result files: test results (<c>trx</c>, <c>junit</c>) and static analysis (<c>sarif</c>).</summary>
 public static class ResultFormats
@@ -46,8 +46,11 @@ public interface ICiProvider : IProvider
     /// <summary>A completed run's result; <c>validation_failed</c> while it is still running.</summary>
     Task<ProviderResult<CiRunResult>> ReadResultsAsync(CiRunRef run, CancellationToken cancellationToken);
 
-    /// <summary>The run's logs, copied into the artifact store.</summary>
-    Task<ProviderResult<ArtifactRef>> ReadLogsAsync(CiRunRef run, CancellationToken cancellationToken);
+    /// <summary>
+    /// The log, as plain text, of the job that reported <paramref name="check"/>, copied into the artifact store;
+    /// <c>not_found</c> for a check this CI system did not report (a third party's), or whose log is gone.
+    /// </summary>
+    Task<ProviderResult<ArtifactRef>> ReadLogAsync(RepoRef repo, CheckRun check, CancellationToken cancellationToken);
 
     /// <summary>
     /// Whether CI is configured for <paramref name="revision"/> at all (for GitHub Actions, any workflow file), so

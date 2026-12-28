@@ -106,7 +106,9 @@ public class StdLibraryTests
         Assert.Equal(new Model.Plans.ResolvedEscalate(null, null),
             unrouted.AllSteps.Single(s => s.Id == "implement").ResolvedRoutes.Single(r => r.Outcome == "blocked").Target);
         // A fragment exit routed by the caller: merge_into_parent's reverify goes back to verification.
-        Assert.Equal(new Model.Plans.ResolvedStep("verify.tests", false), Route("deliver.checks", "failed"));
+        Assert.Equal(new Model.Plans.ResolvedStep("verify.tests", false), Route("deliver.retest", "failed"));
+        // Failed CI checks go to the repair agent before anything is verified again.
+        Assert.Equal(new Model.Plans.ResolvedStep("deliver.repair", false), Route("deliver.checks", "failed"));
         // The engine default for attempts_exhausted.
         Assert.Equal(new Model.Plans.ResolvedEscalate(null, null), Route("implement", "attempts_exhausted"));
         // A route to a fragment use enters its first step.

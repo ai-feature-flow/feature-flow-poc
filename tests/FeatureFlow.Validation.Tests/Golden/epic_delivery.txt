@@ -38,11 +38,12 @@ Template epic_delivery (level epic)
  34  trace.trace                     action    artifact.validate          -       pending  [protected]
  35  deliver.open_pr                 action    scm.pull_request           -       pending  ready->[if params.external_findings != '': deliver.external_review; else deliver.checks]  [protected]
  36  deliver.external_review         action    findings.record            -       pending  recorded->[if findings.open_blocking > 0: verify.tests; else deliver.checks]  unavailable->deliver.checks  [protected]
- 37  deliver.checks                  action    ci.checks                  -       pending  failed->verify.tests  [protected]
- 38  deliver.catch_up                action    scm.catch_up               -       pending  updated->[if steps.catch_up.outputs.changed: deliver.retest; else deliver.merge]  conflict->deliver.resolve_conflict  [protected]
- 39  deliver.retest                  action    test.run                   -       pending  passed->deliver.checks  failed->verify.tests  [protected]
- 40  deliver.resolve_conflict        agent     conflict_resolver          branch  pending  resolved->verify.tests  [protected]
- 41  deliver.merge                   action    scm.merge                  -       pending  base_moved->deliver.catch_up  checks_failed->verify.tests  declined->end(rejected)  [protected]
+ 37  deliver.checks                  action    ci.checks                  -       pending  passed->deliver.catch_up  failed->deliver.repair  [protected]
+ 38  deliver.repair                  agent     fixer                      branch  pending  repaired->[if steps.repair.outputs.commits == 0: escalate; else verify.tests]  [protected]
+ 39  deliver.catch_up                action    scm.catch_up               -       pending  updated->[if steps.catch_up.outputs.changed: deliver.retest; else deliver.merge]  conflict->deliver.resolve_conflict  [protected]
+ 40  deliver.retest                  action    test.run                   -       pending  passed->deliver.checks  failed->verify.tests  [protected]
+ 41  deliver.resolve_conflict        agent     conflict_resolver          branch  pending  resolved->verify.tests  [protected]
+ 42  deliver.merge                   action    scm.merge                  -       pending  base_moved->deliver.catch_up  checks_failed->verify.tests  declined->end(rejected)  [protected]
 
 Protected: verify.*, trace.*, deliver.*
 Defaults: blocked, failure -> escalate; success -> next; attempts_exhausted -> escalate; in a branch, other outcomes -> join

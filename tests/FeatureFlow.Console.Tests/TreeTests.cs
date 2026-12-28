@@ -63,7 +63,7 @@ public sealed class TreeTests(BrowserFixture browser) : BrowserTest(browser)
         // A fragment where nothing happens is folded, with a roll-up of its steps; it opens on ▸.
         var deliver = Tree.Locator($".ff-row-group[data-run='{tree.Tickets[0]}']").Filter(new() { HasText = "deliver" }).First;
         await Expect(deliver).ToHaveAttributeAsync("aria-expanded", "false");
-        await Expect(deliver).ToContainTextAsync("7 steps");
+        await Expect(deliver).ToContainTextAsync("8 steps");
         await deliver.GetByRole(AriaRole.Button, new() { Name = "Open deliver" }).ClickAsync();
         await Expect(Step(tree.Tickets[0], "deliver.merge")).ToBeVisibleAsync();
     }

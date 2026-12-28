@@ -6,8 +6,9 @@ metadata:
     Open the pull request, optionally record an external review, wait for CI,
     catch up with the parent, re-test if that changed the branch, and merge
     without a lock: if the parent moved, catch up again (docs/04 section 7.3). A
-    conflict goes to an agent first. Anything that needs the change verified again
-    leaves by the reverify exit, which the caller routes back to its verification.
+    conflict goes to an agent first, and so do failed CI checks, with their logs.
+    Anything that needs the change verified again leaves by the reverify exit,
+    which the caller routes back to its verification.
 
 parameters:
   repository: { type: string, default: { expr: "run.repositories[0]" } }
@@ -17,6 +18,8 @@ parameters:
   external_findings: { type: string, default: "", description: "A findings source provider name; empty for none" }
   conflict_resolver_role: { type: reference, default: std:roles/conflict_resolver }
   conflict_resolver_task: { type: reference, default: std:tasks/resolve_conflict }
+  fixer_role: { type: reference, default: std:roles/fixer, description: "The role of the repair step" }
+  repair_task: { type: reference, default: std:tasks/repair_failures }
 
 exits:
   merged: success
@@ -27,6 +30,7 @@ artifact_types:
   - std:artifact_types/check_results
   - std:artifact_types/test_results
   - std:artifact_types/merge_record
+  - std:artifact_types/evidence_claims
 
 # Each lost race (base_moved) runs catch-up again, and re-test and checks when the
 # branch changed. Their allowances are raised to 12, above the merge step's race
@@ -58,11 +62,33 @@ steps:
   - id: checks
     action: ci.checks
     repository: { expr: "params.repository" }
-    produces: [{ name: check_results, type: std:artifact_types/check_results }]
+    produces:                   # on both outcomes: a failure's checks and logs go to repair
+      passed: [{ name: check_results, type: std:artifact_types/check_results }]
+      failed: [{ name: check_results, type: std:artifact_types/check_results }]
     limits: { attempts: 12 }
     routes:
       passed: catch_up
-      failed: { exit: reverify }
+      failed: repair
+
+  - id: repair
+    agent:
+      role: { param: fixer_role }
+      task: { param: repair_task }
+      skills: [std:skills/verification]
+    repository: { expr: "params.repository" }
+    consumes:
+      - { name: check_results }
+      - { name: implementation_claims, optional: true }
+      - { name: delivery_plan, optional: true }
+    produces:
+      repaired: [{ name: implementation_claims, type: std:artifact_types/evidence_claims }]
+    outcomes: { repaired: success, blocked: blocked }
+    routes:
+      repaired:
+        - when: "steps.repair.outputs.commits == 0"
+          to: { escalate: true }                  # nothing changed, so CI would fail again: a person decides, and no reviewer re-runs
+        - to: { exit: reverify }
+      blocked: { escalate: true }
 
   - id: catch_up
     action: scm.catch_up
