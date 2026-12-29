@@ -8,11 +8,12 @@ using FeatureFlow.Validation;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// The interpreter's pure core (docs/02 section 2.1; LOG 66): which steps are ready, starting them, applying
-/// what happened, routing, attempt allowances and ceilings, joins, and patches. It does no I/O and reads no
-/// clock: its behaviour is a function of the plan, the run's options and the inputs it is given. A shell (the
-/// Temporal workflow, or the re-drive runner) calls <see cref="Advance"/>, carries out the commands, and gives
-/// back what happened through <see cref="Apply"/>.
+/// The interpreter's pure core (docs/02 section 2.1; LOG 66). It coordinates: it enters ready steps, applies what happened and
+/// follows the routes, and gives the rest to a class for each part, which all work on the same <see cref="RunData"/> and never
+/// call back: <see cref="Joins"/>, <see cref="Waits"/>, <see cref="Answers"/>, <see cref="RunOverrides"/>, <see cref="PlanPatches"/>,
+/// <see cref="StepSpecs"/> and the others below. It does no I/O and reads no clock: its behaviour is a function of the plan, the
+/// run's options and the inputs it is given. A shell (the Temporal workflow, or the re-drive runner) calls <see cref="Advance"/>,
+/// carries out the commands, and gives back what happened through <see cref="Apply"/>.
 /// </summary>
 public sealed partial class RunCore
 {
@@ -55,65 +56,6 @@ public sealed partial class RunCore
     public Plan Plan => run.Plan;
     public RunInfo Run => run.Info;
     public RunState State => run.State;
-    public Step? StepById(string id) => run.StepById(id);
-    public int Executions(string stepId) => run.Executions(stepId);
-    public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
-    public long Allowance(Step step) => run.Allowance(step);
-    public string? ChildStep(string workflowId) => run.ChildStep(workflowId);
-    public AgentPlanView AgentPlan(AgentPlanQuery query) => agentPlans.AgentPlan(query);
-    public PatchPreview PreviewPatch(PatchPreviewQuery query) => agentPlans.PreviewPatch(query);
-    public PatchPreview PreviewChildPatch(ChildPatchPreviewQuery query) => agentPlans.PreviewChildPatch(query);
-    public static AgentPlanView PlanUnavailable(string runId, string? message) => AgentPlans.PlanUnavailable(runId, message);
-    public static PatchPreview PreviewUnavailable(int revision, string message) => AgentPlans.PreviewUnavailable(revision, message);
-    public AnswerRoute Route(AnswerArgs a, bool submitting = false) => answers.Route(a, submitting);
-    public static string Key(AnswerArgs a) => Answers.Key(a);
-    public Step? SessionStep(string waitId) => sessions.SessionStep(waitId);
-    public (string Repository, string Folder) SessionWorkspace(string stepId) => sessions.SessionWorkspace(stepId);
-    public SessionFacts SessionFacts(string stepId) => sessions.SessionFacts(stepId);
-    public SessionImport SessionImport(string stepId) => sessions.SessionImport(stepId);
-    public (string? Target, string? Session, string? Error) CheckTarget(SessionCheckArgs check, bool draining, Func<string, bool> submitting) =>
-        sessions.CheckTarget(check, draining, submitting);
-    public void NoteCheckInputs(string stepId, string? digest) => sessions.NoteCheckInputs(stepId, digest);
-    public static readonly IReadOnlyList<string> StepKeys = RunOverrides.StepKeys;
-    public const int MaxInstructionBytes = RunOverrides.MaxInstructionBytes;
-    public RunSteering Steering(IReadOnlyList<string> variants) => overrides.Steering(variants);
-    public AnswerRoute RouteOverride(OverrideArgs o) => overrides.RouteOverride(o);
-    public Refused? SteeringCheck(RunInput input) => overrides.SteeringCheck(input);
-    public string? LibraryItemError(string item) => overrides.LibraryItemError(item);
-    public (string Library, string Path)? LibraryFile(string item) => overrides.LibraryFile(item);
-    public IReadOnlyList<string> ProtectedResolving(string item) => overrides.ProtectedResolving(item);
-    public IReadOnlyList<TraceEntry> TakeTimeline() => records.TakeTimeline();
-    public IReadOnlyList<ProducedArtifact> TakeProduced() => records.TakeProduced();
-    public IReadOnlyList<PlanSource> TakeRevisions() => records.TakeRevisions();
-    public IReadOnlyList<StepCounters> TakeStepCounters() => records.TakeStepCounters();
-    public (IReadOnlyList<WaitShown> Waits, IReadOnlyList<QuestionClosed> Questions) TakeWaitChanges() => records.TakeWaitChanges();
-    public IReadOnlyList<WaitView> WaitViews() => records.WaitViews();
-    public WaitDescription Describe(OpenWait wait) => records.Describe(wait);
-    public const int MaxPatchPrompt = RunRecords.MaxPatchPrompt;
-    public static string BlockYaml(YNode node) => YamlBlocks.BlockYaml(node);
-    public (StepSpec? Spec, string? Error) StepSpec(string stepId, bool atStart = true) => specs.StepSpec(stepId, atStart);
-    public (ChildSpec? Spec, string? Error) ChildSpec(string stepId, int execution) => specs.ChildSpec(stepId, execution);
-    public ScopeFacts ScopeFacts(string stepId, (string SessionStepId, IReadOnlyDictionary<string, string> Artifacts)? submitted = null) => specs.ScopeFacts(stepId, submitted);
-    public Dictionary<string, object?> ResolveInputs(string stepId) => specs.ResolveInputs(stepId);
-    public Dictionary<string, object?> ChildParameters(string template, IReadOnlyDictionary<string, object?> given) => specs.ChildParameters(template, given);
-    public string? ResolveRepository(string stepId) => specs.ResolveRepository(stepId);
-    public string? RenderPrompt(string stepId, string value) => specs.RenderPrompt(stepId, value);
-    public string WorkBranch() => specs.WorkBranch();
-    public bool WaitsBetweenReads(string stepId) => specs.WaitsBetweenReads(stepId);
-    public bool IsSuccess(string stepId, string outcome) => specs.IsSuccess(stepId, outcome);
-    public IReadOnlyList<string> StepsRun() => specs.StepsRun();
-    public IReadOnlyList<ConsumedArtifact> Consumed(string stepId) => lookup.Consumed(stepId);
-    public string? MissingConsumed(string stepId) => lookup.MissingConsumed(stepId);
-    public (string? Name, string? Reference) ExpandList(string stepId, IReadOnlyDictionary<string, object?> inputs) => lookup.ExpandList(stepId, inputs);
-    public IReadOnlyList<string> PullRequestsOpened() => lookup.PullRequestsOpened();
-    public static string? OutputType(Step step, string name) => StepContracts.OutputType(step, name);
-    public static Dictionary<string, object?> ZeroOutputs(Step step) => StepContracts.ZeroOutputs(step);
-    public static IReadOnlyList<string> Promised(Step step, string outcome) => StepContracts.Promised(step, outcome);
-    public bool IsCurrent(string stepId, int execution) => position.IsCurrent(stepId, execution);
-    public bool IsBusy(string stepId) => position.IsBusy(stepId);
-    public IReadOnlyList<Command> Timers() => waits.Timers();
-    public string? ActionDecisionTypeOf(string stepId) => waits.ActionDecisionTypeOf(stepId);
-    public string? ActionDecisionState(string stepId) => waits.ActionDecisionState(stepId);
 
     /// <summary>
     /// Loads and validates the template with the run's parameters and repositories (plan revision 1), and
@@ -125,7 +67,7 @@ public sealed partial class RunCore
         var diagnostics = new DiagnosticBag();
         var plan = RunData.Load(libraries, template, run, [], diagnostics);
         if (plan is not null)
-            CheckRun(plan, run, diagnostics);
+            StartChecks.CheckRun(plan, run, diagnostics);
         if (plan is null || diagnostics.HasErrors)
             return (null, diagnostics);
         var core = new RunCore(plan, run, options ?? new RunOptions(), libraries, template, findings);
@@ -172,68 +114,6 @@ public sealed partial class RunCore
         return core;
     }
 
-    /// <summary>What the API checks before a root run starts: the problems that refuse it, and the run's tracker issue.</summary>
-    public sealed record StartCheck(IReadOnlyList<string> Problems, string? TrackerIssue);
-
-    /// <summary>
-    /// Before a root run starts: checks 18 and 38 alone, so the API refuses a start that the engine would refuse for its
-    /// parameters or repositories, with the same messages (LOG 495); and the run's tracker issue (LOG 501), the value of the parameter the template names
-    /// in <c>metadata.tracker_parameter</c>, or <c>run.TrackerIssue</c> when it names none. A requested tracker issue that is
-    /// not that value is refused. A template that does not load is left to the engine, which reports why.
-    /// </summary>
-    public static StartCheck CheckStart(LibrarySet libraries, LibraryReference template, RunInfo run)
-    {
-        var d = new DiagnosticBag();
-        if (PlanLoader.LoadTemplate(libraries, template, new DiagnosticBag(), new LoadOptions(run.Parameters, run.Repositories, [])) is not { } plan)
-            return new StartCheck([], run.TrackerIssue);
-        CheckRun(plan, run, d);
-        var problems = d.Where(x => x.Blocks).Select(x => x.Message).ToList();
-        if (plan.Document.TrackerParameter is not { } name
-            || (run.Parameters.GetValueOrDefault(name) ?? plan.Document.Parameter(name)?.Default) is not YScalar { IsNull: false } value)
-            return new StartCheck(problems, run.TrackerIssue);
-        if (run.TrackerIssue is { } requested && requested != value.Text)
-            problems.Add($"tracker_issue '{requested}' is not parameter {name} '{value.Text}', which is this template's tracker issue; give only {name}");
-        return new StartCheck(problems, value.Text);
-    }
-
-    /// <summary>The checks of a template against what its run is given: 18, its parameters, and 38, its repositories.</summary>
-    static void CheckRun(Plan plan, RunInfo run, DiagnosticBag d)
-    {
-        CheckParameters(plan, run, d);
-        if (plan.Document.MultiRepositoryTemplate is { } several && run.Repositories.Count > 1)
-            d.Add(Checks.OneRepository, $"{plan.Document.Reference} delivers one repository, but the run has {run.Repositories.Count} "
-                + $"({string.Join(", ", run.Repositories)}); use {several.Text} for several", several.Location);
-    }
-
-    /// <summary>
-    /// Check 18 at run start: every required parameter is bound, and every literal value has its declared type,
-    /// a <c>number</c> being a whole number (LOG 76). A value given by an expression is checked when it is read.
-    /// </summary>
-    static void CheckParameters(Plan plan, RunInfo run, DiagnosticBag d)
-    {
-        foreach (var decl in plan.Document.Parameters)
-        {
-            var node = run.Parameters.GetValueOrDefault(decl.Name) ?? decl.Default;
-            if (node is null)
-            {
-                if (decl.Required)
-                    d.Add(Checks.RequiredParameters, $"required parameter '{decl.Name}' is not bound", decl.Location);
-                continue;
-            }
-
-            if (node.IsSingleKeyMap("expr", out _))
-                continue;
-            try
-            {
-                Values.FromNode(node, decl.Type);
-            }
-            catch (EvaluationException e)
-            {
-                d.Add(Checks.RequiredParameters, $"parameter '{decl.Name}' ({decl.Type}): {e.Message}", node.Location);
-            }
-        }
-    }
-
     void Begin()
     {
         if (run.Plan.Steps.Count == 0)
@@ -277,6 +157,82 @@ public sealed partial class RunCore
     void Progressed() => enteredWithoutProgress.Clear();
 
     bool WaitingOn(string stepId) => run.State.Waits.Any(w => w.StepId == stepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint && !waits.IsActionDecision(w));
+
+    // ---- What the shell and the engine ask of the parts, each documented where it is carried out -----------
+
+    // Steps and the run's position.
+    public Step? StepById(string id) => run.StepById(id);
+    public int Executions(string stepId) => run.Executions(stepId);
+    public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
+    public bool IsCurrent(string stepId, int execution) => position.IsCurrent(stepId, execution);
+    public bool IsBusy(string stepId) => position.IsBusy(stepId);
+    public IReadOnlyList<string> StepsRun() => specs.StepsRun();
+    public bool IsSuccess(string stepId, string outcome) => specs.IsSuccess(stepId, outcome);
+    public bool WaitsBetweenReads(string stepId) => specs.WaitsBetweenReads(stepId);
+    public string? ChildStep(string workflowId) => run.ChildStep(workflowId);
+    public long Allowance(Step step) => run.Allowance(step);
+
+    // What a step, an action or a child run is given.
+    public (StepSpec? Spec, string? Error) StepSpec(string stepId, bool atStart = true) => specs.StepSpec(stepId, atStart);
+    public ScopeFacts ScopeFacts(string stepId, (string SessionStepId, IReadOnlyDictionary<string, string> Artifacts)? submitted = null) => specs.ScopeFacts(stepId, submitted);
+    public (ChildSpec? Spec, string? Error) ChildSpec(string stepId, int execution) => specs.ChildSpec(stepId, execution);
+    public Dictionary<string, object?> ChildParameters(string template, IReadOnlyDictionary<string, object?> given) => specs.ChildParameters(template, given);
+    public Dictionary<string, object?> ResolveInputs(string stepId) => specs.ResolveInputs(stepId);
+    public string? ResolveRepository(string stepId) => specs.ResolveRepository(stepId);
+    public string? RenderPrompt(string stepId, string value) => specs.RenderPrompt(stepId, value);
+    public string WorkBranch() => specs.WorkBranch();
+    public IReadOnlyList<ConsumedArtifact> Consumed(string stepId) => lookup.Consumed(stepId);
+    public string? MissingConsumed(string stepId) => lookup.MissingConsumed(stepId);
+    public (string? Name, string? Reference) ExpandList(string stepId, IReadOnlyDictionary<string, object?> inputs) => lookup.ExpandList(stepId, inputs);
+    public IReadOnlyList<string> PullRequestsOpened() => lookup.PullRequestsOpened();
+
+    // Answers and overrides, routed without changing anything.
+    public AnswerRoute Route(AnswerArgs a, bool submitting = false) => answers.Route(a, submitting);
+    public static string Key(AnswerArgs a) => Answers.Key(a);
+    public AnswerRoute RouteOverride(OverrideArgs o) => overrides.RouteOverride(o);
+    public RunSteering Steering(IReadOnlyList<string> variants) => overrides.Steering(variants);
+    public Refused? SteeringCheck(RunInput input) => overrides.SteeringCheck(input);
+    public static readonly IReadOnlyList<string> StepKeys = RunOverrides.StepKeys;
+    public const int MaxInstructionBytes = RunOverrides.MaxInstructionBytes;
+    public string? LibraryItemError(string item) => overrides.LibraryItemError(item);
+    public (string Library, string Path)? LibraryFile(string item) => overrides.LibraryFile(item);
+    public IReadOnlyList<string> ProtectedResolving(string item) => overrides.ProtectedResolving(item);
+
+    // Sessions and action decisions.
+    public Step? SessionStep(string waitId) => sessions.SessionStep(waitId);
+    public (string Repository, string Folder) SessionWorkspace(string stepId) => sessions.SessionWorkspace(stepId);
+    public SessionFacts SessionFacts(string stepId) => sessions.SessionFacts(stepId);
+    public SessionImport SessionImport(string stepId) => sessions.SessionImport(stepId);
+    public (string? Target, string? Session, string? Error) CheckTarget(SessionCheckArgs check, bool draining, Func<string, bool> submitting) =>
+        sessions.CheckTarget(check, draining, submitting);
+    public void NoteCheckInputs(string stepId, string? digest) => sessions.NoteCheckInputs(stepId, digest);
+    public string? ActionDecisionTypeOf(string stepId) => waits.ActionDecisionTypeOf(stepId);
+    public string? ActionDecisionState(string stepId) => waits.ActionDecisionState(stepId);
+
+    // The plan as an agent sees it.
+    public AgentPlanView AgentPlan(AgentPlanQuery query) => agentPlans.AgentPlan(query);
+    public PatchPreview PreviewPatch(PatchPreviewQuery query) => agentPlans.PreviewPatch(query);
+    public PatchPreview PreviewChildPatch(ChildPatchPreviewQuery query) => agentPlans.PreviewChildPatch(query);
+    public static AgentPlanView PlanUnavailable(string runId, string? message) => AgentPlans.PlanUnavailable(runId, message);
+    public static PatchPreview PreviewUnavailable(int revision, string message) => AgentPlans.PreviewUnavailable(revision, message);
+
+    // What the shell records, shows and arms again.
+    public IReadOnlyList<TraceEntry> TakeTimeline() => records.TakeTimeline();
+    public IReadOnlyList<ProducedArtifact> TakeProduced() => records.TakeProduced();
+    public IReadOnlyList<PlanSource> TakeRevisions() => records.TakeRevisions();
+    public IReadOnlyList<StepCounters> TakeStepCounters() => records.TakeStepCounters();
+    public (IReadOnlyList<WaitShown> Waits, IReadOnlyList<QuestionClosed> Questions) TakeWaitChanges() => records.TakeWaitChanges();
+    public IReadOnlyList<WaitView> WaitViews() => records.WaitViews();
+    public WaitDescription Describe(OpenWait wait) => records.Describe(wait);
+    public const int MaxPatchPrompt = RunRecords.MaxPatchPrompt;
+    public IReadOnlyList<Command> Timers() => waits.Timers();
+
+    // Functions that need no run in progress.
+    public static string? OutputType(Step step, string name) => StepContracts.OutputType(step, name);
+    public static Dictionary<string, object?> ZeroOutputs(Step step) => StepContracts.ZeroOutputs(step);
+    public static IReadOnlyList<string> Promised(Step step, string outcome) => StepContracts.Promised(step, outcome);
+    public static string BlockYaml(YNode node) => YamlBlocks.BlockYaml(node);
+    public static StartCheck CheckStart(LibrarySet libraries, LibraryReference template, RunInfo run) => StartChecks.CheckStart(libraries, template, run);
 
     // ---- What the shell reads and notes (docs/02 section 2.1; ShellRuleTests) ----------------------
 
@@ -786,6 +742,8 @@ public sealed partial class RunCore
         Finish(step, record, outcome);
     }
 
+    // ---- Answers, overrides and recoveries, applied ---------------------------------------------------
+
     /// <summary>
     /// Routes an answer and applies it: the wait closes as answered, with the answer's key, actor and reason, the timeline says
     /// who answered and why, and the run context keeps it for the next agent (docs/04 section 3.5). A submission
@@ -943,6 +901,8 @@ public sealed partial class RunCore
         return ApplyResult.Ok;
     }
 
+    // ---- The decision an action raises while it runs (docs/04 section 4.5) ------------------------------
+
     /// <summary>
     /// Opens the action's decision. The step's activity has ended, so the same execution is started again at once and goes
     /// on watching while the decision is open (<see cref="WaitingOn"/> does not hold it): no attempt is used.
@@ -1003,6 +963,8 @@ public sealed partial class RunCore
             run.Trace("answered", wait.Id, $"on the code host, not through Feature Flow: {stepId} ended {outcome} before {waits.ActionDecisionTypeOf(stepId)} was answered");
         waits.CloseWaitFor(wait, outcome is null ? WaitEnds.StepEnded : WaitEnds.AnsweredOnCodeHost);
     }
+
+    // ---- Patches: where the run continues after one -------------------------------------------------
 
     ApplyResult ProposeOutside(PatchProposed input)
     {
@@ -1081,6 +1043,8 @@ public sealed partial class RunCore
         else if (proposerId.Length > 0 && run.StepById(proposerId) is { } proposer)
             Route(proposer, run.State.Steps[proposer.Id].Current?.Outcome ?? "");
     }
+
+    // ---- Child runs (docs/03 section 9) -----------------------------------------------------------
 
     /// <summary>Every child run this run started, running or ended: one per execution of each <c>run.child</c> step (LOG 215).</summary>
     public IReadOnlyList<string> ChildrenStarted() =>
