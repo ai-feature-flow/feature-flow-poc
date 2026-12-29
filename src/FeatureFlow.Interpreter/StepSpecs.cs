@@ -132,7 +132,7 @@ public sealed partial class RunCore
             agent.Role?.Reference?.Name,
             agent.Context == "none" ? null : RunContext(),
             CausesOf(step.Id),
-            agent.Planning is { } planning ? new PlanningGrant(planning.Targets, WhyApprove() is not null) : null);
+            agent.Planning is { } planning ? new PlanningGrant(planning.Targets, patches.WhyApprove() is not null) : null);
     }
 
     /// <summary>Whether a running step's action waits on the outside world between reads, so a hand-over or a wake interrupts it (LOG 139).</summary>

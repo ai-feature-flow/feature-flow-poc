@@ -22,6 +22,7 @@ public sealed partial class RunCore
     readonly ProtectedSteps protectedSteps;
     readonly Joins joins;
     readonly ArtifactLookup lookup;
+    readonly PlanPatches patches;
     readonly Evaluator evaluator;
 
     RunCore(Plan plan, RunInfo info, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
@@ -32,6 +33,7 @@ public sealed partial class RunCore
         protectedSteps = new ProtectedSteps(run, position);
         joins = new Joins(run, position);
         lookup = new ArtifactLookup(run);
+        patches = new PlanPatches(run, position, protectedSteps, waits);
         evaluator = new Evaluator(run, WorkBranch);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
@@ -297,9 +299,9 @@ public sealed partial class RunCore
             return;
         }
 
-        if (ApprovedUnattended(step) is { } approved)
+        if (patches.ApprovedUnattended(step) is { } approved)
         {
-            run.Trace("auto_resolved", step.Id, $"{approved} by {PeopleRoles.PolicyActor}, without a person ({AutonomousLevel})");
+            run.Trace("auto_resolved", step.Id, $"{approved} by {PeopleRoles.PolicyActor}, without a person ({patches.AutonomousLevel})");
             Finish(step, record, approved);
             return;
         }
@@ -434,7 +436,7 @@ public sealed partial class RunCore
             // docs/03 section 9.4: the patch goes to the parent, and this step ends as reported.
             if (c.Patch is null)
                 return ApplyResult.Refused($"{step.Id}: a patch to the parent needs a patch");
-            if (ParentRefusal(step) is { } refusal)
+            if (patches.ParentRefusal(step) is { } refusal)
                 return ApplyResult.Refused(refusal);
             var toParent = c.Patch with { ProposedBy = new Proposer("agent", step.Id) };
             c = c with { Patch = null, PatchToParent = false };
@@ -451,11 +453,11 @@ public sealed partial class RunCore
         }
 
         // The proposer is the reporting step's form, never the document's claim (B2 of the M2 review).
-        var patch = c.Patch is null ? null : c.Patch with { ProposedBy = new Proposer(ProposerOf(step), step.Id) };
+        var patch = c.Patch is null ? null : c.Patch with { ProposedBy = new Proposer(PlanPatches.ProposerOf(step), step.Id) };
         PatchResult? result = null;
         if (patch is not null)
         {
-            result = Propose(patch, step);
+            result = patches.Propose(patch, step);
             if (result.Status == PatchStatus.Rejected && patch.ProposedBy.Type == "agent")
             {
                 // An invalid patch is an output contract error: the agent corrects it in correction turns
@@ -920,7 +922,7 @@ public sealed partial class RunCore
     {
         var patch = input.Patch with { ProposedBy = input.By };
         var proposer = input.By.StepId is { } id ? run.StepById(id) : null;
-        var result = Propose(patch, proposer, mayTouchProtected: input.MayTouchProtected);
+        var result = patches.Propose(patch, proposer, mayTouchProtected: input.MayTouchProtected);
         if (result.Status == PatchStatus.Applied)
             Resume(patch, proposer?.Id ?? "");
         return new ApplyResult(true, [], result);
@@ -951,7 +953,7 @@ public sealed partial class RunCore
             return new ApplyResult(true, [], new PatchResult(PatchStatus.Rejected, []));
         }
 
-        var result = Propose(patch, wait.FromChild ? null : run.StepById(wait.StepId), approved: true, fromChild: wait.FromChild);
+        var result = patches.Propose(patch, wait.FromChild ? null : run.StepById(wait.StepId), approved: true, fromChild: wait.FromChild);
         if (wait.FromChild)
         {
             if (result.Status == PatchStatus.Applied && patch.ResumeAt is { } at && run.FindIn(at) is { } resume)
@@ -975,7 +977,7 @@ public sealed partial class RunCore
         if (run.StepById(input.ChildStepId) is not { Descriptor.Handling: ActionHandling.ChildRun })
             return ApplyResult.Refused($"{input.ChildStepId} is not a run.child step of plan revision {run.State.Revision}");
         var patch = input.Patch with { ProposedBy = new Proposer("agent", input.ProposerStepId) };
-        var result = Propose(patch, null, fromChild: true, childStepId: input.ChildStepId);
+        var result = patches.Propose(patch, null, fromChild: true, childStepId: input.ChildStepId);
         if (result.Status == PatchStatus.Applied && patch.ResumeAt is { } at && run.FindIn(at) is { } resume)
             run.State.Pending.Add(new Entry(resume, false));
         return new ApplyResult(true, [], result);
@@ -985,7 +987,7 @@ public sealed partial class RunCore
     {
         if (patch.ResumeAt is { } at && run.FindIn(at) is { } step)
         {
-            if (ReExpanded(patch, step) is { } container)
+            if (patches.ReExpanded(patch, step) is { } container)
                 FinishJoin(container, joins.ResumeUnfinished(container, "expanded again"));
             else
                 run.State.Pending.Add(new Entry(step, false));

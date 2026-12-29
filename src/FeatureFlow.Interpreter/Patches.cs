@@ -9,13 +9,13 @@ namespace FeatureFlow.Interpreter;
 /// and 17 on the plan as it will be after the patch. The patched plan is the template loaded again with every
 /// applied patch, so it gets defaults, routing and the load checks exactly as a written plan does.
 /// </summary>
-public sealed partial class RunCore
+internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSteps protectedSteps, Waits waits)
 {
     /// <summary>
     /// The parallel a <c>plan.expand</c> patch expanded again, when an earlier expansion filled it and it has run (docs/03
     /// section 10.4), else null: a first expansion resumes at its target as any patch does.
     /// </summary>
-    Step? ReExpanded(PatchDocument patch, string resumeAt)
+    public Step? ReExpanded(PatchDocument patch, string resumeAt)
     {
         if (patch.ProposedBy is not { Type: "engine", StepId: { } by } || run.StepById(by)?.Descriptor?.Handling != ActionHandling.Expand
             || run.StepById(resumeAt) is not { Container: not null, Form: not StepForm.Chain } container || !run.State.Containers.ContainsKey(container.Id))
@@ -29,7 +29,7 @@ public sealed partial class RunCore
     /// when <paramref name="mayTouchProtected"/>, may omit <c>resume_at</c> (the run continues where it was), and changes a
     /// role only as <c>change_role</c> (<paramref name="roleChange"/>).
     /// </summary>
-    PatchResult Propose(PatchDocument patch, Step? proposer, bool approved = false, bool fromChild = false, string? childStepId = null,
+    public PatchResult Propose(PatchDocument patch, Step? proposer, bool approved = false, bool fromChild = false, string? childStepId = null,
         bool mayTouchProtected = true, bool roleChange = false)
     {
         var (d, next, reasons) = CheckPatch(patch, proposer, approved, fromChild, mayTouchProtected, roleChange);
@@ -61,7 +61,7 @@ public sealed partial class RunCore
     /// The checks of <see cref="Propose"/> without its effects: the diagnostics (any error refuses the patch), the plan after
     /// it, and why a person must approve it (check 29; empty when it applies). Changes no state, so a preview calls it alone.
     /// </summary>
-    (DiagnosticBag Diagnostics, Plan? Next, IReadOnlyList<string> Pending) CheckPatch(PatchDocument patch, Step? proposer, bool approved = false,
+    public (DiagnosticBag Diagnostics, Plan? Next, IReadOnlyList<string> Pending) CheckPatch(PatchDocument patch, Step? proposer, bool approved = false,
         bool fromChild = false, bool mayTouchProtected = true, bool roleChange = false)
     {
         var human = patch.ProposedBy.Type == "human";
@@ -162,7 +162,7 @@ public sealed partial class RunCore
         }
     }
 
-    static string NoSelfAuthority(string stepId) => $"{stepId} has no planning authority over this run's plan (docs/04 section 6.1)";
+    public static string NoSelfAuthority(string stepId) => $"{stepId} has no planning authority over this run's plan (docs/04 section 6.1)";
 
     /// <summary>Check 27 for a patch whose authority was checked elsewhere (a child's): an agent never changes a role.</summary>
     void CheckRoleUnchanged(PatchDocument patch, DiagnosticBag d)
@@ -230,7 +230,7 @@ public sealed partial class RunCore
     /// Why a person approves every change an agent makes to this run's plan, or null when agents may change it alone (docs/05
     /// section 6): the run's level is not autonomous, or a person wrote the plan in an interactive session of this run.
     /// </summary>
-    string? WhyApprove() =>
+    public string? WhyApprove() =>
         !Autonomous ? $"a person approves every change to a plan at level {Level}"
         : Submitted().FirstOrDefault() is { } session ? $"a person wrote this plan in an interactive session ({session.Id})"
         : null;
@@ -239,7 +239,7 @@ public sealed partial class RunCore
     /// The outcome a plan approval takes without a person, or null when a person answers it: <see cref="Step.UnattendedApproval"/>, at an
     /// autonomous level, unless it ratifies an artifact a person submitted in an interactive session of this run.
     /// </summary>
-    string? ApprovedUnattended(Step gate) =>
+    public string? ApprovedUnattended(Step gate) =>
         gate.UnattendedApproval is { } outcome && Autonomous
         && !Submitted().Any(s => s.Decision!.Session!.Files.Any(f => gate.Ratifies[outcome].Contains(f.Name)))
             ? outcome
@@ -250,7 +250,7 @@ public sealed partial class RunCore
     bool Autonomous => run.Options.AutonomousLevels.Contains(Level);
 
     /// <summary>The setting that let agents plan alone, as the record names it.</summary>
-    string AutonomousLevel => $"policy.planning.levels.{Level} is autonomous";
+    public string AutonomousLevel => $"policy.planning.levels.{Level} is autonomous";
 
     /// <summary>The decision steps whose interactive session a person has submitted in this run.</summary>
     IEnumerable<Step> Submitted() =>
@@ -328,11 +328,11 @@ public sealed partial class RunCore
             yield return $"leaves protected step {left} unrun (F3)";
     }
 
-    static string TouchesProtected(string op, Step target) => $"{op} touches protected step {target.Id} (F3)";
+    public static string TouchesProtected(string op, Step target) => $"{op} touches protected step {target.Id} (F3)";
 
-    static string NeedsAmendProtected(string reason) => $"{reason}: a person's patch to protected content needs {Model.Overrides.AmendProtected}";
+    public static string NeedsAmendProtected(string reason) => $"{reason}: a person's patch to protected content needs {Model.Overrides.AmendProtected}";
 
-    static PatchDocument? ReadPatch(string text, out DiagnosticBag d)
+    public static PatchDocument? ReadPatch(string text, out DiagnosticBag d)
     {
         d = new DiagnosticBag();
         var node = YamlText.Parse(text, "patch", d);
@@ -341,7 +341,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>Who proposes a patch a step reports: an agent step is an agent, an action the engine, a decision a person.</summary>
-    static string ProposerOf(Step step) => step.Form switch
+    public static string ProposerOf(Step step) => step.Form switch
     {
         StepForm.Agent => "agent",
         StepForm.Decision => "human",
@@ -349,7 +349,7 @@ public sealed partial class RunCore
     };
 
     /// <summary>Why a step may not propose to its parent's plan, as <see cref="Completed"/> refuses it, or null.</summary>
-    string? ParentRefusal(Step step) =>
+    public string? ParentRefusal(Step step) =>
         step.Agent?.Planning?.Targets.Contains("parent") != true ? $"{step.Id}: the step has no planning authority over its parent's plan (planning.targets)"
         : run.Info.ParentId is null ? $"{step.Id}: this run has no parent to send a patch to"
         : null;

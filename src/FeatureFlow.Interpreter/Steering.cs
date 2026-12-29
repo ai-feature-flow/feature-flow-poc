@@ -48,7 +48,7 @@ public sealed partial class RunCore
                 Overrides.GrantAttempts => GrantError(step.Id, 1, variants.Contains(Overrides.GrantAttemptsBeyond), given),
                 Overrides.GoTo => TargetError(step.Id, replan: false),
                 Overrides.Replan => TargetError(step.Id, replan: true),
-                Overrides.Amend => step.Protected && !variants.Contains(Overrides.AmendProtected) ? NeedsAmendProtected(TouchesProtected("set", step)) : null,
+                Overrides.Amend => step.Protected && !variants.Contains(Overrides.AmendProtected) ? PlanPatches.NeedsAmendProtected(PlanPatches.TouchesProtected("set", step)) : null,
                 Overrides.ChangeRole => RoleStepError(step) ?? position.BusyError("replace", step.Id, null),
                 Overrides.Instruct => InstructError(new(step.Id, given, "", variants.Contains(Overrides.InstructProtected))),
                 _ => throw new InvalidOperationException($"{key} is not used on a step"),
@@ -137,7 +137,7 @@ public sealed partial class RunCore
         }
 
         if (o.Key == Overrides.Amend)
-            return ReadPatch(o.Change["patch"], out var d) is not { } patch ? "the patch does not read: " + string.Join("; ", d.Where(x => x.Blocks).Select(x => x.Message))
+            return PlanPatches.ReadPatch(o.Change["patch"], out var d) is not { } patch ? "the patch does not read: " + string.Join("; ", d.Where(x => x.Blocks).Select(x => x.Message))
                 : patch.ResumeAt is not null ? "an amend changes the plan, not where the run is: omit resume_at, then answer a breakpoint or intervention with go_to (LOG 209)"
                 : null;
         return SteeringCheck(SteeringInput(o)!);
@@ -152,7 +152,7 @@ public sealed partial class RunCore
             Holds(o, Overrides.GrantAttemptsBeyond), o.Actor, o.Reason),
         Overrides.RaiseWorkItems => new WorkItemsRaised(WorkItems.More(o.Change)!.Value, o.Actor),
         Overrides.ChangeRole => new RoleChanged(o.StepId!, o.Change["role"], o.Actor, o.Reason),
-        Overrides.Amend when ReadPatch(o.Change["patch"], out _) is { } patch =>
+        Overrides.Amend when PlanPatches.ReadPatch(o.Change["patch"], out _) is { } patch =>
             new PatchProposed(patch with { Reason = $"amend {RunData.By(o.Actor, o.Reason)}" }, new Proposer("human", null), Holds(o, Overrides.AmendProtected)),
         Overrides.GoTo or Overrides.Replan => new RunMoved(o.StepId!, Bool(o.Change, "clean_up") ?? false, o.Key == Overrides.Replan, o.Actor, o.Reason, Impact.Of(o.Change)),
         Overrides.Instruct => new StepInstructed(o.StepId!, o.Change["text"], o.Actor, Holds(o, Overrides.InstructProtected)),
@@ -421,7 +421,7 @@ public sealed partial class RunCore
         var changed = With(source, "agent", With(agent, "role", new YScalar(r.Role, true, agent.Location)));
         var patch = new PatchDocument(run.Info.Id, new Proposer("human", null), $"change_role {RunData.By(r.Actor, r.Reason)}", run.State.Revision, null,
             [new PatchOp("replace", step.Id, source.Location, Step: changed)], source.Location);
-        var result = Propose(patch, null, roleChange: true);
+        var result = patches.Propose(patch, null, roleChange: true);
         if (result.Status != PatchStatus.Applied)
             return new ApplyResult(false, result.Diagnostics.Where(d => d.Blocks).Select(d => $"check {d.Check}: {d.Message}").ToList(), result);
         run.Trace("role_changed", step.Id, $"{step.Agent!.Role?.Text ?? "none"} -> {r.Role} {RunData.By(r.Actor, r.Reason)}");

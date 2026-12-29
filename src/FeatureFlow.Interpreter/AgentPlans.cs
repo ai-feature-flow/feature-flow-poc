@@ -27,16 +27,16 @@ public sealed partial class RunCore
         if (query.Target == "child")
             return ChildStep(query.StepKey) is null
                 ? PlanUnavailable(run.Info.Id, $"{query.StepKey} is not a running child of this run")
-                : View(null, new AgentPlanAuthority([], WhyApprove(), allowed));
+                : View(null, new AgentPlanAuthority([], patches.WhyApprove(), allowed));
         if (AgentStepOf(query.StepKey) is not ({ } step, var execution))
             return PlanUnavailable(run.Info.Id, $"{query.StepKey} is not a running agent step of this run");
         if (step.Agent?.Planning is not { } planning)
             return PlanUnavailable(run.Info.Id, $"{step.Id} has no planning authority (docs/04 section 6.1)");
         return query.Target switch
         {
-            "self" when !planning.Targets.Contains("self") => PlanUnavailable(run.Info.Id, NoSelfAuthority(step.Id)),
-            "self" => View(new AgentPlanSelf(step.Id, execution), new AgentPlanAuthority(planning.Targets, WhyApprove(), allowed)),
-            "parent" when ParentRefusal(step) is { } refusal => PlanUnavailable(run.Info.Id, refusal),
+            "self" when !planning.Targets.Contains("self") => PlanUnavailable(run.Info.Id, PlanPatches.NoSelfAuthority(step.Id)),
+            "self" => View(new AgentPlanSelf(step.Id, execution), new AgentPlanAuthority(planning.Targets, patches.WhyApprove(), allowed)),
+            "parent" when patches.ParentRefusal(step) is { } refusal => PlanUnavailable(run.Info.Id, refusal),
             "parent" => PlanForward(run.Info.Id, run.Info.ParentId!),
             _ => PlanUnavailable(run.Info.Id, $"target must be self or parent, not '{query.Target}'"),
         };
@@ -56,12 +56,12 @@ public sealed partial class RunCore
         if (AgentStepOf(query.StepKey) is not ({ } step, _))
             return PreviewUnavailable(run.State.Revision, $"{query.StepKey} is not a running agent step of this run");
         if (query.ToParent)
-            return ParentRefusal(step) is { } refusal
+            return patches.ParentRefusal(step) is { } refusal
                 ? new PatchPreview(PatchPreview.Refused, [], [refusal], run.State.Revision, null)
                 : new PatchPreview(PatchPreview.Forward, [], [], run.State.Revision, run.Info.ParentId);
-        if (ReadPatch(query.Patch, out var unread) is not { } patch)
+        if (PlanPatches.ReadPatch(query.Patch, out var unread) is not { } patch)
             return new PatchPreview(PatchPreview.Refused, [], Errors(unread), run.State.Revision, null);
-        var (d, _, pending) = CheckPatch(patch with { ProposedBy = new Proposer(ProposerOf(step), step.Id) }, step);
+        var (d, _, pending) = patches.CheckPatch(patch with { ProposedBy = new Proposer(PlanPatches.ProposerOf(step), step.Id) }, step);
         return Preview(d, pending);
     }
 
@@ -72,9 +72,9 @@ public sealed partial class RunCore
             return PreviewUnavailable(run.State.Revision, $"the run has ended ({run.State.Status.Name()})");
         if (ChildStep(query.ChildWorkflowId) is not { } childStep || run.StepById(childStep) is not { Descriptor.Handling: ActionHandling.ChildRun })
             return PreviewUnavailable(run.State.Revision, $"{query.ChildWorkflowId} is not a running child of this run");
-        if (ReadPatch(query.Patch, out var unread) is not { } patch)
+        if (PlanPatches.ReadPatch(query.Patch, out var unread) is not { } patch)
             return new PatchPreview(PatchPreview.Refused, [], Errors(unread), run.State.Revision, null);
-        var (d, _, pending) = CheckPatch(patch with { ProposedBy = new Proposer("agent", query.ProposerStepId) }, null, fromChild: true);
+        var (d, _, pending) = patches.CheckPatch(patch with { ProposedBy = new Proposer("agent", query.ProposerStepId) }, null, fromChild: true);
         return Preview(d, pending);
     }
 
