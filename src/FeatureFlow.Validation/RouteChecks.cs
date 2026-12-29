@@ -47,7 +47,6 @@ sealed class RouteChecks(Plan plan, DiagnosticBag d)
     /// </summary>
     sealed class Graph
     {
-        public readonly List<string> Names = [];
         public readonly Dictionary<string, int> Index = [];
         public readonly List<HashSet<int>> Edges = [];
         public const int Terminal = -1;
@@ -56,14 +55,17 @@ sealed class RouteChecks(Plan plan, DiagnosticBag d)
         {
             if (Index.TryGetValue(name, out var i))
                 return i;
-            Index[name] = Names.Count;
-            Names.Add(name);
+            Index[name] = Edges.Count;
             Edges.Add([]);
-            return Names.Count - 1;
+            return Edges.Count - 1;
         }
+
+        public IEnumerable<int> Next(int node) => Edges[node].Where(to => to != Terminal);
     }
 
-    Graph BuildGraph()
+    readonly Graph graph = BuildGraph(plan);
+
+    static Graph BuildGraph(Plan plan)
     {
         var g = new Graph();
         foreach (var step in plan.AllSteps)
@@ -135,95 +137,48 @@ sealed class RouteChecks(Plan plan, DiagnosticBag d)
     {
         if (plan.Steps.Count == 0)
             return;
-        var g = BuildGraph();
-        var seen = new HashSet<int> { g.Index[plan.Steps[0].Id] };
-        var queue = new Queue<int>(seen);
-        while (queue.Count > 0)
-            foreach (var next in g.Edges[queue.Dequeue()].Where(n => n >= 0 && seen.Add(n)))
-                queue.Enqueue(next);
-
-        foreach (var step in plan.AllSteps.Where(s => !seen.Contains(g.Index[s.Id])))
+        var seen = Reach([graph.Index[plan.Steps[0].Id]], graph.Next).ToHashSet();
+        foreach (var step in plan.AllSteps.Where(s => !seen.Contains(graph.Index[s.Id])))
             d.Add(Checks.Reachable, "no route reaches this step from the first step", step.Location, step.Id);
     }
 
     public void CheckCycles()
     {
-        var g = BuildGraph();
-        foreach (var component in StronglyConnected(g))
+        // A node gets out when it ends the run, only escalates, or leads to a node that gets out. Any other leads to a cycle with no route out.
+        var nodes = Enumerable.Range(0, graph.Edges.Count).ToList();
+        var into = nodes.SelectMany(from => graph.Edges[from].Select(to => (From: from, To: to))).ToLookup(e => e.To, e => e.From);
+        var done = Reach(nodes.Where(n => graph.Edges[n].Count == 0).Append(Graph.Terminal), n => into[n]).ToHashSet();
+        foreach (var node in Reach(nodes, graph.Next))
         {
-            var cyclic = component.Count > 1 || g.Edges[component[0]].Contains(component[0]);
-            if (!cyclic)
+            if (done.Contains(node))
                 continue;
-            var members = component.ToHashSet();
-            if (component.Any(n => g.Edges[n].Any(t => !members.Contains(t))))
+            // The node is on the cycle, not on the way to it, when everything it leads to leads back to it.
+            var cycle = Reach(graph.Next(node), graph.Next);
+            if (!cycle.All(n => Reach(graph.Next(n), graph.Next).Contains(node)))
                 continue;
-            var steps = component.Select(n => g.Names[n]).Where(id => plan.StepById(id) is not null).OrderBy(id => Order(id)).ToList();
-            var first = plan.StepById(steps[0])!;
+            done.UnionWith(cycle);
+            var steps = plan.AllSteps.Where(s => cycle.Contains(graph.Index[s.Id])).DistinctBy(s => s.Id).ToList();
             d.Add(Checks.CycleExit,
-                $"the cycle {string.Join(" -> ", steps)} has no route out: every outcome stays in it or escalates",
-                first.Location, first.Id);
+                $"the cycle {string.Join(" -> ", steps.Select(s => s.Id))} has no route out: every outcome stays in it or escalates",
+                steps[0].Location, steps[0].Id);
         }
     }
 
-    int Order(string id) => plan.AllSteps.Select((s, i) => (s, i)).First(x => x.s.Id == id).i;
-
-    /// <summary>Tarjan's algorithm, iterative.</summary>
-    static List<List<int>> StronglyConnected(Graph g)
+    /// <summary>The nodes reached from <paramref name="starts"/>, themselves included, depth first in the order of the edges.</summary>
+    static List<int> Reach(IEnumerable<int> starts, Func<int, IEnumerable<int>> next)
     {
-        var n = g.Names.Count;
-        var index = new int[n];
-        var low = new int[n];
-        var onStack = new bool[n];
-        Array.Fill(index, -1);
-        var stack = new Stack<int>();
-        var result = new List<List<int>>();
-        var counter = 0;
-        for (var start = 0; start < n; start++)
+        var seen = new HashSet<int>();
+        var reached = new List<int>();
+        var stack = new Stack<int>(starts.Reverse());
+        while (stack.TryPop(out var node))
         {
-            if (index[start] >= 0)
+            if (!seen.Add(node))
                 continue;
-            var work = new Stack<(int Node, IEnumerator<int> Next)>();
-            index[start] = low[start] = counter++;
-            stack.Push(start);
-            onStack[start] = true;
-            work.Push((start, g.Edges[start].Where(t => t >= 0).GetEnumerator()));
-            while (work.Count > 0)
-            {
-                var (v, it) = work.Peek();
-                if (it.MoveNext())
-                {
-                    var w = it.Current;
-                    if (index[w] < 0)
-                    {
-                        index[w] = low[w] = counter++;
-                        stack.Push(w);
-                        onStack[w] = true;
-                        work.Push((w, g.Edges[w].Where(t => t >= 0).GetEnumerator()));
-                    }
-                    else if (onStack[w])
-                        low[v] = Math.Min(low[v], index[w]);
-                }
-                else
-                {
-                    work.Pop();
-                    if (work.Count > 0)
-                        low[work.Peek().Node] = Math.Min(low[work.Peek().Node], low[v]);
-                    if (low[v] == index[v])
-                    {
-                        var component = new List<int>();
-                        int w;
-                        do
-                        {
-                            w = stack.Pop();
-                            onStack[w] = false;
-                            component.Add(w);
-                        } while (w != v);
-                        result.Add(component);
-                    }
-                }
-            }
+            reached.Add(node);
+            foreach (var to in next(node).Reverse())
+                stack.Push(to);
         }
 
-        return result;
+        return reached;
     }
 }

@@ -345,6 +345,29 @@ public class MutationTests
     }
 
     [Fact]
+    public void Each_cycle_with_no_route_out_is_reported_once_in_the_order_routes_reach_it()
+    {
+        // lead only leads to a cycle, and leaves is on one with a route out: neither is reported.
+        var (_, _, d) = Probe("""
+            api_version: feature-flow/v1
+            kind: template
+            metadata: { name: probe, level: ticket }
+            steps:
+              - { id: start, action: test.run, routes: { passed: lead, failed: self, baseline_failed: leaves } }
+              - { id: self, action: test.run, routes: { passed: self, failed: self, baseline_failed: self } }
+              - { id: leaves, action: test.run, routes: { passed: { end: completed }, failed: leaves, baseline_failed: start } }
+              - { id: lead, action: test.run, routes: { passed: two, failed: two, baseline_failed: two } }
+              - { id: one, action: test.run, routes: { passed: two, failed: two, baseline_failed: { escalate: true } } }
+              - { id: two, action: test.run, routes: { passed: one, failed: one, baseline_failed: one } }
+            """);
+
+        Assert.Equal(
+            [("one", 9, "the cycle one -> two has no route out: every outcome stays in it or escalates"),
+             ("self", 6, "the cycle self has no route out: every outcome stays in it or escalates")],
+            d.Select(x => (x.StepId, x.Location!.Line, x.Message)));
+    }
+
+    [Fact]
     public void Depends_on_outside_a_parallel_blocks()
     {
         var (_, _, d) = Probe("""
