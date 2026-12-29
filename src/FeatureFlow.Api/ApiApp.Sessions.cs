@@ -35,17 +35,17 @@ public static partial class ApiApp
         /// </summary>
         public void MapSessions(WebApplication app)
         {
-            app.MapGet("/runs/{id}/sessions", (HttpContext c, string id) => Guard(c, caller => SessionsAsync(c, caller, id)))
+            app.MapGet("/runs/{id}/sessions", (HttpContext c, string id) => access.Guard(c, caller => SessionsAsync(c, caller, id)))
                 .Described<SessionList>("listSessions", 200, 404);
-            app.MapGet("/sessions/{sid}", (HttpContext c, string sid) => Guard(c, caller => FetchSessionAsync(c, caller, sid)))
+            app.MapGet("/sessions/{sid}", (HttpContext c, string sid) => access.Guard(c, caller => FetchSessionAsync(c, caller, sid)))
                 .Described<SessionDetail>("getSession", 200, 404);
-            app.MapGet("/sessions/{sid}/checks", (HttpContext c, string sid) => Guard(c, caller => SessionChecksAsync(c, caller, sid)))
+            app.MapGet("/sessions/{sid}/checks", (HttpContext c, string sid) => access.Guard(c, caller => SessionChecksAsync(c, caller, sid)))
                 .Described<SessionChecks>("listSessionChecks", 200, 404);
-            app.MapPost("/sessions/{sid}/checks", (HttpContext c, string sid) => Guard(c, caller => CheckSessionAsync(c, caller, sid)))
+            app.MapPost("/sessions/{sid}/checks", (HttpContext c, string sid) => access.Guard(c, caller => CheckSessionAsync(c, caller, sid)))
                 .Taking<SessionCheckRequest>().Described<SessionCheckResponse>("checkSession", 200, 400, 403, 404, 409, 503);
-            app.MapPost("/sessions/{sid}/submit", (HttpContext c, string sid) => Guard(c, caller => SubmitSessionAsync(c, caller, sid)))
+            app.MapPost("/sessions/{sid}/submit", (HttpContext c, string sid) => access.Guard(c, caller => SubmitSessionAsync(c, caller, sid)))
                 .Taking<SessionSubmitRequest>().Described<AnswerResponse>("submitSession", 200, 400, 403, 404, 409, 503).Produces<AnswerResponse>(202);
-            app.MapPost("/sessions/{sid}/abandon", (HttpContext c, string sid) => Guard(c, caller => AbandonSessionAsync(c, caller, sid)))
+            app.MapPost("/sessions/{sid}/abandon", (HttpContext c, string sid) => access.Guard(c, caller => AbandonSessionAsync(c, caller, sid)))
                 .Taking<SessionAbandonRequest>().Described<AnswerResponse>("abandonSession", 200, 400, 403, 404, 409, 503).Produces<AnswerResponse>(202);
         }
 
@@ -153,10 +153,10 @@ public static partial class ApiApp
         /// </summary>
         async Task<(SessionRecord? Session, RunRecord? Run, WaitRecord? Wait, IResult? Refused)> ActableAsync(Caller caller, string sid, CancellationToken ct)
         {
-            if (await SessionAsync(sid, ct) is not { } session || await RunAsync(session.RunId, ct) is not { } run)
+            if (await SessionAsync(sid, ct) is not { } session || await access.RunAsync(session.RunId, ct) is not { } run)
                 return (null, null, null, Error(404, $"no session {sid}"));
-            var scope = ScopeOf(run);
-            if (!RolesIn(caller, scope).Contains(PeopleRoles.Viewer))
+            var scope = access.ScopeOf(run);
+            if (!access.RolesIn(caller, scope).Contains(PeopleRoles.Viewer))
                 return (null, null, null, Error(404, $"no session {sid}"));
             var wait = (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = session.RunId }, ct)).Unwrap()
                 .FirstOrDefault(w => w.WaitId == session.WaitId);
@@ -170,7 +170,7 @@ public static partial class ApiApp
         }
 
         async Task<bool> MayViewAsync(Caller caller, string runId, CancellationToken ct) =>
-            await RunAsync(runId, ct) is { } run && RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer);
+            await access.RunAsync(runId, ct) is { } run && access.RolesIn(caller, access.ScopeOf(run)).Contains(PeopleRoles.Viewer);
 
         async Task<SessionRecord?> SessionAsync(string sid, CancellationToken ct) =>
             (await services.Records.QueryAsync<SessionRecord>(Queries.Session, new Dictionary<string, string> { ["session_id"] = sid }, ct)).Unwrap().FirstOrDefault();

@@ -88,7 +88,7 @@ public static partial class ApiApp
             app.MapGet("/console", () => ConsoleFile("index.html", "no-cache")).ExcludeFromDescription();
             app.MapGet("/console/assets/{**file}", (string file) => ConsoleFile($"assets/{file}", "public, max-age=31536000, immutable"))
                 .ExcludeFromDescription();
-            app.MapGet("/runs/{id}/plan", (HttpContext c, string id, string? proposed, string? staged) => Guard(c, caller => PlanAsync(c, caller, id, proposed, staged)))
+            app.MapGet("/runs/{id}/plan", (HttpContext c, string id, string? proposed, string? staged) => access.Guard(c, caller => PlanAsync(c, caller, id, proposed, staged)))
                 .Described<PlanView>("getRunPlan", 200, 400, 404, 409).Produces(StatusCodes.Status204NoContent);
         }
 
@@ -105,7 +105,7 @@ public static partial class ApiApp
         public async Task<IResult> PlanAsync(HttpContext context, Caller caller, string id, string? proposed, string? staged)
         {
             var ct = context.RequestAborted;
-            if (await VisibleRunAsync(caller, id, ct) is not { } run)
+            if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
             if (proposed is not null && staged is not null)
                 return Error(400, "give proposed or staged, not both: each is a plan of its own");

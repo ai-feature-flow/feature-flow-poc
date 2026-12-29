@@ -28,7 +28,7 @@ public static partial class ApiApp
         /// <summary>A run's review report (A14): its review passes and angles, findings, external review and trace.</summary>
         public void MapReview(WebApplication app)
         {
-            app.MapGet("/runs/{id}/review", (HttpContext c, string id) => Guard(c, caller => ReviewReportAsync(c, caller, id)))
+            app.MapGet("/runs/{id}/review", (HttpContext c, string id) => access.Guard(c, caller => ReviewReportAsync(c, caller, id)))
                 .Described<ReviewReport>("getReviewReport", 200, 404);
         }
 
@@ -42,7 +42,7 @@ public static partial class ApiApp
         public async Task<IResult> ReviewReportAsync(HttpContext context, Caller caller, string id)
         {
             var ct = context.RequestAborted;
-            if (await VisibleRunAsync(caller, id, ct) is not { } run)
+            if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
             var p = new Dictionary<string, string> { ["run_id"] = id };
             var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
@@ -75,7 +75,7 @@ public static partial class ApiApp
             passes = [.. passes.OrderBy(x => x.StartedAt).Select((x, i) => x with { Pass = i + 1 })];
 
             var ledger = await LedgerAsync(id, ct);
-            var reads = new FindingReads(this, ledger, ct);
+            var reads = new FindingReads(this, access, ledger, ct);
             var findings = new List<ReviewFindingView>();
             var external = new List<ReviewFindingView>();
             foreach (var f in ledger.Findings.Where(f => f.RunId == id))
@@ -93,7 +93,7 @@ public static partial class ApiApp
                 : reviews.Count == 0 ? "this run has no review step"
                 : passes.Count == 0 ? "the review has not started"
                 : null;
-            return Results.Json(new ReviewReport(id, run.TrackerTitle, await PullRequestLinksAsync(id, ct), passes, findings, external,
+            return Results.Json(new ReviewReport(id, run.TrackerTitle, await access.PullRequestLinksAsync(id, ct), passes, findings, external,
                 await TraceOfAsync(artifacts.LastOrDefault(a => a.Name == TraceReportName), ct), note), Json);
         }
 

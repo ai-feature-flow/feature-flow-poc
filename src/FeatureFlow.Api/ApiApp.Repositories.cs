@@ -40,9 +40,9 @@ public static partial class ApiApp
         /// <summary>Repositories (A16): those registered and those runs name; registering one.</summary>
         public void MapRepositories(WebApplication app)
         {
-            app.MapGet("/repositories", (Delegate)((HttpContext c) => Guard(c, caller => ListRepositoriesAsync(c, caller))))
+            app.MapGet("/repositories", (Delegate)((HttpContext c) => access.Guard(c, caller => ListRepositoriesAsync(c, caller))))
                 .Described<RepositoryList>("listRepositories", 200);
-            app.MapPost("/repositories", (Delegate)((HttpContext c) => Guard(c, caller => RegisterRepositoryAsync(c, caller))))
+            app.MapPost("/repositories", (Delegate)((HttpContext c) => access.Guard(c, caller => RegisterRepositoryAsync(c, caller))))
                 .Taking<RegisterRepositoryRequest>().Described<RepositoryView>("registerRepository", 201, 400, 409);
         }
 
@@ -55,7 +55,7 @@ public static partial class ApiApp
             var ct = context.RequestAborted;
             var registered = await RegisteredAsync(ct);
             var runs = (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string>(), ct)).Unwrap()
-                .Where(r => RolesIn(caller, ScopeOf(r)).Contains(PeopleRoles.Viewer));
+                .Where(r => access.RolesIn(caller, access.ScopeOf(r)).Contains(PeopleRoles.Viewer));
             var named = runs.SelectMany(r => r.Repositories).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Where(name => !registered.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
                 .Select(name => new RepositoryView(name, GitHubHost, GitHubNameOf(name) is { } n ? $"https://github.com/{n}" : null, null, false, null, null));

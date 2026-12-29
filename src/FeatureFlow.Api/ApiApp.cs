@@ -87,7 +87,9 @@ public static partial class ApiApp
         });
         AddEvents(builder.Services, services);
         var app = builder.Build();
-        var api = new Handlers(services, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("FeatureFlow.Api"));
+        var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("FeatureFlow.Api");
+        var access = new RunAccess(services, logger);
+        var api = new Handlers(services, logger, access);
 
         app.MapOpenApi(OpenApiPath);
         // The document lists the routes in the order they are mapped.
@@ -187,7 +189,7 @@ public static partial class ApiApp
     public static IReadOnlyList<string> RolesToAnswer(PolicyConfig policy, IReadOnlyList<DecisionTypeItem> types, WaitRecord wait, TeamConfig? team = null) =>
         PeopleRoles.WithAdmin(Approval.For(wait.DecisionType, policy, team, types, wait.Kind).Rule.Roles, policy);
 
-    sealed partial class Handlers(ApiServices services, ILogger logger)
+    sealed partial class Handlers(ApiServices services, ILogger logger, RunAccess access)
     {
         IRecordStoreProvider Records => services.Records;
 

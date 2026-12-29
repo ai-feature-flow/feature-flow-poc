@@ -14,7 +14,7 @@ public static partial class ApiApp
         /// <summary>A run's tree (A12): the tree of the run's root, so a link to a child shows the whole tree.</summary>
         public void MapTrees(WebApplication app)
         {
-            app.MapGet("/runs/{id}/tree", (HttpContext c, string id) => Guard(c, caller => TreeAsync(c, caller, id)))
+            app.MapGet("/runs/{id}/tree", (HttpContext c, string id) => access.Guard(c, caller => TreeAsync(c, caller, id)))
                 .Described<RunTreeView>("getRunTree", 200, 404);
         }
 
@@ -27,11 +27,11 @@ public static partial class ApiApp
         public async Task<IResult> TreeAsync(HttpContext context, Caller caller, string id)
         {
             var ct = context.RequestAborted;
-            if (await VisibleRunAsync(caller, id, ct) is not { } root)
+            if (await access.VisibleRunAsync(caller, id, ct) is not { } root)
                 return Error(404, $"no run {id}");
             for (var depth = 0; root.ParentRunId is { } parent && depth < 32; depth++)
             {
-                if (await VisibleRunAsync(caller, parent, ct) is not { } above)
+                if (await access.VisibleRunAsync(caller, parent, ct) is not { } above)
                     break;
                 root = above;
             }
@@ -43,7 +43,7 @@ public static partial class ApiApp
         async Task<RunTreeNode> NodeAsync(Caller caller, RunRecord run, IReadOnlyList<ArtifactRecord> revisions, CancellationToken ct)
         {
             var children = (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = run.RunId }, ct)).Unwrap()
-                .Where(c => RolesIn(caller, ScopeOf(c)).Contains(PeopleRoles.Viewer)).OrderBy(c => c.StartedAt ?? c.UpdatedAt).ThenBy(c => c.RunId, StringComparer.Ordinal)
+                .Where(c => access.RolesIn(caller, access.ScopeOf(c)).Contains(PeopleRoles.Viewer)).OrderBy(c => c.StartedAt ?? c.UpdatedAt).ThenBy(c => c.RunId, StringComparer.Ordinal)
                 .ToList();
             var state = await RunStateAsync(run.RunId, ct, children);
             var (loaded, refusal) = await LoadPlanAsync(run, revision: null, extraPatch: null, ct, revisions);
@@ -51,7 +51,7 @@ public static partial class ApiApp
             var nodes = new List<RunTreeNode>();
             foreach (var child in children)
                 nodes.Add(await NodeAsync(caller, child, revisions, ct));
-            return new RunTreeNode(RecordViews.ViewOf(run, await PullRequestLinksAsync(run.RunId, ct)), loaded is null ? null : PlanViewOf(run.RunId, loaded, state),
+            return new RunTreeNode(RecordViews.ViewOf(run, await access.PullRequestLinksAsync(run.RunId, ct)), loaded is null ? null : PlanViewOf(run.RunId, loaded, state),
                 refusal?.Message, waits, nodes);
         }
     }

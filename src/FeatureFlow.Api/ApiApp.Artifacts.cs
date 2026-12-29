@@ -17,15 +17,15 @@ public static partial class ApiApp
         /// <summary>A run's artifacts: its index, an artifact's bytes, an artifact read as a document, and a transcript read as turns.</summary>
         public void MapArtifacts(WebApplication app)
         {
-            app.MapGet("/runs/{id}/artifacts", (HttpContext c, string id) => Guard(c, caller => ListArtifactsAsync(c, caller, id)))
+            app.MapGet("/runs/{id}/artifacts", (HttpContext c, string id) => access.Guard(c, caller => ListArtifactsAsync(c, caller, id)))
                 .Described<ArtifactList>("listArtifacts", 200, 404);
-            app.MapGet("/runs/{id}/artifacts/{reference}", (HttpContext c, string id, string reference) => Guard(c, caller => ArtifactAsync(c, caller, id, reference)))
+            app.MapGet("/runs/{id}/artifacts/{reference}", (HttpContext c, string id, string reference) => access.Guard(c, caller => ArtifactAsync(c, caller, id, reference)))
                 .WithName("getArtifact").Tagged().Produces<Stream>(200, "application/octet-stream").Produces<ErrorResponse>(401).Produces<ErrorResponse>(404);
             app.MapGet("/runs/{id}/artifacts/{reference}/document",
-                    (HttpContext c, string id, string reference) => Guard(c, caller => ArtifactDocumentAsync(c, caller, id, reference)))
+                    (HttpContext c, string id, string reference) => access.Guard(c, caller => ArtifactDocumentAsync(c, caller, id, reference)))
                 .Described<ArtifactDocument>("getArtifactDocument", 200, 404, 415);
             app.MapGet("/runs/{id}/artifacts/{reference}/turns",
-                    (HttpContext c, string id, string reference) => Guard(c, caller => ArtifactTurnsAsync(c, caller, id, reference)))
+                    (HttpContext c, string id, string reference) => access.Guard(c, caller => ArtifactTurnsAsync(c, caller, id, reference)))
                 .Described<TranscriptTurns>("getArtifactTurns", 200, 404, 415);
         }
 
@@ -36,7 +36,7 @@ public static partial class ApiApp
         /// </summary>
         public async Task<IResult> ListArtifactsAsync(HttpContext context, Caller caller, string id)
         {
-            if (await VisibleRunAsync(caller, id, context.RequestAborted) is null)
+            if (await access.VisibleRunAsync(caller, id, context.RequestAborted) is null)
                 return Error(404, $"no run {id}");
             var indexed = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap();
             return Results.Json(new ArtifactList(indexed.Where(a => a.RunId == id && !ArtifactNames.ForRestartOnly(a)).Select(RecordViews.ArtifactViewOf).ToList()), Json);
@@ -115,7 +115,7 @@ public static partial class ApiApp
         async Task<(RunRecord? Run, IResult? Refused)> ReadableArtifactAsync(Caller caller, string id, string reference, CancellationToken ct)
         {
             var p = new Dictionary<string, string> { ["run_id"] = id };
-            if (await VisibleRunAsync(caller, id, ct) is not { } run)
+            if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
                 return (null, Error(404, $"no run {id}"));
             var indexed = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap();
             if (!indexed.Any(a => a.RunId == id && a.Ref == reference)

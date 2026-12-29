@@ -13,7 +13,7 @@ public static partial class ApiApp
         /// <summary>The policy in force for a run: who answers its decisions, who may use each override, and its attempt limits.</summary>
         public void MapPolicy(WebApplication app)
         {
-            app.MapGet("/runs/{id}/policy", (HttpContext c, string id) => Guard(c, caller => RunPolicyAsync(c, caller, id)))
+            app.MapGet("/runs/{id}/policy", (HttpContext c, string id) => access.Guard(c, caller => RunPolicyAsync(c, caller, id)))
                 .Described<RunPolicyView>("getRunPolicy", 200, 404);
         }
 
@@ -30,10 +30,10 @@ public static partial class ApiApp
         public async Task<IResult> RunPolicyAsync(HttpContext context, Caller caller, string id)
         {
             var ct = context.RequestAborted;
-            if (await VisibleRunAsync(caller, id, ct) is not { } run)
+            if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
-            var scope = ScopeOf(run);
-            var team = TeamOf(scope);
+            var scope = access.ScopeOf(run);
+            var team = access.TeamOf(scope);
             var loaded = (await LoadPlanAsync(run, null, null, ct)).Plan;
             var policy = services.Organisation.Policy;
 
@@ -57,9 +57,9 @@ public static partial class ApiApp
                 }
             }
 
-            var held = caller.Actor == PeopleRoles.PolicyActor ? [] : RolesIn(caller, scope);
+            var held = caller.Actor == PeopleRoles.PolicyActor ? [] : access.RolesIn(caller, scope);
             // Answers have no roles of their own: the decisions' rules above say who answers (Overrides.cs).
-            var overrides = Overrides.DefaultRoles.Keys.Where(k => k is not (Overrides.Answer or Overrides.AnswerQuestion)).Select(k => (Key: k, Roles: RolesForKey(k)))
+            var overrides = Overrides.DefaultRoles.Keys.Where(k => k is not (Overrides.Answer or Overrides.AnswerQuestion)).Select(k => (Key: k, Roles: access.RolesForKey(k)))
                 .Select(o => new OverridePolicyView(o.Key, o.Roles, o.Roles.Intersect(held).Any())).ToList();
             var attempts = new AttemptPolicyView(services.Installation.DefaultAttempts, policy.AttemptsPerRun, policy.HardPerStep, policy.HardPerRun);
             return Results.Json(new RunPolicyView(id, decisions, overrides, attempts), Json);

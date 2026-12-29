@@ -2,8 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
-using static FeatureFlow.Api.ApiHttp;
 
 namespace FeatureFlow.Api;
 
@@ -72,40 +70,4 @@ public interface IPeopleRoles
 public sealed class CredentialRoles : IPeopleRoles
 {
     public IReadOnlyList<string> RolesFor(Caller caller, RoleScope scope) => caller.Roles;
-}
-
-public static partial class ApiApp
-{
-    sealed partial class Handlers
-    {
-        static readonly IReadOnlyList<IAuthenticator> LocalToken = [new LocalTokenAuthenticator()];
-
-        /// <summary>
-        /// Authenticates the request with the first authenticator that accepts its credential, then handles it as that caller.
-        /// Under mode <c>none</c> a request a page of another site could have made is refused with 403 first (LOG 469).
-        /// </summary>
-        public async Task<IResult> Guard(HttpContext context, Func<Caller, Task<IResult>> handle)
-        {
-            Caller? caller = null;
-            foreach (var authenticator in services.Authenticators.Count > 0 ? services.Authenticators : LocalToken)
-            {
-                if (authenticator is NoSignInAuthenticator && NoSignInAuthenticator.Refusal(context) is { } refused)
-                    return Error(403, refused);
-                if ((caller = await authenticator.AuthenticateAsync(context, services)) is not null)
-                    break;
-            }
-            if (caller is null)
-                return Error(401, "unauthenticated");
-            try
-            {
-                return await handle(await WithGrantsAsync(caller, context.RequestAborted));
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                // The detail goes to the log, never to the caller.
-                logger.LogError(e, "{Method} {Path} failed", context.Request.Method, context.Request.Path);
-                return Error(500, "internal error; the API's log has the detail");
-            }
-        }
-    }
 }

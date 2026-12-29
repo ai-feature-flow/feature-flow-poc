@@ -34,9 +34,9 @@ public static partial class ApiApp
         /// </summary>
         public void MapOverrides(WebApplication app)
         {
-            app.MapPost("/runs/{id}/overrides", (HttpContext c, string id) => Guard(c, caller => OverrideAsync(c, caller, id)))
+            app.MapPost("/runs/{id}/overrides", (HttpContext c, string id) => access.Guard(c, caller => OverrideAsync(c, caller, id)))
                 .Taking<OverrideRequest>().Described<OverrideResponse>("applyOverride", 200, 400, 403, 404, 409, 503);
-            app.MapGet("/runs/{id}/actions", (HttpContext c, string id) => Guard(c, caller => ActionsAsync(c, caller, id)))
+            app.MapGet("/runs/{id}/actions", (HttpContext c, string id) => access.Guard(c, caller => ActionsAsync(c, caller, id)))
                 .Described<RunActionsView>("getRunActions", 200, 404);
         }
 
@@ -71,12 +71,12 @@ public static partial class ApiApp
                 return refusedText;
 
             // A caller who does not view the run is told it does not exist, as on reads.
-            if (await VisibleRunAsync(caller, id, ct) is not { } run)
+            if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
-            var scope = ScopeOf(run);
-            if (WhyNotUse(caller, scope, key) is { } refused)
+            var scope = access.ScopeOf(run);
+            if (access.WhyNotUse(caller, scope, key) is { } refused)
                 return Error(403, refused);
-            if (RefuseSkips(caller, scope, Impact.Of(change).Skips) is { } refusedSkips)
+            if (access.RefuseSkips(caller, scope, Impact.Of(change).Skips) is { } refusedSkips)
                 return refusedSkips;
             // The limit is the whole tree's, so it is raised, and authorised, on the root.
             if (key == Overrides.RaiseWorkItems && run.ParentRunId is { } parent)
@@ -84,7 +84,7 @@ public static partial class ApiApp
 
             // F8: the actor is the authenticated caller; an actor in the body is ignored.
             var args = new OverrideArgs("override-" + Guid.NewGuid().ToString("N")[..12], key, caller.Actor, reason, body.StepId, change,
-                VariantsHeld(caller, scope, key));
+                access.VariantsHeld(caller, scope, key));
             return await DeliverAndRecordAsync(id, RunWorkflowNames.Override, args,
                 (state, result) => new RecordBatch(Overrides: [new OverrideRecord(id, args.OverrideId, key, caller.Actor, reason, args.StepId, change, result, DateTimeOffset.UtcNow, state)]),
                 result => new OverrideResponse(args.OverrideId, result), ct);
@@ -101,16 +101,16 @@ public static partial class ApiApp
         public async Task<IResult> ActionsAsync(HttpContext context, Caller caller, string id)
         {
             var ct = context.RequestAborted;
-            if (await VisibleRunAsync(caller, id, ct) is not { } run)
+            if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
-            var scope = ScopeOf(run);
+            var scope = access.ScopeOf(run);
             var refused = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var key in RunCore.StepKeys)
-                if (WhyNotUse(caller, scope, key) is { } why)
+                if (access.WhyNotUse(caller, scope, key) is { } why)
                     refused[key] = why;
-            var steering = !Active(run) ? new RunSteering($"the run has ended ({run.Status})", [])
+            var steering = !RunAccess.Active(run) ? new RunSteering($"the run has ended ({run.Status})", [])
                 : refused.Count == RunCore.StepKeys.Count ? new RunSteering(null, [])
-                : await SteeringAsync(id, Overrides.Variants.Keys.SelectMany(key => VariantsHeld(caller, scope, key)).ToList(), ct);
+                : await SteeringAsync(id, Overrides.Variants.Keys.SelectMany(key => access.VariantsHeld(caller, scope, key)).ToList(), ct);
             if (steering.Refused is { } none)
                 foreach (var key in RunCore.StepKeys)
                     refused.TryAdd(key, none);

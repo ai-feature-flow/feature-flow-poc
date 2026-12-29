@@ -29,7 +29,7 @@ public static partial class ApiApp
             var feed = app.Services.GetRequiredService<ChangeFeed>();
             app.Lifetime.ApplicationStarted.Register(feed.Start);
             app.Lifetime.ApplicationStopping.Register(feed.Stop);
-            app.MapGet("/events", (Delegate)((HttpContext c) => Guard(c, caller => EventsAsync(c, caller))))
+            app.MapGet("/events", (Delegate)((HttpContext c) => access.Guard(c, caller => EventsAsync(c, caller))))
                 .WithName("getEvents").Tagged().Produces<ChangeEvent>(200, "text/event-stream").Produces<ErrorResponse>(401);
         }
 
@@ -62,9 +62,9 @@ public static partial class ApiApp
             {
                 // The stream outlives the request's reading of the grants; a grant or withdrawal is itself a change of its run.
                 if (change.Kind == ChangeKinds.RunChanged)
-                    caller = await WithGrantsAsync(caller, ct);
+                    caller = await access.WithGrantsAsync(caller, ct);
                 if (KindOfChange(change.Kind) is not { } kind || await feed.RepositoriesAsync(change.RunId, ct) is not { } repositories
-                    || !RolesIn(caller, ScopeOf(repositories, change.RunId)).Contains(PeopleRoles.Viewer))
+                    || !access.RolesIn(caller, access.ScopeOf(repositories, change.RunId)).Contains(PeopleRoles.Viewer))
                     return;
                 var data = JsonSerializer.Serialize(new ChangeEvent(change.Sequence, change.RunId, kind, change.WaitId, change.At, change.StepId), Json);
                 await Write($"event: {change.Kind}\ndata: {data}\n\n");

@@ -135,7 +135,7 @@ public static partial class ApiApp
                         : read?.Error?.Reason == "validation_failed"
                             ? Error(400, read.Error.Message)
                             : Error(401, read?.Error?.Message ?? "unauthenticated");
-                return await AnswerFromChatAsync(context, await WithGrantsAsync(caller, context.RequestAborted), source, read!.Value!);
+                return await AnswerFromChatAsync(context, await access.WithGrantsAsync(caller, context.RequestAborted), source, read!.Value!);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -152,7 +152,7 @@ public static partial class ApiApp
         /// </summary>
         public async Task<IResult> AnswerFromChatAsync(HttpContext context, Caller caller, string source, ChatAnswer answer)
         {
-            var run = await VisibleRunAsync(caller, answer.RunId, context.RequestAborted);
+            var run = await access.VisibleRunAsync(caller, answer.RunId, context.RequestAborted);
             var wait = run is null ? null : (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = answer.RunId }, context.RequestAborted)).Unwrap()
                 .FirstOrDefault(w => w.WaitId == answer.WaitId);
             if (run is null || wait is null || wait.Kind == "")

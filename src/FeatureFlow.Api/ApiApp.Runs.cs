@@ -28,11 +28,11 @@ public static partial class ApiApp
         /// <summary>Runs: start, list and show.</summary>
         public void MapRuns(WebApplication app)
         {
-            app.MapPost("/runs", (Delegate)((HttpContext c) => Guard(c, caller => StartAsync(c, caller))))
+            app.MapPost("/runs", (Delegate)((HttpContext c) => access.Guard(c, caller => StartAsync(c, caller))))
                 .Taking<StartRunRequest>().Described<StartRunResponse>("startRun", 201, 400, 403, 409, 503);
-            app.MapGet("/runs", (HttpContext c, int? page) => Guard(c, caller => ListAsync(c, caller, page ?? 1)))
+            app.MapGet("/runs", (HttpContext c, int? page) => access.Guard(c, caller => ListAsync(c, caller, page ?? 1)))
                 .Described<RunList>("listRuns", 200, 400);
-            app.MapGet("/runs/{id}", (HttpContext c, string id, string? after) => Guard(c, caller => ShowAsync(c, caller, id, after)))
+            app.MapGet("/runs/{id}", (HttpContext c, string id, string? after) => access.Guard(c, caller => ShowAsync(c, caller, id, after)))
                 .Described<RunDetail>("getRun", 200, 404);
         }
 
@@ -55,8 +55,8 @@ public static partial class ApiApp
             // Starting a run steers work in its repositories (LOG 219); a run is in at most one team's scope (LOG 217).
             if (Approval.MoreThanOneTeam(services.Organisation, repositories) is { } teams)
                 return Error(400, teams);
-            var scope = ScopeOf(repositories);
-            if (Refuse(caller, scope, [PeopleRoles.Steerer], "start a run") is { } refused)
+            var scope = access.ScopeOf(repositories);
+            if (access.Refuse(caller, scope, [PeopleRoles.Steerer], "start a run") is { } refused)
                 return refused;
             var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (name, value) in body.Parameters ?? new Dictionary<string, string>())
@@ -89,7 +89,7 @@ public static partial class ApiApp
             if (body.ContinueAsNewEvents is { } requested)
             {
                 // A run's own hand-over threshold is an administrator's override (LOG 87), and never below the floor.
-                if (Refuse(caller, scope, [PeopleRoles.Admin], "set continue_as_new_events") is { } notAdmin)
+                if (access.Refuse(caller, scope, [PeopleRoles.Admin], "set continue_as_new_events") is { } notAdmin)
                     return notAdmin;
                 if (requested < ConfigurationReader.MinimumHandOverEvents)
                     return Error(400, $"continue_as_new_events must be at least {ConfigurationReader.MinimumHandOverEvents}");
@@ -235,10 +235,10 @@ public static partial class ApiApp
             var next = finished.Where(r => r.ParentRunId is null).Skip(FinishedTreesPage).FirstOrDefault();
             var left = next is null ? [] : Subtree(next, r => children[r.RunId]).Select(r => r.RunId).ToHashSet(StringComparer.Ordinal);
 
-            var visible = all.Where(r => !left.Contains(r.RunId) && RolesIn(caller, ScopeOf(r)).Contains(PeopleRoles.Viewer)).ToList();
+            var visible = all.Where(r => !left.Contains(r.RunId) && access.RolesIn(caller, access.ScopeOf(r)).Contains(PeopleRoles.Viewer)).ToList();
             var viewed = visible.Select(r => r.RunId).ToHashSet(StringComparer.Ordinal);
-            var trees = visible.Where(r => r.ParentRunId is null && Active(r))
-                .ToDictionary(r => r.RunId, root => Subtree(root, r => children[r.RunId]).Where(r => Active(r) && viewed.Contains(r.RunId)).ToList(), StringComparer.Ordinal);
+            var trees = visible.Where(r => r.ParentRunId is null && RunAccess.Active(r))
+                .ToDictionary(r => r.RunId, root => Subtree(root, r => children[r.RunId]).Where(r => RunAccess.Active(r) && viewed.Contains(r.RunId)).ToList(), StringComparer.Ordinal);
             var going = trees.Values.SelectMany(t => t).ToList();
             var lockOf = await LocksOfAsync(all, ct);
             var waits = await OfRunsAsync<WaitRecord>(Queries.Waits, going, w => w.RunId, ct, ("open", "true"));
@@ -288,9 +288,6 @@ public static partial class ApiApp
             return needing;
         }
 
-        /// <summary>Whether a run is going: it may have current steps and waits that need someone.</summary>
-        static bool Active(RunRecord r) => r.Status is "starting" or "running";
-
         /// <summary>The run and its descendants, depth first, each run before its children, children in the order started.</summary>
         static IEnumerable<RunRecord> Subtree(RunRecord run, Func<RunRecord, IEnumerable<RunRecord>> childrenOf)
         {
@@ -325,18 +322,6 @@ public static partial class ApiApp
             return current;
         }
 
-        /// <summary>A run's pull requests as links, as the run last read them.</summary>
-        async Task<IReadOnlyList<PullRequestLink>> PullRequestLinksAsync(string runId, CancellationToken ct) =>
-            (await services.Records.QueryAsync<PullRequestRecord>(Queries.PullRequests, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap()
-            .Select(RecordViews.PullRequestLinkOf).ToList();
-
-        /// <summary>The run, if the caller is a viewer in its scope; null otherwise, so every read of a run refuses alike (404).</summary>
-        async Task<RunRecord?> VisibleRunAsync(Caller caller, string id, CancellationToken ct)
-        {
-            var run = (await services.Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap().FirstOrDefault();
-            return run is not null && RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer) ? run : null;
-        }
-
         /// <summary>
         /// The run's page (LOG 396): the run; every wait, open first, then closed ones most recently closed first, each with
         /// whether the caller may answer it now (<see cref="CheckAnswer"/>), who has answered while more must
@@ -349,7 +334,7 @@ public static partial class ApiApp
             var ct = context.RequestAborted;
             var p = new Dictionary<string, string> { ["run_id"] = id };
             var run = (await services.Records.QueryAsync<RunRecord>(Queries.Run, p, ct)).Unwrap().FirstOrDefault();
-            if (run is null || !RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer))
+            if (run is null || !access.RolesIn(caller, access.ScopeOf(run)).Contains(PeopleRoles.Viewer))
                 return Error(404, $"no run {id}");
             // A wait closed before any record of its opening was written has no kind (LOG 374): there is nothing to show of it.
             var waits = (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, p, ct)).Unwrap().Where(w => w.Kind != "")
@@ -365,7 +350,7 @@ public static partial class ApiApp
             var subtree = new List<RunRecord>();
             async Task CollectAsync(RunRecord r, IReadOnlyList<RunRecord>? kids)
             {
-                if (!Active(r) || !RolesIn(caller, ScopeOf(r)).Contains(PeopleRoles.Viewer))
+                if (!RunAccess.Active(r) || !access.RolesIn(caller, access.ScopeOf(r)).Contains(PeopleRoles.Viewer))
                     return;
                 subtree.Add(r);
                 kids ??= (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = r.RunId }, ct)).Unwrap();
@@ -378,8 +363,8 @@ public static partial class ApiApp
 
             return Results.Json(new RunDetail(RecordViews.ViewOf(run, pullRequests.Select(RecordViews.PullRequestLinkOf).ToList()) with { RestartedAs = RestartedAs(overrides) }, views, timeline.Select(RecordViews.EntryOf).ToList(),
                 children.Select(RecordViews.SummaryOf).ToList(), answers.Select(RecordViews.AnswerViewOf).ToList(), overrides.Select(RecordViews.OverrideViewOf).ToList(),
-                OverridesAllowed(caller, ScopeOf(run)), pullRequests.Select(RecordViews.PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, open, lockOf: null, ct),
-                Active(run) ? (services.Providers.ForRun("sandbox", run.DryRun) as ISandboxProvider)?.NetworkAccess : null), Json);
+                OverridesAllowed(caller, access.ScopeOf(run)), pullRequests.Select(RecordViews.PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, open, lockOf: null, ct),
+                RunAccess.Active(run) ? (services.Providers.ForRun("sandbox", run.DryRun) as ISandboxProvider)?.NetworkAccess : null), Json);
         }
 
         /// <summary>
@@ -392,9 +377,9 @@ public static partial class ApiApp
         {
             if (caller.Actor == PeopleRoles.PolicyActor)
                 return [];
-            var roles = RolesIn(caller, scope);
-            return Overrides.DefaultRoles.Keys.Where(k => k is not (Overrides.Answer or Overrides.AnswerQuestion or Overrides.Recover) && RolesForKey(k).Intersect(roles).Any())
-                .Concat(roles.Contains(PeopleRoles.Admin) ? [GrantRole] : []).ToList();
+            var roles = access.RolesIn(caller, scope);
+            return Overrides.DefaultRoles.Keys.Where(k => k is not (Overrides.Answer or Overrides.AnswerQuestion or Overrides.Recover) && access.RolesForKey(k).Intersect(roles).Any())
+                .Concat(roles.Contains(PeopleRoles.Admin) ? [RunAccess.GrantRole] : []).ToList();
         }
     }
 }

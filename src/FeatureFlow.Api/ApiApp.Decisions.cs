@@ -25,13 +25,13 @@ public static partial class ApiApp
         /// <summary>Decisions: answers to waits, and aborting a run.</summary>
         public void MapDecisions(WebApplication app)
         {
-            app.MapPost("/runs/{id}/answers", (HttpContext c, string id) => Guard(c, caller => AnswerAsync(c, caller, id)))
+            app.MapPost("/runs/{id}/answers", (HttpContext c, string id) => access.Guard(c, caller => AnswerAsync(c, caller, id)))
                 .Taking<AnswerRequest>().Described<AnswerResponse>("answer", 200, 400, 403, 404, 409, 503).Produces<AnswerResponse>(202);
-            app.MapPost("/runs/{id}/abort", (HttpContext c, string id) => Guard(c, caller => AbortAsync(c, caller, id)))
+            app.MapPost("/runs/{id}/abort", (HttpContext c, string id) => access.Guard(c, caller => AbortAsync(c, caller, id)))
                 .Taking<AbortRequest>().Described<AnswerResponse>("abortRun", 200, 400, 403, 404, 409, 503);
-            app.MapGet("/runs/{id}/findings", (HttpContext c, string id) => Guard(c, caller => FindingsAsync(c, caller, id)))
+            app.MapGet("/runs/{id}/findings", (HttpContext c, string id) => access.Guard(c, caller => FindingsAsync(c, caller, id)))
                 .Described<FindingsResponse>("getFindings", 200, 404);
-            app.MapGet("/runs/{id}/findings/{finding}", (HttpContext c, string id, string finding) => Guard(c, caller => FindingAsync(c, caller, id, finding)))
+            app.MapGet("/runs/{id}/findings/{finding}", (HttpContext c, string id, string finding) => access.Guard(c, caller => FindingAsync(c, caller, id, finding)))
                 .Described<FindingDetail>("getFinding", 200, 404);
         }
 
@@ -41,7 +41,7 @@ public static partial class ApiApp
             if (body is null)
                 return malformed!;
             var waitId = body.WaitId;
-            var run = await VisibleRunAsync(caller, id, context.RequestAborted);
+            var run = await access.VisibleRunAsync(caller, id, context.RequestAborted);
             var wait = run is null ? null : (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap()
                 .FirstOrDefault(w => w.WaitId == waitId);
             if (run is null || wait is null || wait.Kind == "")
@@ -88,13 +88,13 @@ public static partial class ApiApp
             if (ReasonRefused(args.Reason, required: wait.ReasonRequired?.Contains(args.Outcome ?? args.Action) == true) is { } refusedReason)
                 return refusedReason;
             args = args with { Reason = string.IsNullOrWhiteSpace(args.Reason) ? null : args.Reason };
-            var scope = ScopeOf(run);
+            var scope = access.ScopeOf(run);
             if (await DecisionTypesAsync(run, wait, ct) is not { } types)
                 return NoLibraryRules(run, wait);
             var check = CheckAnswer(caller, run, wait, types, args.Outcome ?? args.Action);
             if (check.Refusal is { } refused)
                 return refused;
-            if (RefuseSkips(caller, scope, args.Skips) is { } refusedSkips)
+            if (access.RefuseSkips(caller, scope, args.Skips) is { } refusedSkips)
                 return refusedSkips;
             var rule = check.Approval;
             var grant = wait.Kind == "intervention" && args.Action == Overrides.GrantAttempts;
@@ -102,7 +102,7 @@ public static partial class ApiApp
             args = args with
             {
                 Actor = caller.Actor,
-                BeyondHardCeiling = grant && VariantsHeld(caller, scope, Overrides.GrantAttempts).Contains(Overrides.GrantAttemptsBeyond),
+                BeyondHardCeiling = grant && access.VariantsHeld(caller, scope, Overrides.GrantAttempts).Contains(Overrides.GrantAttemptsBeyond),
             };
             var minCount = check.MinCount;
             if (minCount > 1)
@@ -235,10 +235,10 @@ public static partial class ApiApp
         public async Task<IResult> FindingsAsync(HttpContext context, Caller caller, string id)
         {
             var ct = context.RequestAborted;
-            if (await VisibleRunAsync(caller, id, ct) is null)
+            if (await access.VisibleRunAsync(caller, id, ct) is null)
                 return Error(404, $"no run {id}");
             var ledger = await LedgerAsync(id, ct);
-            var reads = new FindingReads(this, ledger, ct);
+            var reads = new FindingReads(this, access, ledger, ct);
             var views = new List<FindingView>();
             foreach (var f in ledger.Findings)
                 views.Add(await reads.ViewAsync(f));
@@ -249,12 +249,12 @@ public static partial class ApiApp
         public async Task<IResult> FindingAsync(HttpContext context, Caller caller, string id, string finding)
         {
             var ct = context.RequestAborted;
-            if (await VisibleRunAsync(caller, id, ct) is null)
+            if (await access.VisibleRunAsync(caller, id, ct) is null)
                 return Error(404, $"no run {id}");
             var ledger = await LedgerAsync(id, ct);
             if (ledger.Findings.FirstOrDefault(f => f.FindingId == finding) is not { } found)
                 return Error(404, $"no finding {finding} in run {id}");
-            var reads = new FindingReads(this, ledger, ct);
+            var reads = new FindingReads(this, access, ledger, ct);
             return Results.Json(new FindingDetail(await reads.ViewAsync(found), reads.HistoryOf(found).Select(e =>
                 new FindingEventView(e.Kind, e.State, e.Actor, e.Reason, e.StepId, e.Revision, e.CodeChanged, e.At)).ToList()), Json);
         }
@@ -267,7 +267,7 @@ public static partial class ApiApp
         /// What showing the findings of <paramref name="ledger"/> needs beyond them: a finding's history, from the ledger; and, each
         /// read once, the people of its run (the actors of the run's answers, F8) and its run's plan, for the step that raised it.
         /// </summary>
-        sealed class FindingReads(Handlers api, LedgerRecord ledger, CancellationToken ct)
+        sealed class FindingReads(Handlers api, RunAccess access, LedgerRecord ledger, CancellationToken ct)
         {
             readonly Dictionary<string, IReadOnlySet<string>> people = new(StringComparer.Ordinal);
             readonly Dictionary<string, Plan?> plans = new(StringComparer.Ordinal);
@@ -294,7 +294,7 @@ public static partial class ApiApp
             async Task<Plan?> PlanAsync(string runId)
             {
                 if (!plans.TryGetValue(runId, out var plan))
-                    plans[runId] = plan = await api.RunAsync(runId, ct) is { } run ? (await api.LoadPlanAsync(run, null, null, ct)).Plan?.Plan : null;
+                    plans[runId] = plan = await access.RunAsync(runId, ct) is { } run ? (await api.LoadPlanAsync(run, null, null, ct)).Plan?.Plan : null;
                 return plan;
             }
 
@@ -377,9 +377,9 @@ public static partial class ApiApp
         public async Task<IResult> AbortAsync(HttpContext context, Caller caller, string id)
         {
             // A caller who does not view the run is told it does not exist, as on reads.
-            if (await VisibleRunAsync(caller, id, context.RequestAborted) is not { } run)
+            if (await access.VisibleRunAsync(caller, id, context.RequestAborted) is not { } run)
                 return Error(404, $"no run {id}");
-            if (Refuse(caller, ScopeOf(run), RolesForKey(Overrides.Abort), "abort a run") is { } refused)
+            if (access.Refuse(caller, access.ScopeOf(run), access.RolesForKey(Overrides.Abort), "abort a run") is { } refused)
                 return refused;
             var (body, malformed) = await BodyAsync<AbortRequest>(context);
             if (body is null)

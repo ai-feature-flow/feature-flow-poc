@@ -16,7 +16,7 @@ public static partial class ApiApp
         /// <summary>Templates (G10): the organisation libraries' entrypoints, with the parameters a start form asks for.</summary>
         public void MapTemplates(WebApplication app)
         {
-            app.MapGet("/templates", (Delegate)((HttpContext c) => Guard(c, _ => TemplatesAsync(c))))
+            app.MapGet("/templates", (Delegate)((HttpContext c) => access.Guard(c, _ => TemplatesAsync(c))))
                 .Described<TemplateList>("listTemplates", 200);
         }
 

@@ -14,9 +14,9 @@ public static partial class ApiApp
         /// <summary>The caller's own views: the waits that need it (<c>GET /attention</c>) and who it is (<c>GET /me</c>).</summary>
         public void MapAttention(WebApplication app)
         {
-            app.MapGet("/attention", (Delegate)((HttpContext c) => Guard(c, caller => AttentionAsync(c, caller))))
+            app.MapGet("/attention", (Delegate)((HttpContext c) => access.Guard(c, caller => AttentionAsync(c, caller))))
                 .Described<AttentionList>("getAttention", 200);
-            app.MapGet("/me", (Delegate)((HttpContext c) => Guard(c, caller => MeAsync(caller))))
+            app.MapGet("/me", (Delegate)((HttpContext c) => access.Guard(c, caller => MeAsync(caller))))
                 .Described<MeResponse>("getMe", 200);
         }
 
@@ -40,7 +40,7 @@ public static partial class ApiApp
             {
                 var path = new List<RunSummary>();
                 for (var parent = item.Run.ParentRunId; parent is not null && path.Count < 32 && await RunAsync(parent) is { } above
-                     && RolesIn(caller, ScopeOf(above)).Contains(PeopleRoles.Viewer); parent = above.ParentRunId)
+                     && access.RolesIn(caller, access.ScopeOf(above)).Contains(PeopleRoles.Viewer); parent = above.ParentRunId)
                     path.Insert(0, RecordViews.SummaryOf(above));
                 items.Add(item with { Path = path });
             }
@@ -64,7 +64,7 @@ public static partial class ApiApp
             {
                 if (recent.Count == 10)
                     break;
-                if (await runOf(a.RunId) is not { } run || !RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer))
+                if (await runOf(a.RunId) is not { } run || !access.RolesIn(caller, access.ScopeOf(run)).Contains(PeopleRoles.Viewer))
                     continue;
                 if (!waits.TryGetValue(run.RunId, out var runWaits))
                     waits[run.RunId] = runWaits = (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
@@ -87,7 +87,7 @@ public static partial class ApiApp
         async Task<IReadOnlyList<AttentionItem>> NeedingAsync(Caller caller, CancellationToken ct)
         {
             var open = (await services.Records.QueryAsync<OpenWaitRecord>(Queries.OpenWaits, new Dictionary<string, string>(), ct)).Unwrap()
-                .Where(o => o.Wait.Kind is not ("" or "stalled" or "stuck") && RolesIn(caller, ScopeOf(o.Run)).Contains(PeopleRoles.Viewer)).ToList();
+                .Where(o => o.Wait.Kind is not ("" or "stalled" or "stuck") && access.RolesIn(caller, access.ScopeOf(o.Run)).Contains(PeopleRoles.Viewer)).ToList();
             var views = new Dictionary<(string Run, string Wait), WaitView>();
             foreach (var run in open.GroupBy(o => o.Run.RunId, StringComparer.Ordinal))
             {
@@ -112,9 +112,9 @@ public static partial class ApiApp
         {
             var teams = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             foreach (var name in services.Organisation.Teams.Keys)
-                if (RolesIn(caller, new RoleScope(name, [])) is { Count: > 0 } roles)
+                if (access.RolesIn(caller, new RoleScope(name, [])) is { Count: > 0 } roles)
                     teams[name] = roles;
-            return Task.FromResult(Results.Json(new MeResponse(caller.Actor, caller.Channel, caller.Groups, RolesIn(caller, RoleScope.Organisation), teams), Json));
+            return Task.FromResult(Results.Json(new MeResponse(caller.Actor, caller.Channel, caller.Groups, access.RolesIn(caller, RoleScope.Organisation), teams), Json));
         }
     }
 }

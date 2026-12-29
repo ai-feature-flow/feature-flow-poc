@@ -27,7 +27,7 @@ public static partial class ApiApp
         /// branch without protection, as for a start, and protected steps left unrun; every other refusal is 400.
         /// </summary>
         public void MapRestart(WebApplication app) =>
-            app.MapPost("/runs/{id}/restart", (HttpContext c, string id) => Guard(c, caller => RestartAsync(c, caller, id)))
+            app.MapPost("/runs/{id}/restart", (HttpContext c, string id) => access.Guard(c, caller => RestartAsync(c, caller, id)))
                 .Taking<RestartRunRequest>().Described<StartRunResponse>("restartRun", 201, 400, 403, 404, 409, 503);
 
         public async Task<IResult> RestartAsync(HttpContext context, Caller caller, string id)
@@ -38,15 +38,15 @@ public static partial class ApiApp
                 return malformed!;
             if (ReasonRefused(body.Reason, required: false) is { } refusedReason)
                 return refusedReason;
-            if (await VisibleRunAsync(caller, id, ct) is not { } run)
+            if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
-            if (Refuse(caller, ScopeOf(run), RolesForKey(Overrides.Restart), "restart a run") is { } refused)
+            if (access.Refuse(caller, access.ScopeOf(run), access.RolesForKey(Overrides.Restart), "restart a run") is { } refused)
                 return refused;
-            if (RefuseSkips(caller, ScopeOf(run), body.Skips) is { } refusedSkips)
+            if (access.RefuseSkips(caller, access.ScopeOf(run), body.Skips) is { } refusedSkips)
                 return refusedSkips;
             if (run.ParentRunId is { } parent)
                 return Error(400, $"run {id} was started by run {parent}: restart the run at the top of its tree, from the step that started this one");
-            if (Active(run))
+            if (RunAccess.Active(run))
                 return Error(400, $"run {id} has not ended");
             var p = new Dictionary<string, string> { ["run_id"] = id };
             if (RestartedAs((await services.Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap()) is { } later)

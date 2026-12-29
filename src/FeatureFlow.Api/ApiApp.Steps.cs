@@ -17,7 +17,7 @@ public static partial class ApiApp
         /// <summary>A step's detail (A3): its executions, waits, findings, events, staged patch and pending instructions, in one read.</summary>
         public void MapSteps(WebApplication app)
         {
-            app.MapGet("/runs/{id}/steps/{step}", (HttpContext c, string id, string step) => Guard(c, caller => StepDetailAsync(c, caller, id, step)))
+            app.MapGet("/runs/{id}/steps/{step}", (HttpContext c, string id, string step) => access.Guard(c, caller => StepDetailAsync(c, caller, id, step)))
                 .Described<StepDetail>("getStepDetail", 200, 404);
         }
 
@@ -34,7 +34,7 @@ public static partial class ApiApp
         public async Task<IResult> StepDetailAsync(HttpContext context, Caller caller, string id, string step)
         {
             var ct = context.RequestAborted;
-            if (await VisibleRunAsync(caller, id, ct) is not { } run)
+            if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
             var p = new Dictionary<string, string> { ["run_id"] = id };
             var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
@@ -74,7 +74,7 @@ public static partial class ApiApp
 
             var findingSteps = FindingStepsOf(plan, step);
             var ledger = await LedgerAsync(id, ct);
-            var reads = new FindingReads(this, ledger, ct);
+            var reads = new FindingReads(this, access, ledger, ct);
             reads.Know(id, plan, answers);
             var findings = new List<FindingView>();
             var findingEvents = new List<StepEventView>();

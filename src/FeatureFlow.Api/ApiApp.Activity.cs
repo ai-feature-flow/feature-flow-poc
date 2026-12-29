@@ -14,7 +14,7 @@ public static partial class ApiApp
         public void MapActivity(WebApplication app)
         {
             app.MapGet("/runs/{id}/steps/{step}/activity",
-                    (HttpContext c, string id, string step, int? execution) => Guard(c, caller => StepActivityAsync(c, caller, id, step, execution)))
+                    (HttpContext c, string id, string step, int? execution) => access.Guard(c, caller => StepActivityAsync(c, caller, id, step, execution)))
                 .Described<StepActivity>("getStepActivity", 200, 404);
         }
 
@@ -29,7 +29,7 @@ public static partial class ApiApp
         public async Task<IResult> StepActivityAsync(HttpContext context, Caller caller, string id, string step, int? execution)
         {
             var ct = context.RequestAborted;
-            if (await VisibleRunAsync(caller, id, ct) is not { } run)
+            if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
             var artifacts = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap()
                 .Where(a => a.RunId == id && a.StepId == step).ToList();
