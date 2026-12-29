@@ -20,11 +20,11 @@ public sealed record CiScript(string Conclusion, IReadOnlyList<CiScriptFile> Fil
 }
 
 /// <summary>
-/// An in-memory code host world for the <c>memory</c> VCS, code host and CI providers (M5): repositories of
-/// commits and references, pull requests, checks and CI runs. Tests arrange it through the public methods (commits
-/// by someone other than the engine, a person's merge or review, checks, scripted CI) and inject provider errors
-/// with <see cref="Fail"/>. Providers configured with the same <c>world</c> name share one instance
-/// (<see cref="Named"/>). Revisions are content hashes, so the same commit made twice has the same revision.
+/// An in-memory code host world for the <c>memory</c> VCS, code host and CI providers: repositories of commits and
+/// references, pull requests, checks and CI runs. Tests arrange it through the public methods (commits by someone other
+/// than the engine, a person's merge or review, checks, scripted CI) and inject provider errors with
+/// <see cref="Fail"/>. Providers configured with the same <c>world</c> name share one instance (<see cref="Named"/>).
+/// Revisions are content hashes, so the same commit made twice has the same revision.
 /// </summary>
 public sealed class InMemoryForge
 {
@@ -526,7 +526,8 @@ public sealed class InMemoryVcs(InMemoryForge forge) : IVcsProvider
         {
             if (!r.Commits.TryGetValue(revision, out var commit))
                 return ProviderResult<Unit>.Failure("validation_failed", $"no commit {revision}");
-            forge.WorkingCopies[target] = new InMemoryForge.WorkingCopy(repo, new Dictionary<string, string>(commit.Files, StringComparer.Ordinal)) { Head = revision };
+            forge.WorkingCopies[target] = new InMemoryForge.WorkingCopy(repo,
+                new Dictionary<string, string>(commit.Files, StringComparer.Ordinal)) { Head = revision };
             return ProviderResult<Unit>.Success(default);
         });
 
@@ -547,7 +548,8 @@ public sealed class InMemoryVcs(InMemoryForge forge) : IVcsProvider
 
     public Task<ProviderResult<CommitBundle>> FetchCommitsAsync(WorkingCopyRef copy, string sinceRevision, CancellationToken cancellationToken) =>
         InCopy("FetchCommits", copy, (r, wc) =>
-            ProviderResult<CommitBundle>.Success(new CommitBundle(new ArtifactRef("memory:" + wc.Head), wc.Head, InMemoryForge.Count(r, sinceRevision, wc.Head))));
+            ProviderResult<CommitBundle>.Success(new CommitBundle(new ArtifactRef("memory:" + wc.Head), wc.Head,
+                InMemoryForge.Count(r, sinceRevision, wc.Head))));
 
     public Task<ProviderResult<bool>> DescendsFromAsync(RepoRef repo, string revision, string ancestor, CancellationToken cancellationToken) =>
         Run("DescendsFrom", repo, r => !r.Commits.ContainsKey(revision) || !r.Commits.ContainsKey(ancestor)
@@ -567,7 +569,8 @@ public sealed class InMemoryVcs(InMemoryForge forge) : IVcsProvider
         InCopy("ChangedFiles", copy, (r, _) =>
         {
             var (a, b) = (r.Commits[fromRevision].Files, r.Commits[toRevision].Files);
-            IReadOnlyList<string> changed = a.Keys.Union(b.Keys).Where(p => a.GetValueOrDefault(p) != b.GetValueOrDefault(p)).Order(StringComparer.Ordinal).ToList();
+            IReadOnlyList<string> changed = a.Keys.Union(b.Keys).Where(p => a.GetValueOrDefault(p) != b.GetValueOrDefault(p)).Order(StringComparer.Ordinal)
+                .ToList();
             return ProviderResult<IReadOnlyList<string>>.Success(changed);
         });
 
@@ -692,7 +695,8 @@ public sealed class InMemoryCodeHost(InMemoryForge forge) : ICodeHostProvider
                 return ProviderResult<PullRequestRef>.Success(new PullRequestRef(repo, existing.Number));
             }
 
-            if (InMemoryForge.Lookup(r, InMemoryForge.Branch(spec.Head)) is not { } head || InMemoryForge.Lookup(r, InMemoryForge.Branch(spec.Base)) is not { } target)
+            if (InMemoryForge.Lookup(r, InMemoryForge.Branch(spec.Head)) is not { } head
+                || InMemoryForge.Lookup(r, InMemoryForge.Branch(spec.Base)) is not { } target)
                 return ProviderResult<PullRequestRef>.Failure("validation_failed", $"{spec.Head} or {spec.Base} does not exist");
             if (InMemoryForge.Ancestors(r, target).Contains(head))
                 return ProviderResult<PullRequestRef>.Failure("validation_failed", $"{spec.Head} has nothing {spec.Base} lacks");
@@ -760,7 +764,8 @@ public sealed class InMemoryCodeHost(InMemoryForge forge) : ICodeHostProvider
             if (conflicts.Count > 0)
                 return ProviderResult<PullRequestRef>.Failure("conflict", $"reverting pull request {pr.Number} conflicts in {string.Join(", ", conflicts)}");
             var branch = $"revert-{pr.Number}";
-            InMemoryForge.Move(r, InMemoryForge.Branch(branch), InMemoryForge.Add(r, [target], files, $"Revert pull request #{pr.Number}"), InMemoryForge.EngineActor);
+            InMemoryForge.Move(r, InMemoryForge.Branch(branch), InMemoryForge.Add(r, [target], files, $"Revert pull request #{pr.Number}"),
+                InMemoryForge.EngineActor);
             var revert = new InMemoryForge.PullRequest
             {
                 Number = r.PullRequests.Count + 1,
@@ -775,7 +780,8 @@ public sealed class InMemoryCodeHost(InMemoryForge forge) : ICodeHostProvider
     public async Task<ProviderResult<CheckStatus>> GetCheckStatusAsync(RepoRef repo, string revision, CancellationToken cancellationToken)
     {
         await forge.ReadGateAsync(InMemoryForge.CheckReads);
-        return await Run("GetCheckStatus", repo, r => ProviderResult<CheckStatus>.Success(new CheckStatus(revision, InMemoryForge.Checks(r, revision).ToList())));
+        return await Run("GetCheckStatus", repo,
+            r => ProviderResult<CheckStatus>.Success(new CheckStatus(revision, InMemoryForge.Checks(r, revision).ToList())));
     }
 
     public Task<ProviderResult<CommentRef>> AddCommentAsync(PullRequestRef pullRequest, string body, string key, CancellationToken cancellationToken) =>
@@ -802,7 +808,8 @@ public sealed class InMemoryCodeHost(InMemoryForge forge) : ICodeHostProvider
             return Task.FromResult(forge.TryGet(repo) is { } r ? work(r) : ProviderResult<T>.Failure("not_found", $"no repository {repo.FullName}"));
     }
 
-    Task<ProviderResult<T>> WithPr<T>(string operation, PullRequestRef pullRequest, Func<InMemoryForge.Repo, InMemoryForge.PullRequest, ProviderResult<T>> work) =>
+    Task<ProviderResult<T>> WithPr<T>(string operation, PullRequestRef pullRequest,
+        Func<InMemoryForge.Repo, InMemoryForge.PullRequest, ProviderResult<T>> work) =>
         Run(operation, pullRequest.Repo, r => r.PullRequests.FirstOrDefault(p => p.Number == pullRequest.Number) is { } pr
             ? work(r, pr)
             : ProviderResult<T>.Failure("not_found", $"no pull request {pullRequest.Number}"));
@@ -845,7 +852,8 @@ public sealed class InMemoryCi(InMemoryForge forge, Func<IArtifactStoreProvider>
             if (x.PollsLeft > 0)
                 x.PollsLeft--;
             Report(r, x);
-            return ProviderResult<CiRunStatus>.Success(x.PollsLeft > 0 ? new CiRunStatus(CheckStates.InProgress, null) : new CiRunStatus(CheckStates.Completed, x.Script.Conclusion));
+            return ProviderResult<CiRunStatus>.Success(x.PollsLeft > 0 ? new CiRunStatus(CheckStates.InProgress, null)
+                : new CiRunStatus(CheckStates.Completed, x.Script.Conclusion));
         });
 
     public Task<ProviderResult<CiRunResult>> ReadResultsAsync(CiRunRef run, CancellationToken cancellationToken) =>
@@ -885,7 +893,8 @@ public sealed class InMemoryCi(InMemoryForge forge, Func<IArtifactStoreProvider>
         var done = run.PollsLeft == 0;
         var list = InMemoryForge.Checks(r, run.Ref.Revision);
         list.RemoveAll(c => c.Name == run.Job.Workflow);
-        list.Add(new CheckRun(run.Job.Workflow, done ? CheckStates.Completed : CheckStates.InProgress, done ? run.Script.Conclusion : null, run.Job.Workflow, run.Ref.Url));
+        list.Add(new CheckRun(run.Job.Workflow, done ? CheckStates.Completed : CheckStates.InProgress, done ? run.Script.Conclusion : null, run.Job.Workflow,
+            run.Ref.Url));
     }
 
     Task<ProviderResult<T>> Run<T>(string operation, RepoRef repo, Func<InMemoryForge.Repo, ProviderResult<T>> work)

@@ -4,9 +4,9 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Testing;
 
 /// <summary>
-/// A validator provider in memory (docs/06 section 3.8), for engine tests before the standard validators exist and for
-/// checks of <c>artifact.validate</c> itself. It offers <c>scripted</c>, whose verdict is its <c>valid</c> option (default
-/// true) and whose error issue has the <c>code</c> option as its code; a test adds its own validators with <see cref="Add"/>.
+/// A validator provider in memory, for engine tests before the standard validators exist and for checks of
+/// <c>artifact.validate</c> itself. It offers <c>scripted</c>, whose verdict is its <c>valid</c> option (default true) and
+/// whose error issue has the <c>code</c> option as its code; a test adds its own validators with <see cref="Add"/>.
 /// </summary>
 public sealed class InMemoryValidators : IValidatorProvider
 {
@@ -16,12 +16,14 @@ public sealed class InMemoryValidators : IValidatorProvider
     readonly List<(ValidatorDescriptor Descriptor, Func<ValidationRequest, ValidationResult> Run)> validators = [];
 
     public InMemoryValidators() =>
-        Add(new ValidatorDescriptor(Scripted, "Valid or not as its options say", [], new Dictionary<string, string> { ["valid"] = "boolean", ["code"] = "string" }, []),
+        Add(new ValidatorDescriptor(Scripted, "Valid or not as its options say", [],
+            new Dictionary<string, string> { ["valid"] = "boolean", ["code"] = "string" }, []),
             request =>
             {
                 var valid = request.Options.TryGetValue("valid", out var v) ? JsonSerializer.Deserialize<bool>(v) : true;
                 var code = request.Options.TryGetValue("code", out var c) ? JsonSerializer.Deserialize<string>(c) ?? "scripted" : "scripted";
-                return ValidationResult.Of(valid ? [] : [new ValidationIssue(code, ValidationSeverities.Error, "scripted to fail", request.Subjects.FirstOrDefault()?.Name)]);
+                return ValidationResult.Of(valid ? []
+                    : [new ValidationIssue(code, ValidationSeverities.Error, "scripted to fail", request.Subjects.FirstOrDefault()?.Name)]);
             });
 
     /// <summary>Adds a validator; a later one with the same name replaces it.</summary>

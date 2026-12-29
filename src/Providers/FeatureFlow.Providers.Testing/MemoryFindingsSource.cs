@@ -5,15 +5,16 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Testing;
 
 /// <summary>
-/// A findings source in memory (docs/06 section 3.7), for engine tests: a test scripts what a review of a repository at a
-/// revision returns, after how many polls. A target with no script, or scripted with no report, is <c>unavailable</c>, as
-/// a repository without the external reviewer would be. Sources configured with the same <c>world</c> share scripts.
+/// A findings source in memory, for engine tests: a test scripts what a review of a repository at a revision returns,
+/// after how many polls. A target with no script, or scripted with no report, is <c>unavailable</c>, as a repository
+/// without the external reviewer would be. Sources configured with the same <c>world</c> share scripts.
 /// </summary>
 public sealed class InMemoryFindingsSource(Func<IArtifactStoreProvider> store) : IFindingsSourceProvider
 {
     static readonly ConcurrentDictionary<string, InMemoryFindingsSource> Worlds = new(StringComparer.Ordinal);
 
-    public static InMemoryFindingsSource Named(string name, Func<IArtifactStoreProvider> store) => Worlds.GetOrAdd(name, _ => new InMemoryFindingsSource(store));
+    public static InMemoryFindingsSource Named(string name, Func<IArtifactStoreProvider> store) =>
+        Worlds.GetOrAdd(name, _ => new InMemoryFindingsSource(store));
 
     sealed record Script(FindingsReport? Report, int PollsUntilReady);
 
@@ -32,7 +33,10 @@ public sealed class InMemoryFindingsSource(Func<IArtifactStoreProvider> store) :
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
-    /// <summary>A review of <paramref name="repository"/> at <paramref name="revision"/> returns <paramref name="report"/> (null: unavailable) once polled <paramref name="pollsUntilReady"/> times.</summary>
+    /// <summary>
+    /// A review of <paramref name="repository"/> at <paramref name="revision"/> returns <paramref name="report"/>
+    /// (null: unavailable) once polled <paramref name="pollsUntilReady"/> times.
+    /// </summary>
     public void Review(RepoRef repository, string revision, FindingsReport? report, int pollsUntilReady = 0)
     {
         lock (gate)
