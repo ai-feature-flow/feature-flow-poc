@@ -48,7 +48,27 @@ public class RestartTests
             routes: { inspected: { end: completed } }
         """;
 
-    static readonly Probe Lib = new("restart", ("line", Line), ("fan", Fan));
+    const string Triage = """
+        api_version: feature-flow/v1
+        kind: template
+        metadata: { name: triage, level: ticket }
+        artifact_types: [std:artifact_types/triage]
+        steps:
+          - id: person_triage
+            decision: { type: findings.triage, prompt: std:prompts/findings_triage }
+            produces: { triaged: [{ name: person_triage, type: std:artifact_types/triage }] }
+            outcomes: { triaged: success, wait: failure }
+            routes: { wait: { end: rejected } }
+          - id: apply
+            action: findings.triage
+            with: { from: person_triage, complete: true }
+            consumes: [{ name: person_triage }]
+            routes:
+              applied: { end: completed }
+              invalid: person_triage
+        """;
+
+    static readonly Probe Lib = new("restart", ("line", Line), ("fan", Fan), ("triage", Triage));
 
     static RunInput Succeed(string id) => id switch
     {
@@ -112,6 +132,22 @@ public class RestartTests
         Assert.DoesNotContain(whole.State.Trace, t => t.Kind == "kept");
         new Driver(whole) { Respond = (id, _) => Succeed(id) }.Run();
         Assert.Equal(["design", "build", "review", "ship"], Driver.Path(whole));
+    }
+
+    [Fact]
+    public void A_restarted_run_keeps_who_answered_a_decision_it_does_not_ask_again()
+    {
+        var ended = Lib.Start("triage");
+        ended.Advance();
+        Assert.True(ended.Answer(new AnswerArgs(Assert.Single(ended.State.Waits).Id, "alice", "triaged",
+            Artifacts: new Dictionary<string, string> { ["person_triage"] = "ref-triage" })).Accepted);
+        ended.Advance();
+        ended.Apply(new RunAborted("wrong"));
+
+        var core = Restarted("triage", ended, "apply");
+        Assert.Contains(new StartStep("apply", 2), core.Advance());
+        var held = Assert.Single(core.ScopeFacts("apply").Artifacts);
+        Assert.Equal(("ref-triage", "alice"), (held.Reference, held.AnsweredBy));
     }
 
     [Fact]
