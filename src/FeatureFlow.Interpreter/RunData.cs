@@ -83,6 +83,9 @@ internal sealed class RunData(RunInfo info, RunOptions options, LibrarySet? libr
     /// <summary>Executions a step has started: <c>steps.&lt;id&gt;.executions</c>.</summary>
     public int Executions(string stepId) => State.Steps.GetValueOrDefault(stepId)?.Executions ?? 0;
 
+    /// <summary>The <c>run.child</c> step that started a running child, or null when no running child has that workflow id.</summary>
+    public string? ChildStep(string workflowId) => State.Children.LastOrDefault(c => c.WorkflowId == workflowId)?.StepId;
+
     /// <summary>The identity of a step's execution, by which its activity is idempotent and its agent's questions are held.</summary>
     public string StepKey(string stepId, int execution) => $"{Info.Id}/{stepId}/{execution}";
 

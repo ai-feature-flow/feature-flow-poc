@@ -11,7 +11,7 @@ namespace FeatureFlow.Interpreter;
 /// the answers to the workflow's <c>agent_plan</c>, <c>patch_preview</c> and <c>child_patch_preview</c> queries. Each is pure: a
 /// preview runs the patch path's checks (<see cref="CheckPatch"/>) and none of its effects, so nothing enters the run's history.
 /// </summary>
-public sealed partial class RunCore
+internal sealed class AgentPlans(RunData run, RunPosition position, PlanPatches patches)
 {
     /// <summary>
     /// The plan as the agent step <see cref="AgentPlanQuery.StepKey"/> may see it. <c>self</c>: this run's plan, to a running agent
@@ -25,7 +25,7 @@ public sealed partial class RunCore
             return PlanUnavailable(run.Info.Id, $"the run has ended ({run.State.Status.Name()})");
         var allowed = run.Options.AllowedRoles?.Order(StringComparer.Ordinal).ToList();
         if (query.Target == "child")
-            return ChildStep(query.StepKey) is null
+            return run.ChildStep(query.StepKey) is null
                 ? PlanUnavailable(run.Info.Id, $"{query.StepKey} is not a running child of this run")
                 : View(null, new AgentPlanAuthority([], patches.WhyApprove(), allowed));
         if (AgentStepOf(query.StepKey) is not ({ } step, var execution))
@@ -70,7 +70,7 @@ public sealed partial class RunCore
     {
         if (run.State.Status != RunStatus.Running)
             return PreviewUnavailable(run.State.Revision, $"the run has ended ({run.State.Status.Name()})");
-        if (ChildStep(query.ChildWorkflowId) is not { } childStep || run.StepById(childStep) is not { Descriptor.Handling: ActionHandling.ChildRun })
+        if (run.ChildStep(query.ChildWorkflowId) is not { } childStep || run.StepById(childStep) is not { Descriptor.Handling: ActionHandling.ChildRun })
             return PreviewUnavailable(run.State.Revision, $"{query.ChildWorkflowId} is not a running child of this run");
         if (PlanPatches.ReadPatch(query.Patch, out var unread) is not { } patch)
             return new PatchPreview(PatchPreview.Refused, [], Errors(unread), run.State.Revision, null);

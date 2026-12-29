@@ -26,6 +26,7 @@ public sealed partial class RunCore
     readonly Evaluator evaluator;
     readonly StepSpecs specs;
     readonly RunRecords records;
+    readonly AgentPlans agentPlans;
     readonly Answers answers;
     readonly Sessions sessions;
     readonly RunOverrides overrides;
@@ -45,6 +46,7 @@ public sealed partial class RunCore
         overrides = new RunOverrides(run, waits, position, protectedSteps, patches);
         sessions = new Sessions(run, lookup, specs);
         answers = new Answers(run, waits, protectedSteps, overrides);
+        agentPlans = new AgentPlans(run, position, patches);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
             run.State.IdHistory.Add(step.Id);
@@ -57,6 +59,12 @@ public sealed partial class RunCore
     public int Executions(string stepId) => run.Executions(stepId);
     public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
     public long Allowance(Step step) => run.Allowance(step);
+    public string? ChildStep(string workflowId) => run.ChildStep(workflowId);
+    public AgentPlanView AgentPlan(AgentPlanQuery query) => agentPlans.AgentPlan(query);
+    public PatchPreview PreviewPatch(PatchPreviewQuery query) => agentPlans.PreviewPatch(query);
+    public PatchPreview PreviewChildPatch(ChildPatchPreviewQuery query) => agentPlans.PreviewChildPatch(query);
+    public static AgentPlanView PlanUnavailable(string runId, string? message) => AgentPlans.PlanUnavailable(runId, message);
+    public static PatchPreview PreviewUnavailable(int revision, string message) => AgentPlans.PreviewUnavailable(revision, message);
     public AnswerRoute Route(AnswerArgs a, bool submitting = false) => answers.Route(a, submitting);
     public static string Key(AnswerArgs a) => Answers.Key(a);
     public Step? SessionStep(string waitId) => sessions.SessionStep(waitId);
@@ -1042,9 +1050,6 @@ public sealed partial class RunCore
         else if (proposerId.Length > 0 && run.StepById(proposerId) is { } proposer)
             Route(proposer, run.State.Steps[proposer.Id].Current?.Outcome ?? "");
     }
-
-    /// <summary>The <c>run.child</c> step that started a running child, or null when no running child has that workflow id.</summary>
-    public string? ChildStep(string workflowId) => run.State.Children.LastOrDefault(c => c.WorkflowId == workflowId)?.StepId;
 
     /// <summary>Every child run this run started, running or ended: one per execution of each <c>run.child</c> step (LOG 215).</summary>
     public IReadOnlyList<string> ChildrenStarted() =>
