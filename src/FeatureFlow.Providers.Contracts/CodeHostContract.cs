@@ -3,8 +3,8 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The code host provider's contract (docs/06 section 3.4): default branch, protection, file reads, pull requests
-/// and their reverts, checks. A provider's test project subclasses it with a fresh repository per test.
+/// The code host provider's contract: default branch, protection, file reads, pull requests and their reverts, checks.
+/// A provider's test project subclasses it with a fresh repository per test.
 /// </summary>
 public abstract class CodeHostContract : ContractBase
 {

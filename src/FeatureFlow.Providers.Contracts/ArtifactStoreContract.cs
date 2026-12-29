@@ -5,10 +5,10 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The artifact store's contract (docs/06 section 3.12): immutable and content-addressed, so a reference is
-/// <c>sha256:&lt;hex&gt;</c> of the bytes and storing the same bytes twice gives the same reference; what is stored reads
-/// back byte for byte, however large; a reference that names nothing, or is not a reference, is <c>not_found</c>. An
-/// artifact store's test project subclasses it; each test stores bytes of its own, so it can run against a shared bucket.
+/// The artifact store's contract: immutable and content-addressed, so a reference is <c>sha256:&lt;hex&gt;</c> of the
+/// bytes and storing the same bytes twice gives the same reference; what is stored reads back byte for byte, however
+/// large; a reference that names nothing, or is not a reference, is <c>not_found</c>. An artifact store's test project
+/// subclasses it; each test stores bytes of its own, so it can run against a shared bucket.
 /// </summary>
 public abstract class ArtifactStoreContract : ContractBase
 {

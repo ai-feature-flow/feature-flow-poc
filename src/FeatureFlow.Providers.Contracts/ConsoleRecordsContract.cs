@@ -3,11 +3,12 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The record store's contract for the console's B1 records: a step's counters, a pull request as last read, and a
-/// registered repository are each kept by key with the last write winning, and read back whole; <c>recent_answers</c> gives
-/// one actor's answers across runs, newest first; step states and pull requests change their run (<c>run_changed</c>),
-/// repositories change none. A run's new fields read back. Each query answers for its own run only. A record store's test
-/// project subclasses it; each test uses its own ids, so it can run against a shared database.
+/// The record store's contract for the records the console shows: a step's counters, a pull request as last read, and a
+/// registered repository are each kept by key with the last write winning, and read back whole; <c>recent_answers</c>
+/// gives one actor's answers across runs, newest first; step states and pull requests change their run
+/// (<c>run_changed</c>), repositories change none. A run's new fields read back. Each query answers for its own run
+/// only. A record store's test project subclasses it; each test uses its own ids, so it can run against a shared
+/// database.
 /// </summary>
 public abstract class ConsoleRecordsContract : ContractBase
 {
@@ -26,7 +27,8 @@ public abstract class ConsoleRecordsContract : ContractBase
     StepStateRecord Step(string run, string step, int executions, int used, long? allowed = 3, long granted = 0) =>
         new(Id(run), step, executions, used, allowed, granted, At.AddMinutes(executions));
 
-    PullRequestRecord Pr(string run, string repository, int number, string state, string step = "open_pr", IReadOnlyList<PullRequestFile>? files = null, CheckStatus? checks = null) =>
+    PullRequestRecord Pr(string run, string repository, int number, string state, string step = "open_pr",
+        IReadOnlyList<PullRequestFile>? files = null, CheckStatus? checks = null) =>
         new(Id(run), repository, number, step,
             new PullRequestState(new PullRequestRef(new RepoRef(repository), number), state, "Add DELETE /widgets/{id} (#200)", "body", "ff/run/x", "abc123",
                 "main", false, true, ["a-reviewer"], [], null, null, $"https://github.com/{repository}/pull/{number}", 10, 2, 1, "clean"),
@@ -94,7 +96,8 @@ public abstract class ConsoleRecordsContract : ContractBase
 
         Assert.Equal([(Id("r1"), "w3"), (Id("r2"), "w1"), (Id("r1"), "w1")], recent.Select(a => (a.RunId, a.WaitId)));
         Assert.Equal("because", recent[0].Reason);
-        Assert.Equal([(Id("r1"), "w3"), (Id("r2"), "w1")], (await Query<AnswerRecord>(Queries.RecentAnswers, ("actor", me), ("limit", "2"))).Select(a => (a.RunId, a.WaitId)));
+        Assert.Equal([(Id("r1"), "w3"), (Id("r2"), "w1")], (await Query<AnswerRecord>(Queries.RecentAnswers, ("actor", me), ("limit", "2")))
+            .Select(a => (a.RunId, a.WaitId)));
     }
 
     [Fact]

@@ -4,9 +4,9 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The findings source provider's contract (docs/06 section 3.7): idempotent requests, polling to <c>ready</c> or
-/// <c>unavailable</c>, and a findings report in the library's shape about the target's repository. A provider's test
-/// project subclasses it with a target its source reviews and one it cannot.
+/// The findings source provider's contract: idempotent requests, polling to <c>ready</c> or <c>unavailable</c>, and a
+/// findings report in the library's shape about the target's repository. A provider's test project subclasses it with a
+/// target its source reviews and one it cannot.
 /// </summary>
 public abstract class FindingsSourceContract : ContractBase
 {
