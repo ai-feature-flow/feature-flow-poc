@@ -99,7 +99,7 @@ public sealed partial class RunCore
         }
 
         var activity = ActivityOf(step);
-        return (new StepSpec(activity, step.Form == StepForm.Agent ? step.Agent!.Role?.Text ?? "" : step.Action!, inputs, Contract(step),
+        return (new StepSpec(activity, step.Form == StepForm.Agent ? step.Agent!.Role?.Text ?? "" : step.Action!, inputs, StepContracts.Contract(step),
             Durations.Parse(step.Limits?.Timeout), agent), null);
     }
 

@@ -274,7 +274,7 @@ internal sealed class Evaluator(RunData run, Func<string> workBranch)
                 if (outputs is null || !outputs.TryGetValue(name, out var value))
                     throw new EvaluationException($"{prefix}.{name}: {step.Id} has not reported output '{name}'");
                 variables[$"{prefix}.{name}"] = value;
-                if (RunCore.OutputType(step, name) is { } type and not "dyn")
+                if (StepContracts.OutputType(step, name) is { } type and not "dyn")
                     typed[$"{prefix}.{name}"] = type;
                 break;
             }

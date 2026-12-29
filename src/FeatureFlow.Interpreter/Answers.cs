@@ -103,7 +103,7 @@ public sealed partial class RunCore
         if (waits.IsActionDecision(wait))
             return ActionAnswerError(a, wait);
         return step.DeclaredOutcomes.Any(o => o.Name == a.Outcome)
-            ? SessionArtifactsError(step, a)
+            ? StepContracts.SessionArtifactsError(step, a)
             : $"{a.StepId}: '{a.Outcome}' is not a declared outcome ({string.Join(", ", step.DeclaredOutcomes.Select(o => o.Name))})";
     }
 
@@ -113,7 +113,7 @@ public sealed partial class RunCore
     /// </summary>
     static string? ArtifactsMissing(AnswerArgs a, Step step)
     {
-        var missing = Promised(step, a.Outcome!).Where(n => a.Artifacts?.ContainsKey(n) != true).ToList();
+        var missing = StepContracts.Promised(step, a.Outcome!).Where(n => a.Artifacts?.ContainsKey(n) != true).ToList();
         return missing.Count == 0 ? null : $"{a.WaitId}: '{a.Outcome}' must give artifact {string.Join(", ", missing)}";
     }
 
@@ -133,12 +133,12 @@ public sealed partial class RunCore
         if (submitting)
             return $"session {session} is being submitted";
         if (answer.Revision is null)
-            return answer.Outcome is { } outcome && Promised(step, outcome).Count > 0
+            return answer.Outcome is { } outcome && StepContracts.Promised(step, outcome).Count > 0
                 ? $"{answer.WaitId} is session {session}: '{outcome}' takes the session's files, so submit it (ff session submit {session})"
                 : null;
         if (answer.Artifacts is not null)
             return $"session {session}: a submission's artifacts are imported by the run from the commit, not given";
-        return answer.Outcome == SubmitOutcome(step) ? null : $"session {session}: a submission takes '{SubmitOutcome(step)}', not '{answer.Outcome}'";
+        return answer.Outcome == StepContracts.SubmitOutcome(step) ? null : $"session {session}: a submission takes '{StepContracts.SubmitOutcome(step)}', not '{answer.Outcome}'";
     }
 
     /// <summary>Statuses a person may end a run with. <c>completed</c> is not one: only an end route completes a run (F9).</summary>

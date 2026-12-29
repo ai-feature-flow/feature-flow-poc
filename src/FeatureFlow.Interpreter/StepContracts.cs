@@ -7,9 +7,9 @@ namespace FeatureFlow.Interpreter;
 /// <summary>
 /// What a step must report (docs/03 section 7, docs/04 section 3.3), and whether what it reported, or what a person answered, does.
 /// </summary>
-public sealed partial class RunCore
+internal static class StepContracts
 {
-    static StepContractFacts Contract(Step step)
+    public static StepContractFacts Contract(Step step)
     {
         var zero = ZeroOutputs(step);
         return new StepContractFacts(
@@ -63,7 +63,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>Checks an outcome, outputs and artifacts against the step's contract (docs/09 section 3, output contracts).</summary>
-    Dictionary<string, object?> CheckOutputs(Step step, StepCompleted c, List<string> errors)
+    public static Dictionary<string, object?> CheckOutputs(Step step, StepCompleted c, List<string> errors)
     {
         var outcome = step.Outcomes().FirstOrDefault(o => o.Name == c.Outcome && o.Name != Actions.AttemptsExhausted);
         if (outcome is null)
@@ -110,7 +110,7 @@ public sealed partial class RunCore
         .Select(p => p.Name).Distinct().ToList();
 
     /// <summary>Why a decision answer's artifacts are not exactly those its outcome promises, or null; an answer with none is not checked.</summary>
-    static string? SessionArtifactsError(Step step, DecisionAnswered a)
+    public static string? SessionArtifactsError(Step step, DecisionAnswered a)
     {
         if (a.Artifacts is null)
             return null;

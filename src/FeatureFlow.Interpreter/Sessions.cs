@@ -77,7 +77,7 @@ public sealed partial class RunCore
         var spec = step.Decision!.Session!;
         var prompt = step.Decision.Prompt is { Unbound: false } p ? RenderPrompt(stepId, p.Text) ?? "" : "";
         return new SessionFacts(repository, folder, spec.Files.Select(f => new SessionDocumentFile(f.Path, f.Name, f.Type?.Text, Seed(f.Name))).ToList(),
-            prompt, context, spec.ChecksFrom, SubmitOutcome(step), AbandonOutcome(step));
+            prompt, context, spec.ChecksFrom, StepContracts.SubmitOutcome(step), StepContracts.AbandonOutcome(step));
     }
 
     /// <summary>

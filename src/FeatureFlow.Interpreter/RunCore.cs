@@ -43,6 +43,9 @@ public sealed partial class RunCore
     public int Executions(string stepId) => run.Executions(stepId);
     public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
     public long Allowance(Step step) => run.Allowance(step);
+    public static string? OutputType(Step step, string name) => StepContracts.OutputType(step, name);
+    public static Dictionary<string, object?> ZeroOutputs(Step step) => StepContracts.ZeroOutputs(step);
+    public static IReadOnlyList<string> Promised(Step step, string outcome) => StepContracts.Promised(step, outcome);
     public bool IsCurrent(string stepId, int execution) => position.IsCurrent(stepId, execution);
     public bool IsBusy(string stepId) => position.IsBusy(stepId);
     public IReadOnlyList<Command> Timers() => waits.Timers();
@@ -416,7 +419,7 @@ public sealed partial class RunCore
         if (!run.State.InFlight.Contains(step.Id))
             return ApplyResult.Refused($"{step.Id} is not running");
         var errors = new List<string>();
-        var outputs = CheckOutputs(step, c, errors);
+        var outputs = StepContracts.CheckOutputs(step, c, errors);
         if (errors.Count > 0)
             return new ApplyResult(false, errors);
 
