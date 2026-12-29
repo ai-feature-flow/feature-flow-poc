@@ -43,6 +43,15 @@ public sealed class DecisionWorld : IAsyncDisposable
             dependencies:
               - { name: std }
             """,
+        ["decision_types/types.yaml"] = """
+            api_version: feature-flow/v1
+            kind: decision_types
+            decision_types:
+              - { name: a2t.sort_findings, view: triage }
+              - { name: a2t.scope_check, view: spec }
+              - { name: "a2t.ship_*", view: merge }
+              - { name: a2t.sign_off }
+            """,
         ["prompts/triage.md"] = "# Triage the findings\n\nDecide each finding an agent may not clear.\n",
         ["templates/triage.yaml"] = """
             api_version: feature-flow/v1
@@ -173,12 +182,25 @@ public sealed class DecisionWorld : IAsyncDisposable
         return run;
     }
 
-    /// <summary>A run recorded directly, as the engine records one, with no lock or plan.</summary>
-    public async Task<RunRecord> RunAsync(string runId, string? trackerIssue = null, string? trackerTitle = null)
+    /// <summary>
+    /// A run recorded directly, as the engine records one, locked to the libraries but with no plan; std's decision types as
+    /// <paramref name="stdTypes"/> makes them, where given.
+    /// </summary>
+    public async Task<RunRecord> RunAsync(string runId, string? trackerIssue = null, string? trackerTitle = null, Func<string, string>? stdTypes = null)
     {
         var run = new RunRecord(runId, null, "std:templates/ticket_delivery", "running", "tester", ["acme/api"], false, DateTimeOffset.UtcNow, null,
             TrackerIssue: trackerIssue, TrackerTitle: trackerTitle);
-        await AppendAsync(new RecordBatch([run]));
+        var locked = new List<LockedLibrary>();
+        foreach (var library in libraries.All)
+        {
+            var files = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (path, text) in library.Files.All)
+                files[path] = await PutAsync(stdTypes is not null && path == "decision_types/standard.yaml" ? stdTypes(text) : text);
+            locked.Add(LibraryLock.Pin(library) with { Files = files });
+        }
+
+        var lockRef = await PutAsync(JsonSerializer.Serialize(new LibraryLock(locked), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        await AppendAsync(new RecordBatch([run], Locks: [new LockRecord(runId, lockRef, DateTimeOffset.UtcNow)]));
         return run;
     }
 
@@ -369,6 +391,51 @@ public sealed class WaitViewTests
 
         Assert.Equal(3, view.PullRequest!.Number);
         Assert.Equal("Merge acme/api#3 into develop?", view.Title);
+    }
+
+    [Fact]
+    public async Task A_librarys_own_decision_type_takes_the_view_it_names()
+    {
+        await using var world = new DecisionWorld();
+        await world.RunAsync("r1", "ACME-12", "Add widgets");
+        await world.AppendAsync(new RecordBatch(
+            Waits:
+            [
+                Wait("r1", "sort", "gate", "sort", "a2t.sort_findings", "# Sort"),
+                Wait("r1", "scope", "gate", "scope", "a2t.scope_check", "# Scope"),
+                Wait("r1", "ship", "gate", "ship", "a2t.ship_it", "# Ship"),
+                Wait("r1", "sign", "gate", "sign", "a2t.sign_off", "# Sign off"),
+                Wait("r1", "ask", "question", "sort", "a2t.sort_findings", "Which?"),
+            ],
+            PullRequests: [new PullRequestRecord("r1", "acme/api", 3, "open", new PullRequestState(new PullRequestRef(new RepoRef("acme/api"), 3), "open", "t", "",
+                "h", "r", "main", false, null, [], [], null, null, null), null, null, T0)]));
+
+        var waits = (await world.GetAsync<RunDetail>("runs/r1")).Waits.ToDictionary(w => w.WaitId);
+
+        Assert.Equal((Contracts.DecisionView.Triage, "Triage 0 findings the triager could not clear"), (waits["sort"].View, waits["sort"].Title));
+        Assert.Equal((Contracts.DecisionView.Spec, "Approve the plan for ACME-12 Add widgets"), (waits["scope"].View, waits["scope"].Title));
+        Assert.Equal((Contracts.DecisionView.Merge, "Merge acme/api#3 into main?", 3), (waits["ship"].View, waits["ship"].Title, waits["ship"].PullRequest?.Number));
+        Assert.Equal((null, "Sign off", null), (waits["sign"].View, waits["sign"].Title, waits["sign"].PullRequest));
+        // Only a gate is shown on a decision type's view.
+        Assert.Null(waits["ask"].View);
+    }
+
+    [Fact]
+    public async Task A_run_locked_before_decision_types_named_a_view_has_none_and_is_titled_by_its_prompt()
+    {
+        await using var world = new DecisionWorld();
+        await world.RunAsync("r1", "ACME-12", stdTypes: text => string.Join('\n', text.Split('\n').Where(l => !l.TrimStart().StartsWith("view:", StringComparison.Ordinal))));
+        await world.AppendAsync(new RecordBatch(Waits:
+        [
+            Wait("r1", "triage", "gate", "person_triage", "findings.triage", "# Triage the findings"),
+            Wait("r1", "spec", "gate", "approve_spec", "ticket.spec_approval", "# Approve the plan"),
+            Wait("r1", "merge", "gate", "deliver.merge", "ticket.merge_action", "# Merge it?"),
+        ]));
+
+        var waits = (await world.GetAsync<RunDetail>("runs/r1")).Waits.OrderBy(w => w.WaitId, StringComparer.Ordinal).ToList();
+
+        Assert.All(waits, w => Assert.Equal((null, true), (w.View, w.CanAnswer)));
+        Assert.Equal(["Merge it?", "Approve the plan", "Triage the findings"], waits.Select(w => w.Title));
     }
 
     [Fact]
