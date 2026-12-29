@@ -40,7 +40,3 @@ public sealed record PlanSource(
         return RunData.Load(libraries, template, run, Patches.Select(PatchReader.ReadWritten).ToList(), diagnostics);
     }
 }
-
-public sealed partial class RunCore
-{
-}

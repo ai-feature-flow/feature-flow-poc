@@ -25,6 +25,7 @@ public sealed partial class RunCore
     readonly PlanPatches patches;
     readonly Evaluator evaluator;
     readonly StepSpecs specs;
+    readonly RunRecords records;
 
     RunCore(Plan plan, RunInfo info, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
     {
@@ -37,6 +38,7 @@ public sealed partial class RunCore
         patches = new PlanPatches(run, position, protectedSteps, waits);
         evaluator = new Evaluator(run, () => specs!.WorkBranch());
         specs = new StepSpecs(run, waits, lookup, patches, evaluator);
+        records = new RunRecords(run, waits, lookup, specs);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
             run.State.IdHistory.Add(step.Id);
@@ -49,6 +51,14 @@ public sealed partial class RunCore
     public int Executions(string stepId) => run.Executions(stepId);
     public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
     public long Allowance(Step step) => run.Allowance(step);
+    public IReadOnlyList<TraceEntry> TakeTimeline() => records.TakeTimeline();
+    public IReadOnlyList<ProducedArtifact> TakeProduced() => records.TakeProduced();
+    public IReadOnlyList<PlanSource> TakeRevisions() => records.TakeRevisions();
+    public IReadOnlyList<StepCounters> TakeStepCounters() => records.TakeStepCounters();
+    public (IReadOnlyList<WaitShown> Waits, IReadOnlyList<QuestionClosed> Questions) TakeWaitChanges() => records.TakeWaitChanges();
+    public IReadOnlyList<WaitView> WaitViews() => records.WaitViews();
+    public WaitDescription Describe(OpenWait wait) => records.Describe(wait);
+    public const int MaxPatchPrompt = RunRecords.MaxPatchPrompt;
     public static string BlockYaml(YNode node) => YamlBlocks.BlockYaml(node);
     public (StepSpec? Spec, string? Error) StepSpec(string stepId, bool atStart = true) => specs.StepSpec(stepId, atStart);
     public (ChildSpec? Spec, string? Error) ChildSpec(string stepId, int execution) => specs.ChildSpec(stepId, execution);
@@ -743,7 +753,7 @@ public sealed partial class RunCore
         var wait = run.State.Waits.First(w => w.Id == a.WaitId);
         var said = $"{Key(a)} {RunData.By(a.Actor, a.Reason)}";
         // A person's answer and their reason go into the run context for the next agent; a question's answer is its agent's alone.
-        var answered = wait.Kind == WaitKind.Question ? null : $"{Describe(wait).Type} at {wait.StepId}: {said}";
+        var answered = wait.Kind == WaitKind.Question ? null : $"{records.Describe(wait).Type} at {wait.StepId}: {said}";
         var execution = run.Executions(wait.StepId);
         var result = Apply(input);
         if (!result.Accepted)

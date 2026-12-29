@@ -135,7 +135,3 @@ public static class RunContexts
         return text[..length] + cut;
     }
 }
-
-public sealed partial class RunCore
-{
-}

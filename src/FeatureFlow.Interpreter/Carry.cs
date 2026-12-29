@@ -194,7 +194,7 @@ public sealed partial class RunCore
             Closed = s.Closed.Count == 0 ? null : s.Closed.ToList(),
             Children = s.Children.Count == 0 ? null : s.Children.ToList(),
             Context = s.Context.Count == 0 ? null : s.Context.ToList(),
-            RevisionsTaken = revisionsTaken,
+            RevisionsTaken = records.RevisionsTaken,
             ArtifactsProduced = s.ArtifactsProduced,
             StoppedAt = s.StoppedAt.Count == 0 ? null : s.StoppedAt.ToList(),
         };
@@ -276,7 +276,7 @@ public sealed partial class RunCore
         s.Closed.AddRange(carried.Closed ?? []);
         s.Children.AddRange(carried.Children ?? []);
         s.Context.AddRange(carried.Context ?? []);
-        core.revisionsTaken = carried.RevisionsTaken;
+        core.records.RevisionsTaken = carried.RevisionsTaken;
         s.ArtifactsProduced = carried.ArtifactsProduced;
         s.StoppedAt.AddRange(carried.StoppedAt ?? []);
         return core;

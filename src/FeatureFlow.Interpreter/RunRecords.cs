@@ -11,7 +11,7 @@ namespace FeatureFlow.Interpreter;
 /// What the shell writes to the record store and shows of the run: the timeline, the artifacts produced, the plan revisions, the step
 /// counters and the waits, each drained as it is taken, and a wait's description.
 /// </summary>
-public sealed partial class RunCore
+internal sealed class RunRecords(RunData run, Waits waits, ArtifactLookup lookup, StepSpecs specs)
 {
     /// <summary>The timeline entries not yet recorded, drained for the record store.</summary>
     public IReadOnlyList<TraceEntry> TakeTimeline()
@@ -53,7 +53,8 @@ public sealed partial class RunCore
 
     readonly Dictionary<string, StepCounters> countersTaken = new(StringComparer.Ordinal);
 
-    int revisionsTaken;
+    /// <summary>How many plan revisions have been taken, carried over a hand-over (<see cref="CarriedCore.RevisionsTaken"/>).</summary>
+    public int RevisionsTaken { get; set; }
 
     /// <summary>
     /// The plan revisions accepted since the last take, revision 1 first, drained for the artifact index (LOG 404). The
@@ -66,10 +67,10 @@ public sealed partial class RunCore
             return [];
         var info = CarriedRunInfo.From(run.Info);
         var patches = run.State.Patches.Select(PatchReader.Write).ToList();
-        var revisions = Enumerable.Range(revisionsTaken + 1, run.State.Revision - revisionsTaken)
+        var revisions = Enumerable.Range(RevisionsTaken + 1, run.State.Revision - RevisionsTaken)
             .Select(n => new PlanSource(run.Info.Id, template.ToString(), n, info.Repositories, info.Parameters, patches.Take(n - 1).ToList()))
             .ToList();
-        revisionsTaken = run.State.Revision;
+        RevisionsTaken = run.State.Revision;
         return revisions;
     }
 
@@ -120,7 +121,7 @@ public sealed partial class RunCore
             WaitKind.Gate => new(kind, step?.Decision?.Type ?? $"{level}.decision", step?.DeclaredOutcomes.Select(o => o.Name).ToList() ?? [], GatePrompt(wait, step), consumed,
                 step?.DeclaredOutcomes.Where(o => o.Class == OutcomeClass.Failure).Select(o => o.Name).ToList() ?? []),
             WaitKind.Question => new(kind, $"{level}.question", wait.Options ?? [], wait.Reason),
-            WaitKind.PatchApproval => new(kind, $"{level}.patch_approval", PatchChoices, PatchPrompt(wait), Patch: PatchOf(wait)),
+            WaitKind.PatchApproval => new(kind, $"{level}.patch_approval", RunCore.PatchChoices, PatchPrompt(wait), Patch: PatchOf(wait)),
             WaitKind.Breakpoint => new(kind, $"{level}.breakpoint", Recoveries.For(wait.Kind), wait.Reason, ReasonRequired: [Recoveries.Name(RecoveryKind.End)]),
             _ => new(kind, $"{level}.escalation", Recoveries.For(wait.Kind), wait.Reason, ReasonRequired: [Recoveries.Name(RecoveryKind.End)], Cause: CauseOf(wait)),
         };
