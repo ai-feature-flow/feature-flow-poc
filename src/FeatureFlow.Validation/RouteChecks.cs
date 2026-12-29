@@ -7,7 +7,7 @@ namespace FeatureFlow.Validation;
 /// <summary>Where routes lead: guarded lists and clean_up targets (check 8), reachability (9) and cycles (10).</summary>
 sealed class RouteChecks(Plan plan, DiagnosticBag d)
 {
-    // ---- Check 8: guarded lists ----------------------------------------------------------------
+    // ---- Guarded lists (check 8) ---------------------------------------------------------------
 
     public void CheckGuards()
     {
@@ -31,14 +31,16 @@ sealed class RouteChecks(Plan plan, DiagnosticBag d)
 
         for (var i = 0; i < g.Entries.Count - 1; i++)
             if (g.Entries[i].When is null)
-                d.Add(Checks.RouteTarget, $"the guarded route for '{outcome}' has an entry without 'when' before its last entry", g.Entries[i].Target.Location, stepId);
+                d.Add(Checks.RouteTarget, $"the guarded route for '{outcome}' has an entry without 'when' before its last entry", g.Entries[i].Target.Location,
+                    stepId);
         if (g.Entries[^1].When is not null)
-            d.Add(Checks.RouteTarget, $"the guarded route for '{outcome}' does not end with a fallback (an entry without 'when')", g.Entries[^1].Target.Location, stepId);
+            d.Add(Checks.RouteTarget, $"the guarded route for '{outcome}' does not end with a fallback (an entry without 'when')",
+                g.Entries[^1].Target.Location, stepId);
         foreach (var entry in g.Entries)
             CheckGuard(entry.Target, outcome, stepId);
     }
 
-    // ---- Checks 9 and 10 -----------------------------------------------------------------------
+    // ---- Reachability and cycles (checks 9 and 10) ---------------------------------------------
 
     /// <summary>
     /// The route graph. Nodes are steps, plus one join node per container that its routes leave from.
@@ -91,7 +93,7 @@ sealed class RouteChecks(Plan plan, DiagnosticBag d)
                 foreach (var to in Targets(route.Target, g))
                     g.Edges[from].Add(to);
 
-            // A step reachable only through plan.expand's target or on_other counts as reachable (docs/09 section 2.2).
+            // A step reachable only through plan.expand's target or on_other counts as reachable.
             if (step.Descriptor?.Handling == ActionHandling.Expand && step.With is { } with)
                 foreach (var key in new[] { "target", "on_other" })
                     if (with[key].ScalarText() is { } local && plan.FindStep(local, step.Scope) is { } target)
@@ -105,8 +107,8 @@ sealed class RouteChecks(Plan plan, DiagnosticBag d)
 
     /// <summary>
     /// Check 8: a <c>clean_up</c> route resets the work branch to where its target step started; a decision touches no
-    /// repository and records no start, so a <c>clean_up</c> aimed at one is refused (re-check R3). Route to the step
-    /// after the decision instead. A container target resets to where its first step started.
+    /// repository and records no start, so a <c>clean_up</c> aimed at one is refused. Route to the step after the
+    /// decision instead. A container target resets to where its first step started.
     /// </summary>
     public void CheckCleanUpTargets()
     {
@@ -120,7 +122,9 @@ sealed class RouteChecks(Plan plan, DiagnosticBag d)
             foreach (var route in step.ResolvedRoutes)
                 foreach (var target in CleanUps(route.Target))
                     if (plan.StepById(target.StepId) is { Form: StepForm.Decision })
-                        d.Add(Checks.RouteTarget, $"the route for '{route.Outcome}' resets the work branch for decision {target.StepId} with clean_up; a decision touches no repository, so route to the step after it",
+                        d.Add(Checks.RouteTarget,
+                            $"the route for '{route.Outcome}' resets the work branch for decision {target.StepId} with clean_up; a decision touches no " +
+                            "repository, so route to the step after it",
                             step.Location, step.Id);
     }
 

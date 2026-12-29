@@ -5,16 +5,19 @@ using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Validation;
 
-/// <summary>What each step declares: its action, inputs and outcomes (checks 1, 2, 6 and 31), write access (13), decision types (16) and tracker statuses (1).</summary>
+/// <summary>
+/// What each step declares: its action, inputs and outcomes (checks 1, 2, 6 and 31), write access (13), decision types
+/// (16) and tracker statuses (1).
+/// </summary>
 sealed class StepChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
 {
-    // ---- Check 31 on what the plan writes ------------------------------------------------------
+    // ---- Action inputs the plan writes (check 31) ----------------------------------------------
 
     /// <summary>
-    /// Check 31 at load (LOG 359): every <c>with</c> key is an input of the action, and a literal has its input's kind and
-    /// allowed value. Expressions, artifacts and unbound parameters are left to step start, as is the action's rule across
-    /// inputs. Inside <c>plan.expand</c>'s step (<paramref name="items"/>) a <c>$.</c> path is the item's value, checked when
-    /// the patch that adds the step is validated.
+    /// Check 31 at load: every <c>with</c> key is an input of the action, and a literal has its input's kind and allowed
+    /// value. Expressions, artifacts and unbound parameters are left to step start, as is the action's rule across inputs.
+    /// Inside <c>plan.expand</c>'s step (<paramref name="items"/>) a <c>$.</c> path is the item's value, checked when the
+    /// patch that adds the step is validated.
     /// </summary>
     void CheckInputs(ActionDescriptor descriptor, YMap? with, Step step, bool items)
     {
@@ -25,7 +28,8 @@ sealed class StepChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
             if (descriptor.Inputs.FirstOrDefault(i => i.Name == key.Text) is { Literal: true } && Plain(value, items) is null)
                 d.Add(Checks.StepInputs, value is YScalar { IsNull: true }
                     ? $"{descriptor.Name} input '{key.Text}' must be written as a literal value, not null; leave it out for its default"
-                    : $"{descriptor.Name} input '{key.Text}' must be written as a literal, not {ReadableForm.Describe(value, step.Scope)}", key.Location, step.Id);
+                    : $"{descriptor.Name} input '{key.Text}' must be written as a literal, not {ReadableForm.Describe(value, step.Scope)}", key.Location,
+                        step.Id);
             foreach (var error in descriptor.InputErrors(new Dictionary<string, object?> { [key.Text] = Plain(value, items) }, rule: false))
                 d.Add(Checks.StepInputs, error, key.Location, step.Id);
         }
@@ -42,7 +46,7 @@ sealed class StepChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
         _ => node.ToPlain(),
     };
 
-    // ---- Checks 2 and 6, and outcome names (check 1) ------------------------------------------
+    // ---- Actions (check 2), outcomes (6) and outcome names (1) --------------------------------
 
     public void CheckActionsAndOutcomes()
     {
@@ -63,13 +67,15 @@ sealed class StepChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
             {
                 if (step.DeclaredOutcomes.Count == 0)
                 {
-                    d.Add(Checks.Outcomes, $"{(step.Form == StepForm.Agent ? "an agent step" : "a decision")} declares at least one outcome", step.OutcomesLocation ?? step.Location, step.Id);
+                    d.Add(Checks.Outcomes, $"{(step.Form == StepForm.Agent ? "an agent step" : "a decision")} declares at least one outcome",
+                        step.OutcomesLocation ?? step.Location, step.Id);
                     continue;
                 }
 
                 if (step.DeclaredOutcomes.Any(o => o.Name == Actions.AttemptsExhausted))
                 {
-                    d.Add(Checks.Outcomes, $"'{Actions.AttemptsExhausted}' is added by the engine and may not be declared", step.OutcomesLocation ?? step.Location, step.Id);
+                    d.Add(Checks.Outcomes, $"'{Actions.AttemptsExhausted}' is added by the engine and may not be declared",
+                        step.OutcomesLocation ?? step.Location, step.Id);
                     continue;
                 }
             }
@@ -78,7 +84,8 @@ sealed class StepChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
             void Known(string name, string what, SourceLocation location)
             {
                 if (!names.Contains(name))
-                    d.Add(Checks.Schema, $"{what} names '{name}', which is not an outcome of this step ({string.Join(", ", names.Order())})", location, step.Id);
+                    d.Add(Checks.Schema, $"{what} names '{name}', which is not an outcome of this step ({string.Join(", ", names.Order())})", location,
+                        step.Id);
             }
 
             foreach (var route in step.Routes)
@@ -90,7 +97,8 @@ sealed class StepChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
             if (step.Ratifies.Count > 1)
                 d.Add(Checks.Schema, "ratifies names one outcome: the one that approves the plan", step.Location, step.Id);
             if (step.Ratifies.Count > 0 && step.Decision?.Auto is not null)
-                d.Add(Checks.Schema, "a decision that ratifies is a plan approval, which policy.planning.levels resolves; remove decision.auto (docs/05 section 6)", step.Decision.TypeLocation, step.Id);
+                d.Add(Checks.Schema, "a decision that ratifies is a plan approval, which policy.planning.levels resolves; remove decision.auto",
+                    step.Decision.TypeLocation, step.Id);
             if (step.Decision?.Auto is { } auto)
                 Known(auto, "decision.auto", step.Decision.TypeLocation);
             foreach (var outcome in step.Tracker?.On.Keys ?? [])
@@ -101,13 +109,15 @@ sealed class StepChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
         {
             var exits = instance.Scope.Document.Exits.Select(e => e.Name).ToHashSet();
             foreach (var route in instance.Scope.ExitRoutes.Where(r => !exits.Contains(r.Outcome)))
-                d.Add(Checks.Fragment, $"routes '{route.Outcome}', which is not an exit of {instance.Fragment.Text} ({string.Join(", ", exits.Order())})", route.Location, instance.Id);
+                d.Add(Checks.Fragment, $"routes '{route.Outcome}', which is not an exit of {instance.Fragment.Text} ({string.Join(", ", exits.Order())})",
+                    route.Location, instance.Id);
             foreach (var outcome in instance.Tracker?.On.Keys.Where(k => !exits.Contains(k)) ?? [])
-                d.Add(Checks.Fragment, $"tracker.on names '{outcome}', which is not an exit of {instance.Fragment.Text}", instance.Tracker!.Location, instance.Id);
+                d.Add(Checks.Fragment, $"tracker.on names '{outcome}', which is not an exit of {instance.Fragment.Text}", instance.Tracker!.Location,
+                    instance.Id);
         }
     }
 
-    // ---- Check 13 ------------------------------------------------------------------------------
+    // ---- Write access and tools (check 13) -----------------------------------------------------
 
     public void CheckWriteAccess()
     {
@@ -116,7 +126,7 @@ sealed class StepChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
             if (step.Agent is not { } agent)
                 continue;
             if (agent.ToolsLocation is { } tools)
-                d.Add(Checks.WriteAccess, "a step may not set tools or toolsets; they come from the role (F10)", tools, step.Id);
+                d.Add(Checks.WriteAccess, "a step may not set tools or toolsets; they come from the role", tools, step.Id);
             if (agent.Role?.Reference is not { } roleRef || roleRef.Type != "roles" || libraries.Resolve(roleRef)?.Role(roleRef.Name) is not { } role)
                 continue;
             step.EffectiveWriteAccess = agent.WriteAccess ?? role.WriteAccess;
@@ -124,12 +134,12 @@ sealed class StepChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
                 continue;
             if (WriteAccess.Rank(access) > WriteAccess.Rank(role.WriteAccess))
                 d.Add(Checks.WriteAccess,
-                    $"write_access '{access}' exceeds role {roleRef}'s '{role.WriteAccess}'; a step may only tighten its role's access (F10)",
+                    $"write_access '{access}' exceeds role {roleRef}'s '{role.WriteAccess}'; a step may only tighten its role's access",
                     step.Location, step.Id);
         }
     }
 
-    // ---- Check 16 ------------------------------------------------------------------------------
+    // ---- Decision types (check 16) -------------------------------------------------------------
 
     public void CheckDecisionTypes()
     {
@@ -137,7 +147,7 @@ sealed class StepChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
         void Check(string type, SourceLocation location, string? stepId, string what)
         {
             if (!declared.Any(t => t.Matches(type)))
-                d.Add(Checks.DecisionType, $"{what} '{type}' is not declared by any library in the run (docs/05 section 4)", location, stepId);
+                d.Add(Checks.DecisionType, $"{what} '{type}' is not declared by any library in the run", location, stepId);
         }
 
         foreach (var step in plan.AllSteps)
@@ -181,6 +191,7 @@ sealed class StepChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
         foreach (var (tracker, id) in trackers)
             foreach (var status in tracker.On.Values.Prepend(tracker.OnStart).OfType<string>())
                 if (!statuses.Contains(status))
-                    d.Add(Checks.Schema, $"tracker status '{status}' is not in the library's status map ({string.Join(", ", statuses.Order())})", tracker.Location, id);
+                    d.Add(Checks.Schema, $"tracker status '{status}' is not in the library's status map ({string.Join(", ", statuses.Order())})",
+                        tracker.Location, id);
     }
 }

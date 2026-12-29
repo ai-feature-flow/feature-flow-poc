@@ -18,7 +18,7 @@ sealed class ExpressionChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
 
     readonly HashSet<string> usedParameters = [];
 
-    // ---- Checks 4 and 5 ------------------------------------------------------------------------
+    // ---- Expressions and parameters (checks 4 and 5) -------------------------------------------
 
     public void CheckExpressions()
     {
@@ -157,7 +157,9 @@ sealed class ExpressionChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
         var field = path[at];
         if (!StepFields.Contains(field))
         {
-            d.Add(Checks.Expression, $"{e.Where}: steps.{string.Join(".", path.Skip(1).Take(at - 1))}.{field} is not a step value ({string.Join(", ", StepFields)})", e.Location, e.StepId);
+            d.Add(Checks.Expression,
+                $"{e.Where}: steps.{string.Join(".", path.Skip(1).Take(at - 1))}.{field} is not a step value ({string.Join(", ", StepFields)})", e.Location,
+                e.StepId);
             return;
         }
 
@@ -190,14 +192,14 @@ sealed class ExpressionChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
 
     static string Short(string text) => text.Length > 80 ? text[..77] + "..." : text;
 
-    // ---- Check 34 ------------------------------------------------------------------------------
+    // ---- Unused parameters (check 34) ----------------------------------------------------------
 
     public void CheckUnusedParameters()
     {
         // CheckExpressions has recorded every params.<name> an expression or task text reads.
         foreach (var p in plan.SubstitutedParameters)
             usedParameters.Add(p);
-        // A child run takes its parent's value for each parameter its template declares (docs/03 section 9.2).
+        // A child run takes its parent's value for each parameter its template declares.
         foreach (var step in plan.AllSteps)
         {
             var child = step.Descriptor?.Handling switch

@@ -390,7 +390,7 @@ result, and which setting decided it.
 
 | Example: a project's merge into `main` | Value | From |
 |---|---|---|
-| Who merges | The engine, once a person approves | F1: `acme/api` not in `engine_may_merge` |
+| Who merges | The engine, once a person approves | `acme/api` not in `engine_may_merge` |
 | Checks required | Yes | `merge.require_checks: true`, locked |
 | Tests required | Yes | `merge.require_tested: true`, locked |
 | Who may approve the merge | `approver`, 2 people, console only | Approval rule `*.merge_action` |
