@@ -28,7 +28,7 @@ Stated fully in `docs/00-principles.md`. In short:
 |---|---|
 | Guardrails in the engine, policy in the workflow | The engine provides mechanisms and safety floors. Everything else is a workflow choice, with standard defaults in the library |
 | The guardrail test | A rule belongs in the engine only if it is needed for safety or for a trustworthy record, whatever the workflow |
-| Humans may override anything within organisation limits | An authorised human can amend, bypass or override, including protected steps. Safety floors are never relaxed. Every override is audited |
+| Humans may override anything within organisation limits | An authorised human can amend, bypass or override, including protected steps and any safety floor but the three absolute rules (`docs/05` section 1). Every override is audited |
 | Simplicity and repeated patterns | One mechanism per concern, used the same way at every level |
 | Pluggability | Every external system behind a provider interface with contract tests |
 | One fact, one place | Each rule has one owning section. Elsewhere: one sentence and a reference |
@@ -47,7 +47,7 @@ them.
 | RW5 | The standard reviewer is an `agent.run` with a reviewer role, plus an engine action that records findings into the ledger. A library fragment ("standard review") hides the detail from template authors. External reviewers plug in behind a "collect findings" action |
 | RW6 | `replan_parent` is a signal a child sends while it continues or waits. The parent's join counts the branch only when the child ends |
 | RW7 | Requirement traceability in version 1: engine-only evidence artifacts and a validator plug point are engine mechanisms; trace rules (requirement and acceptance criteria schemas, `supports`, `owner`) are library content |
-| RW8 | An authorised human's steering may bypass protected steps, audited. It may never relax a safety floor (`docs/05` section 1) |
+| RW8 | An authorised human's steering may bypass protected steps, audited. Changed by LOG 587: it may override any safety floor but the three absolute rules (`docs/05` section 1) |
 | RW9 | The rest of the review's recommendations are accepted as direction: route defaults and an `escalate` directive; parent-to-child data passing; per-repository fan-out; one human-decision primitive; a reduced step catalogue; a directory library as a first-class source |
 | RW10 | No "mandatory" step marking (a protected step whose bypass needs a second approver) in version 1 |
 | RW11 | Repository facts are always read fresh at each step; a workflow cannot pin them |
