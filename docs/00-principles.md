@@ -68,7 +68,7 @@ flexibility for no gain in safety.
 
 The authoritative list of guardrails is owned by `05-guardrails-and-policy.md`.
 
-### P3. A human may override anything, within organisation limits
+### P3. A human may override anything but three rules, within organisation limits
 
 An authorised human can change a running run in any way: amend a step, skip or
 bypass a step (including a protected one), change routing, override library
@@ -76,9 +76,13 @@ content, grant extra attempts, answer for an agent, or abort.
 
 | Limit | Meaning |
 |---|---|
-| Safety floors | No override relaxes a safety floor (P2's left column). The floors are the only absolute rules |
+| Three absolute rules | Agents never hold credentials. The audit record cannot be faked. Secrets are never stored in configuration. No one overrides these, an administrator included |
 | Organisation roles | Who may perform which kind of override comes from organisation policy, tied to identity-provider roles |
 | Audit | Every override records the authenticated actor, the reason and the change. The actor comes from authentication, never from the request |
+
+Every other safety floor (P2's left column) is a default for people: a person
+with the right role may override it, on the record. `docs/05` section 1 lists
+each with who may. **All the floors still bind agents and workflows.**
 
 Agents are not humans. An agent may **propose** a change; if it touches
 protected content it becomes a pending human decision, never silently applied
@@ -224,11 +228,13 @@ OIDC (`docs/07` section 2, `api.auth`).
 |---|---|---|---|---|
 | Provides | Mechanisms, safety floors, the record | Process and its defaults | Caps, roles, identities, provider choice | Decisions and overrides |
 | Examples | Agent step, decisions, patches, merges, ledgers, validators, attempt counting | Steps, routes, reviews, merge bar, levels, delivery order | Who may approve, ceilings, whether the engine may ever merge into a default branch | Approve, answer, amend, bypass, grant attempts, abort |
-| Bounded by | — | Engine floors and organisation caps | Engine floors | Engine floors and organisation roles |
+| Bounded by | — | Engine floors and organisation caps | Engine floors | The three absolute rules (P3) and organisation roles |
 
 Precedence, most specific first: a human override at run time, then the step,
 then the workflow, then the organisation's defaults, then the engine's
-defaults. Organisation caps and engine floors bound every one of them.
+defaults. Organisation caps and engine floors bound every one of them but the
+first: a person with the right role may go beyond those too, except the three
+absolute rules (P3).
 
 ## 4. Glossary
 
@@ -248,7 +254,7 @@ defaults. Organisation caps and engine floors bound every one of them.
 | Intervention | A decision the engine raises itself because something unexpected stopped a step |
 | Patch | A change to a running plan |
 | Override | A change a human makes to a running run, through the API, audited |
-| Guardrail, safety floor | A rule the engine enforces that no workflow or override may relax |
+| Guardrail, safety floor | A rule the engine enforces that no workflow or agent may relax. A person with the right role may override any but the three absolute rules (P3) |
 | Provider | A plug-in implementing one external system behind an engine interface |
 | Library | Versioned workflow content: templates, tasks, skills, roles, artifact types, validators, prompts |
 
