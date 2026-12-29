@@ -5,8 +5,10 @@ namespace FeatureFlow.Api.Contracts;
 /// text as <see cref="Outcome"/>; for a patch approval, <see cref="Action"/> <c>approve</c> or <c>reject</c>; for an
 /// intervention or breakpoint, a recovery <see cref="Action"/> with its <see cref="StepId"/>, <see cref="CleanUp"/>,
 /// <see cref="Attempts"/> or <see cref="Status"/>. <see cref="Artifacts"/> is what the person produced, by declared name,
-/// each as text. <see cref="Skips"/> confirms the protected steps a <c>go_to</c> or <c>replan</c> leaves unrun. An answer that gives both an outcome and an action is refused. <see cref="Reason"/> is the person's comment:
-/// required for a choice that routes the step as a failure or merges without evidence (the wait's <c>reason_required</c>), optional otherwise. The actor is the authenticated caller, never the body (F8).
+/// each as text. <see cref="Skips"/> confirms the protected steps a <c>go_to</c> or <c>replan</c> leaves unrun. An
+/// answer that gives both an outcome and an action is refused. <see cref="Reason"/> is the person's comment: required
+/// for a choice that routes the step as a failure or merges without evidence (the wait's <c>reason_required</c>),
+/// optional otherwise. The actor is the authenticated caller, never the body.
 /// </summary>
 public sealed record AnswerRequest(
     string WaitId,
@@ -56,7 +58,10 @@ public sealed record FindingView(
     int Fixes = 0,
     DateTimeOffset? UpdatedAt = null);
 
-/// <summary>Who raised a finding: the step, the review angle from the plan item, the source (<c>agent</c>, <c>check</c>, <c>person</c>) and the model.</summary>
+/// <summary>
+/// Who raised a finding: the step, the review angle from the plan item, the source (<c>agent</c>, <c>check</c>,
+/// <c>person</c>) and the model.
+/// </summary>
 public sealed record FindingRaisedView(string? StepId, string? Angle, string Source, string? Model);
 
 /// <summary><c>GET /runs/{id}/findings/{finding}</c>: a finding and its history, oldest first.</summary>
@@ -73,12 +78,12 @@ public sealed record FindingEventView(
     bool? CodeChanged,
     DateTimeOffset At);
 
-/// <summary>Where a finding is: never a line number (docs/01 section 6).</summary>
+/// <summary>Where a finding is: never a line number, since lines move.</summary>
 public sealed record FindingLocationView(string Repository, string File, string? Symbol, string? Snippet, string? Criterion);
 
 /// <summary>
-/// <c>POST /runs/{id}/overrides</c>: a run-time override (docs/05 section 5) by key, with its optional reason, its step and its
-/// arguments by name, each as text. <c>skips</c> and <c>cancels</c> confirm what a move, or the skip of a running step, does
+/// <c>POST /runs/{id}/overrides</c>: a run-time override by key, with its optional reason, its step and its arguments
+/// by name, each as text. <c>skips</c> and <c>cancels</c> confirm what a move, or the skip of a running step, does
 /// (<see cref="ImpactView"/>), as step ids separated by commas.
 /// </summary>
 public sealed record OverrideRequest(string Key, string? Reason = null, string? StepId = null, IReadOnlyDictionary<string, string>? Change = null);

@@ -1,7 +1,7 @@
 namespace FeatureFlow.Api.Contracts;
 
 /// <summary>
-/// <c>GET /runs/{id}/review</c> (A14): a run's review report. Its title and pull requests, as <see cref="RunSummary"/> gives
+/// <c>GET /runs/{id}/review</c>: a run's review report. Its title and pull requests, as <see cref="RunSummary"/> gives
 /// them; its review passes, oldest first, the last being the current review; the findings this run raised and those an
 /// external review raised; its requirement trace; and a note where the run has no review to show.
 /// </summary>

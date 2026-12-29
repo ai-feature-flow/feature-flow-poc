@@ -54,7 +54,10 @@ public sealed record TranscriptTurns(
     IReadOnlyList<TranscriptTurn> Turns,
     IReadOnlyList<UnreadEvents> Unread);
 
-/// <summary>What a turn is: the prompt, a message from the agent, its reasoning, a tool call, a notice or error from the runtime, or the session's result.</summary>
+/// <summary>
+/// What a turn is: the prompt, a message from the agent, its reasoning, a tool call, a notice or error from the
+/// runtime, or the session's result.
+/// </summary>
 public enum TranscriptTurnKind
 {
     Prompt,
