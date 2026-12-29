@@ -54,7 +54,7 @@ CONTROLS = [
         "edits": [(KINDS, "b => b.FindingEvents, WriteRule.KeepFirst,",
                    "b => b.FindingEvents, WriteRule.Replace,")],
         "tests": [LOCAL],
-        "expect": ["A_findings_history_keeps_its_order_and_a_repeated_key_adds_nothing"],
+        "expect": ["A_kind_keeps_what_its_write_rule_says"],
     },
     # ---- findings.record ----
     {
@@ -250,8 +250,9 @@ CONTROLS = [
         "name": "F1: findings.triage ignores the states its step allows",
         "edits": [(FINDINGS, "                if (!allowed.Contains(e.State))",
                    "                if (allowed.Count < 0)")],
-        "tests": [ENGINE, TRIAGER],
-        "expect": [("A_triage_may_set_only_the_states_its_step_allows", 2), 'The_triager_alone_cannot_clear_a_demonstrated_blocking_finding(state: "fixed"'],
+        # The run test also passes here: R1's rule, nothing committed since, refuses fixed as well.
+        "tests": [ENGINE],
+        "expect": [("A_triage_may_set_only_the_states_its_step_allows", 2)],
     },
     {
         "name": "F1: std does not send a declined blocking finding to a person",
@@ -356,10 +357,10 @@ CONTROLS = [
         "name": "R1: a finding is fixed with nothing committed since it was raised",
         "edits": [(FINDINGS, "else if (await code.HeadAsync(raised.Finding.Location.Repository) == at)",
                    "else if (await code.HeadAsync(raised.Finding.Location.Repository) == at && at.Length < 0)")],
-        "tests": [ENGINE, VERIFIER],
+        # No run test: a fixer that commits nothing now stops before any verifier.
+        "tests": [ENGINE],
         "expect": ["A_finding_cannot_be_fixed_with_nothing_committed_since_it_was_raised",
-                   "A_reopened_finding_needs_a_commit_after_its_reopening_to_be_fixed_again",
-                   'The_verifier_alone_cannot_clear_a_demonstrated_blocking_finding(state: "fixed"'],
+                   "A_reopened_finding_needs_a_commit_after_its_reopening_to_be_fixed_again"],
     },
     {
         "name": "R2: std lets the verifier decline",
