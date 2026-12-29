@@ -178,13 +178,14 @@ static class FindingsActions
     static async Task<(ActionResult? Result, string? Report)> CollectAsync(ActionRun run, IFindingsSourceProvider provider)
     {
         var repo = run.Repository();
-        var handle = new CollectHandle(await run.RememberAsync("findings_request", async () =>
+        var handle = new CollectHandle((await run.RememberAsync("findings_request", async () =>
         {
             var head = ActionRun.Must(await run.Vcs.ResolveAsync(repo, run.WorkReference, run.Ct), "read the work branch")
                        ?? throw ActionStop.CannotAnswer($"{repo.FullName} has no work branch {run.Scope.WorkBranch} to review");
             var target = new FindingsTarget(repo, head, run.PullRequest(repo));
-            return ActionRun.Must(await provider.RequestAsync(target, run.Key, run.Ct), "ask for a review").Id;
-        }));
+            var id = ActionRun.Must(await provider.RequestAsync(target, run.Key, run.Ct), "ask for a review").Id;
+            return (id, new() { Reference = id });
+        })).Reference!);
         var since = await run.SinceAsync();
         var status = ActionRun.Must(await provider.GetStatusAsync(handle, run.Ct), "read the review's state");
         switch (status.State)
@@ -382,8 +383,8 @@ static class FindingsActions
         var answers = ActionRun.Must(await records.QueryAsync<AnswerRecord>(Queries.Answers, p, run.Ct), "read the run's answers");
         // The API records an answer as sent before delivering it, then its result; the run accepted this artifact from one of
         // them. A sent answer the run refused (a later record of the same wait and answer) names no one (review F3).
-        bool Refused(AnswerRecord sent) => answers.Any(a => a.WaitId == sent.WaitId && a.Answer == sent.Answer && a.Result.StartsWith("refused", StringComparison.Ordinal));
-        return answers.Where(a => waits.Contains(a.WaitId) && (a.Result == "recorded" || (a.Result == "sent" && !Refused(a)))).Reverse()
+        bool Refused(AnswerRecord sent) => answers.Any(a => a.WaitId == sent.WaitId && a.Answer == sent.Answer && a.State == DeliveryStates.Refused);
+        return answers.Where(a => waits.Contains(a.WaitId) && (a.State == DeliveryStates.Delivered || (a.State == DeliveryStates.Sent && !Refused(a)))).Reverse()
             .Select(a => Args(a.Answer)).FirstOrDefault(a => a?.Artifacts?.Values.Contains(entry.Ref) == true)?.Actor ?? entry.StepId;
     }
 

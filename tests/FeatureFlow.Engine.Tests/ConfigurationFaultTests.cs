@@ -111,7 +111,7 @@ public sealed class ConfigurationFaultTests
         Assert.Equal("updated", (await w.RunAsync("scm.catch_up", null, "catch_up")).Report?.Outcome);
         var start = w.Work!;
         w.CommitWork("b.txt", "more work");
-        (await w.Records.AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord($"{w.RunId}/catch_up/1", "start", $"acme/gone {start}", DateTimeOffset.UtcNow)]), ct)).Unwrap();
+        (await w.Records.AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord($"{w.RunId}/catch_up/1", "start", $"acme/gone {start}", DateTimeOffset.UtcNow, new() { Repository = "acme/gone", Revision = start })]), ct)).Unwrap();
 
         var result = await w.Actions.CleanUpAsync(w.RunId, "catch_up", 1, [w.Repo.FullName, "acme/gone"], ActionWorld.WorkBranch, ["catch_up"], ct);
 

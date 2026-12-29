@@ -23,7 +23,7 @@ export function useAnswer(runId: string, waitId: string): Answering {
     setState(s => ({ ...s, busy: true, error: undefined }));
     try {
       const { data, response } = await api.POST("/runs/{id}/answers", { params: { path: { id: runId } }, body: { wait_id: waitId, ...body } });
-      setState({ busy: false, pending: response.status === 202 ? data?.result.replace(/^recorded: /, "") : undefined });
+      setState({ busy: false, pending: response.status === 202 ? data?.result : undefined });
       invalidate([runKey(runId), "attention"]);
       return true;
     } catch (e) {

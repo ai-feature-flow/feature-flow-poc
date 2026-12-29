@@ -59,6 +59,7 @@
 .ff-dec-note { margin-top: 10px; font-size: 13px; color: var(--muted); }
 .ff-dec-note p { margin: 0; }
 .ff-dec-pending { margin: 10px 0 0; font-style: italic; }
+.ff-dec-pending::first-letter { text-transform: uppercase; }
 .ff-dec-refused {
   margin-top: 12px;
   padding: 10px 14px;

@@ -223,8 +223,8 @@ public sealed class DecisionWorld : IAsyncDisposable
     }
 
     /// <summary>An answer as the API records one once the run replied: the person's arguments and the run's result.</summary>
-    public static AnswerRecord Answered(string runId, AnswerArgs args, DateTimeOffset at, string result = "recorded") =>
-        new(runId, args.WaitId, args.Actor, JsonSerializer.Serialize(args, new JsonSerializerOptions(JsonSerializerDefaults.Web)), result, at, args.Reason);
+    public static AnswerRecord Answered(string runId, AnswerArgs args, DateTimeOffset at, string result = "recorded", string state = DeliveryStates.Delivered) =>
+        new(runId, args.WaitId, args.Actor, JsonSerializer.Serialize(args, new JsonSerializerOptions(JsonSerializerDefaults.Web)), result, at, args.Reason, State: state);
 }
 
 /// <summary>
@@ -276,7 +276,8 @@ public sealed class WaitViewTests
 
         Assert.Equal(("verify.fix has used all its attempts", "record_fixes refused declined"), (waits["exhausted"].Title, waits["exhausted"].Summary));
         Assert.Equal(("verify.tests needs you: blocked", "no tests to run"), (waits["blocked"].Title, waits["blocked"].Summary));
-        Assert.Equal("implement has used all its attempts", waits["old"].Title);
+        // A wait recorded without its cause: its text is shown, not read.
+        Assert.Equal("implement needs you: attempts exhausted", waits["old"].Title);
         Assert.Equal(("verify.fix proposes a plan change", "split the step"), (waits["patch"].Title, waits["patch"].Summary));
         Assert.Equal("Paused before deliver.merge", waits["pause"].Title);
         Assert.Equal(("implement asks", "Which database?"), (waits["ask"].Title, waits["ask"].Summary));
@@ -315,15 +316,15 @@ public sealed class WaitViewTests
             Answers:
             [
                 // At the earlier intervention alice granted 2 attempts: recorded as sent, then with the run's reply. The grant elsewhere is another step's.
-                DecisionWorld.Answered("r1", new AnswerArgs("first", "alice", Action: Overrides.GrantAttempts, Attempts: 2, Reason: "one more go"), T0, "sent"),
+                DecisionWorld.Answered("r1", new AnswerArgs("first", "alice", Action: Overrides.GrantAttempts, Attempts: 2, Reason: "one more go"), T0, "sent", DeliveryStates.Sent),
                 DecisionWorld.Answered("r1", new AnswerArgs("first", "alice", Action: Overrides.GrantAttempts, Attempts: 2, Reason: "one more go"), T0.AddMinutes(1)),
                 DecisionWorld.Answered("r1", new AnswerArgs("elsewhere", "alice", Action: Overrides.GrantAttempts, Attempts: 4), T0.AddMinutes(2)),
             ],
             Overrides:
             [
-                new OverrideRecord("r1", "o1", Overrides.GrantAttempts, "bob", "flaky", "verify.fix", new Dictionary<string, string> { ["attempts"] = "1" }, "sent", T0.AddMinutes(3)),
-                new OverrideRecord("r1", "o1", Overrides.GrantAttempts, "bob", "flaky", "verify.fix", new Dictionary<string, string> { ["attempts"] = "1" }, "applied", T0.AddMinutes(3)),
-                new OverrideRecord("r1", "o2", Overrides.GrantAttempts, "carol", null, "verify.fix", new Dictionary<string, string> { ["attempts"] = "9" }, "refused: no", T0.AddMinutes(4)),
+                new OverrideRecord("r1", "o1", Overrides.GrantAttempts, "bob", "flaky", "verify.fix", new Dictionary<string, string> { ["attempts"] = "1" }, "sent", T0.AddMinutes(3), State: DeliveryStates.Sent),
+                new OverrideRecord("r1", "o1", Overrides.GrantAttempts, "bob", "flaky", "verify.fix", new Dictionary<string, string> { ["attempts"] = "1" }, "applied", T0.AddMinutes(3), State: DeliveryStates.Delivered),
+                new OverrideRecord("r1", "o2", Overrides.GrantAttempts, "carol", null, "verify.fix", new Dictionary<string, string> { ["attempts"] = "9" }, "refused: no", T0.AddMinutes(4), State: DeliveryStates.Refused),
             ]));
 
         var cause = (await ViewAsync(world, "r1", "now")).Cause!;

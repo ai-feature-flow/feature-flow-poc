@@ -240,7 +240,7 @@ sealed class SandboxActing(InMemoryForge forge, MemorySandbox memory, Func<ISand
         if (records() is not { } recordStore)
             return null;
         var at = DateTimeOffset.UtcNow;
-        var hooks = read.Value!.Select(p => new AgentEventRecord(task.Step.IdempotencyKey, "hook_post_tool_use", $"Read {checkout}/{p}", at))
+        var hooks = read.Value!.Select(p => new AgentEventRecord(task.Step.IdempotencyKey, "hook_post_tool_use", $"Read {checkout}/{p}", at, new() { File = $"{checkout}/{p}" }))
             .Prepend(new AgentEventRecord(task.Step.IdempotencyKey, "hook_pre_tool_use", "Read", at)).ToList();
         return (await recordStore.AppendAsync(new RecordBatch(AgentEvents: hooks), cancellationToken)).Error;
     }

@@ -164,7 +164,7 @@ public sealed class InboundTests : IAsyncDisposable
         var http = Start();
         await OpenWaitAsync();
         await records.AppendAsync(new RecordBatch(Overrides: [new OverrideRecord("r1", "grant-1", "grant_role", "ada", "alice is away", null,
-            new Dictionary<string, string> { ["person"] = "vic", ["role"] = "approver", ["set"] = "true" }, "granted", DateTimeOffset.UtcNow)]), Ct);
+            new Dictionary<string, string> { ["person"] = "vic", ["role"] = "approver", ["set"] = "true" }, "granted", DateTimeOffset.UtcNow, State: DeliveryStates.Delivered)]), Ct);
 
         await SendAsync(http, SlackRequest("inbound/chat/slack", Press("U-VIC")));
 

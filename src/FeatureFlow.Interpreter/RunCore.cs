@@ -199,7 +199,12 @@ public sealed partial class RunCore
         return record;
     }
 
-    void Trace(string kind, string stepId, string? detail = null) => State.Trace.Add(new TraceEntry(kind, stepId, detail));
+    void Trace(string kind, string stepId, string? detail = null) => Trace(new TraceEntry(kind, stepId, detail));
+
+    void Trace(TraceEntry entry) => State.Trace.Add(entry);
+
+    /// <summary>An entry that begins an execution of a step: <c>started</c> or <c>resumed</c>.</summary>
+    void TraceExecution(string kind, string stepId, int execution) => Trace(new TraceEntry(kind, stepId, $"execution {execution}") { Execution = execution });
 
     // ---- What the shell reads and notes (docs/02 section 2.1; ShellRuleTests) ----------------------
 
@@ -326,7 +331,7 @@ public sealed partial class RunCore
                 record.AttemptsUsed++;
             State.RunAttempts++;
             State.InFlight.Add(step.Id);
-            Trace("started", step.Id, $"execution {record.Executions}");
+            TraceExecution("started", step.Id, record.Executions);
             outbox.Add(Start(step, record.Executions));
             Progressed();
             return;
@@ -339,7 +344,7 @@ public sealed partial class RunCore
         record.MoveAside();
         record.Executions++;
         record.Current = new Execution { Number = record.Executions };
-        Trace("started", step.Id, $"execution {record.Executions}");
+        TraceExecution("started", step.Id, record.Executions);
         if (step.Decision is { Auto: { } auto, Type: { } type } && Options.AutoResolve(type))
         {
             // The actor of an automatic answer is policy, never a person (docs/04 section 4.2).
@@ -383,7 +388,7 @@ public sealed partial class RunCore
     {
         var record = Record(step.Id);
         State.InFlight.Add(step.Id);
-        Trace("resumed", step.Id, $"execution {record.Executions}");
+        TraceExecution("resumed", step.Id, record.Executions);
         outbox.Add(Start(step, record.Executions));
         Progressed();
     }
@@ -413,7 +418,7 @@ public sealed partial class RunCore
     /// </summary>
     string? SentBackBy(Entry entry, Step step) =>
         entry.From is { } from && from != step.Id && State.Steps.GetValueOrDefault(from) is { } source
-            ? State.Context.LastOrDefault(c => c.Kind == ContextKinds.Summary && c.StepId == from && c.Execution == source.Executions)?.Text
+            ? State.Context.LastOrDefault(c => c.Kind == ContextKinds.Summary && c.StepId == from && c.Execution == source.Executions)?.Line
             : null;
 
     string? Exhausted(Step step, StepRecord record)
@@ -632,8 +637,8 @@ public sealed partial class RunCore
     void Summarise(Step step, StepRecord record, StepCompleted c)
     {
         if (step.Form == StepForm.Agent && !string.IsNullOrWhiteSpace(c.Summary))
-            AddContext(ContextKinds.Summary, step.Id, record.Executions,
-                $"{step.Id} reported {c.Outcome}: {RunContexts.Bounded(c.Summary.Trim(), RunContexts.MaxSummaryBytes)}");
+            AddContext(new ContextEntry(ContextKinds.Summary, step.Id, record.Executions, RunContexts.Bounded(c.Summary.Trim(), RunContexts.MaxSummaryBytes))
+                { ByStep = step.Id, Outcome = c.Outcome });
     }
 
     /// <summary>Checks an outcome, outputs and artifacts against the step's contract (docs/09 section 3, output contracts).</summary>
@@ -774,7 +779,7 @@ public sealed partial class RunCore
         record.Current!.Outcome = outcome;
         if (IsSuccess(step.Id, outcome))
             record.LastSuccess = record.Executions;
-        Trace("completed", step.Id, outcome);
+        Trace(new TraceEntry("completed", step.Id, outcome) { Outcome = outcome });
     }
 
     /// <summary>How much of an agent's summary an escalation's text carries.</summary>
@@ -828,7 +833,7 @@ public sealed partial class RunCore
             case ResolvedStep to:
                 // A failure's reason is the next execution's to put right, so it is addressed to the agent step it routes to (LOG 513).
                 if (cls != OutcomeClass.Success && !string.IsNullOrWhiteSpace(said) && StepById(to.StepId) is { Form: StepForm.Agent })
-                    AddContext(ContextKinds.RetryCause, to.StepId, Executions(to.StepId), $"{from.Id} ended {outcome}: {said.Trim()}");
+                    AddContext(new ContextEntry(ContextKinds.RetryCause, to.StepId, Executions(to.StepId), said.Trim()) { ByStep = from.Id, Outcome = outcome });
                 State.Pending.Add(new Entry(to.StepId, to.CleanUp, From: from.Id));
                 break;
             case ResolvedEnd end:

@@ -132,7 +132,7 @@ export function AnswerBar({ runId, wait, context, answers, aside, note, initiall
             {line}
           </p>
         ))}
-        {answer.pending !== undefined && <p class="ff-dec-pending">Recorded: {answer.pending}</p>}
+        {answer.pending !== undefined && <p class="ff-dec-pending">{answer.pending}</p>}
         {error && (
           <div class="ff-dec-refused" role="alert" aria-label="Refused">
             <p>{error.message}</p>

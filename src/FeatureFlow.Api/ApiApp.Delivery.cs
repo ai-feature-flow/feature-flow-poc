@@ -13,32 +13,34 @@ public static partial class ApiApp
     {
         /// <summary>
         /// Delivers an override, an answer or an abort as the run's <paramref name="update"/>, recorded before and after
-        /// (LOG 203). <paramref name="record"/> is the record with a given result. Nothing is delivered unless the first,
+        /// (LOG 203). <paramref name="record"/> is the record in a given state (<see cref="DeliveryStates"/>), with its result as text. Nothing is delivered unless the first,
         /// <c>sent</c>, can be written (503). Once delivered, the update has taken effect: its result is written whether or
         /// not the caller is still connected, and is the reply even if that write fails, which leaves the record at
         /// <c>sent</c> and is logged.
         /// </summary>
-        async Task<IResult> DeliverAndRecordAsync<TResponse>(string runId, string update, object args, Func<string, RecordBatch> record,
+        async Task<IResult> DeliverAndRecordAsync<TResponse>(string runId, string update, object args, Func<string, string, RecordBatch> record,
             Func<string, TResponse> response, CancellationToken ct)
         {
-            var sent = await Records.AppendAsync(record("sent"), ct);
+            var sent = await Records.AppendAsync(record(DeliveryStates.Sent, "sent"), ct);
             if (!sent.Ok)
                 return NotRecorded(runId, sent.Error!);
-            string result;
+            string state, result;
             IResult reply;
             try
             {
                 result = (await services.Client.GetWorkflowHandle(runId).ExecuteUpdateAsync<AnswerReply>(update, [args])).Result;
+                state = DeliveryStates.Delivered;
                 reply = Results.Json(response(result), Json);
             }
             catch (Exception e) when (e is WorkflowUpdateFailedException or RpcException)
             {
                 var message = e is RpcException ? $"run {runId} has ended or cannot take updates: {e.Message}" : e.InnerException?.Message ?? e.Message;
+                state = DeliveryStates.Refused;
                 result = "refused: " + message;
                 reply = Error(409, message);
             }
 
-            var written = await Records.AppendAsync(record(result), CancellationToken.None);
+            var written = await Records.AppendAsync(record(state, result), CancellationToken.None);
             if (!written.Ok)
                 logger.LogError("Run {Run}: the result of the {Update} update, {Result}, could not be recorded: {Reason}: {Message}",
                     runId, update, result, written.Error!.Reason, written.Error.Message);

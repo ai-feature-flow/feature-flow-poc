@@ -97,7 +97,7 @@ public sealed class SessionApiTests : IAsyncDisposable
         var text = JsonSerializer.Serialize(new SessionDocument(Sid, "r1", "gate-1", "define", "acme/api", "ff/session/r1/gate-1",
             Commit, "", [], "", new Dictionary<string, string>(), [], "submitted", "abandoned", ""), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var stored = (await artifacts.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ct)).Unwrap();
-        await records.AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(SessionNames.EventKey(Sid), SessionNames.WorkspaceEvent, stored.Id, now)]), ct);
+        await records.AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(SessionNames.EventKey(Sid), SessionNames.WorkspaceEvent, "the workspace", now, new() { Reference = stored.Id })]), ct);
     }
 
     async Task<(HttpStatusCode Status, string Body)> PostAsync(HttpClient http, string path, string body)
@@ -208,5 +208,19 @@ public sealed class SessionApiTests : IAsyncDisposable
 
         Assert.All(new[] { submit, abandon }, r => Assert.Equal((HttpStatusCode.BadRequest, true), (r.Status, r.Body.Contains("at most 4096 bytes", StringComparison.Ordinal))));
         Assert.Empty(await AnswersAsync());
+    }
+
+    [Fact]
+    public async Task A_check_shows_what_the_run_said_of_its_end()
+    {
+        var http = Start("viewer");
+        await OpenSessionAsync();
+        SessionCheckRecord Check(string id, string status, string? detail) => new(Sid, id, "check_requirements", Commit, "digest", status, null, DateTimeOffset.UtcNow, detail);
+        await records.AppendAsync(new RecordBatch(SessionChecks: [Check("check-1", "failed", "the files cannot be imported"), Check("check-2", "running", null)]),
+            TestContext.Current.CancellationToken);
+
+        using var body = JsonDocument.Parse(await http.GetStringAsync($"sessions/{Sid}/checks", TestContext.Current.CancellationToken));
+
+        Assert.Equal(["the files cannot be imported", null], body.RootElement.GetProperty("checks").EnumerateArray().Select(c => c.GetProperty("detail").GetString()));
     }
 }

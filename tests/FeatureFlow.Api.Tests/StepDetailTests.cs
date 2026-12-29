@@ -31,7 +31,9 @@ public sealed class StepDetailTests : IAsyncDisposable
         return run;
     }
 
-    TimelineRecord Entry(string run, string kind, string step, string? detail, int minute) => new(run, ++sequence, kind, step, detail, T0.AddMinutes(minute));
+    TimelineRecord Entry(string run, string kind, string step, string? detail, int minute) => new(run, ++sequence, kind, step, detail, T0.AddMinutes(minute),
+        Execution: kind == "started" && detail is not null ? int.Parse(detail["execution ".Length..], System.Globalization.CultureInfo.InvariantCulture) : null,
+        Outcome: kind == "completed" ? detail : null);
 
     async Task<string> IndexAsync(string run, string step, int execution, string name, string? type, string text, int minute)
     {
@@ -55,7 +57,10 @@ public sealed class StepDetailTests : IAsyncDisposable
         new(run, id, key, kind, state, actor, reason, step, "h1", null, T0.AddMinutes(minute));
 
     static OverrideRecord Override(string run, string id, string key, string step, string result, int minute, string? text = null) =>
-        new(run, id, key, "alice", "because", step, text is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["text"] = text }, result, T0.AddMinutes(minute));
+        new(run, id, key, "alice", "because", step, text is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["text"] = text }, result, T0.AddMinutes(minute),
+            StateOf(result));
+
+    static string StateOf(string result) => result == "sent" ? DeliveryStates.Sent : result.StartsWith("refused", StringComparison.Ordinal) ? DeliveryStates.Refused : DeliveryStates.Delivered;
 
     [Fact]
     public async Task A_steps_executions_carry_their_artifacts_sessions_reports_and_questions_with_how_each_ended_and_what_followed()
@@ -140,8 +145,8 @@ public sealed class StepDetailTests : IAsyncDisposable
             ],
             Answers:
             [
-                new AnswerRecord(run, "w-1", "bob", answer, "sent", T0.AddMinutes(5)),
-                new AnswerRecord(run, "w-1", "bob", answer, "recorded", T0.AddMinutes(5)),
+                new AnswerRecord(run, "w-1", "bob", answer, "sent", T0.AddMinutes(5), State: DeliveryStates.Sent),
+                new AnswerRecord(run, "w-1", "bob", answer, "recorded", T0.AddMinutes(5), State: DeliveryStates.Delivered),
             ]));
 
         var (_, detail) = await GetAsync<StepDetail>($"runs/{run}/steps/{Assess}");
@@ -177,7 +182,7 @@ public sealed class StepDetailTests : IAsyncDisposable
     });
 
     static AgentEventRecord Staged(string run, string step, string patch, int minute, string target = "self") =>
-        new($"{run}/{step}/1", "patch_staged", JsonSerializer.Serialize(new { target, patch, revision = 1 }), T0.AddMinutes(minute));
+        new($"{run}/{step}/1", "patch_staged", "staged", T0.AddMinutes(minute), new() { Patch = new StagedPatch(target, patch, 1) });
 
     [Fact]
     public async Task A_running_steps_staged_patch_shows_and_the_plan_reads_as_it_would_make_it_until_it_is_withdrawn()
@@ -224,6 +229,55 @@ public sealed class StepDetailTests : IAsyncDisposable
         Assert.Equal("parent", (await GetAsync<StepDetail>($"runs/{run}/steps/plan.plan")).Body!.StagedPatch!.Target);
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync<PlanView>($"runs/{run}/plan?staged=plan.plan")).Status);
         Assert.Equal(HttpStatusCode.Conflict, (await GetAsync<PlanView>($"runs/{run}/plan?staged=verify.tests")).Status);
+    }
+
+    [Fact]
+    public async Task What_a_records_text_says_changes_nothing_that_is_read_from_it()
+    {
+        var run = await TicketAsync();
+        await world.AppendAsync(new RecordBatch(
+            Timeline:
+            [
+                new TimelineRecord(run, 1, "started", "implement", "off it goes", T0.AddMinutes(1), Execution: 4),
+                new TimelineRecord(run, 2, "completed", "implement", "all done", T0.AddMinutes(2), Outcome: "implemented"),
+                new TimelineRecord(run, 3, "skip_set", "verify.tests", "alice will pass over this", T0.AddMinutes(3), Outcome: "passed"),
+            ],
+            Overrides:
+            [
+                Override(run, "o-1", Overrides.Instruct, "implement", "taken", 3, "keep the API stable"),
+                Override(run, "o-2", Overrides.Instruct, "implement", "applied", 3, "not taken") with { State = DeliveryStates.Refused },
+            ]));
+
+        var detail = (await GetAsync<StepDetail>($"runs/{run}/steps/implement")).Body!;
+        var steps = (await GetAsync<PlanView>($"runs/{run}/plan")).Body!.Steps.ToDictionary(s => s.Id);
+
+        Assert.Equal((4, "implemented"), (detail.Executions.Single().Number, detail.Executions.Single().Outcome));
+        Assert.Equal(["o-1"], detail.Instructions.Select(i => i.OverrideId));
+        Assert.Equal(("done(implemented)", "passed"), (steps["implement"].Status, steps["verify.tests"].SkippedWith));
+    }
+
+    [Fact]
+    public async Task Records_written_before_the_typed_fields_still_read()
+    {
+        var run = await TicketAsync();
+        await world.AppendAsync(new RecordBatch(
+            Timeline:
+            [
+                new TimelineRecord(run, 1, "started", "implement", "execution 1", T0.AddMinutes(1)),
+                new TimelineRecord(run, 2, "completed", "implement", "implemented", T0.AddMinutes(2)),
+                new TimelineRecord(run, 3, "started", "implement", "execution 2", T0.AddMinutes(3)),
+                new TimelineRecord(run, 4, "completed", "implement", "blocked", T0.AddMinutes(4)),
+                new TimelineRecord(run, 5, "skip_set", "verify.tests", "passed by alice", T0.AddMinutes(5)),
+            ],
+            AgentEvents: [new AgentEventRecord($"{run}/implement/2", "patch_staged", "{}", T0.AddMinutes(3))]));
+
+        var detail = (await GetAsync<StepDetail>($"runs/{run}/steps/implement")).Body!;
+        var steps = (await GetAsync<PlanView>($"runs/{run}/plan")).Body!.Steps.ToDictionary(s => s.Id);
+
+        // Executions are numbered in order, an end says only that it completed, and the text is still shown as events.
+        Assert.Equal([(1, "completed"), (2, "completed")], detail.Executions.Select(e => (e.Number, e.Outcome)));
+        Assert.Contains(detail.Events, e => e.Text == "blocked");
+        Assert.Equal(("done(completed)", (string?)null), (steps["implement"].Status, steps["verify.tests"].SkippedWith));
     }
 
     [Fact]

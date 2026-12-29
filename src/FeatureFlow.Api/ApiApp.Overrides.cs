@@ -77,7 +77,7 @@ public static partial class ApiApp
             var args = new OverrideArgs("override-" + Guid.NewGuid().ToString("N")[..12], key, caller.Actor, reason, body.StepId, change,
                 VariantsHeld(caller, scope, key));
             return await DeliverAndRecordAsync(id, RunWorkflowNames.Override, args,
-                result => new RecordBatch(Overrides: [new OverrideRecord(id, args.OverrideId, key, caller.Actor, reason, args.StepId, change, result, DateTimeOffset.UtcNow)]),
+                (state, result) => new RecordBatch(Overrides: [new OverrideRecord(id, args.OverrideId, key, caller.Actor, reason, args.StepId, change, result, DateTimeOffset.UtcNow, state)]),
                 result => new OverrideResponse(args.OverrideId, result), ct);
         }
     }

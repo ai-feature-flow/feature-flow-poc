@@ -156,7 +156,7 @@ static class Artifacts
         }
 
         // This execution's commit: already pushed when the step is a retry.
-        var commit = (await run.EventsAsync()).LastOrDefault(e => e.Kind == CommitEvent)?.Detail;
+        var commit = (await run.EventsAsync()).LastOrDefault(e => e.Kind == CommitEvent)?.Data?.Revision;
         if (branchHead is null || branchHead != commit)
         {
             if (branchHead is not null && !await run.RecordedAsync(CommitEvent, branchHead))
@@ -176,7 +176,7 @@ static class Artifacts
             }
 
             var bundle = ActionRun.Must(await run.Vcs.FetchCommitsAsync(session.Copy, baseHead, run.Ct), "take the publication's commit");
-            await run.EventAsync(CommitEvent, commit);
+            await run.EventAsync(CommitEvent, commit, new() { Revision = commit });
             var pushed = await run.Vcs.PushAsync(repo, "refs/heads/" + branch, commit, bundle, branchHead, run.Ct);
             if (pushed is { Ok: false, Error.Reason: "base_moved" })
                 return await ConflictAsync($"{branch} moved while the publication was written");

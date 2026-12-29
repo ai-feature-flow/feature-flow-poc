@@ -48,7 +48,7 @@ public sealed class ModelRefusalTests : IAsyncDisposable
         {
             foreach (var status in statuses)
                 (await records.AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(Key, "model",
-                    $"POST /v1/messages {status} in=0 out=0 model=claude-haiku-4.5", DateTimeOffset.UtcNow)]), cancellationToken)).Unwrap();
+                    $"POST /v1/messages {status} in=0 out=0 model=claude-haiku-4.5", DateTimeOffset.UtcNow, new() { Status = status })]), cancellationToken)).Unwrap();
             return ProviderResult<AgentSession>.Success(new AgentSession("session-1", "failing"));
         }
 

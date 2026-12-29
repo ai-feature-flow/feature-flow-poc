@@ -495,7 +495,7 @@ tools besides `report` and `ask_human` (LOG 519):
 
 **How a proposal takes effect.** `propose_patch` checks the patch against the
 live plan without changing it (a workflow query, so nothing enters the run's
-history) and stages it in the record store, in the detail of a `patch_staged`
+history) and stages it in the record store, in the data of a `patch_staged`
 agent event. The endpoint itself refuses a patch that does not read, or one for
 `self` without `resume_at`; every other check is the core's, the same function
 the report's patch goes through. A later proposal that passes replaces the

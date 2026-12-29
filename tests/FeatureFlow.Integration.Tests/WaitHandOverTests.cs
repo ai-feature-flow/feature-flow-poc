@@ -88,8 +88,8 @@ public class WaitHandOverTests
         var since = Assert.Single(events, e => e.Kind == "since");
         var runs = await h.RunsOfAsync(id);
         Assert.True(runs.Count >= 2, $"{runs.Count} run(s)");
-        Assert.True(DateTimeOffset.Parse(since.Detail, CultureInfo.InvariantCulture) < runs[1].StartTime,
-            $"the wait's start {since.Detail} is not from the first run, which ended at {runs[1].StartTime:O}");
+        Assert.True(since.At < runs[1].StartTime,
+            $"the wait's start {since.At:O} is not from the first run, which ended at {runs[1].StartTime:O}");
         Assert.Single(events, e => e.Kind == "checks_head");
 
         var final = await handle.QueryAsync<RunView>(RunWorkflowNames.View, []);

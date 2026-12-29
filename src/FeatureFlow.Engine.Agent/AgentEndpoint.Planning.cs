@@ -31,9 +31,6 @@ public static partial class AgentEndpoint
     /// <summary>The largest patch document accepted, in bytes of its text.</summary>
     public const int MaxPatchBytes = 64 * 1024;
 
-    /// <summary>A staged patch, as its event's detail holds it: the target, the patch document's text and the revision it was checked against.</summary>
-    public sealed record StagedPatch(string Target, string Patch, int Revision);
-
     /// <summary>
     /// <c>inspect_plan</c>: the run's <c>agent_plan</c> answer, or for <c>parent</c> the parent's, which the child's answer names;
     /// the parent knows nothing of the child's step, so the child's authority is shown. The agent's staged proposal, if any, is added.
@@ -111,8 +108,8 @@ public static partial class AgentEndpoint
         switch (preview.Status)
         {
             case PatchPreview.Applies or PatchPreview.NeedsApproval:
-                var detail = JsonSerializer.Serialize(new StagedPatch(target, text, preview.Revision), Json);
-                await AppendAsync(s, new RecordBatch(AgentEvents: [new AgentEventRecord(claims.StepKey, PatchStagedEvent, detail, DateTimeOffset.UtcNow)]));
+                await AppendAsync(s, new RecordBatch(AgentEvents: [new AgentEventRecord(claims.StepKey, PatchStagedEvent,
+                    $"for {target}, against revision {preview.Revision}", DateTimeOffset.UtcNow, new() { Patch = new StagedPatch(target, text, preview.Revision) })]));
                 var applies = preview.Status == PatchPreview.Applies;
                 var effect = applies
                     ? $"It passes the plan's checks and applies when you report; {(target == Parent ? "the parent run decides where it continues." : $"the run then continues at {request.ResumeAt}.")}"
@@ -204,9 +201,7 @@ public static partial class AgentEndpoint
 
     /// <summary>The last proposal staged and not since withdrawn.</summary>
     static StagedPatch? Staged(IReadOnlyList<AgentEventRecord> events) =>
-        events.LastOrDefault(e => e.Kind is PatchStagedEvent or PatchWithdrawnEvent) is { Kind: PatchStagedEvent } last
-            ? JsonSerializer.Deserialize<StagedPatch>(last.Detail, Json)
-            : null;
+        events.LastOrDefault(e => e.Kind is PatchStagedEvent or PatchWithdrawnEvent) is { Kind: PatchStagedEvent } last ? last.Data?.Patch : null;
 
     static async Task<T> QueryAsync<T>(Func<Task<T>> query)
     {

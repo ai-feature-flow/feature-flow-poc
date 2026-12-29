@@ -138,7 +138,7 @@ public static partial class AgentEndpoint
 
             var (status, input, output, model, unreachable) = await proxy.ForwardAsync(http, path ?? "", http.RequestAborted);
             await AppendAsync(s, new RecordBatch(AgentEvents: [new AgentEventRecord(claims.StepKey, "model",
-                $"{http.Request.Method} /{path} {status} in={input} out={output} model={model ?? "none"}", DateTimeOffset.UtcNow)]));
+                $"{http.Request.Method} /{path} {status} in={input} out={output} model={model ?? "none"}", DateTimeOffset.UtcNow, new() { Status = status })]));
             if (unreachable is not null)
                 await ModelUnreachableAsync(s, claims, unreachable, CancellationToken.None);
         });
@@ -209,13 +209,14 @@ public static partial class AgentEndpoint
             : HookPolicy.PreToolUse(claims, call);
         if (decision.Decision == "deny" && hooks is not null)
             decision = decision with { Reply = hooks.Deny(decision.Reason!) };
+        var file = hook == "post_tool_use" ? HookPolicy.FileOpened(call) : null;
         var detail = hook switch
         {
             "pre_tool_use" => $"{call.Tool} {decision.Decision}" + (decision.Reason is null ? "" : $": {decision.Reason}"),
-            "post_tool_use" => HookPolicy.FileOpened(call) is { } file ? $"{call.Tool} {file}" : call.Tool,
+            "post_tool_use" => file is null ? call.Tool : $"{call.Tool} {file}",
             _ => "",
         };
-        await AppendAsync(s, new RecordBatch(AgentEvents: [new AgentEventRecord(claims.StepKey, "hook_" + hook, detail, DateTimeOffset.UtcNow)]));
+        await AppendAsync(s, new RecordBatch(AgentEvents: [new AgentEventRecord(claims.StepKey, "hook_" + hook, detail, DateTimeOffset.UtcNow, file is null ? null : new() { File = file })]));
         return decision;
     }
 
@@ -293,7 +294,7 @@ public static partial class AgentEndpoint
         public const string Unavailable = "unavailable";
     }
 
-    /// <summary>The agent event recording when a question opened; its detail is the question's id.</summary>
+    /// <summary>The agent event recording when a question opened, by its id.</summary>
     public const string QuestionOpenedEvent = "question_opened";
 
     /// <summary>
@@ -328,7 +329,7 @@ public static partial class AgentEndpoint
         // deadline is extended by the time its questions were open (LOG 106).
         var now = DateTimeOffset.UtcNow;
         await AppendAsync(s, new RecordBatch(Questions: [new QuestionRecord(claims.StepKey, claims.RunId, id, text, options, QuestionRecord.Open, null, now)],
-            AgentEvents: [new AgentEventRecord(claims.StepKey, QuestionOpenedEvent, id, now)]));
+            AgentEvents: [new AgentEventRecord(claims.StepKey, QuestionOpenedEvent, id, now, new() { QuestionId = id })]));
         await s.Signals.QuestionOpenedAsync(claims.WorkflowId, new QuestionSignal(id, claims.StepId, claims.StepKey, text, options, step.QuestionsTimeoutSeconds), cancellationToken);
         return new QuestionReply(QuestionRecord.Open, null, null);
     }

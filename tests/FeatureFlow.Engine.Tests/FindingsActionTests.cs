@@ -898,8 +898,9 @@ public sealed class FindingsActionTests : IAsyncDisposable
         var text = System.Text.Json.JsonSerializer.Serialize(args, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
         (await world.Records.AppendAsync(new RecordBatch(
             Waits: [new WaitRecord(world.RunId, waitId, "gate", waitStep, "findings.triage", "", ["triaged", "escalate"], true, DateTimeOffset.UtcNow)],
-            Answers: [new AnswerRecord(world.RunId, waitId, actor, text, result, DateTimeOffset.UtcNow),
-                .. refusedToo ? [new AnswerRecord(world.RunId, waitId, actor, text, "refused: not allowed", DateTimeOffset.UtcNow)] : Array.Empty<AnswerRecord>()]),
+            Answers: [new AnswerRecord(world.RunId, waitId, actor, text, result, DateTimeOffset.UtcNow, State: result switch
+                { "sent" => DeliveryStates.Sent, "recorded" => DeliveryStates.Delivered, _ when result.StartsWith("pending", StringComparison.Ordinal) => DeliveryStates.Pending, _ => DeliveryStates.Refused }),
+                .. refusedToo ? [new AnswerRecord(world.RunId, waitId, actor, text, "refused: not allowed", DateTimeOffset.UtcNow, State: DeliveryStates.Refused)] : Array.Empty<AnswerRecord>()]),
             Ct)).Unwrap();
     }
 

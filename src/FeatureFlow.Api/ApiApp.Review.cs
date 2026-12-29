@@ -62,7 +62,7 @@ public static partial class ApiApp
                     foreach (var (angle, reviewer) in review.Angles)
                     {
                         var executions = timeline.Where(t => t.StepId == reviewer && t.Kind == "started" && t.Sequence > start.Sequence && (next is null || t.Sequence < next.Sequence))
-                            .Select(ExecutionOf).OfType<int>().ToHashSet();
+                            .Select(t => t.Execution).OfType<int>().ToHashSet();
                         var report = artifacts.LastOrDefault(a => a.StepId == reviewer && a.Name == FindingsReportName && executions.Contains(a.Execution));
                         angles.Add(await AngleViewAsync(angle, reviewer, report, ct));
                     }

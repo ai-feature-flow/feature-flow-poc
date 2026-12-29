@@ -6,9 +6,21 @@ namespace FeatureFlow.Interpreter;
 /// One thing the run has learned that the next agent should know (docs/04 section 3.5; LOG 405): an agent step's report
 /// <see cref="ContextKinds.Summary"/> or a person's <see cref="ContextKinds.Answer"/>, with the step and execution it came
 /// from; or a <see cref="ContextKinds.RetryCause"/>, with the step it is addressed to and that step's execution it follows
-/// (LOG 513), or a person's <see cref="ContextKinds.Instruction"/> for it, likewise. <see cref="Text"/> reads on its own.
+/// (LOG 513), or a person's <see cref="ContextKinds.Instruction"/> for it, likewise. A summary, and a cause a step's failure
+/// made, name that step and its outcome in <see cref="ByStep"/> and <see cref="Outcome"/>, and <see cref="Text"/> is what it
+/// said. <see cref="Line"/> reads on its own.
 /// </summary>
-public sealed record ContextEntry(string Kind, string StepId, int Execution, string Text);
+public sealed record ContextEntry(string Kind, string StepId, int Execution, string Text)
+{
+    public string? ByStep { get; init; }
+    public string? Outcome { get; init; }
+
+    /// <summary>The entry as an agent or a person reads it: who said it, where a step did, then the text.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Line => Lead + Text;
+
+    internal string Lead => ByStep is null ? "" : $"{ByStep} {(Kind == ContextKinds.Summary ? "reported" : "ended")} {Outcome}: ";
+}
 
 /// <summary>The kinds of <see cref="ContextEntry"/>.</summary>
 public static class ContextKinds
@@ -71,7 +83,7 @@ public static class RunContexts
         if (omitted > 0)
             text.Append($"({omitted} earlier entries omitted)\n");
         foreach (var e in entries)
-            text.Append("- ").Append(e.Text.ReplaceLineEndings("\n  ")).Append('\n');
+            text.Append("- ").Append(e.Line.ReplaceLineEndings("\n  ")).Append('\n');
         return text.ToString();
     }
 
@@ -85,7 +97,7 @@ public static class RunContexts
             return null;
         var text = new StringBuilder("## Why this step runs again\n\n");
         foreach (var e in causes)
-            text.Append("- ").Append(e.Text.ReplaceLineEndings("\n  ")).Append('\n');
+            text.Append("- ").Append(e.Line.ReplaceLineEndings("\n  ")).Append('\n');
         return text.ToString();
     }
 
@@ -99,7 +111,7 @@ public static class RunContexts
             return null;
         var text = new StringBuilder("## A person's instructions for this step\n\n");
         foreach (var e in instructions)
-            text.Append("- ").Append(e.Text.ReplaceLineEndings("\n  ")).Append('\n');
+            text.Append("- ").Append(e.Line.ReplaceLineEndings("\n  ")).Append('\n');
         return text.ToString();
     }
 
@@ -144,9 +156,11 @@ public sealed partial class RunCore
         return parts.Count == 0 ? null : string.Join("\n", parts);
     }
 
-    void AddContext(string kind, string stepId, int execution, string text)
+    void AddContext(string kind, string stepId, int execution, string text) => AddContext(new ContextEntry(kind, stepId, execution, text));
+
+    void AddContext(ContextEntry entry)
     {
-        State.Context.Add(new ContextEntry(kind, stepId, execution, RunContexts.Bounded(text, RunContexts.MaxEntryBytes)));
+        State.Context.Add(entry with { Text = RunContexts.Bounded(entry.Text, RunContexts.MaxEntryBytes - Encoding.UTF8.GetByteCount(entry.Lead)) });
         if (State.Context.Count > RunContexts.MaxEntries)
             State.Context.RemoveRange(0, State.Context.Count - RunContexts.MaxEntries);
     }

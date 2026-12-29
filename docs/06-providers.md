@@ -564,6 +564,12 @@ interface ISecretsProvider : IProvider {
 
 - The artifact store is immutable and content-addressed. Named pointers (the
   latest revision of a logical artifact) are records, not blobs.
+- A record's text (`Detail`, `Result`, `Prompt`) is for people. What code needs
+  from it is in a field of its own: a timeline entry's execution, outcome, wait,
+  actor and reminder number; an answer's or override's `State`
+  (`DeliveryStates`: `sent`, `pending`, `delivered`, `refused`); an agent
+  event's `Data`. So rewording a text changes nothing. A record written before
+  a field existed has none: its text is shown and never read for the value.
 - The record store takes named queries, not SQL, so a provider cannot leak its
   storage engine into the interface. The query catalogue is in the engine
   (`Queries`, `FeatureFlow.Providers.Abstractions/Stores.cs`).

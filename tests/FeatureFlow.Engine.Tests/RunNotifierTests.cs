@@ -242,7 +242,7 @@ public sealed class RunNotifierTests : IDisposable
             [NotificationEvents.DecisionNeeded] = new("#decisions"),
             [NotificationEvents.Reminder] = new("#decisions"),
         }, [NotificationEvents.DecisionNeeded, NotificationEvents.Reminder]);
-        TimelineRecord Reminded(string wait, int n) => new("r1", n, "reminded", wait, n.ToString(System.Globalization.CultureInfo.InvariantCulture), now);
+        TimelineRecord Reminded(string wait, int n) => new("r1", n, "reminded", wait, "a reminder", now, Reminder: n);
         await RecordAsync(Services(config), new RecordBatch([Run("r1", "running")], [Wait("r1", "gate-1"), Wait("r1", "gate-2")]));
 
         var batch = new RecordBatch(Timeline: [Reminded("gate-1", 1)]);

@@ -129,14 +129,48 @@ public sealed record ConsumedRef(string Key, string Name, string? Ref);
 /// <summary>An open wait of a run still going, with its run: what <see cref="Queries.OpenWaits"/> returns.</summary>
 public sealed record OpenWaitRecord(WaitRecord Wait, RunRecord Run);
 
-/// <summary>One entry of a run's timeline, numbered in the order the run recorded it.</summary>
-public sealed record TimelineRecord(string RunId, long Sequence, string Kind, string StepId, string? Detail, DateTimeOffset At);
+/// <summary>
+/// One entry of a run's timeline, numbered in the order the run recorded it. <see cref="Detail"/> is for people; code reads
+/// the fields after it, each null where the kind has none and on an entry recorded before them: the execution a
+/// <c>started</c> or <c>resumed</c> entry begins, the outcome of a <c>completed</c>, <c>skip_set</c> or <c>skipped</c> one, the
+/// wait and person of a <c>question_answered</c> one, and the number of a <c>reminded</c> one.
+/// </summary>
+public sealed record TimelineRecord(
+    string RunId,
+    long Sequence,
+    string Kind,
+    string StepId,
+    string? Detail,
+    DateTimeOffset At,
+    int? Execution = null,
+    string? Outcome = null,
+    string? WaitId = null,
+    string? Actor = null,
+    int? Reminder = null);
+
+/// <summary>How far a person's answer or override got (<see cref="AnswerRecord.State"/>, <see cref="OverrideRecord.State"/>).</summary>
+public static class DeliveryStates
+{
+    /// <summary>Recorded before it is delivered to the run.</summary>
+    public const string Sent = "sent";
+
+    /// <summary>An answer that waits for more people to give the same one (<c>min_count</c>); not delivered.</summary>
+    public const string Pending = "pending";
+
+    /// <summary>The run replied to it, or it needs no delivery (a grant of a role).</summary>
+    public const string Delivered = "delivered";
+
+    /// <summary>The run refused it, or could not be reached.</summary>
+    public const string Refused = "refused";
+}
 
 /// <summary>
 /// An answer or override from a person, recorded by the API with the authenticated actor before it is delivered (F8).
-/// <see cref="Reason"/> is the person's reason (docs/05 section 5).
+/// <see cref="Reason"/> is the person's reason (docs/05 section 5). <see cref="State"/> is how far it got
+/// (<see cref="DeliveryStates"/>; null on a record written before it), and <see cref="Result"/> says so to people.
 /// </summary>
-public sealed record AnswerRecord(string RunId, string WaitId, string Actor, string Answer, string Result, DateTimeOffset At, string? Reason = null);
+public sealed record AnswerRecord(string RunId, string WaitId, string Actor, string Answer, string Result, DateTimeOffset At, string? Reason = null,
+    string? State = null);
 
 /// <summary>
 /// A change the record store wrote, numbered in commit order by the store itself as it appends: a run's records changed
@@ -226,8 +260,44 @@ public sealed record QuestionRecord(
     public const string TimedOut = "timed_out";
 }
 
-/// <summary>Something that happened during an agent step: a hook call and its decision, a push, model usage. Appended.</summary>
-public sealed record AgentEventRecord(string StepKey, string Kind, string Detail, DateTimeOffset At);
+/// <summary>
+/// Something that happened during a step: a hook call and its decision, a push, model usage. Appended. <see cref="Detail"/> is
+/// for people; code reads <see cref="Data"/>, null where no code needs it and on an event recorded before it.
+/// </summary>
+public sealed record AgentEventRecord(string StepKey, string Kind, string Detail, DateTimeOffset At, AgentEventData? Data = null);
+
+/// <summary>What code reads of an <see cref="AgentEventRecord"/>, each field null where the event's kind has none.</summary>
+public sealed record AgentEventData
+{
+    public string? Repository { get; init; }
+
+    /// <summary>A commit: where the step started, or what it asked about, waits on or made.</summary>
+    public string? Revision { get; init; }
+
+    /// <summary>What the event made, by reference: an artifact, or a provider's id of a CI run or a review.</summary>
+    public string? Reference { get; init; }
+
+    public string? Url { get; init; }
+
+    /// <summary>The number of an agent session that started or, with <see cref="End"/>, ended.</summary>
+    public int? Session { get; init; }
+
+    /// <summary>How the session ended (<see cref="SessionEnd"/>); null while it runs.</summary>
+    public string? End { get; init; }
+
+    /// <summary>The HTTP status a model request was answered with.</summary>
+    public int? Status { get; init; }
+
+    /// <summary>The file a tool call opened.</summary>
+    public string? File { get; init; }
+
+    public string? QuestionId { get; init; }
+
+    public StagedPatch? Patch { get; init; }
+}
+
+/// <summary>A plan patch an agent has staged: its target (<c>self</c> or <c>parent</c>), the patch document's text and the revision it was checked against.</summary>
+public sealed record StagedPatch(string Target, string Patch, int Revision);
 
 /// <summary>
 /// One completed event of an agent session while it runs (live activity): a message, reasoning, a tool call starting or
@@ -346,7 +416,8 @@ public sealed record ArtifactRecord(
 /// none was given, LOG 502) and the
 /// change, before it is delivered and again with the result, as answers are: appended, never replaced. <see cref="Key"/> is
 /// the catalogue key the caller was authorised for (<c>Model.Overrides</c>), a <c>_protected</c> or <c>_beyond</c> variant
-/// included; <see cref="Result"/> is <c>sent</c>, then the workflow's reply or <c>refused: ...</c>.
+/// included; <see cref="Result"/> is <c>sent</c>, then the workflow's reply or <c>refused: ...</c>, for people, and
+/// <see cref="State"/> how far it got (<see cref="DeliveryStates"/>; null on a record written before it).
 /// </summary>
 public sealed record OverrideRecord(
     string RunId,
@@ -357,7 +428,8 @@ public sealed record OverrideRecord(
     string? StepId,
     IReadOnlyDictionary<string, string> Change,
     string Result,
-    DateTimeOffset At);
+    DateTimeOffset At,
+    string? State = null);
 
 /// <summary>
 /// A notification sent (docs/06 section 3.10), once per <see cref="NotificationEvents.Key"/>: the first write is kept, so a
@@ -404,7 +476,8 @@ public sealed record SessionRecord(
 /// A pre-submit check a session ran (docs/04 section 4.4), by session and check id, the last write winning: the later
 /// step it stands for, the commit, and <see cref="Inputs"/>, a digest of the task, tools and model it was given, which the
 /// later step's own run must match (parity, docs/09 section 4.2). <see cref="Status"/> is <c>running</c>, <c>passed</c> or
-/// <c>failed</c>; <see cref="ResultRef"/> the result artifact.
+/// <c>failed</c>; <see cref="ResultRef"/> the result artifact; <see cref="Detail"/> what the run's timeline says of its end,
+/// null while it runs and on a check recorded before it.
 /// </summary>
 public sealed record SessionCheckRecord(
     string SessionId,
@@ -414,7 +487,8 @@ public sealed record SessionCheckRecord(
     string Inputs,
     string Status,
     string? ResultRef,
-    DateTimeOffset At);
+    DateTimeOffset At,
+    string? Detail = null);
 
 public sealed record RecordBatch(
     IReadOnlyList<RunRecord>? Runs = null,

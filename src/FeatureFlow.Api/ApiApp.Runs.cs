@@ -369,10 +369,6 @@ public static partial class ApiApp
     /// <summary>What an answer chose: its outcome, else its action (an intervention's recovery, a patch approval's).</summary>
     static string ChoiceOf(AnswerArgs args) => args.Outcome ?? args.Action ?? "";
 
-    /// <summary>Whether a recorded result is the run's reply to a delivered answer, not <c>sent</c>, <c>pending: ...</c> or <c>refused: ...</c>.</summary>
-    static bool Delivered(string result) =>
-        result != "sent" && !result.StartsWith(Pending, StringComparison.Ordinal) && !result.StartsWith("refused: ", StringComparison.Ordinal);
-
     /// <summary>An answer record as history shows it; an abort's text is its reason.</summary>
     static AnswerView AnswerViewOf(AnswerRecord a) =>
         a.WaitId == "abort" ? new AnswerView(a.WaitId, a.Actor, "abort", a.Reason ?? a.Answer, a.Result, a.At)

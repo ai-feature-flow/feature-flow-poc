@@ -25,7 +25,9 @@ public sealed class ReviewReportTests : IAsyncDisposable
 
     static string Reviewer(int i) => $"{Review}_{i}.assess";
 
-    TimelineRecord Entry(string run, string kind, string step, string? detail, int minute) => new(run, ++sequence, kind, step, detail, T0.AddMinutes(minute));
+    TimelineRecord Entry(string run, string kind, string step, string? detail, int minute) => new(run, ++sequence, kind, step, detail, T0.AddMinutes(minute),
+        Execution: kind == "started" && detail is not null ? int.Parse(detail["execution ".Length..], System.Globalization.CultureInfo.InvariantCulture) : null,
+        Outcome: kind == "completed" ? detail : null);
 
     async Task<string> IndexAsync(string run, string step, int execution, string name, string? type, string text, int minute)
     {
