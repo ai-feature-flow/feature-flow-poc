@@ -101,7 +101,7 @@ public static partial class ApiApp
         new StepEndpoints(services, access, plans, waitReading).Map(app);
         new ReviewEndpoints(services, access, plans).Map(app);
         new PolicyEndpoints(services, access, plans).Map(app);
-        api.MapTrees(app);
+        new TreeEndpoints(services, access, plans, waitReading).Map(app);
         api.MapDecisions(app);
         api.MapOverrides(app);
         api.MapGrants(app);
