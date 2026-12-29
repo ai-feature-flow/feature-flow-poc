@@ -159,19 +159,17 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
     /// removed or replaced. A new session gets it empty; a continuation keeps only the session's state (<see cref="Resumed"/>),
     /// so nothing else the agent added, such as a <c>settings.local.json</c> or a skill, reaches the CLI's start-up.
     /// </summary>
-    protected override async Task<ProviderResult<Unit>> PrepareAsync(ISandboxProvider sandboxes, SandboxHandle sandbox, AgentTask task, bool resume, string key,
+    protected override async Task PrepareAsync(ISandboxProvider sandboxes, SandboxHandle sandbox, AgentTask task, bool resume, string key,
         CancellationToken cancellationToken)
     {
         var home = Home(task.Step.IdempotencyKey);
         var clear = resume
             ? $"mkdir -p {home} && find {home} -mindepth 1 -maxdepth 1 {string.Join(" ", Resumed.Select(n => $"! -name '{n}'"))} -exec rm -rf {{}} + && "
             : $"rm -rf {home} && mkdir -p {home} && ";
-        var made = await sandboxes.RunAsync(sandbox, new SandboxCommand(["sh", "-c", clear + $"chown root {home} && chmod 1777 {home}"], AsRoot: true),
-            $"{key}/home", cancellationToken);
-        if (!made.Ok)
-            return new ProviderResult<Unit>(default, made.Error);
-        return made.Value.Exit == 0 ? ProviderResult<Unit>.Success(default)
-            : ProviderResult<Unit>.Failure("server_error", "the Copilot home could not be created: " + made.Value.Output);
+        var (exit, output) = (await sandboxes.RunAsync(sandbox, new SandboxCommand(["sh", "-c", clear + $"chown root {home} && chmod 1777 {home}"], AsRoot: true),
+            $"{key}/home", cancellationToken)).Unwrap();
+        if (exit != 0)
+            throw ProviderCall.Failure("server_error", "the Copilot home could not be created: " + output);
     }
 
     protected override IEnumerable<(string Path, string Content)> Files(AgentTask task, AgentLimits limits) =>

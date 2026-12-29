@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.Testing;
 
@@ -847,37 +848,34 @@ public sealed class InMemoryCi(InMemoryForge forge, Func<IArtifactStoreProvider>
             return ProviderResult<CiRunStatus>.Success(x.PollsLeft > 0 ? new CiRunStatus(CheckStates.InProgress, null) : new CiRunStatus(CheckStates.Completed, x.Script.Conclusion));
         });
 
-    public async Task<ProviderResult<CiRunResult>> ReadResultsAsync(CiRunRef run, CancellationToken cancellationToken)
-    {
-        var found = await WithRun("ReadResults", run, (_, x) => ProviderResult<InMemoryForge.CiRun>.Success(x));
-        if (!found.Ok)
-            return new ProviderResult<CiRunResult>(null, found.Error);
-        var x = found.Value!;
-        if (x.PollsLeft > 0)
-            return ProviderResult<CiRunResult>.Failure("validation_failed", $"run {run.Id} has not completed");
-        if (x.Result is { } cached)
-            return ProviderResult<CiRunResult>.Success(cached);
-        var files = new List<CiResultFile>();
-        foreach (var file in x.Script.Files)
+    public Task<ProviderResult<CiRunResult>> ReadResultsAsync(CiRunRef run, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            var put = await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(file.Content)), cancellationToken);
-            if (!put.Ok)
-                return new ProviderResult<CiRunResult>(null, put.Error);
-            files.Add(new CiResultFile(file.Name, file.Format, put.Value!));
-        }
+            var x = (await WithRun("ReadResults", run, (_, x) => ProviderResult<InMemoryForge.CiRun>.Success(x))).Unwrap();
+            if (x.PollsLeft > 0)
+                throw ProviderCall.Failure("validation_failed", $"run {run.Id} has not completed");
+            if (x.Result is { } cached)
+                return cached;
+            var files = new List<CiResultFile>();
+            foreach (var file in x.Script.Files)
+            {
+                var stored = (await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(file.Content)), cancellationToken)).Unwrap();
+                files.Add(new CiResultFile(file.Name, file.Format, stored));
+            }
 
-        lock (forge.Gate)
-            x.Result ??= new CiRunResult(x.Script.Conclusion, [new CiJobResult(x.Job.Workflow, x.Script.Conclusion, x.Ref.Url)], files);
-        return ProviderResult<CiRunResult>.Success(x.Result);
-    }
+            lock (forge.Gate)
+                x.Result ??= new CiRunResult(x.Script.Conclusion, [new CiJobResult(x.Job.Workflow, x.Script.Conclusion, x.Ref.Url)], files);
+            return x.Result;
+        });
 
-    public async Task<ProviderResult<ArtifactRef>> ReadLogAsync(RepoRef repo, CheckRun check, CancellationToken cancellationToken)
-    {
-        var found = await Run("ReadLog", repo, r => r.Runs.Values.FirstOrDefault(x => x.Ref.Url == check.Url) is { } x
-            ? ProviderResult<string>.Success(x.Script.Log)
-            : ProviderResult<string>.Failure("not_found", $"{check.Name} is not a check of a run"));
-        return found.Ok ? await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(found.Value!)), cancellationToken) : new ProviderResult<ArtifactRef>(null, found.Error);
-    }
+    public Task<ProviderResult<ArtifactRef>> ReadLogAsync(RepoRef repo, CheckRun check, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            var log = (await Run("ReadLog", repo, r => r.Runs.Values.FirstOrDefault(x => x.Ref.Url == check.Url) is { } x
+                ? ProviderResult<string>.Success(x.Script.Log)
+                : ProviderResult<string>.Failure("not_found", $"{check.Name} is not a check of a run"))).Unwrap();
+            return (await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(log)), cancellationToken)).Unwrap();
+        });
 
     public Task<ProviderResult<bool>> HasCiAsync(RepoRef repo, string revision, CancellationToken cancellationToken) =>
         Run("HasCi", repo, r => ProviderResult<bool>.Success(r.HasCi));

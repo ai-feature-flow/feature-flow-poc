@@ -216,8 +216,8 @@ public sealed class GitHubRulesetProtectionLive
         var fixture = new LiveFixture();
         var host = new GitHubCodeHost(fixture.Api);
         // The ruleset's approval count is the fixture owner's to change (1, then 0 on 2026-11-03): read it independently.
-        var rules = (await fixture.Api.SendAsync(LiveFixture.Repo, GitHubApi.CodeHostReadPermissions, HttpMethod.Get,
-            $"/repos/{LiveFixture.Repo.FullName}/rules/branches/main", null, TestContext.Current.CancellationToken)).Unwrap();
+        var rules = await fixture.Api.SendAsync(LiveFixture.Repo, GitHubApi.CodeHostReadPermissions, HttpMethod.Get,
+            $"/repos/{LiveFixture.Repo.FullName}/rules/branches/main", null, TestContext.Current.CancellationToken);
         var approvals = (rules.Json as System.Text.Json.Nodes.JsonArray)!.Where(r => r?["type"]?.GetValue<string>() == "pull_request")
             .Select(r => r!["parameters"]?["required_approving_review_count"]?.GetValue<int>() ?? 0).Single();
 

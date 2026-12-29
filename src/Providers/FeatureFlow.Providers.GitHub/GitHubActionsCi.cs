@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.GitHub;
 
@@ -34,7 +35,7 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => api.CheckAsync(cancellationToken);
 
-    Task<ProviderResult<GitHubResponse>> Send(RepoRef repo, HttpMethod method, string path, object? body, CancellationToken cancellationToken,
+    Task<GitHubResponse> Send(RepoRef repo, HttpMethod method, string path, object? body, CancellationToken cancellationToken,
         IReadOnlyDictionary<string, string>? permissions = null) =>
         api.SendAsync(repo, permissions ?? (method == HttpMethod.Get ? ReadPermissions : Permissions), method, $"/repos/{repo.FullName}{path}", body, cancellationToken);
 
@@ -43,53 +44,51 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
     /// revision. The provider sets <c>commit_sha</c>; the job's other inputs pass as they are. GitHub refuses a dispatch with an
     /// input the workflow does not declare (422, "Unexpected inputs provided"), so no run builds the default branch instead.
     /// </summary>
-    public async Task<ProviderResult<CiRunRef>> TriggerAsync(RepoRef repo, CiJobRef job, string revision, CancellationToken cancellationToken)
-    {
-        if (!GitHubApi.IsRevision(revision))
-            return ProviderResult<CiRunRef>.Failure("validation_failed", $"{revision} is not a commit SHA");
-        var repository = await Send(repo, HttpMethod.Get, "", null, cancellationToken, ReadPermissions);
-        if (!repository.Ok)
-            return new ProviderResult<CiRunRef>(null, repository.Error);
-        if (repository.Value!.Code != 200 || repository.Value.Json?["default_branch"]?.GetValue<string>() is not { } defaultBranch)
-            return GitHubApi.Unexpected<CiRunRef>(repository.Value, "GET the repository");
-        var inputs = new Dictionary<string, string>(job.Inputs) { ["commit_sha"] = revision };
+    public Task<ProviderResult<CiRunRef>> TriggerAsync(RepoRef repo, CiJobRef job, string revision, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (!GitHubApi.IsRevision(revision))
+                throw ProviderCall.Failure("validation_failed", $"{revision} is not a commit SHA");
+            var repository = await Send(repo, HttpMethod.Get, "", null, cancellationToken, ReadPermissions);
+            if (repository.Code != 200 || repository.Json?["default_branch"]?.GetValue<string>() is not { } defaultBranch)
+                throw repository.Unexpected("GET the repository");
+            var inputs = new Dictionary<string, string>(job.Inputs) { ["commit_sha"] = revision };
 
-        var dispatched = await Send(repo, HttpMethod.Post, $"/actions/workflows/{GitHubApi.Escape(job.Workflow)}/dispatches",
-            new Dictionary<string, object> { ["ref"] = defaultBranch, ["inputs"] = inputs, ["return_run_details"] = true }, cancellationToken);
-        if (!dispatched.Ok)
-            return new ProviderResult<CiRunRef>(null, dispatched.Error);
-        // 200 with the run (return_run_details); the only documented success.
-        if (dispatched.Value!.Code != 200 || dispatched.Value.Json?["workflow_run_id"]?.GetValue<long>() is not { } id)
-            return GitHubApi.Unexpected<CiRunRef>(dispatched.Value, "POST the dispatch");
-        return ProviderResult<CiRunRef>.Success(new CiRunRef(repo, id.ToString(System.Globalization.CultureInfo.InvariantCulture), revision,
-            dispatched.Value.Json["html_url"]?.GetValue<string>(), DateTimeOffset.UtcNow));
-    }
+            var dispatched = await Send(repo, HttpMethod.Post, $"/actions/workflows/{GitHubApi.Escape(job.Workflow)}/dispatches",
+                new Dictionary<string, object> { ["ref"] = defaultBranch, ["inputs"] = inputs, ["return_run_details"] = true }, cancellationToken);
+            // 200 with the run (return_run_details); the only documented success.
+            if (dispatched.Code != 200 || dispatched.Json?["workflow_run_id"]?.GetValue<long>() is not { } id)
+                throw dispatched.Unexpected("POST the dispatch");
+            return new CiRunRef(repo, id.ToString(System.Globalization.CultureInfo.InvariantCulture), revision,
+                dispatched.Json["html_url"]?.GetValue<string>(), DateTimeOffset.UtcNow);
+        });
 
     static bool IsRunId(string id) => id.Length > 0 && id.All(char.IsAsciiDigit);
 
-    async Task<ProviderResult<JsonNode>> RunAsync(CiRunRef run, CancellationToken cancellationToken)
+    async Task<JsonNode> RunAsync(CiRunRef run, CancellationToken cancellationToken)
     {
         if (!IsRunId(run.Id))
-            return ProviderResult<JsonNode>.Failure("not_found", $"{run.Id} is not a run id");
+            throw ProviderCall.Failure("not_found", $"{run.Id} is not a run id");
         var response = await Send(run.Repo, HttpMethod.Get, $"/actions/runs/{GitHubApi.Escape(run.Id)}", null, cancellationToken, ReadPermissions);
-        if (!response.Ok)
-            return new ProviderResult<JsonNode>(null, response.Error);
-        return response.Value!.Code == 200 ? ProviderResult<JsonNode>.Success(response.Value.Json!) : GitHubApi.Unexpected<JsonNode>(response.Value, "GET the run");
+        return response.Code == 200 ? response.Json! : throw response.Unexpected("GET the run");
     }
 
     /// <summary>
     /// GitHub's run states: <c>queued</c>, <c>waiting</c>, <c>requested</c> and <c>pending</c> are queued. A run that
     /// answers 404 within <see cref="DispatchGrace"/> of its dispatch is queued too: GitHub has not caught up with it yet.
     /// </summary>
-    public async Task<ProviderResult<CiRunStatus>> GetRunStatusAsync(CiRunRef run, CancellationToken cancellationToken)
-    {
-        var raw = await RunAsync(run, cancellationToken);
-        if (raw.Error is { Reason: "not_found" } && IsRunId(run.Id) && run.DispatchedAt is { } at && DateTimeOffset.UtcNow - at < DispatchGrace)
-            return ProviderResult<CiRunStatus>.Success(new CiRunStatus(CheckStates.Queued, null));
-        if (!raw.Ok)
-            return new ProviderResult<CiRunStatus>(null, raw.Error);
-        return ProviderResult<CiRunStatus>.Success(Status(raw.Value!));
-    }
+    public Task<ProviderResult<CiRunStatus>> GetRunStatusAsync(CiRunRef run, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            try
+            {
+                return Status(await RunAsync(run, cancellationToken));
+            }
+            catch (ProviderException e) when (e.Error.Reason == "not_found" && IsRunId(run.Id) && run.DispatchedAt is { } at && DateTimeOffset.UtcNow - at < DispatchGrace)
+            {
+                return new CiRunStatus(CheckStates.Queued, null);
+            }
+        });
 
     static CiRunStatus Status(JsonNode run) => run["status"]?.GetValue<string>() switch
     {
@@ -102,62 +101,51 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
     /// The run's jobs, and its artifacts unpacked: each <c>.trx</c>, <c>.sarif</c> and JUnit XML file is copied into the
     /// artifact store unparsed. Expired artifacts are skipped.
     /// </summary>
-    public async Task<ProviderResult<CiRunResult>> ReadResultsAsync(CiRunRef run, CancellationToken cancellationToken)
-    {
-        var raw = await RunAsync(run, cancellationToken);
-        if (!raw.Ok)
-            return new ProviderResult<CiRunResult>(null, raw.Error);
-        var status = Status(raw.Value!);
-        if (status.State != CheckStates.Completed)
-            return ProviderResult<CiRunResult>.Failure("validation_failed", $"run {run.Id} has not completed");
-
-        var jobs = await api.ListAsync(run.Repo, ReadPermissions, $"/repos/{run.Repo.FullName}/actions/runs/{run.Id}/jobs", j => j["jobs"] as JsonArray, cancellationToken);
-        if (!jobs.Ok)
-            return new ProviderResult<CiRunResult>(null, jobs.Error);
-        var artifacts = await api.ListAsync(run.Repo, ReadPermissions, $"/repos/{run.Repo.FullName}/actions/runs/{run.Id}/artifacts", j => j["artifacts"] as JsonArray,
-            cancellationToken);
-        if (!artifacts.Ok)
-            return new ProviderResult<CiRunResult>(null, artifacts.Error);
-
-        var files = new List<CiResultFile>();
-        foreach (var artifact in artifacts.Value!.Where(a => a["expired"]?.GetValue<bool>() != true && (a["size_in_bytes"]?.GetValue<long>() ?? 0) <= MaxDownloadBytes))
+    public Task<ProviderResult<CiRunResult>> ReadResultsAsync(CiRunRef run, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            var zip = await DownloadAsync(run.Repo, $"/actions/artifacts/{artifact["id"]!.GetValue<long>()}/zip", MaxDownloadBytes, cancellationToken);
-            if (!zip.Ok)
-                return new ProviderResult<CiRunResult>(null, zip.Error);
-            await using var zipStream = zip.Value!;
-            ZipArchive archive;
-            try
+            var status = Status(await RunAsync(run, cancellationToken));
+            if (status.State != CheckStates.Completed)
+                throw ProviderCall.Failure("validation_failed", $"run {run.Id} has not completed");
+
+            var jobs = await api.ListAsync(run.Repo, ReadPermissions, $"/repos/{run.Repo.FullName}/actions/runs/{run.Id}/jobs", j => j["jobs"] as JsonArray, cancellationToken);
+            var artifacts = await api.ListAsync(run.Repo, ReadPermissions, $"/repos/{run.Repo.FullName}/actions/runs/{run.Id}/artifacts", j => j["artifacts"] as JsonArray,
+                cancellationToken);
+
+            var files = new List<CiResultFile>();
+            foreach (var artifact in artifacts.Where(a => a["expired"]?.GetValue<bool>() != true && (a["size_in_bytes"]?.GetValue<long>() ?? 0) <= MaxDownloadBytes))
             {
-                archive = new ZipArchive(zipStream, ZipArchiveMode.Read);
-            }
-            catch (InvalidDataException)
-            {
-                return ProviderResult<CiRunResult>.Failure("validation_failed", $"artifact {artifact["name"]} is not a zip");
+                await using var zip = await DownloadAsync(run.Repo, $"/actions/artifacts/{artifact["id"]!.GetValue<long>()}/zip", MaxDownloadBytes, cancellationToken);
+                ZipArchive archive;
+                try
+                {
+                    archive = new ZipArchive(zip, ZipArchiveMode.Read);
+                }
+                catch (InvalidDataException)
+                {
+                    throw ProviderCall.Failure("validation_failed", $"artifact {artifact["name"]} is not a zip");
+                }
+
+                using var _ = archive;
+                // Only entries named like result files are read, each under the same cap as it decompresses (its stated size can lie).
+                foreach (var entry in archive.Entries.Where(e => e.Length > 0 && MayBeResult(e.FullName)))
+                {
+                    using var reader = new MemoryStream();
+                    await using (var source = entry.Open())
+                        if (!await GitHubApi.CopyCappedAsync(source, reader, MaxDownloadBytes, cancellationToken))
+                            throw ProviderCall.Failure("validation_failed", $"{entry.FullName} in artifact {artifact["name"]} is larger than {MaxDownloadBytes} bytes");
+                    if (FormatOf(entry.FullName, reader.ToArray()) is not { } format)
+                        continue;
+                    reader.Position = 0;
+                    var stored = (await store().PutAsync(reader, cancellationToken)).Unwrap();
+                    files.Add(new CiResultFile($"{artifact["name"]?.GetValue<string>()}/{entry.FullName}", format, stored));
+                }
             }
 
-            using var _ = archive;
-            // Only entries named like result files are read, each under the same cap as it decompresses (its stated size can lie).
-            foreach (var entry in archive.Entries.Where(e => e.Length > 0 && MayBeResult(e.FullName)))
-            {
-                using var reader = new MemoryStream();
-                await using (var source = entry.Open())
-                    if (!await GitHubApi.CopyCappedAsync(source, reader, MaxDownloadBytes, cancellationToken))
-                        return ProviderResult<CiRunResult>.Failure("validation_failed", $"{entry.FullName} in artifact {artifact["name"]} is larger than {MaxDownloadBytes} bytes");
-                if (FormatOf(entry.FullName, reader.ToArray()) is not { } format)
-                    continue;
-                reader.Position = 0;
-                var put = await store().PutAsync(reader, cancellationToken);
-                if (!put.Ok)
-                    return new ProviderResult<CiRunResult>(null, put.Error);
-                files.Add(new CiResultFile($"{artifact["name"]?.GetValue<string>()}/{entry.FullName}", format, put.Value!));
-            }
-        }
-
-        return ProviderResult<CiRunResult>.Success(new CiRunResult(status.Conclusion!,
-            jobs.Value!.Select(j => new CiJobResult(j["name"]!.GetValue<string>(), GitHubCodeHost.Conclusion(j["conclusion"]?.GetValue<string>()),
-                j["html_url"]?.GetValue<string>())).ToList(), files));
-    }
+            return new CiRunResult(status.Conclusion!,
+                jobs.Select(j => new CiJobResult(j["name"]!.GetValue<string>(), GitHubCodeHost.Conclusion(j["conclusion"]?.GetValue<string>()),
+                    j["html_url"]?.GetValue<string>())).ToList(), files);
+        });
 
     static bool MayBeResult(string name) =>
         name.EndsWith(".trx", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".sarif", StringComparison.OrdinalIgnoreCase)
@@ -181,16 +169,14 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
     /// short-lived download of its text, which is copied into the artifact store. A check that links to no job of the
     /// repository is another app's.
     /// </summary>
-    public async Task<ProviderResult<ArtifactRef>> ReadLogAsync(RepoRef repo, CheckRun check, CancellationToken cancellationToken)
-    {
-        if (JobId(repo, check.Url) is not { } job)
-            return ProviderResult<ArtifactRef>.Failure("not_found", $"{check.Name} is not a GitHub Actions job of {repo.FullName}");
-        var text = await DownloadAsync(repo, $"/actions/jobs/{job}/logs", MaxDownloadBytes, cancellationToken);
-        if (!text.Ok)
-            return new ProviderResult<ArtifactRef>(null, text.Error);
-        await using var log = text.Value!;
-        return await store().PutAsync(log, cancellationToken);
-    }
+    public Task<ProviderResult<ArtifactRef>> ReadLogAsync(RepoRef repo, CheckRun check, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (JobId(repo, check.Url) is not { } job)
+                throw ProviderCall.Failure("not_found", $"{check.Name} is not a GitHub Actions job of {repo.FullName}");
+            await using var log = await DownloadAsync(repo, $"/actions/jobs/{job}/logs", MaxDownloadBytes, cancellationToken);
+            return (await store().PutAsync(log, cancellationToken)).Unwrap();
+        });
 
     /// <summary>The job id in a check's link, when it is a job of <paramref name="repo"/>.</summary>
     static string? JobId(RepoRef repo, string? url)
@@ -204,27 +190,32 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
             : null;
     }
 
-    async Task<ProviderResult<Stream>> DownloadAsync(RepoRef repo, string path, long maxBytes, CancellationToken cancellationToken)
+    async Task<Stream> DownloadAsync(RepoRef repo, string path, long maxBytes, CancellationToken cancellationToken)
     {
         var response = await Send(repo, HttpMethod.Get, path, null, cancellationToken, ReadPermissions);
-        if (!response.Ok)
-            return new ProviderResult<Stream>(null, response.Error);
-        return response.Value!.Code == 302 && response.Value.Location is { } location
+        return response.Code == 302 && response.Location is { } location
             ? await api.DownloadAsync(location, maxBytes, cancellationToken)
-            : GitHubApi.Unexpected<Stream>(response.Value, $"GET {path}");
+            : throw response.Unexpected($"GET {path}");
     }
 
     /// <summary>CI is configured when the revision has a workflow file (<c>.yml</c> or <c>.yaml</c>) in <c>.github/workflows</c>.</summary>
-    public async Task<ProviderResult<bool>> HasCiAsync(RepoRef repo, string revision, CancellationToken cancellationToken)
-    {
-        if (!GitHubApi.IsRevision(revision))
-            return ProviderResult<bool>.Failure("validation_failed", $"{revision} is not a commit SHA");
-        var listing = await Send(repo, HttpMethod.Get, $"/contents/.github/workflows?ref={GitHubApi.Escape(revision)}", null, cancellationToken, ReadPermissions);
-        if (!listing.Ok)
-            return listing.Error!.Reason == "not_found" ? ProviderResult<bool>.Success(false) : new ProviderResult<bool>(default, listing.Error);
-        if (listing.Value!.Code != 200)
-            return GitHubApi.Unexpected<bool>(listing.Value, "GET the workflow folder");
-        return ProviderResult<bool>.Success((listing.Value.Json as JsonArray ?? []).Any(f => f?["type"]?.GetValue<string>() == "file"
-            && f["name"]?.GetValue<string>() is { } n && (n.EndsWith(".yml", StringComparison.Ordinal) || n.EndsWith(".yaml", StringComparison.Ordinal))));
-    }
+    public Task<ProviderResult<bool>> HasCiAsync(RepoRef repo, string revision, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (!GitHubApi.IsRevision(revision))
+                throw ProviderCall.Failure("validation_failed", $"{revision} is not a commit SHA");
+            GitHubResponse listing;
+            try
+            {
+                listing = await Send(repo, HttpMethod.Get, $"/contents/.github/workflows?ref={GitHubApi.Escape(revision)}", null, cancellationToken, ReadPermissions);
+            }
+            catch (ProviderException e) when (e.Error.Reason == "not_found")
+            {
+                return false;
+            }
+
+            listing.Expect(200, "GET the workflow folder");
+            return (listing.Json as JsonArray ?? []).Any(f => f?["type"]?.GetValue<string>() == "file"
+                && f["name"]?.GetValue<string>() is { } n && (n.EndsWith(".yml", StringComparison.Ordinal) || n.EndsWith(".yaml", StringComparison.Ordinal)));
+        });
 }

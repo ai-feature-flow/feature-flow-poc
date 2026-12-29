@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.GitHub.Tests;
 
@@ -52,15 +53,16 @@ public sealed class LiveFixture
 
     async Task<JsonNode?> Call(HttpMethod method, string path, object? body, params int[] ok)
     {
-        var response = (await Api.SendAsync(Repo, Permissions, method, $"/repos/{Repo.FullName}{path}", body, Ct)).Unwrap();
+        var response = await Api.SendAsync(Repo, Permissions, method, $"/repos/{Repo.FullName}{path}", body, Ct);
         Assert.True(ok.Contains(response.Code), $"{method} {path} answered {response.Code}");
         return response.Json;
     }
 
     public async Task<string?> ResolveAsync(string branch)
     {
-        var response = await Api.SendAsync(Repo, Permissions, HttpMethod.Get, $"/repos/{Repo.FullName}/git/ref/heads/{GitHubApi.EscapePath(branch)}", null, Ct);
-        return response.Ok ? response.Value!.Json!["object"]!["sha"]!.GetValue<string>() : null;
+        var response = await ProviderCall.RunAsync(() =>
+            Api.SendAsync(Repo, Permissions, HttpMethod.Get, $"/repos/{Repo.FullName}/git/ref/heads/{GitHubApi.EscapePath(branch)}", null, Ct));
+        return response.Value?.Json!["object"]!["sha"]!.GetValue<string>();
     }
 
     /// <summary>Commits <paramref name="changes"/> (null deletes) on top of <paramref name="parent"/>, or as an orphan, and returns the commit.</summary>
@@ -117,11 +119,8 @@ public sealed class LiveFixture
     public async Task CleanUpAsync()
     {
         var token = CancellationToken.None;
-        async Task<GitHubResponse?> Try(HttpMethod method, string path, object? body = null)
-        {
-            var r = await Api.SendAsync(Repo, Permissions, method, $"/repos/{Repo.FullName}{path}", body, token);
-            return r.Ok ? r.Value : null;
-        }
+        async Task<GitHubResponse?> Try(HttpMethod method, string path, object? body = null) =>
+            (await ProviderCall.RunAsync(() => Api.SendAsync(Repo, Permissions, method, $"/repos/{Repo.FullName}{path}", body, token))).Value;
 
         var branches = new HashSet<string>(StringComparer.Ordinal);
         foreach (var state in new[] { "open", "closed" })

@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Shared;
@@ -37,42 +36,47 @@ public sealed class KubernetesSandbox(IKubernetes client, string @namespace, str
 
     public override ProviderDescription Describe() => new("sandbox", "kubernetes", "0.1.0");
 
-    public override async Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken)
-    {
-        string[] names = NetworkAccess == NetworkAccessModes.None ? [NetworkPolicyName] : [NetworkPolicyName, $"{NetworkPolicyName}-{NetworkAccess}"];
-        foreach (var name in names)
+    public override Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            var policy = await Call(() => client.NetworkingV1.ReadNamespacedNetworkPolicyAsync(name, @namespace, cancellationToken: cancellationToken));
-            if (policy.Error?.Reason == "not_found")
-                return ProviderResult<Unit>.Failure("not_found",
-                    $"the network policy {name} is not in namespace {@namespace}: apply sandbox-network-policy.yaml, and for network_access: allowlist a policy "
-                    + "with your addresses (deploy/README.md), before any sandbox is created");
-            if (!policy.Ok)
-                return new ProviderResult<Unit>(default, policy.Error);
-        }
+            string[] names = NetworkAccess == NetworkAccessModes.None ? [NetworkPolicyName] : [NetworkPolicyName, $"{NetworkPolicyName}-{NetworkAccess}"];
+            foreach (var name in names)
+            {
+                try
+                {
+                    await Call(() => client.NetworkingV1.ReadNamespacedNetworkPolicyAsync(name, @namespace, cancellationToken: cancellationToken));
+                }
+                catch (ProviderException e) when (e.Error.Reason == "not_found")
+                {
+                    throw ProviderCall.Failure("not_found",
+                        $"the network policy {name} is not in namespace {@namespace}: apply sandbox-network-policy.yaml, and for network_access: allowlist a policy "
+                        + "with your addresses (deploy/README.md), before any sandbox is created");
+                }
+            }
+        });
 
-        return ProviderResult<Unit>.Success(default);
-    }
+    public override Task<ProviderResult<SandboxHandle>> CreateAsync(SandboxSpec spec, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            var name = NameOf(spec.Key);
+            var existing = await AttachAsync(spec.Key, cancellationToken);
+            if (existing.Ok || existing.Error!.Reason != "not_found")
+                return existing.Unwrap();
+            var chosen = SandboxImages.Choose(spec, image, allowedImages ?? []).Unwrap();
+            try
+            {
+                await Call(() => client.CoreV1.CreateNamespacedPodAsync(Pod(name, spec, chosen), @namespace, cancellationToken: cancellationToken));
+            }
+            catch (ProviderException e) when (e.Error.Reason == "conflict")
+            {
+                // Made by another attempt of the same step: wait for it.
+            }
 
-    public override async Task<ProviderResult<SandboxHandle>> CreateAsync(SandboxSpec spec, CancellationToken cancellationToken)
-    {
-        var name = NameOf(spec.Key);
-        var existing = await AttachAsync(spec.Key, cancellationToken);
-        if (existing.Ok || existing.Error!.Reason != "not_found")
-            return existing;
-        var chosen = SandboxImages.Choose(spec, image, allowedImages ?? []);
-        if (!chosen.Ok)
-            return new ProviderResult<SandboxHandle>(null, chosen.Error);
-        var created = await Call(() => client.CoreV1.CreateNamespacedPodAsync(Pod(name, spec, chosen.Value!), @namespace, cancellationToken: cancellationToken));
-        if (!created.Ok && created.Error!.Reason != "conflict")
-            return new ProviderResult<SandboxHandle>(null, created.Error);
-        var handle = new SandboxHandle(name, "kubernetes");
-        if (await RunningAsync(name, cancellationToken) is { } notRunning)
-            return notRunning.Convert<SandboxHandle>();
-        if (await PrepareAsync(handle, spec, cancellationToken) is { } failed)
-            return failed.Convert<SandboxHandle>();
-        return ProviderResult<SandboxHandle>.Success(handle);
-    }
+            var handle = new SandboxHandle(name, "kubernetes");
+            await RunningAsync(name, cancellationToken);
+            await PrepareAsync(handle, spec, cancellationToken);
+            return handle;
+        });
 
     V1Pod Pod(string name, SandboxSpec spec, string podImage) => new()
     {
@@ -117,49 +121,59 @@ public sealed class KubernetesSandbox(IKubernetes client, string @namespace, str
     };
 
     /// <summary>Waits for the pod's container to run; a pod that cannot (an image that does not pull) is a server error, after the create timeout.</summary>
-    async Task<ProviderResult<Unit>?> RunningAsync(string name, CancellationToken cancellationToken)
+    async Task RunningAsync(string name, CancellationToken cancellationToken)
     {
         var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
         while (true)
         {
-            var read = await Call(() => client.CoreV1.ReadNamespacedPodAsync(name, @namespace, cancellationToken: cancellationToken));
-            if (!read.Ok)
-                return new ProviderResult<Unit>(default, read.Error);
-            var pod = read.Value!;
+            var pod = await Call(() => client.CoreV1.ReadNamespacedPodAsync(name, @namespace, cancellationToken: cancellationToken));
             if (pod.Status?.Phase == "Running" && pod.Status.ContainerStatuses?.FirstOrDefault()?.Ready == true)
-                return null;
+                return;
             if (pod.Status?.Phase is "Failed" or "Succeeded")
-                return ProviderResult<Unit>.Failure("server_error", $"the sandbox pod {name} ended: {pod.Status.Reason} {pod.Status.Message}");
+                throw ProviderCall.Failure("server_error", $"the sandbox pod {name} ended: {pod.Status.Reason} {pod.Status.Message}");
             if (DateTimeOffset.UtcNow > deadline)
             {
                 var waiting = pod.Status?.ContainerStatuses?.FirstOrDefault()?.State?.Waiting;
-                return ProviderResult<Unit>.Failure("timeout", $"the sandbox pod {name} is not running: {waiting?.Reason} {waiting?.Message}");
+                throw ProviderCall.Failure("timeout", $"the sandbox pod {name} is not running: {waiting?.Reason} {waiting?.Message}");
             }
 
             await Task.Delay(500, cancellationToken);
         }
     }
 
-    public override async Task<ProviderResult<SandboxHandle>> AttachAsync(string key, CancellationToken cancellationToken)
-    {
-        var name = NameOf(key);
-        var read = await Call(() => client.CoreV1.ReadNamespacedPodAsync(name, @namespace, cancellationToken: cancellationToken));
-        if (read.Error?.Reason == "not_found" || read.Value?.Metadata.DeletionTimestamp is not null)
-            return ProviderResult<SandboxHandle>.Failure("not_found", $"no sandbox for {key}");
-        if (!read.Ok)
-            return new ProviderResult<SandboxHandle>(null, read.Error);
-        if (await RunningAsync(name, cancellationToken) is { } notRunning)
-            return notRunning.Convert<SandboxHandle>();
-        return ProviderResult<SandboxHandle>.Success(new SandboxHandle(name, "kubernetes"));
-    }
+    public override Task<ProviderResult<SandboxHandle>> AttachAsync(string key, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            var name = NameOf(key);
+            V1Pod? pod;
+            try
+            {
+                pod = await Call(() => client.CoreV1.ReadNamespacedPodAsync(name, @namespace, cancellationToken: cancellationToken));
+            }
+            catch (ProviderException e) when (e.Error.Reason == "not_found")
+            {
+                pod = null;
+            }
 
-    public override async Task<ProviderResult<Unit>> DisposeAsync(SandboxHandle sandbox, CancellationToken cancellationToken)
-    {
-        var deleted = await Call(() => client.CoreV1.DeleteNamespacedPodAsync(sandbox.Id, @namespace, gracePeriodSeconds: 0, cancellationToken: cancellationToken));
-        return deleted.Ok || deleted.Error!.Reason == "not_found" ? ProviderResult<Unit>.Success(default) : new ProviderResult<Unit>(default, deleted.Error);
-    }
+            if (pod is null || pod.Metadata.DeletionTimestamp is not null)
+                throw ProviderCall.Failure("not_found", $"no sandbox for {key}");
+            await RunningAsync(name, cancellationToken);
+            return new SandboxHandle(name, "kubernetes");
+        });
 
-    protected override async Task<ProviderResult<ShellRun>> ExecAsync(SandboxHandle sandbox, string script, Stream? input, CancellationToken cancellationToken)
+    public override Task<ProviderResult<Unit>> DisposeAsync(SandboxHandle sandbox, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            try
+            {
+                await Call(() => client.CoreV1.DeleteNamespacedPodAsync(sandbox.Id, @namespace, gracePeriodSeconds: 0, cancellationToken: cancellationToken));
+            }
+            catch (ProviderException e) when (e.Error.Reason == "not_found")
+            {
+            }
+        });
+
+    protected override async Task<ShellRun> ExecAsync(SandboxHandle sandbox, string script, Stream? input, CancellationToken cancellationToken)
     {
         var output = new MemoryStream();
         var error = new MemoryStream();
@@ -173,43 +187,31 @@ public sealed class KubernetesSandbox(IKubernetes client, string @namespace, str
 
             await Task.WhenAll(stdOut.CopyToAsync(output, cancellationToken), stdErr.CopyToAsync(error, cancellationToken));
         }, cancellationToken));
-        return exit.Ok
-            ? ProviderResult<ShellRun>.Success(new ShellRun(exit.Value, output.ToArray(), Encoding.UTF8.GetString(error.ToArray())))
-            : new ProviderResult<ShellRun>(null, exit.Error);
+        return new ShellRun(exit, output.ToArray(), Encoding.UTF8.GetString(error.ToArray()));
     }
 
     /// <summary>Calls the API, classifying its failures (docs/06 section 1.1).</summary>
-    static async Task<ProviderResult<T>> Call<T>(Func<Task<T>> call)
+    static async Task<T> Call<T>(Func<Task<T>> call)
     {
         try
         {
-            return ProviderResult<T>.Success(await call());
+            return await call();
         }
         catch (HttpOperationException e)
         {
-            var reason = e.Response.StatusCode switch
-            {
-                HttpStatusCode.NotFound => "not_found",
-                HttpStatusCode.Conflict => "conflict",
-                HttpStatusCode.Unauthorized => "unauthenticated",
-                HttpStatusCode.Forbidden => "forbidden",
-                HttpStatusCode.TooManyRequests => "rate_limited",
-                HttpStatusCode.UnprocessableEntity or HttpStatusCode.BadRequest => "validation_failed",
-                _ => (int)e.Response.StatusCode >= 500 ? "server_error" : "unexpected_response",
-            };
-            return ProviderResult<T>.Failure(reason, $"the Kubernetes API answered {(int)e.Response.StatusCode}: {e.Response.Content}");
+            throw ProviderCall.Failure(ProviderHttp.ReasonOf(e.Response.StatusCode), $"the Kubernetes API answered {(int)e.Response.StatusCode}: {e.Response.Content}");
         }
         catch (HttpRequestException e)
         {
-            return ProviderResult<T>.Failure("unreachable", "the Kubernetes API cannot be reached: " + e.Message);
+            throw ProviderCall.Failure("unreachable", "the Kubernetes API cannot be reached: " + e.Message);
         }
         catch (System.Net.WebSockets.WebSocketException e)
         {
-            return ProviderResult<T>.Failure("unreachable", "the sandbox cannot be reached: " + e.Message);
+            throw ProviderCall.Failure("unreachable", "the sandbox cannot be reached: " + e.Message);
         }
         catch (KubernetesException e)
         {
-            return ProviderResult<T>.Failure("server_error", "the sandbox command could not run: " + e.Message);
+            throw ProviderCall.Failure("server_error", "the sandbox command could not run: " + e.Message);
         }
     }
 }
