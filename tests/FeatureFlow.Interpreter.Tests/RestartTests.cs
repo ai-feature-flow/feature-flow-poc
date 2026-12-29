@@ -108,7 +108,7 @@ public class RestartTests
 
         Assert.Equal("run-2", core.Run.Id);
         Assert.Equal("ff/ticket/run-1", core.WorkBranch());
-        Assert.Equal([("restarted", "build"), ("kept", "design")], core.State.Trace.Select(t => (t.Kind, t.StepId)));
+        Assert.Equal([("restarted", "build", null), ("kept", "design", core.State.Steps["design"].Current!.Outcome)], core.State.Trace.Select(t => (t.Kind, t.StepId, t.Outcome)));
         Assert.Equal("ref-notes", core.State.Steps["design"].Current!.Artifacts["notes"]);
         // The build used its only attempt in the ended run: it is counted afresh, and its executions go on.
         new Driver(core) { Respond = (id, _) => Succeed(id) }.Run();

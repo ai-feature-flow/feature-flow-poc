@@ -22,9 +22,6 @@ public static partial class ApiApp
     static readonly HashSet<string> ExecutionEnds = new(StringComparer.Ordinal)
         { "completed", "auto_resolved", "attempt_failed", "retried", "exhausted", "escalated", "cancelled", "interrupted" };
 
-    /// <summary>A staged patch as its <c>patch_staged</c> agent event's detail holds it (the agent endpoint's <c>StagedPatch</c>, web JSON).</summary>
-    sealed record StagedPatchEvent(string Target, string Patch, int Revision);
-
     static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     const string PatchStaged = "patch_staged";
@@ -34,7 +31,7 @@ public static partial class ApiApp
     {
         /// <summary>
         /// One step of a run (A3), for a viewer of the run. Its executions, oldest first, from the timeline (each <c>started</c>
-        /// entry, numbered as its detail gives it) and the artifact index, each with its artifacts, agent sessions, report calls
+        /// entry, numbered as it says) and the artifact index, each with its artifacts, agent sessions, report calls
         /// and questions (by step key <c>&lt;run&gt;/&lt;step&gt;/&lt;n&gt;</c>); its waits, open first; its findings and finding
         /// steps (<see cref="FindingStepsOf"/>); its events merged oldest first from the timeline, its agent events, the overrides
         /// on it, the answers to its waits and the finding events of its finding steps; the patch its agent has staged while the
@@ -106,13 +103,13 @@ public static partial class ApiApp
             foreach (var t in timeline.Where(t => t.StepId == step))
             {
                 if (t.Kind is "started" or "resumed")
-                    execution = ExecutionOf(t) ?? execution;
+                    execution = t.Execution ?? execution;
                 events.Add(new StepEventView(t.At, StepEventSource.Timeline, t.Kind, execution, t.Detail ?? "", null));
             }
 
             events.AddRange(agentEvents.SelectMany(x => x.Value.Select(e => new StepEventView(e.At, StepEventSource.Agent, e.Kind, x.Key, e.Detail, null))));
             events.AddRange(overrides.Select(o => new StepEventView(o.At, StepEventSource.Override, o.Key, null, OverrideTextOf(o), o.Actor)));
-            events.AddRange(answers.Where(a => waitIds.Contains(a.WaitId) && a.Result != "sent" && !a.Result.StartsWith(Pending, StringComparison.Ordinal)).Select(a =>
+            events.AddRange(answers.Where(a => waitIds.Contains(a.WaitId) && a.State is not (DeliveryStates.Sent or DeliveryStates.Pending)).Select(a =>
                 new StepEventView(a.At, StepEventSource.Answer, ArgsOf(a.Answer) is { } args ? ChoiceOf(args) : "", null,
                     a.Reason is { } why ? $"{why} ({a.Result})" : a.Result, a.Actor)));
             events.AddRange(findingEvents);
@@ -121,7 +118,7 @@ public static partial class ApiApp
             var staged = latest is { StartedAt: not null, EndedAt: null } ? StagedOf(latest.Number, agentEvents[latest.Number]) : null;
             var (lastSuccess, executionAt) = ExecutionsOver(timeline, step, planned);
             var instructions = overrides
-                .Where(o => o.Key is Overrides.Instruct or Overrides.InstructProtected && o.Result.StartsWith("applied", StringComparison.Ordinal)
+                .Where(o => o.Key is Overrides.Instruct or Overrides.InstructProtected && o.State == DeliveryStates.Delivered
                             && executionAt(o.At) >= lastSuccess && o.Change.TryGetValue("text", out _))
                 .Select(o => new InstructionView(o.OverrideId, o.Actor, o.Change["text"], o.At)).ToList();
 
@@ -152,8 +149,8 @@ public static partial class ApiApp
     sealed record ExecutionRun(int Number, DateTimeOffset StartedAt, DateTimeOffset? EndedAt, string? Outcome, string? Then);
 
     /// <summary>
-    /// The step's executions from the timeline: one per <c>started</c>, numbered as its detail (<c>execution &lt;n&gt;</c>) gives
-    /// it, else in order; each ended by the first entry of <see cref="ExecutionEnds"/> after it, with its outcome as the console
+    /// The step's executions from the timeline: one per <c>started</c>, numbered as it says, else
+    /// in order; each ended by the first entry of <see cref="ExecutionEnds"/> after it, with its outcome as the console
     /// shows it (the outcome for <c>completed</c>, else the kind and its detail) and the next step the run entered.
     /// </summary>
     static List<ExecutionRun> RunsOf(IReadOnlyList<TimelineRecord> timeline, string step)
@@ -166,10 +163,10 @@ public static partial class ApiApp
             if (e.StepId != step)
                 continue;
             if (e.Kind == "started")
-                list.Add(new ExecutionRun(ExecutionOf(e) ?? list.Count + 1, e.At, null, null, null));
+                list.Add(new ExecutionRun(e.Execution ?? list.Count + 1, e.At, null, null, null));
             else if (ExecutionEnds.Contains(e.Kind) && list.Count > 0 && list[^1].EndedAt is null)
             {
-                var outcome = e.Kind == "completed" ? e.Detail ?? "completed" : e.Detail is { Length: > 0 } d ? $"{e.Kind}: {d}" : e.Kind;
+                var outcome = e.Kind == "completed" ? e.Outcome ?? "completed" : e.Detail is { Length: > 0 } d ? $"{e.Kind}: {d}" : e.Kind;
                 var next = ordered.Skip(i + 1).FirstOrDefault(n => n.StepId.Length > 0 && n.StepId != step)?.StepId;
                 list[^1] = list[^1] with { EndedAt = e.At, Outcome = outcome, Then = next };
             }
@@ -192,10 +189,10 @@ public static partial class ApiApp
         foreach (var t in timeline.Where(t => t.StepId == step).OrderBy(t => t.Sequence))
         {
             if (t.Kind == "started")
-                current = ExecutionOf(t) ?? current + 1;
+                current = t.Execution ?? current + 1;
             else if (t.Kind is "skipped" or "entered")
                 current++;
-            else if (t.Kind == "completed" && (planned is null || planned.Outcomes().Any(o => o.Name == t.Detail && o.Class == OutcomeClass.Success)))
+            else if (t.Kind == "completed" && (planned is null || planned.Outcomes().Any(o => o.Name == t.Outcome && o.Class == OutcomeClass.Success)))
                 lastSuccess = current;
             marks.Add((t.At, current));
         }
@@ -203,32 +200,14 @@ public static partial class ApiApp
         return (lastSuccess, at => marks.LastOrDefault(m => m.At <= at).Execution);
     }
 
-    /// <summary>The execution a <c>started</c> or <c>resumed</c> entry names (<c>execution &lt;n&gt;</c>), else null.</summary>
-    static int? ExecutionOf(TimelineRecord t) =>
-        t.Detail is { } d && d.StartsWith("execution ", StringComparison.Ordinal)
-        && int.TryParse(d.AsSpan("execution ".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var n)
-            ? n
-            : null;
-
     /// <summary>An override as an event's text: its change, its reason and the run's reply.</summary>
     static string OverrideTextOf(OverrideRecord o) =>
         string.Join("; ", o.Change.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key}: {c.Value}")
             .Concat(o.Reason is { } why ? [$"reason: {why}"] : []).Append(o.Result));
 
-    /// <summary>The patch an execution's agent has staged: its last <c>patch_staged</c> unless a <c>patch_withdrawn</c> came after; null otherwise or when its detail does not read.</summary>
-    static StagedPatchView? StagedOf(int execution, IReadOnlyList<AgentEventRecord> events)
-    {
-        if (events.LastOrDefault(e => e.Kind is PatchStaged or PatchWithdrawn) is not { Kind: PatchStaged } last)
-            return null;
-        try
-        {
-            return JsonSerializer.Deserialize<StagedPatchEvent>(last.Detail, WebJson) is { Target: not null, Patch: not null } s
-                ? new StagedPatchView(execution, s.Target, s.Revision, s.Patch, last.At)
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
+    /// <summary>The patch an execution's agent has staged: its last <c>patch_staged</c> unless a <c>patch_withdrawn</c> came after; null otherwise.</summary>
+    static StagedPatchView? StagedOf(int execution, IReadOnlyList<AgentEventRecord> events) =>
+        events.LastOrDefault(e => e.Kind is PatchStaged or PatchWithdrawn) is { Kind: PatchStaged, Data.Patch: { } s } last
+            ? new StagedPatchView(execution, s.Target, s.Revision, s.Patch, last.At)
+            : null;
 }

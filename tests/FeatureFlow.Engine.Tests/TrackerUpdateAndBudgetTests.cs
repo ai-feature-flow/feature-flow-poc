@@ -40,8 +40,8 @@ public sealed class TrackerUpdateAndBudgetTests
 
         Assert.Equal(["begin:in_progress"], Due(plan, new TraceEntry("started", "begin", "execution 1")));
         Assert.Equal(["deliver:code_review"], Due(plan, new TraceEntry("started", "deliver.say", "execution 1")));
-        Assert.Equal(["deliver:done"], Due(plan, new TraceEntry("completed", "deliver.say", "inspected")));
-        Assert.Empty(Due(plan, new TraceEntry("completed", "begin", "inspected"), new TraceEntry("escalated", "deliver.say")));
+        Assert.Equal(["deliver:done"], Due(plan, new TraceEntry("completed", "deliver.say") { Outcome = "inspected" }));
+        Assert.Empty(Due(plan, new TraceEntry("completed", "begin") { Outcome = "inspected" }, new TraceEntry("escalated", "deliver.say")));
     }
 
     [Fact]
@@ -50,8 +50,8 @@ public sealed class TrackerUpdateAndBudgetTests
         var plan = Load("std:templates/epic_delivery", ("epic_name", "billing"));
 
         Assert.Equal(["design:in_progress"], Due(plan, new TraceEntry("started", "design", "execution 1")));
-        Assert.Equal(["deliver:done"], Due(plan, new TraceEntry("completed", "deliver.merge", "merged")));
-        Assert.Empty(Due(plan, new TraceEntry("completed", "deliver.merge", "declined"), new TraceEntry("completed", "deliver.checks", "passed")));
+        Assert.Equal(["deliver:done"], Due(plan, new TraceEntry("completed", "deliver.merge") { Outcome = "merged" }));
+        Assert.Empty(Due(plan, new TraceEntry("completed", "deliver.merge") { Outcome = "declined" }, new TraceEntry("completed", "deliver.checks") { Outcome = "passed" }));
     }
 
     [Fact]
@@ -107,7 +107,8 @@ public sealed class TrackerUpdateAndBudgetTests
         // The child asks for more runs, against the budget its root passed down.
         Task<string?> Ask(int adding) => new ActivityEnvironment().RunAsync(() => activities.ReserveWorkItemsAsync(new WorkItemRequest(new WorkItemBudget("root", 1), adding)));
         async Task Record(string run, string id, string key, string result) =>
-            (await records.AppendAsync(new RecordBatch(Overrides: [new OverrideRecord(run, id, key, "ada", "more", null, new Dictionary<string, string> { ["work_items"] = "2" }, result, DateTimeOffset.UnixEpoch)]),
+            (await records.AppendAsync(new RecordBatch(Overrides: [new OverrideRecord(run, id, key, "ada", "more", null, new Dictionary<string, string> { ["work_items"] = "2" }, result, DateTimeOffset.UnixEpoch,
+                State: result == "sent" ? DeliveryStates.Sent : result.StartsWith("refused", StringComparison.Ordinal) ? DeliveryStates.Refused : DeliveryStates.Delivered)]),
                 TestContext.Current.CancellationToken)).Unwrap();
 
         await Record("root", "o1", "raise_work_items", "sent");

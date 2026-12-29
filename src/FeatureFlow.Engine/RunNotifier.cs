@@ -84,8 +84,7 @@ public sealed class RunNotifier(EngineServices services)
         // A reminder the run traced (docs/04 section 4): the decision request again, numbered, while its wait is still open.
         if (notice.Reminded is { } t)
         {
-            var number = int.Parse(t.Detail!, System.Globalization.CultureInfo.InvariantCulture);
-            return await StoredWaitAsync(t.RunId, t.StepId, ct) is { Open: true } open
+            return t.Reminder is { } number && await StoredWaitAsync(t.RunId, t.StepId, ct) is { Open: true } open
                 ? new Pending(NotificationEvents.Key(open.RunId, open.WaitId, number, notice.Event), open.RunId, open.StepId, null, DecisionOf(open, number))
                 : null;
         }
@@ -136,7 +135,7 @@ public sealed class RunNotifier(EngineServices services)
         .Select(t => t.Kind switch
         {
             "answered" when t.StepId == closed.WaitId => t.Detail,
-            "question_answered" when t.Detail?.StartsWith(closed.WaitId + " by ", StringComparison.Ordinal) == true => t.Detail[(closed.WaitId.Length + 1)..],
+            "question_answered" when t.WaitId == closed.WaitId => $"by {t.Actor}",
             _ => null,
         }).LastOrDefault(a => a is not null);
 

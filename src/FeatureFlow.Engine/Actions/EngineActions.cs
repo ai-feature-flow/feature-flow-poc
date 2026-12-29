@@ -149,7 +149,7 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
         for (var n = executions; n >= 1 && starts.Count == 0; n--)
             foreach (var id in line)
                 foreach (var e in await EventsOfAsync($"{id}/{stepId}/{n}", ct))
-                    if (e.Kind == ActionRun.StartEvent && e.Detail.Split(' ') is [var repo, var revision])
+                    if (e is { Kind: ActionRun.StartEvent, Data: { Repository: { } repo, Revision: { } revision } })
                         starts.TryAdd(repo, revision);
         if (starts.Count == 0)
             return [$"clean_up: {stepId} recorded no start revision in any repository; nothing to reset"];
@@ -341,9 +341,13 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
         }, ct), "create the work branch");
         if (branch.Created)
             Events.Add($"created branch {scope.WorkBranch} in {repo.FullName} at {Revisions.Short(branch.Head)} from {parent}");
-        await EventAsync(StartEvent, $"{repo.FullName} {branch.Head}");
+        await StartedAtAsync(repo, branch.Head);
         return branch.Head;
     }
+
+    /// <summary>Records the revision the step started from in a repository.</summary>
+    public Task StartedAtAsync(RepoRef repo, string revision) =>
+        EventAsync(StartEvent, $"{repo.FullName} {revision}", new() { Repository = repo.FullName, Revision = revision });
 
     /// <summary>
     /// The repository manifest at a revision, read through the code host and recorded by hash (RW11). Null when the
@@ -371,43 +375,44 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
 
     // ---- Records, evidence and reports ----
 
-    public async Task EventAsync(string kind, string detail) =>
-        Must(await Records.AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(Key, kind, detail, DateTimeOffset.UtcNow)]), ct), "record an event");
+    public async Task EventAsync(string kind, string detail, AgentEventData? data = null) =>
+        Must(await Records.AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(Key, kind, detail, DateTimeOffset.UtcNow, data)]), ct), "record an event");
 
     public Task<IReadOnlyList<AgentEventRecord>> EventsAsync() => owner.EventsOfAsync(Key, ct);
 
-    /// <summary>Whether this execution of the step or an earlier one, those of the runs it was restarted from included, recorded <paramref name="kind"/> with <paramref name="detail"/>.</summary>
-    public async Task<bool> RecordedAsync(string kind, string detail)
+    /// <summary>Whether this execution of the step or an earlier one, those of the runs it was restarted from included, recorded <paramref name="kind"/> of <paramref name="revision"/>.</summary>
+    public async Task<bool> RecordedAsync(string kind, string revision)
     {
         foreach (var id in await owner.LineAsync(call.Step.RunId, ct))
             for (var n = call.Step.Execution; n >= 1; n--)
-                if ((await owner.EventsOfAsync($"{id}/{call.Step.StepId}/{n}", ct)).Any(e => e.Kind == kind && e.Detail == detail))
+                if ((await owner.EventsOfAsync($"{id}/{call.Step.StepId}/{n}", ct)).Any(e => e.Kind == kind && e.Data?.Revision == revision))
                     return true;
         return false;
     }
 
     /// <summary>
-    /// The first time this execution of the step recorded <paramref name="kind"/>, recording <paramref name="detail"/> now if
-    /// it never did: what a polling action keeps across its retries (the time it began waiting, the head it waits on).
+    /// What this execution of the step first recorded as <paramref name="kind"/>, making and recording it now if it never did:
+    /// what a polling action keeps across its retries (the head it waits on, a review it asked for).
     /// </summary>
-    public Task<string> RememberAsync(string kind, string detail) => RememberAsync(kind, () => Task.FromResult(detail));
+    public async Task<AgentEventData> RememberAsync(string kind, Func<Task<(string Detail, AgentEventData Data)>> make) => (await RememberEventAsync(kind, make)).Data!;
 
-    /// <summary>As above, making the detail only when none was recorded: a CI run is triggered once per execution of the step.</summary>
-    public async Task<string> RememberAsync(string kind, Func<Task<string>> make) => (await RememberEventAsync(kind, make)).Detail;
-
-    /// <summary>As above, giving the whole record, so its time is known too (when a CI run was triggered, LOG 500).</summary>
-    public async Task<AgentEventRecord> RememberEventAsync(string kind, Func<Task<string>> make)
+    /// <summary>
+    /// As above, giving the whole record, so its time is known too (when a CI run was triggered, LOG 500). A record from before
+    /// its data was kept counts as none, so a step then in progress makes it again.
+    /// </summary>
+    public async Task<AgentEventRecord> RememberEventAsync(string kind, Func<Task<(string Detail, AgentEventData Data)>> make)
     {
-        if ((await EventsAsync()).FirstOrDefault(e => e.Kind == kind) is { } recorded)
+        if ((await EventsAsync()).FirstOrDefault(e => e.Kind == kind && e.Data is not null) is { } recorded)
             return recorded;
-        var record = new AgentEventRecord(Key, kind, await make(), DateTimeOffset.UtcNow);
+        var (detail, data) = await make();
+        var record = new AgentEventRecord(Key, kind, detail, DateTimeOffset.UtcNow, data);
         Must(await Records.AppendAsync(new RecordBatch(AgentEvents: [record]), ct), "record an event");
         return record;
     }
 
     /// <summary>When this execution of the step began waiting, kept across the activity's retries.</summary>
     public async Task<DateTimeOffset> SinceAsync() =>
-        DateTimeOffset.Parse(await RememberAsync("since", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
+        (await RememberEventAsync("since", () => Task.FromResult(("began waiting", new AgentEventData())))).At;
 
     public async Task<string> PutJsonAsync(object value)
     {

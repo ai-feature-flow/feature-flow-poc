@@ -15,6 +15,6 @@ public sealed partial class FakeEngine
     {
         var args = new AnswerArgs(waitId, actor, Outcome: outcome, Reason: reason);
         return AppendAsync(new RecordBatch(Answers: [new AnswerRecord(runId, waitId, actor, JsonSerializer.Serialize(args, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
-            "recorded", DateTimeOffset.UtcNow - (ago ?? TimeSpan.FromMinutes(5)), reason)]));
+            "recorded", DateTimeOffset.UtcNow - (ago ?? TimeSpan.FromMinutes(5)), reason, State: DeliveryStates.Delivered)]));
     }
 }

@@ -178,6 +178,20 @@ public class ConsoleRecordsTests
     }
 
     [Fact]
+    public void A_patch_approvals_reasons_are_kept_apart_whatever_they_say_and_a_hand_over_carries_them()
+    {
+        var wait = new OpenWait("patch_approval-1", WaitKind.PatchApproval, "plan", null, "one; still one; two", Patch("build")) { NeedsApproval = ["one; still one", "two"] };
+        var core = Lib.Start("reviewed");
+        core.Advance();
+        core.State.Waits.Add(wait);
+
+        Assert.Equal(["one; still one", "two"], core.Describe(wait).Patch!.NeedsApproval);
+        Assert.Equal(["one; still one", "two"], core.Snapshot().Waits.Single(w => w.Id == wait.Id).NeedsApproval);
+        // A wait carried from before the field: its reason, whole.
+        Assert.Equal(["one; still one; two"], core.Describe(wait with { NeedsApproval = null }).Patch!.NeedsApproval);
+    }
+
+    [Fact]
     public void A_patch_approval_of_a_childs_patch_says_it_came_from_the_child_and_continues_where_the_run_was()
     {
         var core = Lib.Start("parent");

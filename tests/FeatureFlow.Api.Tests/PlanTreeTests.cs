@@ -96,9 +96,9 @@ public sealed class PlanTreeTests : IAsyncDisposable
             ],
             Timeline:
             [
-                new TimelineRecord(run, 1, "started", "tickets.plan", "execution 1", at),
+                new TimelineRecord(run, 1, "started", "tickets.plan", "execution 1", at, Execution: 1),
                 new TimelineRecord(run, 2, "retried", "tickets.plan", null, at.AddMinutes(2)),
-                new TimelineRecord(run, 3, "started", "tickets.plan", "execution 2", at.AddMinutes(3)),
+                new TimelineRecord(run, 3, "started", "tickets.plan", "execution 2", at.AddMinutes(3), Execution: 2),
             ],
             StepStates:
             [

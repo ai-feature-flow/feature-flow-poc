@@ -39,7 +39,7 @@ public sealed partial class FakeEngine
         await FindingAsync(ticket, "F-E9EA33EE28", "missing_test", "Compilation error in initial commit prevented tests from running", "high", true,
             ("triaged", "declined", "verify.fix.triage", "The compilation error was fixed in 20f1d7e; HEAD is correct."));
         var earlier = JsonSerializer.Serialize(new AnswerArgs("gate-0", requester, "triaged", Reason: "earlier triage"), new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        await AppendAsync(new RecordBatch(Answers: [new AnswerRecord(ticket, "gate-0", requester, earlier, "recorded", Now(), "earlier triage")]));
+        await AppendAsync(new RecordBatch(Answers: [new AnswerRecord(ticket, "gate-0", requester, earlier, "recorded", Now(), "earlier triage", State: DeliveryStates.Delivered)]));
         await FindingAsync(ticket, "F-E42DA136D6", "wrong_behaviour", "Tests do not test a newly added endpoint", "high", true,
             ("triaged", "escalated", "verify.fix.triage", "Needs a person"),
             ("triaged", "declined", requester, "Not a defect: the ticket asked for an existing endpoint"),
@@ -92,6 +92,6 @@ public sealed partial class FakeEngine
             [new SessionDocumentFile(draft, "requirements", "std:artifact_types/requirements", seed.Id)], "Write the project's requirements.",
             new Dictionary<string, string>(), ["check_requirements"], "submitted", "abandoned", "Fetch, edit, push, submit.");
         var stored = (await Artifacts.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(document, new JsonSerializerOptions(JsonSerializerDefaults.Web)))), Ct)).Unwrap();
-        await AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(SessionNames.EventKey(session.SessionId), SessionNames.WorkspaceEvent, stored.Id, Now())]));
+        await AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(SessionNames.EventKey(session.SessionId), SessionNames.WorkspaceEvent, stored.Id, Now(), new() { Reference = stored.Id })]));
     }
 }

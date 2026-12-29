@@ -136,6 +136,6 @@ public sealed partial class RunActivities
         if (!overrides.Ok)
             throw new ApplicationFailureException($"the record store cannot list overrides: {overrides.Error!.Message}", errorType: "infrastructure");
         return overrides.Value!.Where(o => o.Key == Overrides.RaiseWorkItems).GroupBy(o => o.OverrideId).Select(g => g.Last())
-            .Where(o => !o.Result.StartsWith("refused: ", StringComparison.Ordinal)).Sum(o => (long)(WorkItems.More(o.Change) ?? 0));
+            .Where(o => o.State is DeliveryStates.Sent or DeliveryStates.Delivered).Sum(o => (long)(WorkItems.More(o.Change) ?? 0));
     }
 }

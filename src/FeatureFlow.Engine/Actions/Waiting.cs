@@ -41,7 +41,7 @@ static class Waiting
                    ?? ActionRun.Must(await run.Vcs.ResolveAsync(repo, run.WorkReference, run.Ct), "read the work branch")
                    ?? throw ActionStop.CannotAnswer($"{repo.FullName} has no work branch {run.Scope.WorkBranch} to check");
         var target = state?.Base ?? await run.ParentBranchAsync(repo);
-        var waitedOn = await run.RememberAsync("checks_head", head);
+        var waitedOn = (await run.RememberAsync("checks_head", () => Task.FromResult((head, new AgentEventData { Revision = head })))).Revision!;
         if (waitedOn != head)
             throw ActionStop.CannotAnswer($"the head of {(pr is null ? run.Scope.WorkBranch : ActionRun.Format(pr))} changed from {Revisions.Short(waitedOn)} to {Revisions.Short(head)} while its checks were awaited");
         var since = await run.SinceAsync();

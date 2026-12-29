@@ -312,8 +312,8 @@ public static partial class ApiApp
                     case "breakpoint_cleared":
                         breakpoints.Remove(t.StepId);
                         break;
-                    case "skip_set" or "skipped" when t.Detail is { Length: > 0 } detail:
-                        skips[t.StepId] = detail.Split(' ')[0];
+                    case "skip_set" or "skipped" when t.Outcome is { } outcome:
+                        skips[t.StepId] = outcome;
                         break;
                 }
 
@@ -350,7 +350,7 @@ public static partial class ApiApp
                 if (t.Kind switch
                     {
                         "started" or "resumed" => "running",
-                        "completed" or "kept" => $"done({t.Detail})",
+                        "completed" or "kept" => $"done({t.Outcome ?? "completed"})",
                         "auto_resolved" => "done(auto)",
                         "retried" or "attempt_failed" => "retrying",
                         "interrupted" or "escalated" or "cancelled" or "exhausted" => t.Kind,
