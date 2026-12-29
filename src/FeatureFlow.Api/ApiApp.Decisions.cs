@@ -236,10 +236,10 @@ public static partial class ApiApp
             var ct = context.RequestAborted;
             if (await VisibleRunAsync(caller, id, ct) is null)
                 return Error(404, $"no run {id}");
-            var ledger = (await Records.QueryAsync<FindingRecord>(Queries.Findings, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap();
-            var reads = new FindingReads(this, ct);
+            var ledger = await LedgerAsync(id, ct);
+            var reads = new FindingReads(this, ledger, ct);
             var views = new List<FindingView>();
-            foreach (var f in ledger)
+            foreach (var f in ledger.Findings)
                 views.Add(await reads.ViewAsync(f));
             return Results.Json(new FindingsResponse(views), Json);
         }
@@ -250,49 +250,37 @@ public static partial class ApiApp
             var ct = context.RequestAborted;
             if (await VisibleRunAsync(caller, id, ct) is null)
                 return Error(404, $"no run {id}");
-            var ledger = (await Records.QueryAsync<FindingRecord>(Queries.Findings, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap();
-            if (ledger.FirstOrDefault(f => f.FindingId == finding) is not { } found)
+            var ledger = await LedgerAsync(id, ct);
+            if (ledger.Findings.FirstOrDefault(f => f.FindingId == finding) is not { } found)
                 return Error(404, $"no finding {finding} in run {id}");
-            var reads = new FindingReads(this, ct);
-            var history = await reads.HistoryAsync(found);
-            return Results.Json(new FindingDetail(await reads.ViewAsync(found), history.Select(e =>
+            var reads = new FindingReads(this, ledger, ct);
+            return Results.Json(new FindingDetail(await reads.ViewAsync(found), reads.HistoryOf(found).Select(e =>
                 new FindingEventView(e.Kind, e.State, e.Actor, e.Reason, e.StepId, e.Revision, e.CodeChanged, e.At)).ToList()), Json);
         }
 
+        /// <summary>The findings of the run and its descendants with every finding's history, in one query.</summary>
+        async Task<LedgerRecord> LedgerAsync(string runId, CancellationToken ct) =>
+            (await Records.QueryAsync<LedgerRecord>(Queries.Ledger, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap().Single();
+
         /// <summary>
-        /// What showing findings reads beyond the ledger, each once: a finding's history, the people of its run (the actors of the
-        /// run's answers, F8), and its run's plan, for the step that raised it.
+        /// What showing the findings of <paramref name="ledger"/> needs beyond them: a finding's history, from the ledger; and, each
+        /// read once, the people of its run (the actors of the run's answers, F8) and its run's plan, for the step that raised it.
         /// </summary>
-        sealed class FindingReads(Handlers api, CancellationToken ct)
+        sealed class FindingReads(Handlers api, LedgerRecord ledger, CancellationToken ct)
         {
             readonly Dictionary<string, IReadOnlySet<string>> people = new(StringComparer.Ordinal);
             readonly Dictionary<string, Plan?> plans = new(StringComparer.Ordinal);
 
-            readonly Dictionary<(string Run, string Finding), IReadOnlyList<FindingEventRecord>> histories = new();
+            readonly ILookup<(string Run, string Finding), FindingEventRecord> histories = ledger.Events.ToLookup(e => (e.RunId, e.FindingId));
 
-            public async Task<IReadOnlyList<FindingEventRecord>> HistoryAsync(FindingRecord f)
-            {
-                if (!histories.TryGetValue((f.RunId, f.FindingId), out var history))
-                    histories[(f.RunId, f.FindingId)] = history = (await api.Records.QueryAsync<FindingEventRecord>(Queries.FindingEvents,
-                        new Dictionary<string, string> { ["run_id"] = f.RunId, ["finding_id"] = f.FindingId }, ct)).Unwrap();
-                return history;
-            }
+            /// <summary>The finding's events, oldest first.</summary>
+            public IEnumerable<FindingEventRecord> HistoryOf(FindingRecord f) => histories[(f.RunId, f.FindingId)];
 
             /// <summary>Takes a run's plan and answers the caller has already read, so the views do not read them again.</summary>
             public void Know(string runId, Plan? plan, IReadOnlyList<AnswerRecord> answers)
             {
                 plans[runId] = plan;
                 people[runId] = PeopleOf(answers);
-            }
-
-            /// <summary>Every finding's history in a run, in one query, kept for <see cref="HistoryAsync"/>; a finding with none has an empty history.</summary>
-            public async Task<ILookup<string, FindingEventRecord>> RunHistoriesAsync(string runId, IEnumerable<FindingRecord> findings)
-            {
-                var all = (await api.Records.QueryAsync<FindingEventRecord>(Queries.FindingEvents, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap()
-                    .ToLookup(e => e.FindingId, StringComparer.Ordinal);
-                foreach (var f in findings.Where(f => f.RunId == runId))
-                    histories[(runId, f.FindingId)] = [.. all[f.FindingId]];
-                return all;
             }
 
             public async Task<IReadOnlySet<string>> PeopleAsync(string runId)
@@ -311,7 +299,7 @@ public static partial class ApiApp
 
             public async Task<FindingView> ViewAsync(FindingRecord f)
             {
-                var decidedBy = FindingsLedger.PersonDecision(await HistoryAsync(f), await PeopleAsync(f.RunId));
+                var decidedBy = FindingsLedger.PersonDecision(HistoryOf(f), await PeopleAsync(f.RunId));
                 var plan = await PlanAsync(f.RunId);
                 var (canMarkFixed, refusal) = MarkFixedOf(f);
                 return FindingOf(f) with

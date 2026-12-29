@@ -362,12 +362,13 @@ public sealed class ApiTests : IAsyncDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var started = new DateTimeOffset(2026, 11, 24, 1, 0, 0, TimeSpan.Zero);
-        await records.AppendAsync(new RecordBatch([new RunRecord("r1", "p1", "std:templates/ticket_delivery", "running", "x", [], false, started.AddMinutes(5), null,
-            "ticket", "deliver", "ACME-12", "Add DELETE /widgets/{id}", "https://acme.atlassian.net/browse/ACME-12", started)]), ct);
+        await records.AppendAsync(new RecordBatch([new RunRecord("p1", null, "std:templates/epic_delivery", "running", "x", [], false, started, null),
+            new RunRecord("r1", "p1", "std:templates/ticket_delivery", "running", "x", [], false, started.AddMinutes(5), null, "ticket", "deliver", "ACME-12",
+            "Add DELETE /widgets/{id}", "https://acme.atlassian.net/browse/ACME-12", started)]), ct);
         var reader = Start("viewer");
 
         var page = JsonSerializer.Deserialize<RunDetail>(await reader.GetStringAsync("runs/r1", ct), ApiJson.Options)!.Run;
-        var row = Assert.Single(JsonSerializer.Deserialize<RunList>(await reader.GetStringAsync("runs", ct), ApiJson.Options)!.Runs);
+        var row = Assert.Single(JsonSerializer.Deserialize<RunList>(await reader.GetStringAsync("runs", ct), ApiJson.Options)!.Runs, r => r.RunId == "r1");
 
         Assert.Equal(("ticket", "deliver", "Add DELETE /widgets/{id}", started), (page.Level, page.ParentStepId, page.Title, page.StartedAt));
         Assert.Equal(new TrackerIssueView("ACME-12", "Add DELETE /widgets/{id}", "https://acme.atlassian.net/browse/ACME-12"), page.TrackerIssue);

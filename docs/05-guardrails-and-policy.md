@@ -3,42 +3,58 @@
 Status: draft, 2026-10-31.
 
 This document owns every rule the engine enforces regardless of the workflow
-(the safety floors), the organisation's policy model, and what a human may
-change in a running run. Principles P1 to P3 and P8 (`docs/00-principles.md`)
-are the basis. The settings themselves are listed in `docs/07`; this document
-gives their meaning.
+(the safety floors), which of them a person may override, the organisation's
+policy model, and what a human may change in a running run. Principles P1 to P3
+and P8 (`docs/00-principles.md`) are the basis. The settings themselves are
+listed in `docs/07`; this document gives their meaning.
 
 ---
 
 ## 1. Safety floors
 
 A safety floor passes the guardrail test (P2): it is needed for safety or for a
-trustworthy record, whatever the workflow says. **No template, patch, agent or
-run-time override relaxes a floor**, with two named exceptions for people, both
-audited: F3 (a person with the right role may change a protected step) and F4
-(an administrator may grant attempts beyond the hard ceiling for one run).
-Only organisation configuration may set the values a floor allows, and some
-floors have no setting at all.
+trustworthy record, whatever the workflow says. **Every floor binds agents and
+workflows: no template, patch or agent relaxes one.** Only organisation
+configuration may set the values a floor allows, and some floors have no
+setting at all.
 
-| # | Floor | Setting |
-|---|---|---|
-| F1 | **Default-branch merges.** The engine merges into a repository's default branch only when a person approves that merge, or without asking where the organisation allows it. Default: always ask (section 2) | Organisation, per repository pattern |
-| F2 | **Secrets by reference.** No configuration, template or input may hold a secret value, only a reference to the secrets provider | None |
-| F3 | **Protected content.** An agent cannot change, remove or bypass a protected step, or make it unreachable; such a change becomes a decision for a person (section 6) | None |
-| F4 | **Attempt ceilings.** Allowances stay within the organisation's ceiling per step and per run, checked on every execution of a step, including when a loop re-enters it. A steerer's grants stay within the hard ceiling; an administrator may grant beyond it for one run, audited, so a long run is never stranded by its ceilings | Organisation |
-| F5 | **No push credential for agents.** Agents hold no code host credential: the checkout arrives as a bundle with no remote (LOG 95). Only the engine pushes and merges. The engine's own identity cannot change branch protection | None |
-| F6 | **Model credentials stay out of the sandbox.** A model proxy adds the key; the agent never holds it (`docs/07` section 2, `model_access`) | Installation configures the proxy |
-| F7 | **Evidence integrity.** Evidence artifact types are produced only by engine actions (`docs/01` section 5.2), and not by `artifact.import`, which brings in files the engine did not make (`docs/04` section 10.1) | None |
-| F8 | **Record integrity.** Every decision and override records the actor from authentication, never from the request. An answer that requires a person cannot be given by policy, automation or an agent | None |
-| F9 | **Run status integrity.** A run reports `completed` only by reaching `{ end: completed }`. A run that stops without reaching any `end` route is `incomplete` | None |
-| F10 | **Privilege from role.** A step may tighten its role's write access, never widen it, and may not change its tools. A setting that governs safety is never read from a file an agent can edit | None |
-| F11 | **Work-item budget.** A run tree creates no more descendant runs than its budget, within the organisation's ceiling. An administrator may raise the limit for one run tree, audited, so a long project is never stranded by it | Organisation |
+People are different (P3). Three rules are absolute, for an administrator too.
+Every other floor is a default that a person with the right role may override,
+on the record.
 
-The first design's floors F1 to F4 keep their numbers and meanings. F3 now
-binds agents only: a person with the right role may change a protected step
-(RW8, section 5). F4 and F11 bind workflows, agents and steerers; an administrator
-may grant beyond the hard ceiling and raise a run tree's work-item limit
-(section 5).
+### 1.1 The three absolute rules
+
+1. **Agents never hold credentials.**
+2. **The audit record cannot be faked.**
+3. **Secrets are never stored in configuration.**
+
+These floors carry them out:
+
+| # | Floor | Rule | Setting |
+|---|---|---|---|
+| F5 | **No push credential for agents.** Agents hold no code host credential: the checkout arrives as a bundle with no remote (LOG 95). Only the engine pushes and merges. The engine's own identity cannot change branch protection | 1 | None |
+| F6 | **Model credentials stay out of the sandbox.** A model proxy adds the key; the agent never holds it (`docs/07` section 2, `model_access`) | 1 | Installation configures the proxy |
+| F7 | **Evidence integrity.** Evidence artifact types are produced only by engine actions (`docs/01` section 5.2), and not by `artifact.import`, which brings in files the engine did not make (`docs/04` section 10.1) | 2 | None |
+| F8 | **Record integrity.** Every decision and override records the actor from authentication, never from the request. An answer that requires a person cannot be given by policy, automation or an agent | 2 | None |
+| F9 | **Run status integrity.** A run reports `completed` only by reaching `{ end: completed }`. A run that stops without reaching any `end` route is `incomplete` | 2 | None |
+| F2 | **Secrets by reference.** No configuration, template or input may hold a secret value, only a reference to the secrets provider | 3 | None |
+
+They do not stop a person's work. A person who wants to merge without evidence
+uses `merge_anyway`, and the record says what was missing; no evidence is added.
+A person may end or abort a run at any point, and its status says so.
+
+### 1.2 Defaults a person may override
+
+| # | Floor | Setting | Who may override it, and how (section 5) |
+|---|---|---|---|
+| F1 | **Default-branch merges.** The engine merges into a repository's default branch only when a person approves that merge, or without asking where the organisation allows it. Default: always ask (section 2) | Organisation, per repository pattern | Whoever the approval rule for `*.merge_action` names (`approver` by default), by approving the merge. `admin`, with `merge_anyway`, where the evidence it requires is missing |
+| F3 | **Protected content.** An agent cannot change, remove or bypass a protected step, or make it unreachable; such a change becomes a decision for a person (section 6) | None | `admin`: `skip_protected`, `amend_protected`, `instruct_protected`, `override_library_protected`, `change_role`. Going to a step, re-planning or restarting past a protected step is one action, confirmed by a person who holds `skip` and `skip_protected` |
+| F4 | **Attempt ceilings.** Allowances stay within the organisation's ceiling per step and per run, checked on every execution of a step, including when a loop re-enters it | Organisation | `steerer`, up to the hard ceiling: `grant_attempts`. `admin`, beyond it for one run: `grant_attempts_beyond` |
+| F10 | **Privilege from role.** A step may tighten its role's write access, never widen it, and may not change its tools. A setting that governs safety is never read from a file an agent can edit | None | `admin`: `change_role` gives the step another role, and with it that role's access and tools. An `amend` that sets wider access or tools on the step itself is refused |
+| F11 | **Work-item budget.** A run tree creates no more descendant runs than its budget, within the organisation's ceiling | Organisation | `admin`: `raise_work_items`, for one run tree |
+
+The roles are the defaults; the organisation may change them (`policy.overrides`
+and `approval`).
 
 ---
 
@@ -266,9 +282,10 @@ Restart from a step and Re-run.
 | Where it may begin | As a `go_to`: at any step of the plan, with any protected step it leaves unrun confirmed. A parallel or chain that had not finished is entered whole, and its succeeded branches do not run again; a step inside one that was still running is refused. The first step is always allowed |
 | How it gets the ended run's state | From the artifact store and the record store, never from Temporal, which may no longer hold the ended run (`docs/02` section 5) |
 
-**Never overridable:** the floors in section 1, but for what an administrator
-may add to an attempt ceiling (F4) or a work-item limit (F11). A patch or
-override that would relax one otherwise is rejected outright and recorded.
+**Never overridable:** the three absolute rules (section 1.1). An override that
+would break one is refused, and the refusal is recorded. An `amend` is held to
+the load checks and the organisation's caps whoever makes it: to go beyond a
+floor or a cap, a person uses the key made for it (section 1.2).
 
 The API delivers every override but answers, recoveries and `merge_anyway` (which go as answers,
 `docs/04` section 4) to the run as one update, which the run's core routes: an
@@ -390,8 +407,8 @@ caller holds it, and the attempt limits (`docs/02` section 7, LOG 578).
 | Library content, a decision type's `default_approval` included | Pinned in the run's lock at start (`docs/08` section 5.1). A later change to a library's approval defaults does not reach a running run; a change to the organisation's own rules does, and they win over the library's | Reproducibility; and a library whose source is down does not block an answer |
 
 To change an in-run value for a running run, a person uses an override: for
-ceilings, an attempt grant (section 5). There is no mechanism that pushes new
-configuration into running runs.
+ceilings, an attempt grant or a raise of the work-item limit (section 5). There
+is no mechanism that pushes new configuration into running runs.
 
 ---
 

@@ -576,11 +576,11 @@ interface ISecretsProvider : IProvider {
 - Every record kind is declared once (`RecordKinds`,
   `FeatureFlow.Providers.Abstractions/RecordKinds.cs`; F17): its `RecordBatch`
   list, table (and `kind` value in a shared table), key and other columns,
-  write rule and the change it makes. Every named query but `open_waits`,
-  `ledger`, `changes` and `latest_change` is declared over its kind (`RecordQueries`): its
+  write rule and the change it makes. Every named query but `active_trees`,
+  `finished_trees`, `open_waits`, `ledger`, `changes` and `latest_change` is declared over its kind (`RecordQueries`): its
   forms by the parameters given, filters, order and limit. There is
   one SQL record store (`SqlRecordStore`, `Providers.Shared`): one writer, one
-  query builder that read the declarations, the four store-native queries and
+  query builder that read the declarations, the six store-native queries and
   one list of schema scripts (`SqlRecordSchema`). SQLite and Postgres each add
   their dialect (`SqlDialect`: column types, JSON functions, the closing wait's
   body patch, `COLLATE "C"`, Postgres's NUL escape and changes lock), how they
@@ -617,9 +617,16 @@ interface ISecretsProvider : IProvider {
   transaction-scoped advisory lock before writing the changes, held to the
   commit, since identity order alone is not commit order. Rows are not pruned.
 - `ledger` answers a run's findings ledger, its descendants' included, with
-  every event of it, in one statement, so both are of one moment. The findings
+  every event of it, in one statement, so both are of one moment. The API's
+  reads of findings take their histories from it. The findings
   actions take a finding's history, the counts and the ledger's version (the
   number of events) from it, so their queries do not grow with the findings.
+- `active_trees` and `finished_trees` answer whole run trees, for `GET /runs`
+  (`docs/02` section 7): those whose root is `starting` or `running`, and a page
+  (`limit`, `offset`) of the others by when their root was last updated. The
+  records the list shows of its runs (`waits`, `timeline`, `answers`, `lock`,
+  `artifacts`, `pull_requests`) are read for all of them in one query each, by
+  `run_ids`, a JSON array, in place of `run_id`.
 - `open_waits` answers across runs: every open wait of a `starting` or
   `running` run, with its run, oldest first, at most 500, for `GET /attention`
   (`docs/02` section 7). It joins waits to runs on the run's status, so a run

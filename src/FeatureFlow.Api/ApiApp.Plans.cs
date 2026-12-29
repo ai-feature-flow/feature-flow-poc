@@ -44,16 +44,16 @@ public static partial class ApiApp
         /// A run's plan (G11; LOG 404): revision <paramref name="revision"/> it indexed, else the latest, rebuilt with the
         /// libraries locked when its root run started, and with <paramref name="extraPatch"/> (as <c>PatchReader.Write</c>
         /// writes it) applied after its own patches where given; or why not. <paramref name="artifacts"/> are the artifacts already read
-        /// for the run (a tree reads its root's, which hold every descendant's, once), else they are read now.
+        /// for the run (a tree reads its root's, which hold every descendant's, once), else they are read now; <paramref name="lockOf"/> gives the run's lock where it is already read.
         /// </summary>
         async Task<(LoadedPlan? Plan, PlanRefusal? Refusal)> LoadPlanAsync(RunRecord run, int? revision, string? extraPatch, CancellationToken ct,
-            IReadOnlyList<ArtifactRecord>? artifacts = null)
+            IReadOnlyList<ArtifactRecord>? artifacts = null, Func<RunRecord, Task<string?>>? lockOf = null)
         {
             var revisions = (artifacts ?? await PlanRevisionsAsync(run.RunId, ct)).Where(a => a.RunId == run.RunId && a is { StepId: "", Name: ArtifactNames.PlanRevision });
             var chosen = revision is { } r ? revisions.LastOrDefault(a => a.Execution == r) : revisions.MaxBy(a => a.Execution);
             if (chosen is null)
                 return (null, new PlanRefusal(204, revision is null ? $"run {run.RunId} has no plan yet" : $"run {run.RunId} has no revision {revision}"));
-            if (await LockOfAsync(run, ct) is not { } lockRef)
+            if (await (lockOf?.Invoke(run) ?? LockOfAsync(run, ct)) is not { } lockRef)
                 return (null, new PlanRefusal(404, $"run {run.RunId} has no library lock to show its plan from"));
             var key = $"{lockRef}|{chosen.Ref}";
             if (extraPatch is null)

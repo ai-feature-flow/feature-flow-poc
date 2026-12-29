@@ -89,6 +89,36 @@ public sealed class RunListTests(BrowserFixture browser) : BrowserTest(browser)
     }
 
     [Fact]
+    public async Task Older_finished_runs_are_shown_a_page_at_a_time_and_stay_shown_when_a_run_changes()
+    {
+        for (var n = 1; n <= 60; n++)
+            await Engine.RunWithAsync($"done-{n}", status: "completed");
+        var page = await OpenAsync("#/runs");
+        var rows = page.Locator("tr[data-run]");
+        var older = page.GetByRole(AriaRole.Button, new() { Name = "Show older runs" });
+        await Expect(page.GetByText("No active runs.")).ToBeVisibleAsync();
+        await Expect(older).ToHaveCountAsync(0);
+
+        await Choice("State", "Finished").ClickAsync();
+        await Expect(rows).ToHaveCountAsync(50);
+        await Expect(Row("done-10")).ToHaveCountAsync(0);
+
+        // A search is of the runs read so far, and says so.
+        var search = page.GetByRole(AriaRole.Searchbox, new() { Name = "Search runs" });
+        await search.FillAsync("done-10");
+        await Expect(page.GetByText("No finished runs match among the latest.")).ToBeVisibleAsync();
+        await older.ClickAsync();
+        await Expect(Row("done-10")).ToBeVisibleAsync();
+        await search.FillAsync("");
+        await Expect(rows).ToHaveCountAsync(60);
+        await Expect(older).ToHaveCountAsync(0);
+
+        await Engine.RunWithAsync("done-61", status: "completed");
+        await Expect(Row("done-61")).ToBeVisibleAsync();
+        await Expect(rows).ToHaveCountAsync(61);
+    }
+
+    [Fact]
     public async Task A_run_started_now_reaches_the_list()
     {
         await Engine.RunAsync("run-a");

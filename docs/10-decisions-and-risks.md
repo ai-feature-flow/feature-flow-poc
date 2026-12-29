@@ -36,7 +36,7 @@ with a change, and by what), or **superseded** (replaced).
 | Q8 | The engine uses a GitHub App (or equivalent) identity; agents get per-step read-only tokens | Changed by LOG 95: an agent step gets no code-host credential, only its per-step engine token | `docs/06` section 3.13 |
 | Q9 | Windows sandboxes later; capability routing and CI delegation in version 1 | Kept for CI delegation; capability routing is not in version 1 (LOG 318) | `docs/02` section 4.4 |
 | DP3 | Child workflows only where a step has its own lifecycle (now: `run.child`) | Kept | `docs/02` section 2.2 |
-| DP6 | Most specific layer wins, except safety floors | Kept | `docs/00` section 3, `docs/05` |
+| DP6 | Most specific layer wins, except safety floors | Changed by LOG 587: a person with the right role may override any floor but the three absolute rules | `docs/00` section 3, `docs/05` |
 | DP8 | The API authorises; the workflow trusts the API | Kept | `docs/02` section 7 |
 | DP9 | Temporal is required; no second execution backend | Kept | `docs/02` |
 | DP10 | Each level's review covers its whole branch against its parent | Kept | `docs/08` section 6.3 |

@@ -391,7 +391,7 @@ stop the run before anything merges.
 | Baseline | The commit a run started from in each repository, recorded when the run first touches it. Baseline test and analysis results let later failures be attributed to the run's own work (from FF) |
 | Hidden work-in-progress reference | Where the engine pushes an agent's commits while its step runs. It is not a branch, so it triggers no CI and exposes no half-finished work. The work branch moves only when the step succeeds |
 | Merge | Work merges back into its parent branch. The workflow catches the work up with the parent and re-tests if that changed anything; the engine refuses to merge a commit that has no passing test or check evidence, where the merge step requires it, unless an administrator merges it anyway, on the record (`docs/04` section 7.3) |
-| Default branch | The repository's main branch, read from the code host. Whether the engine may ever merge into it is a safety floor (`docs/05`) |
+| Default branch | The repository's main branch, read from the code host. The engine merges into it only when a person approves, or where the organisation lets it merge without asking (F1, `docs/05` section 2) |
 
 Agents never hold a credential that can push or merge. They commit in their
 sandbox; the engine pushes (P2).
@@ -409,7 +409,8 @@ Three ways, each with one path (P4).
 | **Human override** | Anything else about the run: answer a decision, skip or bypass a step, grant attempts, abort | A human, through the API | The engine, after authorisation by role | `docs/05` |
 
 Every change is recorded with its actor, reason and the difference it made. No
-change of any kind relaxes a safety floor.
+agent's change relaxes a safety floor. A person with the right role may override
+any floor but the three absolute rules (`docs/05` section 1).
 
 ---
 

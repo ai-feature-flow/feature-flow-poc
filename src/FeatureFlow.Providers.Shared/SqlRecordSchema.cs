@@ -67,5 +67,9 @@ public static class SqlRecordSchema
         $"""
         CREATE INDEX IF NOT EXISTS overrides_key ON overrides (org_id, ({d.Field("body", "key")}), id);
         """,
+        // 7: the roots of the active run trees, which GET /runs reads (Queries.ActiveTrees).
+        $"""
+        CREATE INDEX IF NOT EXISTS runs_active ON runs (org_id) WHERE parent_run_id IS NULL AND {d.Field("body", "status")} IN ('starting', 'running');
+        """,
     ];
 }

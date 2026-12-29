@@ -95,10 +95,13 @@ public static partial class ApiApp
                     views[(run.Key, wait.WaitId)] = view;
             }
 
-            // A wait the caller may not answer, or a decision it has answered while it waits for others, does not need the caller.
             return open.Select(o => new AttentionItem(SummaryOf(o.Run), views[(o.Run.RunId, o.Wait.WaitId)]))
-                .Where(i => i.Wait.CanAnswer && i.Wait.Progress?.Any(p => p.Actors.Contains(caller.Actor, StringComparer.Ordinal)) != true).ToList();
+                .Where(i => NeedsCaller(caller, i.Wait.CanAnswer, i.Wait.Progress)).ToList();
         }
+
+        /// <summary>A wait the caller may not answer, or a decision it has answered while it waits for others, does not need the caller.</summary>
+        static bool NeedsCaller(Caller caller, bool canAnswer, IReadOnlyList<AnswerProgress>? progress) =>
+            canAnswer && progress?.Any(p => p.Actors.Contains(caller.Actor, StringComparer.Ordinal)) != true;
 
         /// <summary>
         /// The authenticated caller: its actor and channel, its identity-provider groups (null for the local token), its

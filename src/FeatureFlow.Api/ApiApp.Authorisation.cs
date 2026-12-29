@@ -113,13 +113,14 @@ public static partial class ApiApp
         /// the organisation's policy decides (an intervention, or a type with an organisation rule), else those of the libraries
         /// the run is locked to, so a library's source is not contacted (docs/05 section 8). Null for a run with no lock,
         /// or whose locked libraries' decision types do not all load: without their approval rules the engine's looser default
-        /// would decide.
+        /// would decide. <paramref name="lockOf"/> gives the run's lock where it is already read.
         /// </summary>
-        async Task<IReadOnlyList<DecisionTypeItem>?> DecisionTypesAsync(RunRecord run, WaitRecord wait, CancellationToken ct)
+        async Task<IReadOnlyList<DecisionTypeItem>?> DecisionTypesAsync(RunRecord run, WaitRecord wait, CancellationToken ct,
+            Func<RunRecord, Task<string?>>? lockOf = null)
         {
             if (wait.Kind == "intervention" || services.Organisation.Policy.RuleFor(wait.DecisionType) is not null)
                 return [];
-            if (await LockOfAsync(run, ct) is not { } lockRef)
+            if (await (lockOf?.Invoke(run) ?? LockOfAsync(run, ct)) is not { } lockRef)
                 return null;
             var (libraries, complete) = await LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct);
             return complete ? [.. libraries.DecisionTypes] : null;
@@ -133,9 +134,10 @@ public static partial class ApiApp
         /// A read's view of <see cref="CheckAnswer"/>: whether the caller may answer the wait now (it is open, its run is still
         /// going, and the rule allows the caller), and the rule's <c>min_count</c> whoever asks (1 where it is not known).
         /// </summary>
-        async Task<(bool CanAnswer, int MinCount)> MayAnswerAsync(Caller caller, RunRecord run, WaitRecord wait, CancellationToken ct)
+        async Task<(bool CanAnswer, int MinCount)> MayAnswerAsync(Caller caller, RunRecord run, WaitRecord wait, CancellationToken ct,
+            Func<RunRecord, Task<string?>>? lockOf = null)
         {
-            if (!wait.Open || wait.Kind is "stalled" or "stuck" || await DecisionTypesAsync(run, wait, ct) is not { } types)
+            if (!wait.Open || wait.Kind is "stalled" or "stuck" || await DecisionTypesAsync(run, wait, ct, lockOf) is not { } types)
                 return (false, 1);
             var check = CheckAnswer(caller, run, wait, types, choice: null);
             return (check.Refusal is null && run.Status is "starting" or "running", check.MinCount);

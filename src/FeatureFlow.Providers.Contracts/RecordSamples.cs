@@ -89,6 +89,9 @@ public static class RecordSamples
     /// <summary>A run, its child (run sample 2) and another run, for the queries that read a run tree.</summary>
     static object[] Tree(string run, string other) => [R<RunRecord>(run, 1), R<RunRecord>(run, 2), R<RunRecord>(other, 1)];
 
+    /// <summary>The parameter naming two runs, for the queries that read several runs' records.</summary>
+    static (string, string) Both(string run, string other) => ("run_ids", Abstractions.Queries.Many([other, run]));
+
     static string Child(string run) => $"{run}-{Name(2)}";
 
     /// <summary>A far-off time, so the runs of the most recently updated first are the newest in a shared store.</summary>
@@ -111,6 +114,9 @@ public static class RecordSamples
                 P(("run_id", run)), [R<WaitRecord>(run, 1), R<WaitRecord>(run, 2, 2), R<WaitRecord>(run, 3)])),
             Case("open ones", (run, other) => ([R<WaitRecord>(run, 3), R<WaitRecord>(run, 1), R<WaitRecord>(run, 2, 2)],
                 P(("run_id", run), ("open", "true")), [R<WaitRecord>(run, 1), R<WaitRecord>(run, 3)])),
+            Case("several runs' open ones by run, then id", (run, other) =>
+                ([R<WaitRecord>(other, 1), R<WaitRecord>(run, 3), R<WaitRecord>(run, 1), R<WaitRecord>(run, 2, 2), R<WaitRecord>(run + "-x", 1)],
+                    P(Both(run, other), ("open", "true")), [R<WaitRecord>(run, 1), R<WaitRecord>(run, 3), R<WaitRecord>(other, 1)])),
         ],
         [Abstractions.Queries.Timeline] =
         [
@@ -118,9 +124,15 @@ public static class RecordSamples
                 P(("run_id", run)), [R<TimelineRecord>(run, 1), R<TimelineRecord>(run, 2), R<TimelineRecord>(run, 3)])),
             Case("after a sequence", (run, other) => ([R<TimelineRecord>(run, 3), R<TimelineRecord>(run, 1), R<TimelineRecord>(run, 2)],
                 P(("run_id", run), ("after", "1")), [R<TimelineRecord>(run, 2), R<TimelineRecord>(run, 3)])),
+            Case("several runs' by run, then sequence", (run, other) =>
+                ([R<TimelineRecord>(other, 1), R<TimelineRecord>(run, 2), R<TimelineRecord>(run, 1), R<TimelineRecord>(run + "-x", 1)],
+                    P(Both(run, other)), [R<TimelineRecord>(run, 1), R<TimelineRecord>(run, 2), R<TimelineRecord>(other, 1)])),
         ],
         [Abstractions.Queries.Answers] = [Case("in insertion order", (run, other) => ([R<AnswerRecord>(run, 3), R<AnswerRecord>(run, 1), R<AnswerRecord>(other, 1)],
-            P(("run_id", run)), [R<AnswerRecord>(run, 3), R<AnswerRecord>(run, 1)]))],
+            P(("run_id", run)), [R<AnswerRecord>(run, 3), R<AnswerRecord>(run, 1)])),
+            Case("several runs' in insertion order", (run, other) =>
+                ([R<AnswerRecord>(run, 3), R<AnswerRecord>(other, 1), R<AnswerRecord>(run, 1), R<AnswerRecord>(run + "-x", 1)],
+                    P(Both(run, other)), [R<AnswerRecord>(run, 3), R<AnswerRecord>(other, 1), R<AnswerRecord>(run, 1)]))],
         [Abstractions.Queries.RecentAnswers] =
         [
             Case("an actor's, newest first", (run, other) => ([R<AnswerRecord>(run, 1), R<AnswerRecord>(other, 1), R<AnswerRecord>(run, 2), R<AnswerRecord>(run, 3)],
@@ -128,7 +140,9 @@ public static class RecordSamples
             Case("at most the limit", (run, other) => ([R<AnswerRecord>(run, 1), R<AnswerRecord>(run, 2), R<AnswerRecord>(run, 3)],
                 P(("actor", run + "-actor"), ("limit", "2")), [R<AnswerRecord>(run, 3), R<AnswerRecord>(run, 2)])),
         ],
-        [Abstractions.Queries.Lock] = [Case("by run", (run, other) => ([R<LockRecord>(run, 1), R<LockRecord>(run, 2)], P(("run_id", run)), [R<LockRecord>(run, 1)]))],
+        [Abstractions.Queries.Lock] = [Case("by run", (run, other) => ([R<LockRecord>(run, 1), R<LockRecord>(run, 2)], P(("run_id", run)), [R<LockRecord>(run, 1)])),
+            Case("several runs' by run", (run, other) => ([R<LockRecord>(other, 1), R<LockRecord>(run, 1), R<LockRecord>(run, 2)],
+                P(Both(run, other)), [R<LockRecord>(run, 1), R<LockRecord>(other, 1)]))],
         [Abstractions.Queries.AgentStep] = [Case("by step key", (run, other) => ([R<AgentStepRecord>(run, 1), R<AgentStepRecord>(run, 2)],
             P(("step_key", $"{run}-step-{Name(2)}")), [R<AgentStepRecord>(run, 2)]))],
         [Abstractions.Queries.Question] = [Case("by id", (run, other) => ([R<QuestionRecord>(run, 1), R<QuestionRecord>(run, 2)],
@@ -148,7 +162,10 @@ public static class RecordSamples
         })],
         [Abstractions.Queries.Artifacts] = [Case("a run's and its descendants' in insertion order", (run, other) =>
             ([.. Tree(run, other), R<ArtifactRecord>(Child(run), 1), R<ArtifactRecord>(run, 3), R<ArtifactRecord>(run, 2), R<ArtifactRecord>(other, 1)],
-                P(("run_id", run)), [R<ArtifactRecord>(Child(run), 1), R<ArtifactRecord>(run, 3), R<ArtifactRecord>(run, 2)]))],
+                P(("run_id", run)), [R<ArtifactRecord>(Child(run), 1), R<ArtifactRecord>(run, 3), R<ArtifactRecord>(run, 2)])),
+            Case("several runs' own in insertion order", (run, other) =>
+                ([.. Tree(run, other), R<ArtifactRecord>(Child(run), 1), R<ArtifactRecord>(run, 3), R<ArtifactRecord>(other, 1), R<ArtifactRecord>(run, 2)],
+                    P(Both(run, other)), [R<ArtifactRecord>(run, 3), R<ArtifactRecord>(other, 1), R<ArtifactRecord>(run, 2)]))],
         [Abstractions.Queries.Notification] = [Case("by key", (run, other) => ([R<NotificationRecord>(run, 1), R<NotificationRecord>(run, 2)],
             P(("key", $"{run}-n-{Name(2)}")), [R<NotificationRecord>(run, 2)]))],
         [Abstractions.Queries.Notifications] = [Case("a run's in insertion order", (run, other) =>
@@ -175,7 +192,10 @@ public static class RecordSamples
                 P(("run_id", run)), [R<StepStateRecord>(run, 1), R<StepStateRecord>(run, 2), R<StepStateRecord>(run, 3)]))],
         [Abstractions.Queries.PullRequests] = [Case("a run's by repository, then number", (run, other) =>
             ([R<PullRequestRecord>(run, 3), R<PullRequestRecord>(run, 2), R<PullRequestRecord>(run, 1), R<PullRequestRecord>(other, 1)],
-                P(("run_id", run)), [R<PullRequestRecord>(run, 1), R<PullRequestRecord>(run, 2), R<PullRequestRecord>(run, 3)]))],
+                P(("run_id", run)), [R<PullRequestRecord>(run, 1), R<PullRequestRecord>(run, 2), R<PullRequestRecord>(run, 3)])),
+            Case("several runs' by run, repository, then number", (run, other) =>
+                ([R<PullRequestRecord>(other, 1), R<PullRequestRecord>(run, 2), R<PullRequestRecord>(run, 1), R<PullRequestRecord>(run + "-x", 1)],
+                    P(Both(run, other)), [R<PullRequestRecord>(run, 1), R<PullRequestRecord>(run, 2), R<PullRequestRecord>(other, 1)]))],
         [Abstractions.Queries.Repositories] = [Case("by name", (run, other) =>
             ([R<RepositoryRecord>(run, 3), R<RepositoryRecord>(run, 1), R<RepositoryRecord>(run, 2)], P(),
                 [R<RepositoryRecord>(run, 1), R<RepositoryRecord>(run, 2), R<RepositoryRecord>(run, 3)]), shared: true)],

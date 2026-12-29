@@ -536,14 +536,33 @@ public interface IRecordStoreProvider : IProvider
     Task<ProviderResult<IReadOnlyList<T>>> QueryAsync<T>(string queryName, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken);
 }
 
-/// <summary>The named queries every record store answers, with the record type each returns.</summary>
+/// <summary>
+/// The named queries every record store answers, with the record type each returns. Those of the run records that the list of
+/// runs shows (<see cref="Waits"/>, <see cref="Timeline"/>, <see cref="Answers"/>, <see cref="Lock"/>, <see cref="Artifacts"/>,
+/// <see cref="PullRequests"/>) take <c>run_ids</c> (<see cref="Many"/>) in place of <c>run_id</c>, for several runs in one query.
+/// </summary>
 public static class Queries
 {
+    /// <summary>The value of a parameter that names several, such as <c>run_ids</c>: a JSON array of text.</summary>
+    public static string Many(IEnumerable<string> values) => System.Text.Json.JsonSerializer.Serialize(values);
+
     /// <summary><see cref="RunRecord"/>: the run named by <c>run_id</c>.</summary>
     public const string Run = "run";
 
     /// <summary><see cref="RunRecord"/>: every run, most recently updated first; <c>parent_run_id</c> narrows to one run's children.</summary>
     public const string Runs = "runs";
+
+    /// <summary>
+    /// <see cref="RunRecord"/>: every run of the run trees whose root is <c>starting</c> or <c>running</c>, most recently updated
+    /// first. No parameters.
+    /// </summary>
+    public const string ActiveTrees = "active_trees";
+
+    /// <summary>
+    /// <see cref="RunRecord"/>: every run of a page of the other run trees, most recently updated first. The page is of their
+    /// roots, most recently updated first: at most <c>limit</c> (up to 500) after the first <c>offset</c>.
+    /// </summary>
+    public const string FinishedTrees = "finished_trees";
 
     /// <summary><see cref="WaitRecord"/>: a run's waits; <c>open</c> = <c>true</c> narrows to open ones.</summary>
     public const string Waits = "waits";
@@ -596,7 +615,7 @@ public static class Queries
     /// </summary>
     public const string Ledger = "ledger";
 
-    /// <summary><see cref="ArtifactRecord"/>: the artifacts of the run named by <c>run_id</c> and of every descendant run, in the order appended.</summary>
+    /// <summary><see cref="ArtifactRecord"/>: the artifacts of the run named by <c>run_id</c> and of every descendant run, in the order appended; <c>run_ids</c> gives those runs' own.</summary>
     public const string Artifacts = "artifacts";
 
     /// <summary><see cref="OverrideRecord"/>: a run's overrides in the order appended, by <c>run_id</c>.</summary>
