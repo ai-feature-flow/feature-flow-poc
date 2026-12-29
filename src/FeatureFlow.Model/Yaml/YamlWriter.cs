@@ -64,7 +64,8 @@ public static class YamlWriter
     /// <summary>A plain number JSON can hold; anything else (an infinity, a hex form) is written as a quoted string.</summary>
     static bool IsFiniteNumber(YScalar s) =>
         s.AsNumber() is { } d && double.IsFinite(d)
-        && double.TryParse(s.Text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out _);
+        && double.TryParse(s.Text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
+            CultureInfo.InvariantCulture, out _);
 
     /// <summary>Writes plain values: strings, whole and fractional numbers, booleans, null, lists and string-keyed maps.</summary>
     public static string WritePlain(object? value) => JsonSerializer.Serialize(ToJsonable(value));

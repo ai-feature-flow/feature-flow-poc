@@ -21,7 +21,7 @@ public enum ExpressionUse
 
 /// <summary>
 /// A CEL expression found in a plan, with the scope it is evaluated in. <see cref="ExtraVariables"/> are the
-/// <c>with</c> keys a task or prompt is rendered with (docs/03 section 6.3).
+/// <c>with</c> keys a task or prompt is rendered with.
 /// </summary>
 public sealed record Expression(
     string Text,
@@ -58,7 +58,7 @@ public sealed record ResolvedEnd(string Status) : Resolved;
 public sealed record ResolvedEscalate(string? DecisionType, ItemRef? Prompt) : Resolved;
 
 /// <summary>
-/// The end of a branch: the outcome's class is reported to the join (docs/03 section 8.1). <see cref="Class"/>
+/// The end of a branch: the outcome's class is reported to the join. <see cref="Class"/>
 /// is set when the branch ends by a fragment's exit, whose class is the one reported; otherwise the outcome's
 /// own class is.
 /// </summary>
@@ -78,7 +78,7 @@ public enum RouteSource
     EngineDefault,
 }
 
-/// <summary>The route an outcome takes after defaults are applied (docs/03 section 4.3).</summary>
+/// <summary>The route an outcome takes after defaults are applied.</summary>
 public sealed record ResolvedRoute(string Outcome, OutcomeClass Class, Resolved Target, RouteSource Source);
 
 public sealed record AgentSpec(
@@ -106,15 +106,15 @@ public sealed record PlanningGrant(IReadOnlyList<string> Targets, bool Approval)
 /// </summary>
 public sealed record AgentStepLimits(int CorrectionTurns, int QuestionsMax, TimeSpan QuestionsTimeout)
 {
-    /// <summary><c>questions.timeout</c> when a step sets none: long enough for a question left overnight (docs/04 section 3.4).</summary>
+    /// <summary><c>questions.timeout</c> when a step sets none: long enough for a question left overnight.</summary>
     public static readonly TimeSpan DefaultQuestionsTimeout = TimeSpan.FromHours(24);
 }
 
 /// <summary>
-/// An agent step's settings (docs/04 section 3), resolved from the plan by the interpreter and given as they are to the
+/// An agent step's settings, resolved from the plan by the interpreter and given as they are to the
 /// step's activity: the role's write access and tool classes, the rendered task and its library, skills, limits, push setting,
 /// the run's level, the artifacts it consumes by key (the findings ledger by its view name), the role's name, which the run's
-/// <c>role_mapping</c> maps to a runtime, and the run context rendered for it (docs/04 section 3.5), null with
+/// <c>role_mapping</c> maps to a runtime, and the run context rendered for it, null with
 /// <c>context: none</c> or when the run has none; and why this execution runs again, null when nothing sent it back, whatever
 /// its context. Here, as <see cref="PlanningGrant"/> is, so that no layer keeps a copy of its own: a new setting is added here
 /// and read where it is used.
@@ -169,7 +169,9 @@ public sealed class Container
     public bool ItemsKnown { get; init; } = true;
     public List<Branch> Branches { get; } = [];
 
-    /// <summary>The positions of the branches the one at <paramref name="index"/> depends on; a name no branch has is refused at load (check 39).</summary>
+    /// <summary>
+    /// The positions of the branches the one at <paramref name="index"/> depends on; a name no branch has is refused at load.
+    /// </summary>
     public IEnumerable<int> DependenciesOf(int index) =>
         Branches[index].Steps.FirstOrDefault()?.DependsOn.Select(name => Branches.FindIndex(b => b.Steps.FirstOrDefault()?.Name == name)) ?? [];
 }
@@ -187,7 +189,7 @@ public sealed class Step
 
     public string? Name { get; set; }
 
-    /// <summary>On a branch of a <c>parallel</c>: the names of the sibling branches that must succeed before it starts (docs/03 section 8.1).</summary>
+    /// <summary>On a branch of a <c>parallel</c>: the names of the sibling branches that must succeed before it starts.</summary>
     public IReadOnlyList<string> DependsOn { get; set; } = [];
 
     public AgentSpec? Agent { get; set; }
@@ -206,11 +208,12 @@ public sealed class Step
     public Dictionary<string, IReadOnlyList<string>> Ratifies { get; } = [];
 
     /// <summary>
-    /// The outcome this step, a plan approval, may take without a person (docs/05 section 6.1): the one it ratifies on. Null when it
+    /// The outcome this step, a plan approval, may take without a person: the one it ratifies on. Null when it
     /// approves no plan, or takes from the person more than the choice: an interactive session, or an artifact on that outcome.
     /// </summary>
     public string? UnattendedApproval =>
-        Ratifies.Count == 1 && Ratifies.Keys.Single() is var outcome && Decision is { Session: null } && !Produces.Any(p => p.Outcome is null || p.Outcome == outcome)
+        Ratifies.Count == 1 && Ratifies.Keys.Single() is var outcome && Decision is { Session: null }
+            && !Produces.Any(p => p.Outcome is null || p.Outcome == outcome)
             ? outcome
             : null;
 
@@ -262,10 +265,10 @@ public sealed class Step
     /// <summary>An action step's descriptor in the current registry; null for any other step, or an unknown action.</summary>
     public ActionDescriptor? Descriptor => Form == StepForm.Action ? Actions.Get(Action) : null;
 
-    /// <summary>Agent steps and actions use attempts; decisions and joins do not (docs/01 section 3.2).</summary>
+    /// <summary>Agent steps and actions use attempts; decisions and joins do not.</summary>
     public bool ConsumesAttempts => Form is StepForm.Agent or StepForm.Action;
 
-    /// <summary>The step's map as written, after fragment substitution, so a patch can change one field (docs/03 section 10.2).</summary>
+    /// <summary>The step's map as written, after fragment substitution, so a patch can change one field.</summary>
     public YMap? Source { get; set; }
 
     public override string ToString() => Id;

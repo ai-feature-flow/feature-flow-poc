@@ -3,7 +3,7 @@ using YamlDotNet.RepresentationModel;
 
 namespace FeatureFlow.Model.Yaml;
 
-/// <summary>Reads YAML text into a <see cref="YNode"/> tree. A malformed document is a check 1 error.</summary>
+/// <summary>Reads YAML text into a <see cref="YNode"/> tree. A malformed document is a schema error (check 1).</summary>
 public static class YamlText
 {
     public static YNode? Parse(string text, string file, DiagnosticBag diagnostics)

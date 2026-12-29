@@ -5,7 +5,7 @@ namespace FeatureFlow.Model.Plans;
 
 /// <summary>
 /// Binds one step's YAML map to a <see cref="Step"/>: the fields every form shares and the settings of
-/// agent steps, decisions and actions (docs/03 section 2). Containers' branches and fragment uses are
+/// agent steps, decisions and actions. Containers' branches and fragment uses are
 /// expanded by the library loader, which calls this for each step it produces.
 /// </summary>
 public static partial class StepReader
@@ -87,7 +87,7 @@ public static partial class StepReader
 
         var push = a.Bool("push") ?? true;
 
-        // A step may not set tools (F10). Reported as check 13, not as an unknown key.
+        // A step may not set tools: its role does. Reported as check 13 (write access and tools), not as an unknown key.
         SourceLocation? toolsLocation = null;
         foreach (var key in new[] { "toolsets", "tools" })
             if (a.Has(key))
@@ -228,7 +228,7 @@ public static partial class StepReader
 
     /// <summary>
     /// Reads a route target: a step id, <c>{ to }</c>, <c>{ end }</c>, <c>{ escalate }</c>, <c>{ exit }</c>,
-    /// or a guarded list (docs/03 section 4.1).
+    /// or a guarded list.
     /// </summary>
     public static RouteTarget? ReadTarget(YNode node, Scope scope, DiagnosticBag d, string? stepId, string where)
     {
@@ -391,7 +391,7 @@ public static partial class StepReader
     {
         if (step.Form is not StepForm.Decision)
         {
-            r.Refuse("ratifies", "only decisions ratify artifacts (docs/03 section 7.4)");
+            r.Refuse("ratifies", "only decisions ratify artifacts");
             return;
         }
 
@@ -406,7 +406,7 @@ public static partial class StepReader
         if (MapReader.Of(r.Node("outputs"), d, "outputs", step.Id) is not { } m)
             return;
         if (m.Map.Entries.Count > 16)
-            m.Error("a step declares at most 16 outputs (docs/03 section 5.4)", m.Map.Location);
+            m.Error("a step declares at most 16 outputs", m.Map.Location);
         foreach (var (key, value) in m.Map.Entries)
         {
             m.Node(key.Text);
@@ -443,7 +443,10 @@ public static partial class StepReader
         return new Limits(attempts, timeout, turns, qMax, qTimeout);
     }
 
-    /// <summary>A plan limit's duration: a whole number of seconds, minutes, hours or days (<see cref="Durations.Parse"/>, without decimals or <c>ms</c>).</summary>
+    /// <summary>
+    /// A plan limit's duration: a whole number of seconds, minutes, hours or days (<see cref="Durations.Parse"/>, without
+    /// decimals or <c>ms</c>).
+    /// </summary>
     static string? DurationValue(MapReader r, string key)
     {
         var value = r.String(key);

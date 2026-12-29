@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace FeatureFlow.Model;
 
-/// <summary>The class of an outcome (docs/03 section 3). <see cref="None"/> is <c>~</c>: no default route.</summary>
+/// <summary>The class of an outcome. <see cref="None"/> is <c>~</c>: no default route.</summary>
 public enum OutcomeClass
 {
     None,
@@ -60,24 +60,24 @@ public sealed record ActionInput(string Name, string Kind, IReadOnlyList<string>
     /// <summary>The library item type the input names (<c>templates</c>, <c>prompts</c>); null when it is not a reference.</summary>
     public string? References { get; init; }
 
-    /// <summary>The provider types a step needs when it sets this input, beyond the action's own (check 21; LOG 489).</summary>
+    /// <summary>The provider types a step needs when it sets this input, beyond the action's own.</summary>
     public IReadOnlyList<string> Needs { get; init; } = [];
 
     /// <summary>
     /// Whether the input must be written as a literal with a value: an expression, an artifact, a null or an empty value is
-    /// refused at load (check 31), because something other than the step reads it from the plan, as the API reads
+    /// refused at load, because something other than the step reads it from the plan, as the API reads
     /// <c>findings.triage</c>'s <c>complete</c> and <c>person_decides</c>.
     /// </summary>
     public bool Literal { get; init; }
 }
 
-/// <summary>An output an action publishes, with its type (docs/03 section 5.4).</summary>
+/// <summary>An output an action publishes, with its type.</summary>
 public sealed record ActionOutput(string Name, string Type);
 
 /// <summary>
-/// Everything the engine knows about one action, in one place (docs/04 section 2): outcomes with classes, the outputs it
-/// publishes (null when docs/04 does not list them: any name, typed <c>dyn</c>), its input schema (check 31), the
-/// provider types it needs (check 21) and who carries it out. A table keyed by action name anywhere else is a second copy.
+/// Everything the engine knows about one action, in one place: outcomes with classes, the outputs it publishes (null when they
+/// are not listed: any name, typed <c>dyn</c>), its input schema, the provider types it needs and who carries it out. A table
+/// keyed by action name anywhere else is a second copy.
 /// </summary>
 public sealed record ActionDescriptor(
     string Name,
@@ -87,19 +87,19 @@ public sealed record ActionDescriptor(
     IReadOnlyList<string> Needs,
     ActionHandling Handling = ActionHandling.Engine)
 {
-    /// <summary>The evidence type the action makes, indexed when the step does not declare it (LOG 180); null for none.</summary>
+    /// <summary>The evidence type the action makes, indexed when the step does not declare it; null for none.</summary>
     public string? Evidence { get; init; }
 
-    /// <summary>Whether the action may wait on the outside world between reads, so a hand-over interrupts it (LOG 139).</summary>
+    /// <summary>Whether the action may wait on the outside world between reads, so a hand-over interrupts it.</summary>
     public bool WaitsBetweenReads { get; init; }
 
-    /// <summary>The suffix of the gate type the action raises while it runs (<c>&lt;level&gt;.merge_action</c>, LOG 331); null for none.</summary>
+    /// <summary>The suffix of the gate type the action raises while it runs (<c>&lt;level&gt;.merge_action</c>); null for none.</summary>
     public string? RaisesGate { get; init; }
 
-    /// <summary>Whether the action merges: a lost race (<c>base_moved</c>) counts against the installation's race allowance, not attempts (LOG 61).</summary>
+    /// <summary>Whether the action merges: a lost race (<c>base_moved</c>) counts against the installation's race allowance, not attempts.</summary>
     public bool CountsRaces { get; init; }
 
-    /// <summary>The pull request the action opens, published as its <c>pull_request</c> output; null for none (LOG 385).</summary>
+    /// <summary>The pull request the action opens, published as its <c>pull_request</c> output; null for none.</summary>
     public PullRequestKind? OpensPullRequest { get; init; }
 
     /// <summary>A rule across the inputs, given the evaluated values; checked at step start, after each input's own kind.</summary>
@@ -108,12 +108,12 @@ public sealed record ActionDescriptor(
     /// <summary>The inputs that name library items, rendered or resolved by the engine.</summary>
     public IReadOnlyList<string> ReferenceInputs => Inputs.Where(i => i.References is not null).Select(i => i.Name).ToList();
 
-    /// <summary>The type of a published output: <c>dyn</c> when docs/04 lists none, null when the action does not publish it.</summary>
+    /// <summary>The type of a published output: <c>dyn</c> when the action's outputs are not listed, null when the action does not publish it.</summary>
     public string? OutputType(string name) => Outputs is null ? "dyn" : Outputs.FirstOrDefault(o => o.Name == name)?.Type;
 
     /// <summary>
-    /// The provider types a step of the action needs, given the inputs it sets (check 21): the action's own, and each set
-    /// input's, such as <c>wait.condition</c>'s tracker condition needing a tracker (LOG 489).
+    /// The provider types a step of the action needs, given the inputs it sets: the action's own, and each set
+    /// input's, such as <c>wait.condition</c>'s tracker condition needing a tracker.
     /// </summary>
     public IEnumerable<string> NeedsFor(IEnumerable<string> setInputs)
     {
@@ -125,7 +125,7 @@ public sealed record ActionDescriptor(
     public string? GateType(string level) => RaisesGate is null ? null : $"{level}.{RaisesGate}";
 
     /// <summary>
-    /// Check 31: what is wrong with the action's inputs, as messages; empty when they satisfy its schema. A null value is not
+    /// What is wrong with the action's inputs (check 31), as messages; empty when they satisfy its schema. A null value is not
     /// checked (an unset input, or an expression not yet evaluated); <paramref name="rule"/> false leaves out <see cref="Rule"/>,
     /// which needs every input evaluated.
     /// </summary>
@@ -152,13 +152,24 @@ public sealed record ActionDescriptor(
                 _ => true,
             };
             if (!ok)
-                errors.Add($"{Name} input '{name}' must be {input.Kind switch { "duration" => "a duration such as 30s, 5m or 2h", "boolean" => "true or false", "array" => "a list", _ => "a " + input.Kind }}, not {Describe(value)}");
+                errors.Add($"{Name} input '{name}' must be "
+                    + (input.Kind switch
+                    {
+                        "duration" => "a duration such as 30s, 5m or 2h",
+                        "boolean" => "true or false",
+                        "array" => "a list",
+                        _ => "a " + input.Kind
+                    })
+                    + $", not {Describe(value)}");
             else if (input.Literal && value is "" or IList<object?> { Count: 0 } or IDictionary<string, object?> { Count: 0 })
-                errors.Add($"{Name} input '{name}' must not be empty{(input.Allowed is { } named ? $"; it names one or more of {string.Join(", ", named)}" : "")}");
+                errors.Add($"{Name} input '{name}' must not be empty"
+                    + (input.Allowed is { } named ? $"; it names one or more of {string.Join(", ", named)}" : ""));
             else if (input.Allowed is { } allowed && value is string text && !allowed.Contains(text))
                 errors.Add($"{Name} input '{name}' must be one of {string.Join(", ", allowed)}, not '{text}'");
-            else if (input.Allowed is { } names && value is IList<object?> items && items.FirstOrDefault(x => x is not string s || !names.Contains(s)) is { } other)
-                errors.Add($"{Name} input '{name}' must name one or more of {string.Join(", ", names)}, not {(other is string s ? $"'{s}'" : Describe(other))}");
+            else if (input.Allowed is { } names && value is IList<object?> items
+                && items.FirstOrDefault(x => x is not string s || !names.Contains(s)) is { } other)
+                errors.Add($"{Name} input '{name}' must name one or more of {string.Join(", ", names)}, "
+                    + $"not {(other is string s ? $"'{s}'" : Describe(other))}");
             else if (input.Minimum is { } minimum && value is string d && Durations.Parse(d) < minimum)
                 errors.Add($"{Name} input '{name}' must be at least {minimum.TotalSeconds.ToString(CultureInfo.InvariantCulture)}s, not {d}");
         }
@@ -179,7 +190,7 @@ public sealed record ActionDescriptor(
 }
 
 /// <summary>
-/// The actions a run may use: <see cref="Default"/>, the nineteen of docs/04 section 2, or a test's own set for the duration of a
+/// The actions a run may use: <see cref="Default"/>, the engine's own, or a test's own set for the duration of a
 /// <see cref="Use"/> scope (an <see cref="AsyncLocal{T}"/>, so it does not cross into Temporal's worker threads).
 /// </summary>
 public sealed class ActionRegistry
@@ -217,7 +228,7 @@ public sealed class ActionRegistry
     }
 }
 
-/// <summary>The engine actions of docs/04 section 2, and what the engine publishes for agent steps.</summary>
+/// <summary>The engine actions, and what the engine publishes for agent steps.</summary>
 public static class Actions
 {
     static Outcome S(string n) => new(n, OutcomeClass.Success);
@@ -237,10 +248,10 @@ public static class Actions
     /// <summary>The shortest poll interval a plan may ask for, so a wait cannot hammer a provider (it must not spin).</summary>
     public static readonly TimeSpan MinimumPoll = TimeSpan.FromSeconds(5);
 
-    /// <summary>A finding's states (docs/01 section 6), which <c>findings.triage</c>'s <c>states</c> chooses from.</summary>
+    /// <summary>A finding's states, which <c>findings.triage</c>'s <c>states</c> chooses from.</summary>
     static readonly string[] FindingStates = ["open", "fixed", "declined", "escalated"];
 
-    /// <summary>The actions of docs/04 section 2: the contents of <see cref="ActionRegistry.Default"/>.</summary>
+    /// <summary>The engine's own actions: the contents of <see cref="ActionRegistry.Default"/>.</summary>
     internal static IEnumerable<ActionDescriptor> Catalogue() =>
     [
         new("run.child", [S("completed"), F("partial"), F("rejected"), F("failed")], [],
@@ -284,7 +295,8 @@ public static class Actions
             Evidence = "test_results",
         },
         new("analysis.run", [S("passed"), F("failed")], null,
-            [Bool("baseline"), Str("fail_on", "new_issues", "any_issues", "never"), Str("min_level", "note", "warning", "error")], ["sandbox", "vcs", "code_host"])
+            [Bool("baseline"), Str("fail_on", "new_issues", "any_issues", "never"), Str("min_level", "note", "warning", "error")],
+            ["sandbox", "vcs", "code_host"])
         {
             Evidence = "analysis_results",
         },
@@ -292,7 +304,8 @@ public static class Actions
         new("findings.record", [S("recorded"), B("unavailable")], [Number("new"), Number("reraised"), Number("reopened"), Number("repeat_fixes")],
             [Str("source"), Str("reopen_on", "code_change", "always", "never")], []),
         new("findings.triage", [S("applied"), F("invalid")], [Number("escalated"), Number("declined_blocking"), Number("declined_demonstrated")],
-            [Str("from"), Bool("post_declines"), List("states"), Bool("complete") with { Literal = true }, new ActionInput("person_decides", "array", FindingClasses.All) { Literal = true }], [])
+            [Str("from"), Bool("post_declines"), List("states"), Bool("complete") with { Literal = true },
+                new ActionInput("person_decides", "array", FindingClasses.All) { Literal = true }], [])
         {
             Rule = TriageStates,
         },
@@ -315,7 +328,8 @@ public static class Actions
     {
         var conditions = new[] { "pull_request", "checks", "tracker" }.Count(c => inputs.GetValueOrDefault(c) is not null);
         if (conditions != 1)
-            yield return $"wait.condition takes exactly one condition of pull_request, checks or tracker, not {conditions.ToString(CultureInfo.InvariantCulture)}";
+            yield return "wait.condition takes exactly one condition of pull_request, checks or tracker, "
+                + $"not {conditions.ToString(CultureInfo.InvariantCulture)}";
     }
 
     static IEnumerable<string> TriageStates(IReadOnlyDictionary<string, object?> inputs)
@@ -335,20 +349,20 @@ public static class Actions
     public static IReadOnlySet<string> Producing(string evidence) =>
         ActionRegistry.Current.All.Where(d => d.Evidence == evidence).Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>The outputs the engine publishes for every agent step (docs/04 section 3.6).</summary>
+    /// <summary>The outputs the engine publishes for every agent step.</summary>
     public static readonly IReadOnlyList<ActionOutput> AgentEngineOutputs =
         [new("coverage_known", "boolean"), new("changed_files_unread", "number"), new("commits", "number")];
 
-    /// <summary>Added to every step that consumes attempts; routed to escalate by default (docs/03 section 4.3).</summary>
+    /// <summary>Added to every step that consumes attempts; routed to escalate by default.</summary>
     public const string AttemptsExhausted = "attempts_exhausted";
 
-    /// <summary>Outcomes of a <c>parallel</c> or a <c>for_each</c> (docs/03 section 8.1).</summary>
+    /// <summary>Outcomes of a <c>parallel</c> or a <c>for_each</c>.</summary>
     public static readonly IReadOnlyList<Outcome> JoinOutcomes = [S("completed"), F("any_failed")];
 }
 
 /// <summary>
-/// The classes of finding an agent may not clear alone where the workflow says a person decides them (docs/04 section
-/// 11.2): <c>findings.triage</c>'s <c>person_decides</c> names some of them, and its outputs count each.
+/// The classes of finding an agent may not clear alone where the workflow says a person decides them:
+/// <c>findings.triage</c>'s <c>person_decides</c> names some of them, and its outputs count each.
 /// </summary>
 public static class FindingClasses
 {
@@ -365,7 +379,7 @@ public static class FindingClasses
     /// The one reader of a <c>findings.triage</c> step's person policy, used by the engine on the step's evaluated inputs and
     /// by the API on the plan's literals (<c>ToPlain</c>), so the two cannot disagree: null when <c>complete</c> is not
     /// <c>true</c> (the step decides nothing for a person); otherwise the classes <c>person_decides</c> names, or
-    /// <see cref="Default"/> when it is unset. Both inputs are literal (check 31 refuses an expression, null or empty value).
+    /// <see cref="Default"/> when it is unset. Both inputs are literal: an expression, a null or an empty value is refused at load.
     /// </summary>
     public static IReadOnlySet<string>? PersonDecides(object? complete, object? personDecides) =>
         complete is not true ? null

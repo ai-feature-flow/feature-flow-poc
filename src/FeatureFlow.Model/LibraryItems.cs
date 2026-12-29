@@ -7,7 +7,7 @@ public sealed record LibraryDependency(string Name);
 
 public sealed record Entrypoint(string Template, string? When, SourceLocation Location);
 
-/// <summary>A library's <c>library.yaml</c> (docs/08 section 2).</summary>
+/// <summary>A library's <c>library.yaml</c>.</summary>
 public sealed record Manifest(
     string Name,
     string? Version,
@@ -36,7 +36,7 @@ public sealed record ArtifactTypeItem(string Name, string Format, bool Evidence,
     public IReadOnlyList<string> Validators { get; init; } = [];
 }
 
-/// <summary>The console screens a library's decision type may choose with <c>view</c> (docs/05 section 4); without one, the general screen.</summary>
+/// <summary>The console screens a library's decision type may choose with <c>view</c>; without one, the general screen.</summary>
 public enum DecisionView
 {
     Triage,
@@ -47,13 +47,13 @@ public enum DecisionView
 public sealed record DecisionTypeItem(string Name, string? Description, SourceLocation Location)
 {
     /// <summary>
-    /// <c>default_approval.roles</c>: who may answer when no organisation approval rule matches the type
-    /// (docs/05 section 4). The whole default is <see cref="DefaultApproval"/>.
+    /// <c>default_approval.roles</c>: who may answer when no organisation approval rule matches the type.
+    /// The whole default is <see cref="DefaultApproval"/>.
     /// </summary>
     public IReadOnlyList<string> DefaultRoles { get; init; } = [];
 
     /// <summary>
-    /// The whole <c>default_approval</c> (docs/05 section 4) as a rule matching this type: roles, <c>min_count</c>,
+    /// The whole <c>default_approval</c> as a rule matching this type: roles, <c>min_count</c>,
     /// <c>from_chat</c> and <c>auto</c>, applied when no organisation rule matches. Null where the library gives none.
     /// </summary>
     public ApprovalRule? DefaultApproval { get; init; }
@@ -61,7 +61,7 @@ public sealed record DecisionTypeItem(string Name, string? Description, SourceLo
     /// <summary><c>view</c>: the screen the console shows a decision of the type on; null for the general one.</summary>
     public DecisionView? View { get; init; }
 
-    /// <summary>A declared name may be a pattern with <c>*</c> standing for one or more characters (docs/05 section 4).</summary>
+    /// <summary>A declared name may be a pattern with <c>*</c> standing for one or more characters.</summary>
     public bool Matches(string type)
     {
         if (!Name.Contains('*'))
@@ -80,7 +80,7 @@ public static class WriteAccess
     public static int Rank(string level) => Levels.ToList().IndexOf(level);
 }
 
-/// <summary>Reads library items other than templates and fragments, refusing unknown keys (check 1).</summary>
+/// <summary>Reads library items other than templates and fragments, refusing unknown keys.</summary>
 public static class LibraryItemReader
 {
     public const string ApiVersion = "feature-flow/v1";
@@ -104,7 +104,7 @@ public static class LibraryItemReader
             engine = req.String("engine");
             planSchema = req.Int("plan_schema");
             capabilities = req.StringList("capabilities");
-            // Toolsets are not in version 1 (F19, LOG 339).
+            // Toolsets are not in version 1.
             ConfigurationReader.NotInVersion1(req, "toolsets", "requires.toolsets");
             req.Finish();
         }
@@ -114,12 +114,12 @@ public static class LibraryItemReader
             if (MapReader.Of(item, d, "a dependency") is { } dep)
             {
                 dependencies.Add(new LibraryDependency(dep.String("name", required: true) ?? ""));
-                // Each library loads at the one version its source gives, so a constraint would do nothing (LOG 487).
+                // Each library loads at the one version its source gives, so a constraint would do nothing.
                 ConfigurationReader.NotInVersion1(dep, "version", "dependencies.version");
                 dep.Finish();
             }
 
-        // Read and never applied, so refused (LOG 487).
+        // These keys were read and never applied, so they are refused.
         foreach (var key in new[] { "inputs", "resources", "notifications" })
             ConfigurationReader.NotInVersion1(r, key, key);
 
@@ -166,10 +166,10 @@ public static class LibraryItemReader
         var access = r.Enum("write_access", WriteAccess.Levels, required: true) ?? "none";
         var tools = r.StringList("tools");
         foreach (var tool in tools.Where(t => !RoleTools.Contains(t)))
-            r.Error($"unknown tool class '{tool}'; tools are {string.Join(", ", RoleTools)} (LOG 65)", r.Map["tools"]!.Location);
-        // Toolsets are not in version 1 (F19, LOG 339).
+            r.Error($"unknown tool class '{tool}'; tools are {string.Join(", ", RoleTools)}", r.Map["tools"]!.Location);
+        // Toolsets are not in version 1.
         ConfigurationReader.NotInVersion1(r, "toolsets", "toolsets");
-        // Nothing matched a role's requirements against a runtime (LOG 487).
+        // No runtime was ever matched against a role's requirements, so they are refused.
         ConfigurationReader.NotInVersion1(r, "requires", "requires");
         r.Finish();
         return new RoleItem(name, access, tools);
@@ -292,7 +292,7 @@ public static class LibraryItemReader
         }
     }
 
-    /// <summary>Reads a reference field. Malformed text is a check 1 error; whether it resolves is checked later.</summary>
+    /// <summary>Reads a reference field. Malformed text is a schema error; whether it resolves is checked later.</summary>
     public static ItemRef? Ref(YNode? node, MapReader r, string what)
     {
         switch (node)

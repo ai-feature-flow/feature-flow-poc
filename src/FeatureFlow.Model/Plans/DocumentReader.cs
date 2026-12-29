@@ -2,7 +2,7 @@ using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Model.Plans;
 
-/// <summary>Reads a template or fragment document's header: everything except the steps (docs/03 section 1; LOG 62).</summary>
+/// <summary>Reads a template or fragment document's header: everything except the steps.</summary>
 public static class DocumentReader
 {
     public static readonly IReadOnlyList<string> ParameterTypes = ["string", "number", "boolean", "array", "object", "artifact", "reference"];
@@ -52,7 +52,7 @@ public static class DocumentReader
                 parameters.Add(new ParameterDecl(key.Text, type, required, dflt, desc, key.Location));
             }
 
-        // The parameter whose value is the run's tracker issue (LOG 501): a declared string parameter.
+        // The parameter whose value is the run's tracker issue: a declared string parameter.
         if (trackerParameter is not null && parameters.FirstOrDefault(p => p.Name == trackerParameter) is not { Type: "string" })
             r.Error($"metadata.tracker_parameter names '{trackerParameter}', which is not a declared string parameter", trackerParameterLocation!);
 
@@ -85,7 +85,7 @@ public static class DocumentReader
                         exits.Add(new Outcome(key.Text, cls.Value));
                 }
             else if (exitsNode is null)
-                r.Error("a fragment needs exits (LOG 62)", r.Map.Location);
+                r.Error("a fragment needs exits", r.Map.Location);
         }
         else
             r.Refuse("exits", "only a fragment declares exits");

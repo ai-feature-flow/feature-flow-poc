@@ -5,10 +5,10 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Model;
 
 /// <summary>
-/// The checks of a produced artifact's content that its type alone defines (docs/04 section 10.2, "schema and structure";
-/// LOG 246): it reads in its format; a YAML or JSON document fits the type's schema; a Markdown document has its type's
-/// front matter keys, headings and identifiers. The type's named validators are the caller's, through the validator
-/// providers. Each error names the field or heading and the rule, so an agent can correct it (docs/01 section 5.4).
+/// The checks of a produced artifact's content that its type alone defines: it reads in its format; a YAML or JSON document fits
+/// the type's schema; a Markdown document has its type's front matter keys, headings and identifiers. The type's named validators
+/// are the caller's, through the validator providers. Each error names the field or heading and the rule, so an agent can
+/// correct it.
 /// </summary>
 public static partial class ArtifactContent
 {

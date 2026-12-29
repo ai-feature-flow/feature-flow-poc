@@ -5,7 +5,7 @@ namespace FeatureFlow.Model.Yaml;
 /// <summary>
 /// A YAML node with its source position. Library documents are read into this tree first, because a
 /// fragment's <c>{ param: name }</c> may stand in any field and is substituted before the document is
-/// bound to the model (LOG 62).
+/// bound to the model.
 /// </summary>
 public abstract class YNode(SourceLocation location)
 {
@@ -61,7 +61,7 @@ public sealed class YSeq(IReadOnlyList<YNode> items, SourceLocation location) : 
 
 /// <summary>
 /// A fragment's <c>{ param: name }</c> left in place because the parameter has no literal value: when a
-/// fragment is validated on its own, or when a binding is missing (check 14 reports that).
+/// fragment is validated on its own, or when a binding is missing, which the fragment checks report.
 /// </summary>
 public sealed class YUnbound(string parameter, SourceLocation location) : YNode(location)
 {

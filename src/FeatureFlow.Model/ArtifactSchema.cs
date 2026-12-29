@@ -11,12 +11,12 @@ public sealed record SchemaError(string Path, string Rule, string Message, Sourc
 }
 
 /// <summary>
-/// The JSON Schema keywords an artifact type may use (docs/04 section 10.2), checked against a parsed YAML or JSON
+/// The JSON Schema keywords an artifact type may use, checked against a parsed YAML or JSON
 /// document. The subset std's types use, plus their obvious neighbours: <c>type</c>, <c>properties</c>, <c>required</c>,
 /// <c>additionalProperties</c>, <c>items</c>, <c>minItems</c>, <c>maxItems</c>, <c>minLength</c>, <c>maxLength</c>,
 /// <c>pattern</c>, <c>minimum</c>, <c>maximum</c>, <c>enum</c>, <c>const</c>, <c>not</c>, and <c>$ref</c> to <c>#/$defs/</c>.
-/// A library that uses any other keyword is refused when it loads (<see cref="Problems"/>), so no rule is silently skipped
-/// (LOG 246). Errors name the field and the rule, for an agent's correction turn (docs/01 section 5.4).
+/// A library that uses any other keyword is refused when it loads (<see cref="Problems"/>), so no rule is silently skipped.
+/// Errors name the field and the rule, for an agent's correction turn.
 /// </summary>
 public static class ArtifactSchema
 {
@@ -103,7 +103,9 @@ public static class ArtifactSchema
     }
 
     static YNode? Resolve(YNode root, string reference) =>
-        reference.StartsWith("#/$defs/", StringComparison.Ordinal) && root is YMap map && map["$defs"] is YMap defs ? defs[reference["#/$defs/".Length..]] : null;
+        reference.StartsWith("#/$defs/", StringComparison.Ordinal) && root is YMap map && map["$defs"] is YMap defs
+            ? defs[reference["#/$defs/".Length..]]
+            : null;
 
     /// <summary>The ways <paramref name="document"/> breaks <paramref name="schema"/>, at most <paramref name="limit"/>.</summary>
     public static IReadOnlyList<SchemaError> Check(YNode schema, YNode document, int limit = 20)
