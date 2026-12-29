@@ -109,7 +109,7 @@ public static partial class ApiApp
         new SessionEndpoints(services, access, decisions).Map(app);
         new AttentionEndpoints(services, access, waitReading).Map(app);
         new InboundEndpoints(services, logger, access, decisions).Map(app);
-        api.MapConsole(app);
+        ConsoleEndpoints.Map(app);
         new PlanEndpoints(services, access, plans).Map(app);
         api.MapEvents(app);
         api.MapTemplates(app);

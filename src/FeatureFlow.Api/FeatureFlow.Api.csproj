@@ -18,7 +18,7 @@
   </ItemGroup>
 
   <!-- The console (src/FeatureFlow.Console, LOG 453): built with Node and Vite by npm, then embedded as console/<path>
-       and served at /console (ApiApp.Console.cs, LOG 454). Each step runs only when its inputs changed. Node is required;
+       and served at /console (ConsoleEndpoints.cs, LOG 454). Each step runs only when its inputs changed. Node is required;
        -p:ConsoleBuild=false skips npm and embeds whatever dist/ already holds, which the image build uses (LOG 462). -->
   <PropertyGroup>
     <ConsoleDir>$(MSBuildThisFileDirectory)..\FeatureFlow.Console\</ConsoleDir>

@@ -1,21 +1,25 @@
-using System.Text;
-using System.Text.Json;
 using FeatureFlow.Api.Contracts;
-using FeatureFlow.Interpreter;
-using FeatureFlow.Library;
-using FeatureFlow.Model;
-using FeatureFlow.Providers.Abstractions;
-using FeatureFlow.Validation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using static FeatureFlow.Api.ApiHttp;
-using Step = FeatureFlow.Model.Plans.Step;
-using StepForm = FeatureFlow.Api.Contracts.StepForm;
 
 namespace FeatureFlow.Api;
 
-public static partial class ApiApp
+/// <summary>
+/// The console (docs/12 section 4, A4): the single-page application built from src/FeatureFlow.Console and embedded as
+/// <c>console/&lt;path&gt;</c> (LOG 453). It holds no data and reads everything through the API with the person's own
+/// credential, so authentication and authorisation are the API's (LOG 229). Its index is always revalidated, so a deploy
+/// is picked up at once; its assets are named by their hash, so they are kept for a year (LOG 454).
+/// </summary>
+static class ConsoleEndpoints
 {
+    public static void Map(WebApplication app)
+    {
+        app.MapGet("/console", () => ConsoleFile("index.html", "no-cache")).ExcludeFromDescription();
+        app.MapGet("/console/assets/{**file}", (string file) => ConsoleFile($"assets/{file}", "public, max-age=31536000, immutable"))
+            .ExcludeFromDescription();
+    }
+
     /// <summary>
     /// The console's files by path under /console/, read once from the assembly. MSBuild names a resource in a folder with the
     /// build machine's separator, so a name is read with either.
@@ -71,23 +75,6 @@ public static partial class ApiApp
             context.Response.Headers.XContentTypeOptions = "nosniff";
             context.Response.Headers.CacheControl = cacheControl;
             await context.Response.Body.WriteAsync(content, context.RequestAborted);
-        }
-    }
-
-    sealed partial class Handlers
-    {
-        /// <summary>
-        /// The console (docs/12 section 4, A4): the single-page application built from src/FeatureFlow.Console and embedded as
-        /// <c>console/&lt;path&gt;</c> (LOG 453). It holds no data and reads everything through the API with the person's own
-        /// credential, so authentication and authorisation are the API's (LOG 229). Its index is always revalidated, so a deploy
-        /// is picked up at once; its assets are named by their hash, so they are kept for a year (LOG 454). The run's plan
-        /// route, which the console reads, is mapped here too, with <c>?proposed=</c> for a patch approval's plan (A8).
-        /// </summary>
-        public void MapConsole(WebApplication app)
-        {
-            app.MapGet("/console", () => ConsoleFile("index.html", "no-cache")).ExcludeFromDescription();
-            app.MapGet("/console/assets/{**file}", (string file) => ConsoleFile($"assets/{file}", "public, max-age=31536000, immutable"))
-                .ExcludeFromDescription();
         }
     }
 }
