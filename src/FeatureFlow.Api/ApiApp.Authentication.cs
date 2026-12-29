@@ -3,6 +3,7 @@ using System.Text;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using static FeatureFlow.Api.ApiHttp;
 
 namespace FeatureFlow.Api;
 

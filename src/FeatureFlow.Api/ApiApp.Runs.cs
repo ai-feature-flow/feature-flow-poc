@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging;
 using Temporalio.Api.Enums.V1;
 using Temporalio.Client;
 using Temporalio.Exceptions;
+using static FeatureFlow.Api.ApiHttp;
 using RunView = FeatureFlow.Api.Contracts.RunView;
 using WaitView = FeatureFlow.Api.Contracts.WaitView;
 using WaitKind = FeatureFlow.Api.Contracts.WaitKind;

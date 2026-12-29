@@ -2,6 +2,7 @@ using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.AspNetCore.Http;
+using static FeatureFlow.Api.ApiHttp;
 
 namespace FeatureFlow.Api;
 

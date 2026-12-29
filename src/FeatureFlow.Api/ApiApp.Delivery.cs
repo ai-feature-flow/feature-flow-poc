@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Temporalio.Client;
 using Temporalio.Exceptions;
+using static FeatureFlow.Api.ApiHttp;
 
 namespace FeatureFlow.Api;
 

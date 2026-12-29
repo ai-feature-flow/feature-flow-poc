@@ -6,6 +6,7 @@ using FeatureFlow.Model.Yaml;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using static FeatureFlow.Api.ApiHttp;
 
 namespace FeatureFlow.Api;
 
