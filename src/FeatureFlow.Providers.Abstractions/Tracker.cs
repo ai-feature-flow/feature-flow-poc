@@ -38,13 +38,13 @@ public sealed record Issue(
 /// planners' toolsets. Statuses are the library's names, mapped to the tracker's own by the provider configuration's
 /// <c>status_map</c>; a status the map does not name is the tracker status of the same name. Creates take an
 /// idempotency key and write it as a hidden marker; a create or a comment retried with the same key adopts what the first
-/// made. Agents have no tracker identity (F5).
+/// made. Agents have no tracker identity.
 /// </summary>
 public interface ITrackerProvider : IProvider
 {
     /// <summary>
     /// The library statuses the configuration's <c>status_map</c> names, empty when it has none; null for a tracker with no
-    /// map to configure. Run start refuses a plan that moves issues to statuses of which the map names none (docs/06 section 3.6).
+    /// map to configure. Run start refuses a plan that moves issues to statuses of which the map names none.
     /// </summary>
     IReadOnlySet<string>? MappedStatuses => null;
 

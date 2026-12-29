@@ -14,9 +14,9 @@ public sealed record ArtifactSpec(string? Outcome, string Name)
 }
 
 /// <summary>
-/// What a step must report (docs/03 section 7, docs/04 section 3.3): its outcomes, the outputs it publishes with
-/// their types, and the artifacts it promises. <see cref="ZeroOutputs"/> holds every published output at its
-/// type's zero value, as JSON text, for providers that report no values of their own.
+/// What a step must report: its outcomes, the outputs it publishes with their types, and the artifacts it promises.
+/// <see cref="ZeroOutputs"/> holds every published output at its type's zero value, as JSON text, for providers that
+/// report no values of their own.
 /// </summary>
 public sealed record StepContract(
     IReadOnlyList<OutcomeSpec> Outcomes,
@@ -24,7 +24,7 @@ public sealed record StepContract(
     IReadOnlyList<ArtifactSpec> Artifacts,
     IReadOnlyDictionary<string, string> ZeroOutputs)
 {
-    /// <summary>The outputs the step itself reports, as against those the engine publishes for it (docs/04 section 3.6).</summary>
+    /// <summary>The outputs the step itself reports, as against those the engine publishes for it.</summary>
     public IReadOnlyList<string> Reported { get; init; } = [];
 
     public string? FirstSuccess => Outcomes.FirstOrDefault(o => o.Class == "success")?.Name;
@@ -45,8 +45,8 @@ public sealed record StepReport(
     bool PatchToParent = false)
 {
     /// <summary>
-    /// A library override an agent with planning authority proposes (docs/05 section 6): <c>item</c>, a library reference,
-    /// and <c>with</c>, the new content. It never applies at once; it becomes a patch approval for a person (M7).
+    /// A library override an agent with planning authority proposes: <c>item</c>, a library reference, and <c>with</c>,
+    /// the new content. It never applies at once; it becomes a patch approval for a person.
     /// </summary>
     public IReadOnlyDictionary<string, string>? LibraryOverride { get; init; }
 }
@@ -64,7 +64,7 @@ public sealed record StepIdentity(string RunId, string Template, string StepId, 
 /// <summary>
 /// What an agent step's activity is given: the step's <see cref="Settings"/> as the core resolved them, and what the workflow
 /// adds from the run, its branches, library lock and tracker issue. <see cref="Mapping"/> is the runtime and model the step's role
-/// has in the run's <c>role_mapping</c>, fixed at its start (LOG 267); null for the installation's default runtime and that
+/// has in the run's <c>role_mapping</c>, fixed at its start; null for the installation's default runtime and that
 /// runtime's own model.
 /// </summary>
 public sealed record AgentStepSpec(
@@ -76,11 +76,11 @@ public sealed record AgentStepSpec(
     string? TrackerIssue = null,
     AgentRoleMapping? Mapping = null);
 
-/// <summary>One step for an activity to carry out. <see cref="Agent"/> is set for an agent step from M4.</summary>
+/// <summary>One step for an activity to carry out. <see cref="Agent"/> is set for an agent step.</summary>
 public sealed record StepCall(StepIdentity Step, string Form, string What, IReadOnlyDictionary<string, string> Inputs, StepContract Contract, bool DryRun,
     TimeSpan? Timeout, AgentStepSpec? Agent = null);
 
-/// <summary>How a step's activity ended: with a report, a work failure, or unable to answer (docs/04 section 1).</summary>
+/// <summary>How a step's activity ended: with a report, a work failure, or unable to answer.</summary>
 public sealed record StepOutcome(string Kind, StepReport? Report, string? Reason, IReadOnlyList<string>? Events = null)
 {
     public const string Reported = "reported";
@@ -88,9 +88,8 @@ public sealed record StepOutcome(string Kind, StepReport? Report, string? Reason
     public const string CannotAnswer = "cannot_answer";
 
     /// <summary>
-    /// An engine action needs a person's decision before it acts (<c>&lt;level&gt;.merge_action</c>, docs/04
-    /// section 4.5): the run opens it and starts the same execution again, which goes on watching. <see cref="Reason"/> is
-    /// what the person decides.
+    /// An engine action needs a person's decision before it acts (<c>&lt;level&gt;.merge_action</c>): the run opens it
+    /// and starts the same execution again, which goes on watching. <see cref="Reason"/> is what the person decides.
     /// </summary>
     public const string Decide = "decide";
 
@@ -99,25 +98,25 @@ public sealed record StepOutcome(string Kind, StepReport? Report, string? Reason
     public IReadOnlyList<string>? Choices { get; init; }
 
     /// <summary>
-    /// The <c>findings</c> namespace as a findings action left the ledger (docs/03 section 5.3), which the workflow gives the
-    /// core before the step's outcome, so its routes read the new counts. Null for every other step.
+    /// The <c>findings</c> namespace as a findings action left the ledger, which the workflow gives the core before the
+    /// step's outcome, so its routes read the new counts. Null for every other step.
     /// </summary>
     public IReadOnlyDictionary<string, long>? Findings { get; init; }
 
-    /// <summary>The ledger version <see cref="Findings"/> was read at: the core keeps the newest (review F3).</summary>
+    /// <summary>The ledger version <see cref="Findings"/> was read at: the core keeps the newest.</summary>
     public long FindingsVersion { get; init; }
 
     /// <summary>
-    /// The digest of the call and scope the engine-action activity received (pre-submit parity, docs/09 section 4.2), so a
-    /// session's check and the later step are compared on what they were actually given. Null from other activities.
+    /// The digest of the call and scope the engine-action activity received, so a session's check and the later step
+    /// are compared on what they were actually given. Null from other activities.
     /// </summary>
     public string? Inputs { get; init; }
 }
 
-/// <summary>The engine's endpoints as the agent in a sandbox reaches them, with the step's token (docs/02 section 4.2).</summary>
+/// <summary>The engine's endpoints as the agent in a sandbox reaches them, with the step's token.</summary>
 public sealed record EngineEndpoints(IReadOnlyList<string> AgentUrls, string ModelBaseUrl, string StepToken);
 
-/// <summary>Where an agent works in its sandbox: the checkout, its output folder, the inputs manifest and its home (DR17, DR19).</summary>
+/// <summary>Where an agent works in its sandbox: the checkout, its output folder, the inputs manifest and its home.</summary>
 public sealed record AgentPaths(string Checkout, string Output, string InputsManifest, string Home, string Client)
 {
     /// <summary>The layout every sandbox uses: the checkout, the output folder, staged inputs, the runtime's home and the sandbox client.</summary>
@@ -125,9 +124,9 @@ public sealed record AgentPaths(string Checkout, string Output, string InputsMan
 }
 
 /// <summary>
-/// An agent step's task (docs/06 section 3.2): the role, the rendered task with the reporting preamble, the tool
-/// classes, the engine's endpoints and the step's token, the paths in the sandbox, and the model. M3's scripted
-/// runtime reads only the identity, role, inputs and contract.
+/// An agent step's task: the role, the rendered task with the reporting preamble, the tool classes, the engine's
+/// endpoints and the step's token, the paths in the sandbox, and the model. The tests' scripted runtime reads only the
+/// identity, role, inputs and contract.
 /// </summary>
 public sealed record AgentTask(StepIdentity Step, string Role, string? TaskText, IReadOnlyDictionary<string, string> Inputs, StepContract Contract)
 {
@@ -138,7 +137,7 @@ public sealed record AgentTask(StepIdentity Step, string Role, string? TaskText,
 
     public bool Questions { get; init; }
 
-    /// <summary>The model the step's role maps to (LOG 267); null for the runtime instance's own <c>model</c>.</summary>
+    /// <summary>The model the step's role maps to; null for the runtime instance's own <c>model</c>.</summary>
     public string? Model { get; init; }
 
     /// <summary>Which session of the step this is: 1 for the first; each continuation (a correction turn, a resume) adds one.</summary>
@@ -150,11 +149,11 @@ public sealed record AgentTask(StepIdentity Step, string Role, string? TaskText,
 
 /// <summary>
 /// An agent step's limits: its timeout, correction turns, and the longest a question may wait, which the
-/// runtime's tool timeout must exceed (DR16).
+/// runtime's tool timeout must exceed, or it would give up on a question still waiting.
 /// </summary>
 public sealed record AgentLimits(TimeSpan? Timeout, int CorrectionTurns, TimeSpan? QuestionsTimeout = null)
 {
-    /// <summary><c>limits.timeout</c> when a step sets none (docs/04 section 3).</summary>
+    /// <summary><c>limits.timeout</c> when a step sets none.</summary>
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(4);
 }
 
@@ -175,10 +174,10 @@ public static class SessionEnd
     /// <summary>The runtime finished its turn normally.</summary>
     public const string Completed = "completed";
 
-    /// <summary>The runtime could not reach its model: an infrastructure failure, resumable (SP5 N1).</summary>
+    /// <summary>The runtime could not reach its model: an infrastructure failure, resumable.</summary>
     public const string ModelUnreachable = "model_unreachable";
 
-    /// <summary>The sandbox client ended the session because the engine stayed unreachable (LOG 60).</summary>
+    /// <summary>The sandbox client ended the session because the engine stayed unreachable.</summary>
     public const string EngineUnreachable = "engine_unreachable";
 
     /// <summary>The runtime exited with an error of its own.</summary>
@@ -193,7 +192,7 @@ public static class SessionEnd
 
 /// <summary>
 /// What the runtime read when a session ended: how it ended, and the transcript. <see cref="Report"/> is a fake runtime's own
-/// report; a real agent reports through the engine's <c>report</c> tool, which the engine records (L5).
+/// report; a real agent reports through the engine's <c>report</c> tool, which the engine records.
 /// </summary>
 public sealed record AgentResult(
     StepReport? Report,
@@ -203,16 +202,16 @@ public sealed record AgentResult(
 {
     /// <summary>
     /// The shortest time the runtime's clients keep failing against the engine before they stop the session: a real
-    /// "engine unreachable" stop follows at least this long with no call reaching the engine (LOG 98).
+    /// "engine unreachable" stop follows at least this long with no call reaching the engine.
     /// </summary>
     public TimeSpan? QuietWindow { get; init; }
 }
 
 /// <summary>
-/// The agent runtime (docs/06 section 3.2). From M4 it runs in a sandbox, with hooks and the engine MCP server
-/// configured from the task. A report through the engine's <c>report</c> tool is recorded by the engine; the
-/// result read here says how the session ended. A runtime whose CLI runs in a sandbox takes
-/// its lifecycle from <c>SandboxedAgentRuntime</c> (<c>Providers.Shared</c>).
+/// The agent runtime (docs/06 section 3.2). It runs in a sandbox, with hooks and the engine MCP server configured from
+/// the task. A report through the engine's <c>report</c> tool is recorded by the engine; the result read here says how
+/// the session ended. A runtime whose CLI runs in a sandbox takes its lifecycle from <c>SandboxedAgentRuntime</c>
+/// (<c>Providers.Shared</c>).
 /// </summary>
 public interface IAgentRuntimeProvider : IProvider
 {
@@ -226,7 +225,8 @@ public interface IAgentRuntimeProvider : IProvider
     /// Continues a session that ended, by the step's key, with a further message: the errors of a
     /// rejected report (a correction turn), or word that the previous attempt was interrupted.
     /// </summary>
-    Task<ProviderResult<AgentSession>> ContinueAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, string message, CancellationToken cancellationToken) =>
+    Task<ProviderResult<AgentSession>> ContinueAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, string message,
+        CancellationToken cancellationToken) =>
         Task.FromResult(ProviderResult<AgentSession>.Failure("capability_missing", "this runtime cannot continue a session"));
 
     Task<ProviderResult<AgentProgress>> GetProgressAsync(AgentSession session, CancellationToken cancellationToken);

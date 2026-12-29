@@ -3,8 +3,8 @@ using System.Text;
 
 namespace FeatureFlow.Providers.Abstractions;
 
-// Findings (docs/01 section 6, docs/04 section 11): the library's findings_report and triage shapes, the fingerprint,
-// and the ledger's states. The ledger itself is in the record store (FindingRecord, FindingEventRecord in Stores.cs).
+// Findings: the library's findings_report and triage shapes, the fingerprint, and the ledger's states. The ledger
+// itself is in the record store (FindingRecord, FindingEventRecord in Stores.cs).
 
 /// <summary>A finding's state in the ledger.</summary>
 public static class FindingStates
@@ -37,7 +37,7 @@ public sealed record FindingLocation(string Repository, string File, string? Sym
 /// One entry of a <c>findings_report</c>. <see cref="LedgerId"/> and <see cref="State"/> are set only in a ledger view
 /// the engine stages for a step that consumes <c>findings_ledger</c>; a reviewer leaves them out. <see cref="SameAs"/> is
 /// the reviewer's: the ledger id of the finding this one repeats, which <c>findings.record</c> matches instead of the
-/// fingerprint (LOG 511).
+/// fingerprint.
 /// </summary>
 public sealed record ReportedFinding(
     string Rule,
@@ -74,14 +74,15 @@ public sealed record TriageEntry(string Finding, string State, string Reason, Re
 public sealed record Triage(int Schema, IReadOnlyList<TriageEntry> Entries);
 
 /// <summary>
-/// A finding's fingerprint (docs/01 section 6): rule, repository, file, enclosing symbol, and a hash of the normalised
-/// snippet. Never a line number. Two reports of the same problem at unchanged code give the same fingerprint.
+/// A finding's fingerprint: rule, repository, file, enclosing symbol, and a hash of the normalised snippet. Never a
+/// line number, since lines move. Two reports of the same problem at unchanged code give the same fingerprint.
 /// </summary>
 public static class Fingerprints
 {
     /// <summary>The fingerprint as one string: <c>rule|repository|file|symbol|snippet hash</c>.</summary>
     public static string Of(ReportedFinding finding) =>
-        string.Join('|', finding.Rule, finding.Location.Repository, finding.Location.File, finding.Location.Symbol ?? "", SnippetHash(finding.Location.Snippet));
+        string.Join('|', finding.Rule, finding.Location.Repository, finding.Location.File, finding.Location.Symbol ?? "",
+            SnippetHash(finding.Location.Snippet));
 
     /// <summary>
     /// A hash of the snippet with whitespace normalised: each line trimmed, runs of blanks made one space, empty lines

@@ -1,7 +1,7 @@
 namespace FeatureFlow.Providers.Abstractions;
 
-// Every record kind and named query, declared once (docs/06 section 3.12, F17). The SQL record store (Providers.Shared)
-// reads these. A new kind is one RecordBatch list, one declaration here and, for a new table, one schema script (SqlRecordSchema).
+// Every record kind and named query, declared once. The SQL record store (Providers.Shared) reads these. A new kind is
+// one RecordBatch list, one declaration here and, for a new table, one schema script (SqlRecordSchema).
 
 /// <summary>How a record store writes a record of a kind over one already kept by the same key.</summary>
 public enum WriteRule
@@ -9,7 +9,7 @@ public enum WriteRule
     /// <summary>The last write wins.</summary>
     Replace,
 
-    /// <summary>The last write wins unless the kept record is newer by its <c>updated_at</c> column (LOG 290).</summary>
+    /// <summary>The last write wins unless the kept record is newer by its <c>updated_at</c> column, so a late write does not undo it.</summary>
     ReplaceIfNotOlder,
 
     /// <summary>The first write is kept, so a retried append adds nothing.</summary>
@@ -159,7 +159,8 @@ public static class RecordKinds
         new(name, Nullable.GetUnderlyingType(typeof(TValue)) ?? typeof(TValue), r => value((T)r));
 
     static RecordKind K<T>(string table, Func<RecordBatch, IReadOnlyList<T>?> of, WriteRule rule, ChangeEffect raises, Func<T, string?> runId,
-        RecordColumn[] key, RecordColumn[]? columns = null, string? discriminator = null, Func<T, bool>? opens = null, Func<T, string?>? stepOf = null) where T : class =>
+        RecordColumn[] key, RecordColumn[]? columns = null, string? discriminator = null, Func<T, bool>? opens = null,
+        Func<T, string?>? stepOf = null) where T : class =>
         new(typeof(T).Name.Replace("Record", "", StringComparison.Ordinal), typeof(T), table, discriminator, key, columns ?? [], rule, of, raises,
             r => runId((T)r), opens is null ? null : r => opens((T)r), stepOf is null ? null : r => stepOf((T)r));
 
@@ -171,10 +172,12 @@ public static class RecordKinds
         key.Split('/') is [{ Length: > 0 } run, { Length: > 0 } step, { Length: > 0 } n] && n.All(char.IsAsciiDigit) ? (run, step) : null;
 
     public static readonly RecordKind Runs = K<RunRecord>("runs", b => b.Runs, WriteRule.ReplaceIfNotOlder, ChangeEffect.RunChanged, r => r.RunId,
-        [C<RunRecord, string>("run_id", r => r.RunId)], [C<RunRecord, string?>("parent_run_id", r => r.ParentRunId), C<RunRecord, DateTimeOffset>("updated_at", r => r.UpdatedAt)]);
+        [C<RunRecord, string>("run_id", r => r.RunId)], [C<RunRecord, string?>("parent_run_id", r => r.ParentRunId),
+            C<RunRecord, DateTimeOffset>("updated_at", r => r.UpdatedAt)]);
 
     public static readonly RecordKind Waits = K<WaitRecord>("waits", b => b.Waits, WriteRule.CloseKeepsOpening, ChangeEffect.WaitOpenedOrClosed, w => w.RunId,
-        [C<WaitRecord, string>("run_id", w => w.RunId), C<WaitRecord, string>("wait_id", w => w.WaitId)], [C<WaitRecord, bool>("open", w => w.Open)], opens: w => w.Open);
+        [C<WaitRecord, string>("run_id", w => w.RunId), C<WaitRecord, string>("wait_id", w => w.WaitId)],
+        [C<WaitRecord, bool>("open", w => w.Open)], opens: w => w.Open);
 
     public static readonly RecordKind Timeline = K<TimelineRecord>("timeline", b => b.Timeline, WriteRule.KeepFirst, ChangeEffect.RunChanged, t => t.RunId,
         [C<TimelineRecord, string>("run_id", t => t.RunId), C<TimelineRecord, long>("sequence", t => t.Sequence)]);
@@ -188,13 +191,15 @@ public static class RecordKinds
     public static readonly RecordKind AgentSteps = K<AgentStepRecord>("agent_keyed", b => b.AgentSteps, WriteRule.Replace, ChangeEffect.None, s => s.RunId,
         [C<AgentStepRecord, string>("key", s => s.StepKey)], [C<AgentStepRecord, string>("step_key", s => s.StepKey)], "step");
 
-    public static readonly RecordKind Questions = K<QuestionRecord>("agent_keyed", b => b.Questions, WriteRule.KeepFirstWhileOpen, ChangeEffect.None, q => q.RunId,
-        [C<QuestionRecord, string>("key", q => q.QuestionId)], [C<QuestionRecord, string>("step_key", q => q.StepKey)], "question", q => q.Status == QuestionRecord.Open);
+    public static readonly RecordKind Questions = K<QuestionRecord>("agent_keyed", b => b.Questions, WriteRule.KeepFirstWhileOpen,
+        ChangeEffect.None, q => q.RunId,
+        [C<QuestionRecord, string>("key", q => q.QuestionId)], [C<QuestionRecord, string>("step_key", q => q.StepKey)], "question",
+        q => q.Status == QuestionRecord.Open);
 
     public static readonly RecordKind Reports = K<ReportRecord>("agent_log", b => b.Reports, WriteRule.Append, ChangeEffect.None, _ => null,
         [], [C<ReportRecord, string>("step_key", r => r.StepKey)], "report");
 
-    // A staged patch, a hook decision or model usage changes the step's page, not the run (A9).
+    // A staged patch, a hook decision or model usage changes the step's page, not the run.
     public static readonly RecordKind AgentEvents = K<AgentEventRecord>("agent_log", b => b.AgentEvents, WriteRule.Append, ChangeEffect.StepChanged,
         e => StepOfKey(e.StepKey)?.RunId, [], [C<AgentEventRecord, string>("step_key", e => e.StepKey)], "event", stepOf: e => StepOfKey(e.StepKey)?.StepId);
 
@@ -202,38 +207,46 @@ public static class RecordKinds
         [], [C<OverrideRecord, string>("run_id", o => o.RunId)]);
 
     public static readonly RecordKind Artifacts = K<ArtifactRecord>("artifacts", b => b.Artifacts, WriteRule.KeepFirst, ChangeEffect.RunChanged, a => a.RunId,
-        [C<ArtifactRecord, string>("run_id", a => a.RunId), C<ArtifactRecord, string>("step_id", a => a.StepId), C<ArtifactRecord, int>("execution", a => a.Execution),
+        [C<ArtifactRecord, string>("run_id", a => a.RunId), C<ArtifactRecord, string>("step_id", a => a.StepId),
+            C<ArtifactRecord, int>("execution", a => a.Execution),
             C<ArtifactRecord, string>("name", a => a.Name)]);
 
-    public static readonly RecordKind Notifications = K<NotificationRecord>("notifications", b => b.Notifications, WriteRule.KeepFirst, ChangeEffect.None, n => n.RunId,
+    public static readonly RecordKind Notifications = K<NotificationRecord>("notifications", b => b.Notifications, WriteRule.KeepFirst,
+        ChangeEffect.None, n => n.RunId,
         [C<NotificationRecord, string>("key", n => n.Key)], [C<NotificationRecord, string>("run_id", n => n.RunId)]);
 
     public static readonly RecordKind Sessions = K<SessionRecord>("sessions", b => b.Sessions, WriteRule.Replace, ChangeEffect.RunChanged, s => s.RunId,
         [C<SessionRecord, string>("session_id", s => s.SessionId)], [C<SessionRecord, string>("run_id", s => s.RunId)]);
 
-    public static readonly RecordKind SessionChecks = K<SessionCheckRecord>("session_checks", b => b.SessionChecks, WriteRule.Replace, ChangeEffect.None, _ => null,
+    public static readonly RecordKind SessionChecks = K<SessionCheckRecord>("session_checks", b => b.SessionChecks, WriteRule.Replace,
+        ChangeEffect.None, _ => null,
         [C<SessionCheckRecord, string>("session_id", c => c.SessionId), C<SessionCheckRecord, string>("check_id", c => c.CheckId)]);
 
     public static readonly RecordKind Findings = K<FindingRecord>("findings", b => b.Findings, WriteRule.Replace, ChangeEffect.RunChanged, f => f.RunId,
         [C<FindingRecord, string>("run_id", f => f.RunId), C<FindingRecord, string>("finding_id", f => f.FindingId)]);
 
-    // A finding event changes its run and the step that wrote it, whose page lists the finding (A9).
+    // A finding event changes its run and the step that wrote it, whose page lists the finding.
     public static readonly RecordKind FindingEvents = K<FindingEventRecord>("finding_events", b => b.FindingEvents, WriteRule.KeepFirst,
         ChangeEffect.RunChanged | ChangeEffect.StepChanged, e => e.RunId,
-        [C<FindingEventRecord, string>("run_id", e => e.RunId), C<FindingEventRecord, string>("finding_id", e => e.FindingId), C<FindingEventRecord, string>("key", e => e.Key)],
+        [C<FindingEventRecord, string>("run_id", e => e.RunId), C<FindingEventRecord, string>("finding_id", e => e.FindingId),
+            C<FindingEventRecord, string>("key", e => e.Key)],
         stepOf: e => e.StepId);
 
-    public static readonly RecordKind StepStates = K<StepStateRecord>("step_states", b => b.StepStates, WriteRule.Replace, ChangeEffect.RunChanged, s => s.RunId,
+    public static readonly RecordKind StepStates = K<StepStateRecord>("step_states", b => b.StepStates, WriteRule.Replace,
+        ChangeEffect.RunChanged, s => s.RunId,
         [C<StepStateRecord, string>("run_id", s => s.RunId), C<StepStateRecord, string>("step_id", s => s.StepId)]);
 
-    public static readonly RecordKind PullRequests = K<PullRequestRecord>("pull_requests", b => b.PullRequests, WriteRule.Replace, ChangeEffect.RunChanged, p => p.RunId,
-        [C<PullRequestRecord, string>("run_id", p => p.RunId), C<PullRequestRecord, string>("repository", p => p.Repository), C<PullRequestRecord, int>("number", p => p.Number)]);
+    public static readonly RecordKind PullRequests = K<PullRequestRecord>("pull_requests", b => b.PullRequests, WriteRule.Replace,
+        ChangeEffect.RunChanged, p => p.RunId,
+        [C<PullRequestRecord, string>("run_id", p => p.RunId), C<PullRequestRecord, string>("repository", p => p.Repository),
+            C<PullRequestRecord, int>("number", p => p.Number)]);
 
     public static readonly RecordKind Repositories = K<RepositoryRecord>("repositories", b => b.Repositories, WriteRule.Replace, ChangeEffect.None, _ => null,
         [C<RepositoryRecord, string>("name", r => r.Name)]);
 
     public static readonly RecordKind Activity = K<ActivityRecord>("activity", b => b.Activity, WriteRule.KeepFirst, ChangeEffect.StepChanged, a => a.RunId,
-        [C<ActivityRecord, string>("run_id", a => a.RunId), C<ActivityRecord, string>("step_id", a => a.StepId), C<ActivityRecord, int>("execution", a => a.Execution),
+        [C<ActivityRecord, string>("run_id", a => a.RunId), C<ActivityRecord, string>("step_id", a => a.StepId),
+            C<ActivityRecord, int>("execution", a => a.Execution),
             C<ActivityRecord, int>("session", a => a.Session), C<ActivityRecord, int>("sequence", a => a.Sequence)], stepOf: a => a.StepId);
 
     public static IReadOnlyList<RecordKind> All { get; } =
@@ -248,15 +261,20 @@ public static class RecordKinds
 /// <summary>Every named query (<see cref="Queries"/>) but the store-native ones, declared over its kind.</summary>
 public static class RecordQueries
 {
-    /// <summary>The queries the store writes itself: the pages of run trees, a join of waits to runs, the ledger read with its history, and the store's own change table.</summary>
-    public static IReadOnlyList<string> StoreNative { get; } = [Queries.ActiveTrees, Queries.FinishedTrees, Queries.OpenWaits, Queries.Ledger, Queries.Changes, Queries.LatestChange];
+    /// <summary>
+    /// The queries the store writes itself: the pages of run trees, a join of waits to runs, the ledger read with its
+    /// history, and the store's own change table.
+    /// </summary>
+    public static IReadOnlyList<string> StoreNative { get; } = [Queries.ActiveTrees, Queries.FinishedTrees, Queries.OpenWaits, Queries.Ledger,
+        Queries.Changes, Queries.LatestChange];
 
     static QueryFilter F(string parameter, string? field = null, FilterOp op = FilterOp.Equal) => new(parameter, field ?? parameter, Op: op);
 
     static QueryVariant V(QueryFilter[] filters, params string[] orderBy) => new([], filters, orderBy);
 
     /// <summary>The form of a query for several runs' records, by <c>run_ids</c>.</summary>
-    static QueryVariant ManyRuns(QueryFilter[] others, params string[] orderBy) => new(["run_ids"], [F("run_ids", "run_id", FilterOp.OneOf), .. others], orderBy);
+    static QueryVariant ManyRuns(QueryFilter[] others, params string[] orderBy) =>
+        new(["run_ids"], [F("run_ids", "run_id", FilterOp.OneOf), .. others], orderBy);
 
     static RecordQuery Q(string name, RecordKind kind, params QueryVariant[] variants) => new(name, kind, variants);
 
@@ -274,7 +292,8 @@ public static class RecordQueries
         Q(Queries.Waits, RecordKinds.Waits, ManyRuns([Open], "run_id", "wait_id"), V([RunId, Open], "wait_id")),
         Q(Queries.Timeline, RecordKinds.Timeline, ManyRuns([], "run_id", "sequence"), V([RunId, F("after", "sequence", FilterOp.After)], "sequence")),
         Q(Queries.Answers, RecordKinds.Answers, ManyRuns([], Insertion), V([RunId], Insertion)),
-        Q(Queries.RecentAnswers, RecordKinds.Answers, new QueryVariant([], [new("actor", "actor", BodyField: true)], [Insertion], Descending: true, LimitParameter: true)),
+        Q(Queries.RecentAnswers, RecordKinds.Answers, new QueryVariant([], [new("actor", "actor", BodyField: true)], [Insertion],
+            Descending: true, LimitParameter: true)),
         Q(Queries.Lock, RecordKinds.Locks, ManyRuns([], "run_id"), V([RunId])),
         Q(Queries.AgentStep, RecordKinds.AgentSteps, V([F("step_key", "key")])),
         Q(Queries.Question, RecordKinds.Questions, V([F("question_id", "key")])),

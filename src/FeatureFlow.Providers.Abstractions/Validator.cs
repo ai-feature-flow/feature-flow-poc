@@ -4,8 +4,8 @@ namespace FeatureFlow.Providers.Abstractions;
 
 /// <summary>
 /// What a validator says about itself: its name, the artifact types it takes as subjects (by type name, such as
-/// <c>requirements</c>; empty takes any), its options with their types (docs/03 section 5.4 types), and the artifact
-/// types of the reports it may offer (such as <c>trace_report</c>).
+/// <c>requirements</c>; empty takes any), its options with their types (those of the workflow language), and the
+/// artifact types of the reports it may offer (such as <c>trace_report</c>).
 /// </summary>
 public sealed record ValidatorDescriptor(
     string Name,
@@ -38,7 +38,7 @@ public sealed record ValidatorDescriptor(
 /// <summary>
 /// A subject as a step named it: its name, where it came from (<c>current</c>, <c>parent</c>, <c>root</c> or a child's
 /// step id), its declared type, and its reference. A subject marked optional that does not exist is passed
-/// <see cref="Absent"/> (LOG 63).
+/// <see cref="Absent"/>.
 /// </summary>
 public sealed record ValidationSubject(string Name, string? Type, ArtifactRef? Artifact, string From = "current")
 {
@@ -46,12 +46,12 @@ public sealed record ValidationSubject(string Name, string? Type, ArtifactRef? A
 }
 
 /// <summary>
-/// One validator call (docs/04 section 10.3). <see cref="Options"/> values are JSON text, as step inputs are.
-/// <see cref="Repositories"/> are the run's repositories frozen at their work branch heads (repository to revision), so
-/// evidence can be compared with exactly those commits. <see cref="Artifacts"/> are the artifacts of the run and its
-/// descendants (the evidence index, for a trace across completed children); <see cref="Findings"/> the run tree's ledger.
-/// A validator reads artifact content from the artifact store, repository files at frozen or recorded revisions from
-/// the code host, and ancestry between such revisions from the VCS provider's clones, all given it at construction.
+/// One validator call. <see cref="Options"/> values are JSON text, as step inputs are. <see cref="Repositories"/> are
+/// the run's repositories frozen at their work branch heads (repository to revision), so evidence can be compared with
+/// exactly those commits. <see cref="Artifacts"/> are the artifacts of the run and its descendants (the evidence index,
+/// for a trace across completed children); <see cref="Findings"/> the run tree's ledger. A validator reads artifact
+/// content from the artifact store, repository files at frozen or recorded revisions from the code host, and ancestry
+/// between such revisions from the VCS provider's clones, all given it at construction.
 /// </summary>
 public sealed record ValidationRequest(
     string Validator,
@@ -82,9 +82,8 @@ public sealed record ValidationResult(bool Valid, IReadOnlyList<ValidationIssue>
 }
 
 /// <summary>
-/// The validator provider (docs/06 section 3.8; docs/04 section 10.2): named, deterministic checks over artifacts. The same
-/// request gives the same result. The engine ships one with the standard set; an organisation adds its own as another
-/// instance.
+/// The validator provider (docs/06 section 3.8): named, deterministic checks over artifacts. The same request gives the
+/// same result. The engine ships one with the standard set; an organisation adds its own as another instance.
 /// </summary>
 public interface IValidatorProvider : IProvider
 {
@@ -134,15 +133,15 @@ public sealed class ArtifactCheckException(string message, bool infrastructure) 
 }
 
 /// <summary>
-/// The check of a produced artifact against its declared type (LOG 246): it reads in its format, fits its schema or
-/// Markdown structure, and passes the type's own validators. One check for what an agent reports and what a person
-/// submits or an <c>artifact.import</c> brings in.
+/// The check of a produced artifact against its declared type: it reads in its format, fits its schema or Markdown
+/// structure, and passes the type's own validators. One check for what an agent reports and what a person submits or an
+/// <c>artifact.import</c> brings in.
 /// </summary>
 public static class ArtifactTypeCheck
 {
     /// <summary>
     /// The artifact's errors, each naming it and its path; warnings do not count. Throws <see cref="ArtifactCheckException"/> when it
-    /// cannot be checked. <paramref name="findings"/> is the run's ledger, for a rule that names its findings (LOG 511).
+    /// cannot be checked. <paramref name="findings"/> is the run's ledger, for a rule that names its findings.
     /// </summary>
     public static async Task<IReadOnlyList<string>> CheckAsync(ArtifactTypeItem type, string name, string declared, string path, string text, string reference,
         ProviderSet providers, IReadOnlyList<FindingRecord> findings, CancellationToken ct)

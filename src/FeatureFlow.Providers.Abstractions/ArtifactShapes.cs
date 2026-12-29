@@ -5,9 +5,9 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Providers.Abstractions;
 
 /// <summary>
-/// How artifact records are written and read. Library artifact types (a findings report, a triage) have snake_case keys
-/// (RW12) and may be YAML or JSON, since JSON is YAML; the engine's own shapes (evidence) are JSON with the
-/// engine's camelCase keys, as M5's evidence already is.
+/// How artifact records are written and read. Library artifact types (a findings report, a triage) have snake_case
+/// keys, as all library content has, and may be YAML or JSON, since JSON is YAML; the engine's own shapes (evidence)
+/// are JSON with the engine's camelCase keys.
 /// </summary>
 public static class ArtifactShapes
 {
