@@ -106,7 +106,7 @@ public static partial class ApiApp
         new FindingEndpoints(services, access, plans).Map(app);
         new OverrideEndpoints(services, access, decisions).Map(app);
         new GrantEndpoints(services, access, decisions).Map(app);
-        api.MapSessions(app);
+        new SessionEndpoints(services, access, decisions).Map(app);
         api.MapAttention(app);
         api.MapInbound(app);
         api.MapConsole(app);
