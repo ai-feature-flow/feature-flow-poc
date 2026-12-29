@@ -5,6 +5,7 @@ using FeatureFlow.Providers.ClaudeCode;
 using FeatureFlow.Providers.CopilotCli;
 using FeatureFlow.Providers.Local;
 using FeatureFlow.Providers.Testing;
+using Temporalio.Activities;
 using Temporalio.Testing;
 
 namespace FeatureFlow.Engine.Agent.Tests;
@@ -47,6 +48,11 @@ public sealed class ActivityTests : IAsyncDisposable
 
         public int RefuseActivity { get; set; }
 
+        /// <summary>Called when a batch records that a session started.</summary>
+        public Action? SessionStarted { get; set; }
+
+        public bool RefuseQueries { get; set; }
+
         public IReadOnlyList<RecordBatch> Batches
         {
             get
@@ -71,11 +77,16 @@ public sealed class ActivityTests : IAsyncDisposable
                     return Task.FromResult(ProviderResult<Unit>.Failure("unreachable", "the record store is down"));
                 }
             }
+
+            if (batch.AgentEvents?.Any(e => e is { Kind: "session", Detail: "1 started" }) == true)
+                SessionStarted?.Invoke();
             return inner.AppendAsync(batch, cancellationToken);
         }
 
         public Task<ProviderResult<IReadOnlyList<T>>> QueryAsync<T>(string queryName, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken) =>
-            inner.QueryAsync<T>(queryName, parameters, cancellationToken);
+            RefuseQueries
+                ? Task.FromResult(ProviderResult<IReadOnlyList<T>>.Failure("unreachable", "the record store is down"))
+                : inner.QueryAsync<T>(queryName, parameters, cancellationToken);
     }
 
     public static TheoryData<string> Runtimes => ["claude_code", "copilot_cli"];
@@ -120,7 +131,7 @@ public sealed class ActivityTests : IAsyncDisposable
 
     static IReadOnlyDictionary<string, IProvider> One(IProvider provider) => new Dictionary<string, IProvider> { ["one"] = provider };
 
-    async Task RunAsync(string runtime, IReadOnlyList<string> chunks, TimeSpan flush)
+    async Task RunAsync(string runtime, IReadOnlyList<string> chunks, TimeSpan flush, ActivityEnvironment? environment = null)
     {
         sandbox.On(new SandboxRule(runtime == "claude_code" ? "--output-format.? .?stream-json" : "--output-format.? .?json", Chunks: chunks));
         var client = Path.Combine(folder, "ff-sandbox");
@@ -146,7 +157,7 @@ public sealed class ActivityTests : IAsyncDisposable
         var call = new StepCall(new StepIdentity("run-1", "ticket_delivery", "implement", 1, Key), "agent", "std:roles/implementer",
             new Dictionary<string, string>(), contract, false, TimeSpan.FromMinutes(5), spec);
         // No report: the step's outcome is not what these tests are about.
-        await new ActivityEnvironment().RunAsync(() => activities.RunAgentStepAsync(call));
+        await (environment ?? new ActivityEnvironment()).RunAsync(() => activities.RunAgentStepAsync(call));
     }
 
     async Task<IReadOnlyList<ActivityRecord>> ActivityAsync() =>
@@ -180,6 +191,29 @@ public sealed class ActivityTests : IAsyncDisposable
         var batches = records.Batches.Select((b, i) => (b, i)).Where(x => x.b.Activity is { Count: > 0 }).Select(x => x.i).ToList();
         Assert.True(batches.Count > 1, $"the activity was recorded in {batches.Count} batch");
         Assert.True(batches[^1] < Ended(), "the activity was recorded after the session ended");
+    }
+
+    /// <summary>
+    /// A cancelled step (an abort) stops its agent and removes its sandbox, though its own token is cancelled by then and
+    /// even when the record store does not answer.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_cancelled_steps_sandbox_is_removed(bool storeDown)
+    {
+        var environment = new ActivityEnvironment();
+        records.SessionStarted = () =>
+        {
+            records.RefuseQueries = storeDown;
+            environment.Cancel(ActivityCancelReason.CancelRequested);
+        };
+
+        var ended = await Assert.ThrowsAnyAsync<Exception>(() => RunAsync("claude_code", Output("claude_code", messages: 1000), TimeSpan.Zero, environment));
+
+        Assert.Equal(!storeDown, ended is OperationCanceledException);
+        Assert.Equal("not_found", (await sandbox.AttachAsync(Key, TestContext.Current.CancellationToken)).Error?.Reason);
+        Assert.Contains(records.Batches.SelectMany(b => b.AgentEvents ?? []), e => e is { Kind: "cancelled", Detail: "the step was cancelled; its sandbox was removed" });
     }
 
     /// <summary>The step's events, which its page shows, say what its sandbox could reach.</summary>

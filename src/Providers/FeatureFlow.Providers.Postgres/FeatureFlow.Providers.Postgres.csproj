@@ -2,18 +2,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\FeatureFlow.Providers.Abstractions\FeatureFlow.Providers.Abstractions.csproj" />
+    <ProjectReference Include="..\..\FeatureFlow.Providers.Shared\FeatureFlow.Providers.Shared.csproj" />
     <ProjectReference Include="..\..\FeatureFlow.Model\FeatureFlow.Model.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Npgsql" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- PostgresRecordStore.AppendChangesAsync, so a test can hold one transaction's changes open while another commits. -->
-    <InternalsVisibleTo Include="FeatureFlow.Providers.Postgres.Tests" />
-    <!-- Schema.Scripts, so a test can compare the SQLite store's indexes with them. -->
-    <InternalsVisibleTo Include="FeatureFlow.Providers.Local.Tests" />
   </ItemGroup>
 
 </Project>

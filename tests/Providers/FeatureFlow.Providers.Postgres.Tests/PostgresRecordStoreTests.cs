@@ -223,7 +223,7 @@ public sealed class PostgresRecordStoreTests(PostgresServer server) : IDisposabl
         await using var held = new NpgsqlConnection(database);
         await held.OpenAsync(Ct);
         await using var holding = await held.BeginTransactionAsync(Ct);
-        await PostgresRecordStore.AppendChangesAsync(held, holding, RunNamed("held"), Ct);
+        await store.AppendChangesAsync(held, holding, RunNamed("held"), Ct);
         var other = store.AppendAsync(RunNamed("other"), Ct);
         // The other append has either committed or is waiting for a lock; no fixed wait.
         await using (var watch = new NpgsqlConnection(database))
