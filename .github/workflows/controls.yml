@@ -5,6 +5,7 @@
 name: Controls
 
 on:
+  pull_request:
   schedule:
     - cron: "17 13 * * 6"
   workflow_dispatch:
@@ -71,7 +72,9 @@ jobs:
       - name: Run the controls
         # bash, for pipefail: the script's exit status decides the job.
         shell: bash
-        run: python3 "tools/${{ matrix.script }}" 2>&1 | tee "$RUNNER_TEMP/controls.log"
+        run: |
+          first=$(cd tools && python3 -c "import importlib, sys; print(importlib.import_module(sys.argv[1][:-3]).CONTROLS[0]['name'])" "${{ matrix.script }}")
+          python3 "tools/${{ matrix.script }}" "$first" 2>&1 | tee "$RUNNER_TEMP/controls.log"
       - name: Summarise
         if: always()
         run: |
