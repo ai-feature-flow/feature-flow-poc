@@ -39,8 +39,6 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
     /// <summary>The last change read.</summary>
     long last;
 
-    IRecordStoreProvider Records => services.Providers.Required<IRecordStoreProvider>("record_store");
-
     /// <summary>Starts polling every <see cref="ApiServices.EventPoll"/> and the heartbeat every <see cref="ApiServices.EventHeartbeat"/>.</summary>
     public void Start()
     {
@@ -107,7 +105,7 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
         {
             if (!started)
             {
-                var latest = (await Records.QueryAsync<ChangeRecord>(Queries.LatestChange, NoParameters, ct)).Unwrap().SingleOrDefault();
+                var latest = (await services.Records.QueryAsync<ChangeRecord>(Queries.LatestChange, NoParameters, ct)).Unwrap().SingleOrDefault();
                 last = latest?.Sequence ?? 0;
                 started = true;
                 return;
@@ -115,7 +113,7 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
 
             while (true)
             {
-                var page = (await Records.QueryAsync<ChangeRecord>(Queries.Changes,
+                var page = (await services.Records.QueryAsync<ChangeRecord>(Queries.Changes,
                     new Dictionary<string, string> { ["after"] = last.ToString(System.Globalization.CultureInfo.InvariantCulture), ["limit"] = PageSize.ToString(System.Globalization.CultureInfo.InvariantCulture) },
                     ct)).Unwrap();
                 lock (gate)
@@ -184,7 +182,7 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
     {
         if (repositories.Get(runId) is { } known)
             return known;
-        var run = (await Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap().FirstOrDefault();
+        var run = (await services.Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap().FirstOrDefault();
         if (run is null)
             return null;
         repositories.Add(runId, run.Repositories);
