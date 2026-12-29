@@ -1,13 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- The base classes providers may share (docs/06 section 4): a sandboxed agent runtime's session, a transcript reader and a
-       container sandbox's commands; and how a provider passes errors on. The engine uses the interfaces in Abstractions only. -->
+       container sandbox's commands; a SQL record store; and how a provider passes errors on. The engine uses the interfaces in Abstractions only. -->
   <PropertyGroup>
-    <Description>Feature Flow's base classes for providers: a sandboxed agent runtime, a transcript reader and a shell sandbox, and their error handling.</Description>
+    <Description>Feature Flow's base classes for providers: a sandboxed agent runtime, a transcript reader, a shell sandbox and a SQL record store, and their error handling.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\FeatureFlow.Providers.Abstractions\FeatureFlow.Providers.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- SqlRecordStore.AppendChangesAsync, so a test can hold one transaction's changes open while another commits. -->
+    <InternalsVisibleTo Include="FeatureFlow.Providers.Postgres.Tests" />
   </ItemGroup>
 
 </Project>

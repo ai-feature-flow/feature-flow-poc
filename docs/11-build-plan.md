@@ -69,7 +69,7 @@ src/
   FeatureFlow.Interpreter/              The pure core: ready, route, apply, patches, attempt counting. No Temporal reference
   FeatureFlow.Testing.Workflows/        The workflow test file runner (re-drive, docs/09 section 4.3)
   FeatureFlow.Providers.Abstractions/   Provider interfaces, capability records, ProviderResult, error classes (docs/06)
-  FeatureFlow.Providers.Shared/         Base classes providers may share: a sandboxed agent runtime, a transcript reader, a shell sandbox; and their error handling (docs/06 section 4)
+  FeatureFlow.Providers.Shared/         Base classes providers may share: a sandboxed agent runtime, a transcript reader, a shell sandbox, a SQL record store; and their error handling (docs/06 section 4)
   FeatureFlow.Providers.Contracts/      The contract test suites, shipped with the engine (docs/06 section 1)
   FeatureFlow.Engine/                   The Temporal workflow around the core; activities; the 21 actions and the agent step; the provider decorator; policy evaluation
   FeatureFlow.Engine.Agent/             Agent worker services: hook endpoint, engine MCP server, model proxy, per-step tokens, commit detection

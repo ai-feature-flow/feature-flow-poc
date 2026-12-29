@@ -1,7 +1,7 @@
 namespace FeatureFlow.Providers.Abstractions;
 
-// Every record kind and named query, declared once (docs/06 section 3.12, F17). A SQL record store reads these: it has one
-// writer and one query builder, and only its dialect of its own. A new kind is one RecordBatch list and one declaration here.
+// Every record kind and named query, declared once (docs/06 section 3.12, F17). The SQL record store (Providers.Shared)
+// reads these. A new kind is one RecordBatch list, one declaration here and, for a new table, one schema script (SqlRecordSchema).
 
 /// <summary>How a record store writes a record of a kind over one already kept by the same key.</summary>
 public enum WriteRule
@@ -245,7 +245,7 @@ public static class RecordKinds
 /// <summary>Every named query (<see cref="Queries"/>) but the store-native ones, declared over its kind.</summary>
 public static class RecordQueries
 {
-    /// <summary>The queries each store writes itself: a join of waits to runs, the ledger read with its history, and the store's own change table.</summary>
+    /// <summary>The queries the store writes itself: a join of waits to runs, the ledger read with its history, and the store's own change table.</summary>
     public static IReadOnlyList<string> StoreNative { get; } = [Queries.OpenWaits, Queries.Ledger, Queries.Changes, Queries.LatestChange];
 
     static QueryFilter F(string parameter, string? field = null, FilterOp op = FilterOp.Equal) => new(parameter, field ?? parameter, Op: op);

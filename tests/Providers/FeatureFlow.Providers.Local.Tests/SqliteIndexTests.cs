@@ -1,28 +1,25 @@
-using System.Text.RegularExpressions;
-using FeatureFlow.Providers.Postgres;
 using Microsoft.Data.Sqlite;
 
 namespace FeatureFlow.Providers.Local.Tests;
 
-/// <summary>The SQLite store has every index the Postgres scripts create, and no other. Reads the scripts' text, so it needs no Postgres.</summary>
+/// <summary>An existing SQLite database gains the indexes a new one has, and its reads use them.</summary>
 public sealed class SqliteIndexTests : IDisposable
 {
     readonly string folder = Path.Combine(Path.GetTempPath(), "ff-indexes-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
-    public void A_new_and_an_existing_sqlite_database_have_the_postgres_indexes()
+    public void An_existing_database_gains_the_indexes_of_a_new_one()
     {
-        var expected = Schema.Scripts.SelectMany(s => Regex.Matches(s, @"CREATE (UNIQUE )?INDEX [^;]+")).Select(m => InSqlite(m.Value)).Order(StringComparer.Ordinal).ToList();
-        Assert.NotEmpty(expected);
         var path = Path.Combine(folder, "records.db");
         using var connection = new SqliteConnection($"Data Source={path};Pooling=False");
 
         _ = new SqliteRecordStore(path);
         connection.Open();
-        Assert.Equal(expected, Indexes(connection).Select(i => i.Sql));
+        var expected = Indexes(connection);
+        Assert.NotEmpty(expected);
 
         // A database made before the indexes were: its tables are there, the indexes are not.
-        foreach (var (name, _) in Indexes(connection))
+        foreach (var (name, _) in expected)
         {
             using var drop = connection.CreateCommand();
             drop.CommandText = $"DROP INDEX {name}";
@@ -31,7 +28,7 @@ public sealed class SqliteIndexTests : IDisposable
 
         Assert.Empty(Indexes(connection));
         _ = new SqliteRecordStore(path);
-        Assert.Equal(expected, Indexes(connection).Select(i => i.Sql));
+        Assert.Equal(expected, Indexes(connection));
     }
 
     /// <summary>Without statistics SQLite reads the whole organisation in key order to save a sort, and leaves these indexes unused.</summary>
@@ -74,12 +71,6 @@ public sealed class SqliteIndexTests : IDisposable
         return string.Join("; ", steps);
     }
 
-    /// <summary>A Postgres index as SQLite writes it: JSON access and booleans differ. Direction is left out, since either store reads an index both ways.</summary>
-    static string InSqlite(string sql) => Regex.Replace(WithoutDirection(sql), @"\(body->>'(\w+)'\)", "json_extract(body, '$$.$1')")
-        .Replace("WHERE open", "WHERE open = 1", StringComparison.Ordinal);
-
-    static string WithoutDirection(string sql) => sql.Replace(" DESC", "", StringComparison.Ordinal);
-
     /// <summary>The indexes made by CREATE INDEX; those SQLite makes for a key have no SQL.</summary>
     static List<(string Name, string Sql)> Indexes(SqliteConnection connection)
     {
@@ -88,7 +79,7 @@ public sealed class SqliteIndexTests : IDisposable
         using var reader = command.ExecuteReader();
         var list = new List<(string Name, string Sql)>();
         while (reader.Read())
-            list.Add((reader.GetString(0), WithoutDirection(reader.GetString(1))));
+            list.Add((reader.GetString(0), reader.GetString(1)));
         return [.. list.OrderBy(i => i.Sql, StringComparer.Ordinal)];
     }
 
