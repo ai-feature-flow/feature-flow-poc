@@ -137,11 +137,24 @@ public sealed class MapReader
 
     public void Error(string message, SourceLocation location) => diagnostics.Add(Checks.Schema, message, location, stepId);
 
-    /// <summary>Reports every key not read. Call once all known keys are read.</summary>
+    /// <summary>
+    /// Refuses a key with a message of its own, its content unread. Unlike reading the key and then refusing it, this leaves it
+    /// out of the keys <see cref="Finish"/> says the map takes.
+    /// </summary>
+    public void Refuse(string key, string message)
+    {
+        if (Has(key))
+            Error(message, Node(key)!.Location);
+    }
+
+    /// <summary>
+    /// Reports every key not read, and the keys the map takes. Call once all known keys are read. The schema test
+    /// (<c>SchemaTests</c>) compares that list with the published JSON Schemas.
+    /// </summary>
     public void Finish()
     {
         foreach (var (key, _) in map.Entries)
             if (!read.Contains(key.Text))
-                Error($"unknown key '{key.Text}' in {context}", key.Location);
+                Error($"unknown key '{key.Text}' in {context}; its keys are {string.Join(", ", read)}", key.Location);
     }
 }

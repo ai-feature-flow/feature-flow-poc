@@ -1,0 +1,9 @@
+{
+  "yaml.schemas": {
+    "schemas/template.schema.json": "**/templates/*.yaml",
+    "schemas/fragment.schema.json": "**/fragments/*.yaml",
+    "schemas/installation.schema.json": "**/installation*.yaml",
+    "schemas/organisation.schema.json": "**/organisation*.yaml",
+    "schemas/repository.schema.json": "**/feature-flow.yaml"
+  }
+}

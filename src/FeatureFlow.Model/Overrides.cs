@@ -81,6 +81,9 @@ public static class Overrides
         [Instruct] = [InstructProtected],
     };
 
+    /// <summary>The keys <c>policy.overrides</c> may set: every key but the two that approval rules decide.</summary>
+    public static readonly IReadOnlyList<string> Configurable = DefaultRoles.Keys.Where(k => k is not (Answer or AnswerQuestion)).ToList();
+
     public static bool IsKey(string key) => DefaultRoles.ContainsKey(key);
 
     /// <summary>

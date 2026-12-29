@@ -1,0 +1,2580 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Feature Flow template",
+  "type": "object",
+  "properties": {
+    "api_version": {
+      "const": "feature-flow/v1"
+    },
+    "kind": {
+      "const": "template"
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The file's name, without .yaml"
+        },
+        "description": {
+          "type": "string"
+        },
+        "deprecated": {
+          "type": "object",
+          "properties": {
+            "replacement": {
+              "type": "string",
+              "description": "A library reference: <library>:templates/<name>",
+              "pattern": "^[a-z][a-z0-9_]*:templates/[a-z][a-z0-9_]*$"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "replacement"
+          ]
+        },
+        "branch_pattern": {
+          "type": "string",
+          "description": "How the run's work branches are named, such as ff/{{ run.level }}/{{ params.ticket_id }}"
+        },
+        "level": {
+          "type": "string",
+          "description": "The level a run of this template is at, such as ticket"
+        },
+        "tracker_parameter": {
+          "type": "string",
+          "description": "The declared string parameter that holds the run's tracker issue"
+        },
+        "multi_repository_template": {
+          "type": "string",
+          "description": "A library reference: <library>:templates/<name>",
+          "pattern": "^[a-z][a-z0-9_]*:templates/[a-z][a-z0-9_]*$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "level"
+      ]
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "string",
+              "number",
+              "boolean",
+              "array",
+              "object",
+              "artifact",
+              "reference"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "default": {},
+          "description": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "type"
+        ]
+      }
+    },
+    "artifact_types": {
+      "type": "array",
+      "description": "The library types the steps may use",
+      "items": {
+        "type": "string",
+        "description": "A library reference: <library>:artifact_types/<name>",
+        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+      }
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "max_work_items": {
+          "type": "integer",
+          "description": "The most descendant runs the run tree may create",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "routes": {
+          "type": "object",
+          "properties": {
+            "by_class": {
+              "type": "object",
+              "properties": {
+                "success": {
+                  "$ref": "#/definitions/target"
+                },
+                "failure": {
+                  "$ref": "#/definitions/target"
+                },
+                "blocked": {
+                  "$ref": "#/definitions/target"
+                }
+              },
+              "additionalProperties": false
+            },
+            "by_outcome": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        }
+      },
+      "additionalProperties": false
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/step"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "kind",
+    "metadata",
+    "steps"
+  ],
+  "definitions": {
+    "step": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/agent_step"
+        },
+        {
+          "$ref": "#/definitions/decision_step"
+        },
+        {
+          "$ref": "#/definitions/action_step"
+        },
+        {
+          "$ref": "#/definitions/parallel_step"
+        },
+        {
+          "$ref": "#/definitions/for_each_step"
+        },
+        {
+          "$ref": "#/definitions/use_step"
+        }
+      ]
+    },
+    "target": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "A step id"
+        },
+        {
+          "type": "array",
+          "description": "Guarded targets: the first whose when is true",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "type": "string",
+                    "description": "A CEL expression; absent on the fallback"
+                  },
+                  "to": {
+                    "$ref": "#/definitions/target"
+                  },
+                  "clean_up": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "to"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "type": "string",
+                    "description": "A CEL expression; absent on the fallback"
+                  },
+                  "end": {
+                    "type": "string",
+                    "enum": [
+                      "completed",
+                      "failed",
+                      "rejected",
+                      "partial"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "end"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "type": "string",
+                    "description": "A CEL expression; absent on the fallback"
+                  },
+                  "escalate": {
+                    "const": true
+                  },
+                  "type": {
+                    "type": "string",
+                    "description": "The decision type raised"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "description": "A library reference: <library>:prompts/<name>",
+                    "pattern": "^[a-z][a-z0-9_]*:prompts/[a-z][a-z0-9_]*$"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "escalate"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "type": "string",
+                    "description": "A CEL expression; absent on the fallback"
+                  },
+                  "exit": {
+                    "type": "string",
+                    "description": "One of the fragment's exits"
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "exit"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "$ref": "#/definitions/target"
+            },
+            "clean_up": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "to"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "end": {
+              "type": "string",
+              "enum": [
+                "completed",
+                "failed",
+                "rejected",
+                "partial"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "end"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "escalate": {
+              "const": true
+            },
+            "type": {
+              "type": "string",
+              "description": "The decision type raised"
+            },
+            "prompt": {
+              "type": "string",
+              "description": "A library reference: <library>:prompts/<name>",
+              "pattern": "^[a-z][a-z0-9_]*:prompts/[a-z][a-z0-9_]*$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "escalate"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "exit": {
+              "type": "string",
+              "description": "One of the fragment's exits"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "exit"
+          ]
+        }
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeout": {
+          "type": "string",
+          "description": "A duration, such as 30m or 4h",
+          "pattern": "^[0-9]+[smhd]$"
+        },
+        "correction_turns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "questions": {
+          "type": "object",
+          "properties": {
+            "max": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "timeout": {
+              "type": "string",
+              "description": "A duration, such as 30m or 4h",
+              "pattern": "^[0-9]+[smhd]$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "races": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "tracker": {
+      "type": "object",
+      "properties": {
+        "on_start": {
+          "type": "string",
+          "description": "The status when the step starts"
+        },
+        "on": {
+          "type": "object",
+          "description": "The status for each outcome",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "produced": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "A library reference: <library>:artifact_types/<name>",
+            "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "type"
+        ]
+      }
+    },
+    "agent_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique in the document, snake_case",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "agent": {
+          "type": "object",
+          "properties": {
+            "role": {
+              "type": "string",
+              "description": "A library reference: <library>:roles/<name>",
+              "pattern": "^[a-z][a-z0-9_]*:roles/[a-z][a-z0-9_]*$"
+            },
+            "task": {
+              "type": "string",
+              "description": "A library reference: <library>:tasks/<name>",
+              "pattern": "^[a-z][a-z0-9_]*:tasks/[a-z][a-z0-9_]*$"
+            },
+            "skills": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "A library reference: <library>:skills/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:skills/[a-z][a-z0-9_]*$"
+              }
+            },
+            "write_access": {
+              "type": "string",
+              "description": "May only tighten the role's",
+              "enum": [
+                "none",
+                "branch",
+                "repository"
+              ]
+            },
+            "context": {
+              "type": "string",
+              "description": "Whether the agent is shown earlier steps' summaries",
+              "enum": [
+                "full",
+                "none"
+              ]
+            },
+            "planning": {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "self",
+                      "parent"
+                    ]
+                  }
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "A library reference: <library>:templates/<name>",
+                    "pattern": "^[a-z][a-z0-9_]*:templates/[a-z][a-z0-9_]*$"
+                  }
+                },
+                "review": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "required"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "push": {
+              "type": "boolean"
+            },
+            "on_uncommitted": {
+              "type": "string",
+              "enum": [
+                "commit",
+                "fail"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "role",
+            "task"
+          ]
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each outcome",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        },
+        "depends_on": {
+          "type": "array",
+          "description": "On a branch of a parallel: the names of the branches that must succeed first",
+          "items": {
+            "type": "string"
+          }
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/produced"
+            },
+            {
+              "type": "object",
+              "description": "The artifacts of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/produced"
+              }
+            }
+          ]
+        },
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "current",
+                      "previous",
+                      "parent",
+                      "root"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "child": {
+                        "type": "string",
+                        "description": "The step that ran the child"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "child"
+                    ]
+                  }
+                ]
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "description": "A library reference: <library>:artifact_types/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "array"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "The repository the step works on, or { expr: <cel> }"
+        },
+        "outcomes": {
+          "type": "object",
+          "description": "Each outcome's class, or ~ for an outcome no default routes",
+          "additionalProperties": {
+            "enum": [
+              "success",
+              "failure",
+              "blocked",
+              null
+            ]
+          }
+        },
+        "verdicts": {
+          "type": "object",
+          "description": "What each artifact's outcomes mean",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "accept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reject": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "agent"
+      ]
+    },
+    "agent_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "agent": {
+          "type": "object",
+          "properties": {
+            "role": {
+              "type": "string",
+              "description": "A library reference: <library>:roles/<name>",
+              "pattern": "^[a-z][a-z0-9_]*:roles/[a-z][a-z0-9_]*$"
+            },
+            "task": {
+              "type": "string",
+              "description": "A library reference: <library>:tasks/<name>",
+              "pattern": "^[a-z][a-z0-9_]*:tasks/[a-z][a-z0-9_]*$"
+            },
+            "skills": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "A library reference: <library>:skills/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:skills/[a-z][a-z0-9_]*$"
+              }
+            },
+            "write_access": {
+              "type": "string",
+              "description": "May only tighten the role's",
+              "enum": [
+                "none",
+                "branch",
+                "repository"
+              ]
+            },
+            "context": {
+              "type": "string",
+              "description": "Whether the agent is shown earlier steps' summaries",
+              "enum": [
+                "full",
+                "none"
+              ]
+            },
+            "planning": {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "self",
+                      "parent"
+                    ]
+                  }
+                },
+                "templates": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "A library reference: <library>:templates/<name>",
+                    "pattern": "^[a-z][a-z0-9_]*:templates/[a-z][a-z0-9_]*$"
+                  }
+                },
+                "review": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "required"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "push": {
+              "type": "boolean"
+            },
+            "on_uncommitted": {
+              "type": "string",
+              "enum": [
+                "commit",
+                "fail"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "role",
+            "task"
+          ]
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each outcome",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        },
+        "depends_on": {
+          "type": "array",
+          "description": "On a branch of a parallel: the names of the branches that must succeed first",
+          "items": {
+            "type": "string"
+          }
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/produced"
+            },
+            {
+              "type": "object",
+              "description": "The artifacts of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/produced"
+              }
+            }
+          ]
+        },
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "current",
+                      "previous",
+                      "parent",
+                      "root"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "child": {
+                        "type": "string",
+                        "description": "The step that ran the child"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "child"
+                    ]
+                  }
+                ]
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "description": "A library reference: <library>:artifact_types/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "array"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "The repository the step works on, or { expr: <cel> }"
+        },
+        "outcomes": {
+          "type": "object",
+          "description": "Each outcome's class, or ~ for an outcome no default routes",
+          "additionalProperties": {
+            "enum": [
+              "success",
+              "failure",
+              "blocked",
+              null
+            ]
+          }
+        },
+        "verdicts": {
+          "type": "object",
+          "description": "What each artifact's outcomes mean",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "accept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reject": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "agent"
+      ]
+    },
+    "decision_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique in the document, snake_case",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "decision": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "A decision type a library declares"
+            },
+            "prompt": {
+              "type": "string",
+              "description": "A library reference: <library>:prompts/<name>",
+              "pattern": "^[a-z][a-z0-9_]*:prompts/[a-z][a-z0-9_]*$"
+            },
+            "auto": {
+              "type": "string",
+              "description": "The outcome to choose without a person, where policy allows"
+            },
+            "session": {
+              "type": "object",
+              "properties": {
+                "repository": {
+                  "type": [
+                    "string",
+                    "object"
+                  ],
+                  "description": "The workspace repository, or { expr: <cel> }"
+                },
+                "folder": {
+                  "type": [
+                    "string",
+                    "object"
+                  ],
+                  "description": "The workspace folder, or { expr: <cel> }"
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "path",
+                      "name",
+                      "type"
+                    ]
+                  }
+                },
+                "checks_from": {
+                  "type": "array",
+                  "description": "The later steps whose checks the person may run",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "files"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each outcome",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        },
+        "depends_on": {
+          "type": "array",
+          "description": "On a branch of a parallel: the names of the branches that must succeed first",
+          "items": {
+            "type": "string"
+          }
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/produced"
+            },
+            {
+              "type": "object",
+              "description": "The artifacts of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/produced"
+              }
+            }
+          ]
+        },
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "current",
+                      "previous",
+                      "parent",
+                      "root"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "child": {
+                        "type": "string",
+                        "description": "The step that ran the child"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "child"
+                    ]
+                  }
+                ]
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "description": "A library reference: <library>:artifact_types/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "array"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "The repository the step works on, or { expr: <cel> }"
+        },
+        "outcomes": {
+          "type": "object",
+          "description": "Each outcome's class, or ~ for an outcome no default routes",
+          "additionalProperties": {
+            "enum": [
+              "success",
+              "failure",
+              "blocked",
+              null
+            ]
+          }
+        },
+        "verdicts": {
+          "type": "object",
+          "description": "What each artifact's outcomes mean",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "accept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reject": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "ratifies": {
+          "type": "object",
+          "description": "The artifacts each outcome ratifies",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "decision"
+      ]
+    },
+    "decision_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "decision": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "A decision type a library declares"
+            },
+            "prompt": {
+              "type": "string",
+              "description": "A library reference: <library>:prompts/<name>",
+              "pattern": "^[a-z][a-z0-9_]*:prompts/[a-z][a-z0-9_]*$"
+            },
+            "auto": {
+              "type": "string",
+              "description": "The outcome to choose without a person, where policy allows"
+            },
+            "session": {
+              "type": "object",
+              "properties": {
+                "repository": {
+                  "type": [
+                    "string",
+                    "object"
+                  ],
+                  "description": "The workspace repository, or { expr: <cel> }"
+                },
+                "folder": {
+                  "type": [
+                    "string",
+                    "object"
+                  ],
+                  "description": "The workspace folder, or { expr: <cel> }"
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "path",
+                      "name",
+                      "type"
+                    ]
+                  }
+                },
+                "checks_from": {
+                  "type": "array",
+                  "description": "The later steps whose checks the person may run",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "files"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each outcome",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        },
+        "depends_on": {
+          "type": "array",
+          "description": "On a branch of a parallel: the names of the branches that must succeed first",
+          "items": {
+            "type": "string"
+          }
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/produced"
+            },
+            {
+              "type": "object",
+              "description": "The artifacts of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/produced"
+              }
+            }
+          ]
+        },
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "current",
+                      "previous",
+                      "parent",
+                      "root"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "child": {
+                        "type": "string",
+                        "description": "The step that ran the child"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "child"
+                    ]
+                  }
+                ]
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "description": "A library reference: <library>:artifact_types/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "array"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "The repository the step works on, or { expr: <cel> }"
+        },
+        "outcomes": {
+          "type": "object",
+          "description": "Each outcome's class, or ~ for an outcome no default routes",
+          "additionalProperties": {
+            "enum": [
+              "success",
+              "failure",
+              "blocked",
+              null
+            ]
+          }
+        },
+        "verdicts": {
+          "type": "object",
+          "description": "What each artifact's outcomes mean",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "accept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reject": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "ratifies": {
+          "type": "object",
+          "description": "The artifacts each outcome ratifies",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "decision"
+      ]
+    },
+    "action_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique in the document, snake_case",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "action": {
+          "type": "string",
+          "examples": [
+            "run.child",
+            "plan.expand",
+            "scm.catch_up",
+            "scm.pull_request",
+            "scm.merge",
+            "scm.revert",
+            "ci.checks",
+            "wait.condition",
+            "test.run",
+            "test.integration",
+            "analysis.run",
+            "artifact.validate",
+            "findings.record",
+            "findings.triage",
+            "repo.inspect",
+            "artifact.import",
+            "artifact.publish",
+            "tracker.update",
+            "delivery.report"
+          ]
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each outcome",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        },
+        "depends_on": {
+          "type": "array",
+          "description": "On a branch of a parallel: the names of the branches that must succeed first",
+          "items": {
+            "type": "string"
+          }
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/produced"
+            },
+            {
+              "type": "object",
+              "description": "The artifacts of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/produced"
+              }
+            }
+          ]
+        },
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "current",
+                      "previous",
+                      "parent",
+                      "root"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "child": {
+                        "type": "string",
+                        "description": "The step that ran the child"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "child"
+                    ]
+                  }
+                ]
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "description": "A library reference: <library>:artifact_types/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "array"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "The repository the step works on, or { expr: <cel> }"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "action"
+      ]
+    },
+    "action_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "action": {
+          "type": "string",
+          "examples": [
+            "run.child",
+            "plan.expand",
+            "scm.catch_up",
+            "scm.pull_request",
+            "scm.merge",
+            "scm.revert",
+            "ci.checks",
+            "wait.condition",
+            "test.run",
+            "test.integration",
+            "analysis.run",
+            "artifact.validate",
+            "findings.record",
+            "findings.triage",
+            "repo.inspect",
+            "artifact.import",
+            "artifact.publish",
+            "tracker.update",
+            "delivery.report"
+          ]
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each outcome",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        },
+        "depends_on": {
+          "type": "array",
+          "description": "On a branch of a parallel: the names of the branches that must succeed first",
+          "items": {
+            "type": "string"
+          }
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/produced"
+            },
+            {
+              "type": "object",
+              "description": "The artifacts of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/produced"
+              }
+            }
+          ]
+        },
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "current",
+                      "previous",
+                      "parent",
+                      "root"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "child": {
+                        "type": "string",
+                        "description": "The step that ran the child"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "child"
+                    ]
+                  }
+                ]
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "description": "A library reference: <library>:artifact_types/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "array"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "The repository the step works on, or { expr: <cel> }"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ]
+    },
+    "parallel_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique in the document, snake_case",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "parallel": {
+          "type": "object",
+          "properties": {
+            "branches": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/step"
+              }
+            },
+            "join": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "any"
+                  ]
+                },
+                {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              ]
+            },
+            "max_concurrency": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each outcome",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        },
+        "depends_on": {
+          "type": "array",
+          "description": "On a branch of a parallel: the names of the branches that must succeed first",
+          "items": {
+            "type": "string"
+          }
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/produced"
+            },
+            {
+              "type": "object",
+              "description": "The artifacts of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/produced"
+              }
+            }
+          ]
+        },
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "current",
+                      "previous",
+                      "parent",
+                      "root"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "child": {
+                        "type": "string",
+                        "description": "The step that ran the child"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "child"
+                    ]
+                  }
+                ]
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "description": "A library reference: <library>:artifact_types/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "array"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "The repository the step works on, or { expr: <cel> }"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "parallel"
+      ]
+    },
+    "parallel_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "parallel": {
+          "type": "object",
+          "properties": {
+            "branches": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/step"
+              }
+            },
+            "join": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "any"
+                  ]
+                },
+                {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              ]
+            },
+            "max_concurrency": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each outcome",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        },
+        "depends_on": {
+          "type": "array",
+          "description": "On a branch of a parallel: the names of the branches that must succeed first",
+          "items": {
+            "type": "string"
+          }
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/produced"
+            },
+            {
+              "type": "object",
+              "description": "The artifacts of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/produced"
+              }
+            }
+          ]
+        },
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "current",
+                      "previous",
+                      "parent",
+                      "root"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "child": {
+                        "type": "string",
+                        "description": "The step that ran the child"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "child"
+                    ]
+                  }
+                ]
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "description": "A library reference: <library>:artifact_types/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "array"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "The repository the step works on, or { expr: <cel> }"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "parallel"
+      ]
+    },
+    "for_each_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique in the document, snake_case",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "for_each": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": [
+                "array",
+                "object"
+              ],
+              "description": "A list, or { expr: <cel> }"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "parallel",
+                "chain"
+              ]
+            },
+            "max_concurrency": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "step": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/agent_item"
+                },
+                {
+                  "$ref": "#/definitions/decision_item"
+                },
+                {
+                  "$ref": "#/definitions/action_item"
+                },
+                {
+                  "$ref": "#/definitions/parallel_item"
+                },
+                {
+                  "$ref": "#/definitions/for_each_item"
+                },
+                {
+                  "$ref": "#/definitions/use_item"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/definitions/step"
+                  }
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "items",
+            "step"
+          ]
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each outcome",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        },
+        "depends_on": {
+          "type": "array",
+          "description": "On a branch of a parallel: the names of the branches that must succeed first",
+          "items": {
+            "type": "string"
+          }
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/produced"
+            },
+            {
+              "type": "object",
+              "description": "The artifacts of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/produced"
+              }
+            }
+          ]
+        },
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "current",
+                      "previous",
+                      "parent",
+                      "root"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "child": {
+                        "type": "string",
+                        "description": "The step that ran the child"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "child"
+                    ]
+                  }
+                ]
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "description": "A library reference: <library>:artifact_types/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "array"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "The repository the step works on, or { expr: <cel> }"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "for_each"
+      ]
+    },
+    "for_each_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "for_each": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": [
+                "array",
+                "object"
+              ],
+              "description": "A list, or { expr: <cel> }"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "parallel",
+                "chain"
+              ]
+            },
+            "max_concurrency": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "step": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/agent_item"
+                },
+                {
+                  "$ref": "#/definitions/decision_item"
+                },
+                {
+                  "$ref": "#/definitions/action_item"
+                },
+                {
+                  "$ref": "#/definitions/parallel_item"
+                },
+                {
+                  "$ref": "#/definitions/for_each_item"
+                },
+                {
+                  "$ref": "#/definitions/use_item"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/definitions/step"
+                  }
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "items",
+            "step"
+          ]
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each outcome",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        },
+        "depends_on": {
+          "type": "array",
+          "description": "On a branch of a parallel: the names of the branches that must succeed first",
+          "items": {
+            "type": "string"
+          }
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/produced"
+            },
+            {
+              "type": "object",
+              "description": "The artifacts of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/produced"
+              }
+            }
+          ]
+        },
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "current",
+                      "previous",
+                      "parent",
+                      "root"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "child": {
+                        "type": "string",
+                        "description": "The step that ran the child"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                      "child"
+                    ]
+                  }
+                ]
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "description": "A library reference: <library>:artifact_types/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "outputs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "array"
+                ]
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        },
+        "repository": {
+          "type": [
+            "string",
+            "object"
+          ],
+          "description": "The repository the step works on, or { expr: <cel> }"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "for_each"
+      ]
+    },
+    "use_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique in the document, snake_case",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "use": {
+          "type": "string",
+          "description": "A library reference: <library>:fragments/<name>",
+          "pattern": "^[a-z][a-z0-9_]*:fragments/[a-z][a-z0-9_]*$"
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each exit",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "use"
+      ]
+    },
+    "use_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "use": {
+          "type": "string",
+          "description": "A library reference: <library>:fragments/<name>",
+          "pattern": "^[a-z][a-z0-9_]*:fragments/[a-z][a-z0-9_]*$"
+        },
+        "with": {
+          "type": "object",
+          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+        },
+        "routes": {
+          "type": "object",
+          "description": "The target of each exit",
+          "additionalProperties": {
+            "$ref": "#/definitions/target"
+          }
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "$ref": "#/definitions/tracker"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "use"
+      ]
+    }
+  }
+}
