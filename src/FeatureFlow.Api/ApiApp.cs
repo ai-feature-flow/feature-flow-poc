@@ -85,14 +85,14 @@ public static partial class ApiApp
                 return Task.CompletedTask;
             });
         });
-        AddEvents(builder.Services, services);
+        EventEndpoints.AddFeed(builder.Services, services);
         var app = builder.Build();
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("FeatureFlow.Api");
         var access = new RunAccess(services, logger);
         var plans = new PlanReading(services);
         var decisions = new Decisions(services, logger, access, plans);
         var waitReading = new WaitReading(services, plans, decisions);
-        var api = new Handlers(services, logger, access);
+        var api = new Handlers(services, access);
 
         app.MapOpenApi(OpenApiPath);
         // The document lists the routes in the order they are mapped.
@@ -111,7 +111,7 @@ public static partial class ApiApp
         new InboundEndpoints(services, logger, access, decisions).Map(app);
         ConsoleEndpoints.Map(app);
         new PlanEndpoints(services, access, plans).Map(app);
-        api.MapEvents(app);
+        new EventEndpoints(logger, access).Map(app);
         api.MapTemplates(app);
         api.MapRepositories(app);
         return app;
@@ -199,7 +199,7 @@ public static partial class ApiApp
     public static T? Find<T>(ApiServices services, Func<T, bool> match) where T : class =>
         services.Providers.Types.SelectMany(services.Providers.Instances).Select(i => i.Provider).OfType<T>().FirstOrDefault(match);
 
-    sealed partial class Handlers(ApiServices services, ILogger logger, RunAccess access);
+    sealed partial class Handlers(ApiServices services, RunAccess access);
 
     /// <summary>The most a person's reason may be, in UTF-8 bytes (LOG 432).</summary>
     public const int MaxReasonBytes = 4 * 1024;
