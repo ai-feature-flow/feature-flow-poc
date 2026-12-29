@@ -527,14 +527,6 @@ public sealed partial class RunCore
         return new ApplyResult(true, [], result);
     }
 
-    /// <summary>Who proposes a patch a step reports: an agent step is an agent, an action the engine, a decision a person.</summary>
-    static string ProposerOf(Step step) => step.Form switch
-    {
-        StepForm.Agent => "agent",
-        StepForm.Decision => "human",
-        _ => "engine",
-    };
-
     /// <summary>An agent step's report summary goes into the run context, at most <see cref="RunContexts.MaxSummaryBytes"/> (LOG 19).</summary>
     void Summarise(Step step, StepRecord record, StepCompleted c)
     {

@@ -223,14 +223,6 @@ public sealed partial class RunCore
         _ => null,
     };
 
-    static PatchDocument? ReadPatch(string text, out DiagnosticBag d)
-    {
-        d = new DiagnosticBag();
-        var node = YamlText.Parse(text, "patch", d);
-        var patch = node is null || d.HasErrors ? null : PatchReader.Read(node, d);
-        return d.HasErrors ? null : patch;
-    }
-
     /// <summary>Why a steering input would be refused now, or null; the update validator's check as well as the handler's.</summary>
     Refused? SteeringError(RunInput input) => input switch
     {

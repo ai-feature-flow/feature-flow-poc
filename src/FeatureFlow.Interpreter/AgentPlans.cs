@@ -89,12 +89,6 @@ public sealed partial class RunCore
             ? new PatchPreview(PatchPreview.Refused, [], Errors(d), State.Revision, null)
             : new PatchPreview(pending.Count > 0 ? PatchPreview.NeedsApproval : PatchPreview.Applies, pending, [], State.Revision, null);
 
-    /// <summary>Why a step may not propose to its parent's plan, as <see cref="Completed"/> refuses it, or null.</summary>
-    string? ParentRefusal(Step step) =>
-        step.Agent?.Planning?.Targets.Contains("parent") != true ? $"{step.Id}: the step has no planning authority over its parent's plan (planning.targets)"
-        : Run.ParentId is null ? $"{step.Id}: this run has no parent to send a patch to"
-        : null;
-
     /// <summary>The running agent step whose current execution has the key <c>&lt;run&gt;/&lt;step&gt;/&lt;execution&gt;</c>, or null.</summary>
     (Step Step, int Execution)? AgentStepOf(string stepKey)
     {

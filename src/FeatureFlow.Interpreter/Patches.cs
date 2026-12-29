@@ -409,6 +409,28 @@ public sealed partial class RunCore
     static string TouchesProtected(string op, Step target) => $"{op} touches protected step {target.Id} (F3)";
 
     static string NeedsAmendProtected(string reason) => $"{reason}: a person's patch to protected content needs {Model.Overrides.AmendProtected}";
+
+    static PatchDocument? ReadPatch(string text, out DiagnosticBag d)
+    {
+        d = new DiagnosticBag();
+        var node = YamlText.Parse(text, "patch", d);
+        var patch = node is null || d.HasErrors ? null : PatchReader.Read(node, d);
+        return d.HasErrors ? null : patch;
+    }
+
+    /// <summary>Who proposes a patch a step reports: an agent step is an agent, an action the engine, a decision a person.</summary>
+    static string ProposerOf(Step step) => step.Form switch
+    {
+        StepForm.Agent => "agent",
+        StepForm.Decision => "human",
+        _ => "engine",
+    };
+
+    /// <summary>Why a step may not propose to its parent's plan, as <see cref="Completed"/> refuses it, or null.</summary>
+    string? ParentRefusal(Step step) =>
+        step.Agent?.Planning?.Targets.Contains("parent") != true ? $"{step.Id}: the step has no planning authority over its parent's plan (planning.targets)"
+        : Run.ParentId is null ? $"{step.Id}: this run has no parent to send a patch to"
+        : null;
 }
 
 /// <summary>
