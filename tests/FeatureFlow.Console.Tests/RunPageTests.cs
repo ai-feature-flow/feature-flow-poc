@@ -40,7 +40,7 @@ public sealed class RunPageTests(BrowserFixture browser) : BrowserTest(browser)
     }
 
     [Fact]
-    public async Task An_ended_run_took_until_it_ended_and_its_actions_list_what_comes_later()
+    public async Task An_ended_run_took_until_it_ended()
     {
         var now = DateTimeOffset.UtcNow;
         await Engine.AppendAsync(new FeatureFlow.Providers.Abstractions.RecordBatch([new FeatureFlow.Providers.Abstractions.RunRecord("run-ended", null,
@@ -53,8 +53,44 @@ public sealed class RunPageTests(BrowserFixture browser) : BrowserTest(browser)
         await Expect(Middle.Locator(".ff-facts")).Not.ToContainTextAsync("Network access");
         await RunActions.ClickAsync();
         await Expect(Item("Policy in force")).ToBeEnabledAsync();
-        await Expect(Item("Restart from a step…")).ToBeDisabledAsync();
-        await Expect(Item("Re-run")).ToBeDisabledAsync();
+    }
+
+    [Theory]
+    [InlineData("Restart from a step…", "Restart", "go_ahead")]
+    [InlineData("Re-run…", "Re-run", null)]
+    public async Task An_ended_run_is_restarted_as_a_new_run_linked_to_it(string item, string button, string? step)
+    {
+        var runId = await World.StartRunAsync();
+        await OpenAsync("#/runs/" + runId);
+        await RunActions.ClickAsync();
+        await Expect(Item(item)).ToBeDisabledAsync();
+        await Expect(Item(item)).ToContainTextAsync("the run has not ended");
+        await Page.Keyboard.PressAsync("Escape");
+        // While an abort is under way the step whose wait it closed counts as the latest change, so Follow current would select
+        // that step, and a reload would open its page, which has no Run actions.
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Follow current" }).ClickAsync();
+        await PostAsync($"runs/{runId}/abort", new AbortRequest("wrong ticket"));
+
+        await Page.ReloadAsync();
+        await LiveAsync();
+        await RunActions.ClickAsync();
+        await Item(item).ClickAsync();
+        var popup = Popup($"{button} {runId}");
+        if (step is not null)
+            await popup.GetByLabel("Begin at").SelectOptionAsync(step);
+        await popup.GetByLabel("Comment").FillAsync("the ticket is right now");
+        await popup.GetByRole(AriaRole.Button, new() { Name = button, Exact = true }).ClickAsync();
+
+        // The new run's page opens, and each run links to the other.
+        await Expect(popup).ToHaveCountAsync(0);
+        await Expect(Middle.Locator(".ff-run-id")).Not.ToHaveTextAsync(runId);
+        var start = Engine.Starts[^1];
+        Assert.Equal((runId, step, "the ticket is right now"), (start.RestartedFrom, start.Restart!.StepId, start.Restart.Reason));
+        await Middle.Locator(".ff-facts").GetByRole(AriaRole.Link, new() { Name = runId }).ClickAsync();
+        await Expect(Middle.Locator(".ff-run-id")).ToHaveTextAsync(runId);
+        await Expect(Middle.Locator(".ff-facts").GetByRole(AriaRole.Link, new() { Name = start.RunId })).ToBeVisibleAsync();
+        await RunActions.ClickAsync();
+        await Expect(Item(item)).ToContainTextAsync($"already restarted, as {start.RunId}");
     }
 
     [Fact]

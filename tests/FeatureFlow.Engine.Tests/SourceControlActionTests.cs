@@ -117,6 +117,19 @@ public sealed class SourceControlActionTests
     }
 
     [Fact]
+    public async Task A_restarted_run_goes_on_with_the_pull_request_and_posts_the_same_review_summary_once()
+    {
+        await using var w = await ReviewedWorldAsync();
+        var first = await w.RunAsync("scm.pull_request", "{ title: T-1 }", "deliver.open_pr");
+        await w.RestartAsync();
+
+        var second = await w.RunAsync("scm.pull_request", "{ title: T-1 }", "deliver.open_pr");
+
+        Assert.Equal(Output<string>(first, "pull_request"), Output<string>(second, "pull_request"));
+        Assert.Single(w.Forge.Comments(ActionRunAccess.Pr(Output<string>(first, "pull_request"))));
+    }
+
+    [Fact]
     public async Task A_pull_request_posts_the_review_summary_once_per_pass_with_the_reviewers_text_as_code()
     {
         await using var w = await ReviewedWorldAsync();

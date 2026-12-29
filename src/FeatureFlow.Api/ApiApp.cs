@@ -97,6 +97,7 @@ public static partial class ApiApp
 
         app.MapOpenApi(OpenApiPath);
         MapRuns(app, api);
+        MapRestart(app, api);
         MapArtifacts(app, api);
         MapActivity(app, api);
         MapSteps(app, api);

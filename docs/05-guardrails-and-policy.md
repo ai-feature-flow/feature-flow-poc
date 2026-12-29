@@ -238,6 +238,19 @@ none is recorded or invented.
 | Raise the work-item limit | `raise_work_items` | `change.work_items` more descendant runs for one run tree, beyond its budget and the organisation's ceiling (F11), with a reason. Made on the running root run, and refused on a child, since the limit is the tree's. It counts for every run of the tree at once; a step already refused is then tried again with `recover` | `admin` |
 | Answer for an agent | `answer_question` | Answer an agent's question | Per approval rules |
 | Abort | `abort` | End the run with status `aborted`. Branches and pull requests are left as they are unless the person asks otherwise | `steerer` |
+| Restart an ended run | `restart` | Start a new run that goes on from an ended one, at a chosen step or the first (re-run). See below | `steerer` |
+
+**Restarting an ended run.** The ended run stays as it is; `POST
+/runs/{id}/restart` starts a new run linked to it. The console offers it as
+Restart from a step and Re-run.
+
+| Topic | Rule |
+|---|---|
+| Which runs | A root run that has ended, whatever its status, and has not been restarted yet: a second restart is made from the new run, and of two requests at once one is refused. A child run is restarted through its root, from the `run.child` step that started it |
+| Kept | The plan with its patches, the parameters, the locked library versions and library overrides, the work branch and open pull requests, and every step's executions, outputs, artifacts and findings. The ended run's child runs become the new run's |
+| Afresh | Attempts and grants. Breakpoints and skips not yet reached are dropped. The policy in force now applies, and an unprotected default branch is accepted again. A role granted on the ended run (section 3.4) and a raise of its work-item limit (`raise_work_items`) stay with that run. The child runs taken over do count toward the new run's limit, so it may be reached at once; an administrator then raises it again |
+| Where it may begin | As a `go_to`: at any step of the plan that leaves no protected step unrun. A parallel or chain that had not finished is entered whole, and its succeeded branches do not run again; a step inside one that was still running is refused. The first step is always allowed |
+| How it gets the ended run's state | From the artifact store and the record store, never from Temporal, which may no longer hold the ended run (`docs/02` section 5) |
 
 **Never overridable:** the floors in section 1, but for what an administrator
 may add to an attempt ceiling (F4) or a work-item limit (F11). A patch or
@@ -295,7 +308,7 @@ One setting covers both, by the level of the run whose plan it is:
 | Work that does not depend on it | Carries on. A patch travels with its step's report, so only that step's branch waits. A child's patch to its parent holds nothing: the parent carries on, and the change waits until a person answers or the parent's run ends |
 | Who sets it | The organisation only: no template, repository file, patch or tool can (P8). There is no team setting |
 | Whoever starts a run | May make it stricter, never looser: `approve_plans: true` on the run request (`docs/07` section 5), `--approve-plans`, or the console's start form. It covers the run and the runs it starts |
-| When it is read | At each run's start, then carried with the run (section 8). A child run reads it at its own start |
+| When it is read | At each run's start, then carried with the run (section 8). A child run reads it at its own start, and so does a restart of an ended run (section 5), which keeps the ended run's `approve_plans` and that a person wrote its plan |
 | What it does not change | The floors, merges into the default branch (F1), questions, interventions, and every other decision. The other conditions below still hold a patch at an `autonomous` level |
 
 The run's timeline shows each plan approval and each plan change made without a

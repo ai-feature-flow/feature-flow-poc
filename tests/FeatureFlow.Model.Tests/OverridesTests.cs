@@ -9,7 +9,7 @@ public sealed class OverridesTests
     public void Every_key_of_docs_05_section_5_and_its_variants_is_in_the_catalogue()
     {
         string[] keys = ["answer", "recover", "breakpoint", "skip", "amend", "change_role", "grant_attempts", "override_library", "answer_question", "abort",
-            "go_to", "replan", "instruct", "merge_anyway", "raise_work_items",
+            "go_to", "replan", "restart", "instruct", "merge_anyway", "raise_work_items",
             "skip_protected", "amend_protected", "override_library_protected", "grant_attempts_beyond", "instruct_protected"];
 
         Assert.Equal(keys.Order(), Overrides.DefaultRoles.Keys.Order());
@@ -27,6 +27,7 @@ public sealed class OverridesTests
     [InlineData("abort", "steerer,admin")]
     [InlineData("go_to", "steerer,admin")]
     [InlineData("replan", "steerer,admin")]
+    [InlineData("restart", "steerer,admin")]
     [InlineData("instruct", "steerer,admin")]
     [InlineData("instruct_protected", "admin")]
     [InlineData("merge_anyway", "admin")]

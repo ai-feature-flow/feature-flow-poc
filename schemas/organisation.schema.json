@@ -411,6 +411,18 @@
                 ]
               }
             },
+            "restart": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
             "instruct": {
               "type": "array",
               "items": {

@@ -151,6 +151,22 @@ export function RunPage({ node, rows, onSelect }: { node: RunNode; rows: readonl
           <div class="ff-k">Run</div>
           <span class="ff-run-id ff-mono">{run.run_id}</span>
         </div>
+        {detail.data?.run.restarted_from && (
+          <div>
+            <div class="ff-k">Restarts</div>
+            <a class="ff-mono" href={links.run(detail.data.run.restarted_from)}>
+              {detail.data.run.restarted_from}
+            </a>
+          </div>
+        )}
+        {detail.data?.run.restarted_as && (
+          <div>
+            <div class="ff-k">Restarted as</div>
+            <a class="ff-mono" href={links.run(detail.data.run.restarted_as)}>
+              {detail.data.run.restarted_as}
+            </a>
+          </div>
+        )}
         <div>
           <div class="ff-k">Pull requests</div>
           {pullRequests.length === 0 ? (

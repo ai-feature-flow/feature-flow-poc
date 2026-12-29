@@ -14,7 +14,7 @@ public sealed record ReconcileResult(int Runs, IReadOnlyList<RunRecord> Rebuilt)
 /// from Temporal, for example after a database is restored from a backup older than its runs. It reads every run
 /// workflow on the installation's task queue and writes a record for each run the store lacks, and for each the store
 /// shows open that Temporal has closed. A record that agrees is left alone, so a second reconcile writes nothing. A run's
-/// template, parent and parent step, requester, repositories, dry run, tracker issue and start come from the input its
+/// template, parent and parent step, the run it restarts, requester, repositories, dry run, tracker issue and start come from the input its
 /// workflow's current run started with (a first run's start, when its input has none, is when Temporal started it); its
 /// level, and its issue's title and link while the issue is the same, from the record it replaces; its status from
 /// Temporal: an open workflow is <c>running</c>, a completed one has its result (the run's own status), a failed one is
@@ -55,7 +55,8 @@ public static class RunIndex
                 new DateTimeOffset(description.CloseTime ?? description.StartTime, TimeSpan.Zero), Detail, existing?.Level, start.ParentStepId,
                 start.TrackerIssue, existing?.TrackerIssue == start.TrackerIssue ? existing?.TrackerTitle : null,
                 existing?.TrackerIssue == start.TrackerIssue ? existing?.TrackerUrl : null,
-                start.StartedAt ?? existing?.StartedAt ?? (start.Carried is null ? new DateTimeOffset(description.StartTime, TimeSpan.Zero) : null)));
+                start.StartedAt ?? existing?.StartedAt ?? (start.Carried is null ? new DateTimeOffset(description.StartTime, TimeSpan.Zero) : null),
+                start.RestartedFrom));
         }
 
         if (rebuilt.Count > 0)

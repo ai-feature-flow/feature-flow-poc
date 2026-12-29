@@ -187,6 +187,25 @@ public sealed class ArtifactActionTests
         Assert.Equal("# Contract v3\n", w.Forge.ReadFile(w.Repo, third.Commit!, "architecture.md"));
     }
 
+    [Fact]
+    public async Task A_restarted_run_goes_on_with_the_ended_runs_branch_and_pull_request()
+    {
+        await using var w = new ActionWorld();
+        await ProducedAsync(w, "design", "contract", "# Contract v1\n");
+        var first = await PublishedAsync(w);
+        await w.RestartAsync();
+        await ProducedAsync(w, "design", "contract", "# Contract v2\n");
+        var second = await PublishedAsync(w);
+        await w.RestartAsync();
+        await ProducedAsync(w, "design", "contract", "# Contract v3\n");
+
+        var third = await PublishedAsync(w);
+
+        Assert.Equal((first.Branch, first.PullRequest), (second.Branch, second.PullRequest));
+        Assert.Equal((first.Branch, first.PullRequest), (third.Branch, third.PullRequest));
+        Assert.Equal("# Contract v3\n", w.Forge.ReadFile(w.Repo, w.Forge.Resolve(w.Repo, "refs/heads/" + first.Branch)!, "architecture.md"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

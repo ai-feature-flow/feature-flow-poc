@@ -171,6 +171,106 @@
         }
       }
     },
+    "/runs/{id}/restart": {
+      "post": {
+        "tags": [
+          "FeatureFlow.Api.Tests"
+        ],
+        "operationId": "restartRun",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestartRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartRunResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/runs/{id}/artifacts": {
       "get": {
         "tags": [
@@ -3668,6 +3768,27 @@
           }
         }
       },
+      "RestartRunRequest": {
+        "type": "object",
+        "properties": {
+          "step_id": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "accept_unprotected": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "ReviewAngleView": {
         "required": [
           "angle",
@@ -4249,6 +4370,18 @@
             "items": {
               "$ref": "#/components/schemas/PullRequestLink"
             }
+          },
+          "restarted_from": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "restarted_as": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
