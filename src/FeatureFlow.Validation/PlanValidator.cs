@@ -7,7 +7,7 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Validation;
 
 /// <summary>
-/// The load-phase checks of docs/09 section 2 on an expanded plan: 2 to 6, 8 to 13, 16, 17, 34, 35 and 39.
+/// The load-phase checks of docs/09 section 2 on an expanded plan: 2 to 6, 8 to 13, 16, 17, 34 and 39.
 /// Checks 1, 7, 14 and 15, and parts of 4 and 8, are found while the plan is read and expanded
 /// (<see cref="PlanLoader"/>).
 /// </summary>
@@ -113,7 +113,7 @@ public sealed class PlanValidator
             d.Add(Checks.BranchDependencies, "depends_on is only for a branch of a parallel", step.Location, step.Id);
     }
 
-    // ---- Checks 19 and 35, and reference types (check 1) ---------------------------------------
+    // ---- Check 19, and reference types (check 1) -----------------------------------------------
 
     void CheckReferences()
     {
@@ -122,12 +122,8 @@ public sealed class PlanValidator
         if (plan.Document.MultiRepositoryTemplate is { } several)
             Resolve(several, "templates", null);
         foreach (var instance in plan.Instances)
-        {
             foreach (var type in instance.Scope.Document.ArtifactTypes)
                 Resolve(type, "artifact_types", instance.Id);
-            if (instance.Scope.Document.DeprecatedBy is { } replacement)
-                d.Add(Checks.DeprecatedReference, $"{instance.Fragment.Text} is deprecated; use {replacement.Text}", instance.Fragment.Location, instance.Id);
-        }
 
         foreach (var step in plan.AllSteps)
         {
@@ -202,39 +198,25 @@ public sealed class PlanValidator
         _ => null,
     };
 
-    Library.Library? Resolve(ItemRef? reference, string type, string? stepId)
+    void Resolve(ItemRef? reference, string type, string? stepId)
     {
         if (reference is null || reference.Unbound)
-            return null;
+            return;
         if (reference.Reference is not { } r)
         {
             d.Add(Checks.Schema, LibraryReference.ConstraintRefusal(reference.Text) ?? $"'{reference.Text}' is not a library reference (<library>:<type>/<name>)",
                 reference.Location, stepId);
-            return null;
+            return;
         }
 
         if (r.Type != type)
         {
             d.Add(Checks.Schema, $"{reference.Text} names {r.Type}, but this field takes {type}", reference.Location, stepId);
-            return null;
+            return;
         }
 
-        var library = libraries.Resolve(r);
-        if (library is null)
-        {
+        if (libraries.Resolve(r) is null)
             d.Add(Checks.ReferenceResolves, $"{reference.Text} does not resolve", reference.Location, stepId);
-            return null;
-        }
-
-        var replacement = type switch
-        {
-            "roles" => library.Role(r.Name)?.DeprecatedBy,
-            "artifact_types" => library.ArtifactType(r.Name)?.DeprecatedBy,
-            _ => null,
-        };
-        if (replacement is not null)
-            d.Add(Checks.DeprecatedReference, $"{reference.Text} is deprecated; use {replacement.Text}", reference.Location, stepId);
-        return library;
     }
 
     // ---- Check 31 on what the plan writes ------------------------------------------------------
@@ -266,7 +248,7 @@ public sealed class PlanValidator
     static object? Plain(YNode node, bool items) => node switch
     {
         YUnbound => null,
-        YMap m when m.IsSingleKeyMap("expr", out _) || m.IsSingleKeyMap("from_artifact", out _) => null,
+        YMap m when m.IsSingleKeyMap("expr", out _) => null,
         YScalar { IsNull: false } s when items && s.Text.StartsWith("$.", StringComparison.Ordinal) => null,
         _ => node.ToPlain(),
     };
@@ -314,8 +296,6 @@ public sealed class PlanValidator
                 Known(route.Outcome, "a route", route.Location);
             foreach (var produced in step.Produces.Where(p => p.Outcome is not null))
                 Known(produced.Outcome!, "produces", produced.Location);
-            foreach (var outcome in step.Verdicts.Keys)
-                Known(outcome, "verdicts", step.Location);
             foreach (var outcome in step.Ratifies.Keys)
                 Known(outcome, "ratifies", step.Location);
             if (step.Ratifies.Count > 1)
@@ -820,11 +800,9 @@ public sealed class PlanValidator
                                 input.Location, step.Id);
             }
 
-            foreach (var (name, location) in step.FromArtifacts.Where(f => !consumed.Contains(f.Name)))
-                d.Add(Checks.ArtifactProducer, $"binds {{ from_artifact: {name} }}, which the step does not consume", location, step.Id);
-            foreach (var name in step.Verdicts.Values.SelectMany(v => v.Accept.Concat(v.Reject)).Concat(step.Ratifies.Values.SelectMany(v => v)).Distinct())
+            foreach (var name in step.Ratifies.Values.SelectMany(v => v).Distinct())
                 if (!consumed.Contains(name))
-                    d.Add(Checks.ArtifactProducer, $"gives a verdict on or ratifies '{name}', which the step does not consume (docs/03 section 7.4)", step.Location, step.Id);
+                    d.Add(Checks.ArtifactProducer, $"ratifies '{name}', which the step does not consume (docs/03 section 7.4)", step.Location, step.Id);
         }
     }
 

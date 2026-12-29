@@ -415,7 +415,7 @@ public partial class RunWorkflow
         {
             var binding = policy?.AgentFor(a.Role);
             agent = new AgentStepSpec(a.WriteAccess, a.Tools, a.TaskText, a.TaskLibrary, a.Skills, a.CorrectionTurns, a.QuestionsMax,
-                a.QuestionsTimeout ?? AgentLimits.DefaultQuestionsTimeout, a.Push, a.OnUncommitted, a.Level,
+                a.QuestionsTimeout ?? AgentLimits.DefaultQuestionsTimeout, a.Push, a.Level,
                 input.Repositories.ToDictionary(r => r, _ => branch),
                 // A child's parent branch is its parent run's work branch; otherwise the agent worker reads the default branch from the code host.
                 input.ParentBranch is { } parentBranch ? input.Repositories.ToDictionary(r => r, _ => parentBranch) : new Dictionary<string, string>(),

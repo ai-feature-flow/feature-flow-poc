@@ -227,13 +227,21 @@ public class MutationTests
         Assert.Contains(result.Diagnostics, d => d.Message.Contains("notify_channel"));
     }
 
-    [Fact]
-    public void Deprecated_reference_with_replacement_warns_and_does_not_block()
+    /// <summary>Settings nothing acted on, or not worth having, are unknown keys wherever they were once taken (#93, #94).</summary>
+    [Theory]
+    [InlineData("fragments/fix_loop.yaml", "    outcomes: { verified: success, not_fixed: failure }\n", "    verdicts: { verified: { accept: [fix_claims] } }\n", "verdicts")]
+    [InlineData("fragments/fix_loop.yaml", "      context: none\n", "      on_uncommitted: fail\n", "on_uncommitted")]
+    [InlineData("fragments/merge_into_parent.yaml", "      squash: { expr: \"params.squash\" }\n", "    limits: { races: 5 }\n", "races")]
+    [InlineData("fragments/fix_loop.yaml", "  name: fix_loop\n", "  deprecated: { replacement: std:fragments/standard_review }\n", "deprecated")]
+    [InlineData("roles/fixer.yaml", "  name: fixer\n", "  deprecated: { replacement: std:roles/implementer }\n", "deprecated")]
+    [InlineData("artifact_types/triage.yaml", "evidence: false\n", "produced_by: [findings.triage]\n", "produced_by")]
+    [InlineData("artifact_types/triage.yaml", "evidence: false\n", "rules: [Each finding is triaged once]\n", "rules")]
+    public void A_removed_setting_is_an_unknown_key(string file, string after, string setting, string key)
     {
-        var result = Mutate(new Edit("roles/fixer.yaml", "  name: fixer\n", "  name: fixer\n  deprecated: { replacement: std:roles/implementer }\n"));
+        var result = Mutate(new Edit(file, after, after + setting));
 
-        Assert.False(result.HasErrors, Describe(result));
-        Assert.Equal([35], result.WarningChecks);
+        Assert.Equal([Checks.Schema], result.BlockingChecks);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains($"unknown key '{key}'", StringComparison.Ordinal));
     }
 
     /// <summary>

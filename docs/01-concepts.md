@@ -245,15 +245,16 @@ criterion AC-2 is proved by test `OrderTests.RejectsNegativeQuantity`". A claim
 is an ordinary artifact; a validator checks it against the evidence (section
 8).
 
-### 5.3 Verdicts and ratification
+### 5.3 Ratification
 
-| Act | Meaning |
-|---|---|
-| **Verdict** | An agent step or a decision records, per outcome, that it accepted or rejected specific consumed artifacts, at their exact revisions |
-| **Ratification** | A decision records, per outcome, that a human approved specific artifacts at their exact revisions. Child runs inherit the ratification as their authority. A later revision is not ratified until a new decision ratifies it. At a level the organisation lets agents plan alone, policy approves instead of a person, and the timeline says so (`docs/05` section 6.1) |
+With **ratification** a decision records, per outcome, that a human approved
+specific artifacts at their exact revisions. Child runs inherit the ratification
+as their authority. A later revision is not ratified until a new decision
+ratifies it. At a level the organisation lets agents plan alone, policy approves
+instead of a person, and the timeline says so (`docs/05` section 6.1).
 
-Both apply only to the revisions named. Neither re-runs validation. The idea is
-from FF; the first Feature Flow design did not have it.
+It applies only to the revisions named, and does not re-run validation. The idea
+is from FF; the first Feature Flow design did not have it.
 
 ### 5.4 Validation of produced artifacts
 

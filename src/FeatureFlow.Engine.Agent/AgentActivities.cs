@@ -836,7 +836,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         }
 
         /// <summary>
-        /// Commits leftovers (unless <c>on_uncommitted: fail</c>), checks a read-only role committed nothing, pushes, checks no
+        /// Commits leftovers, checks a read-only role committed nothing, pushes, checks no
         /// reported artifact was committed, moves the work branch once, copies the artifacts out, publishes the engine's
         /// outputs, and removes the sandbox.
         /// </summary>
@@ -846,8 +846,6 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             {
                 if (Must(await vcs.IsDirtyAsync(copy, ct), "read the checkout's state"))
                 {
-                    if (spec.OnUncommitted == "fail")
-                        throw new StepWorkException("the agent left uncommitted changes and the step has on_uncommitted: fail");
                     var committed = Must(await vcs.CommitAllAsync(copy, $"Uncommitted changes left by {call.Step.StepId}", ct), "commit leftovers");
                     events.Add($"committed leftovers as {Revisions.Short(committed ?? "")}");
                 }

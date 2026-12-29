@@ -89,7 +89,7 @@ with a change, and by what), or **superseded** (replaced).
 | L3 | Domain patch operations | Changed by LOG 14: six operations | `docs/03` section 10.2 |
 | L4 | Roles in the library; privilege from the role | Kept | `docs/01` section 2.2 |
 | L5 | One reference format; rendered tasks stored by hash | Kept | `docs/08` section 1.1 |
-| L6 | Typed artifact contracts with declared compatibility | Kept, extended with evidence types and verdicts | `docs/03` section 7 |
+| L6 | Typed artifact contracts with declared compatibility | Kept, extended with evidence types | `docs/03` section 7 |
 | L7 | NuGet packages plus an overlay directory | Superseded by LOG 38: directory, git and package sources | `docs/08` section 3 |
 | L8 | Mid-run library override, separate from patches | Kept; now works on every run | `docs/08` section 5.2 |
 | L9 | Child plans by deterministic expansion into a patch | Kept | `docs/03` section 10.4 |

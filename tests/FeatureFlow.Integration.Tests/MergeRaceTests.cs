@@ -173,7 +173,7 @@ public sealed class MergeRaceTests(ITestOutputHelper output) : IDisposable
     [Fact]
     public async Task S2_five_tickets_with_natural_timing_lose_nothing_and_end()
     {
-        // The race allowance of LOG 61, limits.races, default 10.
+        // The race allowance of LOG 61, default 10.
         var run = await RunAsync(5, forced: false, allowance: 10);
         Report("S2", run);
 

@@ -121,7 +121,7 @@ the address, namespace and payload codec only) and the `teamcity` CI instance.
 | `findings_source.copilot_review.blocking` | `true` makes its findings blocking; default `false` |
 | `artifact_store.filesystem.root`, `record_store.sqlite.path`, `secrets.file.path` | Where the local stores and the secrets file are |
 | `world` | The `memory` providers, and `scripted` and `recording`, of one world share their state; default `default` |
-| `defaults.limits` | `attempts` (default 3) for every step that counts attempts and `races` (default 10) for `scm.merge`, held to the per-step ceiling (`docs/05` section 3.1). A step or its document's `defaults.limits` overrides them within the ceilings |
+| `defaults.limits` | `attempts` (default 3) for every step that counts attempts and `races` (default 10) for `scm.merge`, held to the per-step ceiling (`docs/05` section 3.1). A step or its document's `defaults.limits` overrides `attempts` within the ceilings; `races` is set only here |
 | `temporal.continue_as_new_events` | LOG 87: the history length at which a run hands over (`docs/02` section 3); default 5,120, at least 100 |
 | `temporal.payload_codec` | Encrypts every payload, and failure messages, the engine sends Temporal. `name: aes_gcm` (the only codec); `key_ref` names a secret of 32 random bytes in base64 (`openssl rand -base64 32`). Replaying an encrypted history needs the same key. LOG 284 |
 | `record_store.postgres` | `connection_ref` names the secret holding the connection string (`Host=...;Database=...;Username=...;Password=...`). The schema is created or migrated at first use. LOG 281 |
