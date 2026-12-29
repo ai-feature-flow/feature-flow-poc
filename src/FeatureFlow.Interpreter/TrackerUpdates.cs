@@ -30,7 +30,7 @@ public static class TrackerUpdates
                 foreach (var instance in plan.Instances.Where(i => i.FirstStepId == step.Id && i.Tracker?.OnStart is not null))
                     due.Add(new TrackerUpdate(instance.Id, instance.Tracker!.OnStart!, $"{instance.Id} started"));
             }
-            else if (entry.Kind == "completed" && entry.Detail is { } outcome)
+            else if (entry.Kind == "completed" && entry.Outcome is { } outcome)
             {
                 if (step.Tracker?.On.GetValueOrDefault(outcome) is { } status)
                     due.Add(new TrackerUpdate(step.Id, status, $"{step.Id} ended {outcome}"));

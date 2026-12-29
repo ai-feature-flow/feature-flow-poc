@@ -203,11 +203,11 @@ public sealed class AttentionTests
         var answer = JsonSerializer.Serialize(new AnswerArgs("gate-1", "ann", "approved", Reason: "the plan covers the ticket"), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         await world.Records.AppendAsync(new RecordBatch(
             Waits: [new WaitRecord("r1", "gate-1", "", "", "", "", [], false, at.AddMinutes(1))],
-            Answers: [new AnswerRecord("r1", "gate-1", "ann", answer, "sent", at), new AnswerRecord("r1", "gate-1", "ann", answer, "recorded", at),
-                new AnswerRecord("r1", "abort", "sam", "stop: wrong ticket", "refused: the run has ended", at)],
-            Overrides: [new OverrideRecord("r1", "o1", "skip", "sam", "not needed", "docs", new Dictionary<string, string>(), "sent", at),
-                new OverrideRecord("r1", "o1", "skip", "sam", "not needed", "docs", new Dictionary<string, string>(), "skipped docs", at),
-                new OverrideRecord("r1", "o2", "amend", "sam", "tighten", "plan", new Dictionary<string, string> { ["with.limit"] = "3" }, "refused: no step plan", at)]), Ct);
+            Answers: [new AnswerRecord("r1", "gate-1", "ann", answer, "sent", at, State: DeliveryStates.Sent), new AnswerRecord("r1", "gate-1", "ann", answer, "recorded", at, State: DeliveryStates.Delivered),
+                new AnswerRecord("r1", "abort", "sam", "stop: wrong ticket", "refused: the run has ended", at, State: DeliveryStates.Refused)],
+            Overrides: [new OverrideRecord("r1", "o1", "skip", "sam", "not needed", "docs", new Dictionary<string, string>(), "sent", at, State: DeliveryStates.Sent),
+                new OverrideRecord("r1", "o1", "skip", "sam", "not needed", "docs", new Dictionary<string, string>(), "skipped docs", at, State: DeliveryStates.Delivered),
+                new OverrideRecord("r1", "o2", "amend", "sam", "tighten", "plan", new Dictionary<string, string> { ["with.limit"] = "3" }, "refused: no step plan", at, State: DeliveryStates.Refused)]), Ct);
         // A spec gate two people must approve, which one has.
         await world.WaitAsync("r1", "gate-2", "gate", "ticket.spec_approval");
         // Before anyone answers, the page already says how many must.
@@ -290,12 +290,12 @@ public sealed class AttentionTests
             Answers:
             [
                 .. Enumerable.Range(1, 12).Select(n => new AnswerRecord("r1", $"gate-{n}", "ann", Answer($"gate-{n}", "ann", "approved"), "recorded", now.AddMinutes(-n),
-                    n == 1 ? "looks right" : null)),
-                new AnswerRecord("r1", "gate-1", "bob", Answer("gate-1", "bob", "rejected"), "recorded", now),
-                new AnswerRecord("r1", "abort", "ann", "stop", "recorded", now),
-                new AnswerRecord("r1", "gate-0", "ann", Answer("gate-0", "ann", "approved"), "recorded", now.AddDays(-8)),
+                    n == 1 ? "looks right" : null, State: DeliveryStates.Delivered)),
+                new AnswerRecord("r1", "gate-1", "bob", Answer("gate-1", "bob", "rejected"), "recorded", now, State: DeliveryStates.Delivered),
+                new AnswerRecord("r1", "abort", "ann", "stop", "recorded", now, State: DeliveryStates.Delivered),
+                new AnswerRecord("r1", "gate-0", "ann", Answer("gate-0", "ann", "approved"), "recorded", now.AddDays(-8), State: DeliveryStates.Delivered),
             ]), Ct);
-        await world.Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord("hidden", "gate-1", "ann", Answer("gate-1", "ann", "approved"), "recorded", now)]), Ct);
+        await world.Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord("hidden", "gate-1", "ann", Answer("gate-1", "ann", "approved"), "recorded", now, State: DeliveryStates.Delivered)]), Ct);
 
         // Ann views billing's runs only, as one of its approvers.
         var recent = (await GetAsync<AttentionList>(world.As("ann", groups: "bill-leads"), "attention")).Recent!;
@@ -321,9 +321,9 @@ public sealed class AttentionTests
                 new WaitRecord("r1", "gate-2", "gate", "step_2", "ticket.spec_approval", "?", ["approved"], true, now)],
             Answers:
             [
-                new AnswerRecord("r1", "gate-1", "ann", Answer("gate-1", "approved"), "sent", now.AddMinutes(-3)),
-                new AnswerRecord("r1", "gate-1", "ann", Answer("gate-1", "approved"), "recorded", now.AddMinutes(-2)),
-                new AnswerRecord("r1", "gate-2", "ann", Answer("gate-2", "approved"), "sent", now.AddMinutes(-1)),
+                new AnswerRecord("r1", "gate-1", "ann", Answer("gate-1", "approved"), "sent", now.AddMinutes(-3), State: DeliveryStates.Sent),
+                new AnswerRecord("r1", "gate-1", "ann", Answer("gate-1", "approved"), "recorded", now.AddMinutes(-2), State: DeliveryStates.Delivered),
+                new AnswerRecord("r1", "gate-2", "ann", Answer("gate-2", "approved"), "sent", now.AddMinutes(-1), State: DeliveryStates.Sent),
             ]), Ct);
 
         var recent = (await GetAsync<AttentionList>(world.As("ann", groups: "bill-leads"), "attention")).Recent!;

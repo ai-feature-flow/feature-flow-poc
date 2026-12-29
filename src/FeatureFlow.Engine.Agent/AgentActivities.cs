@@ -230,11 +230,12 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         /// </summary>
         async Task<DateTimeOffset> DeadlineAsync()
         {
+            var limit = call.Timeout ?? AgentLimits.DefaultTimeout;
             if ((await EventsAsync()).FirstOrDefault(e => e.Kind == "deadline") is { } recorded)
-                return DateTimeOffset.Parse(recorded.Detail, System.Globalization.CultureInfo.InvariantCulture);
-            var at = DateTimeOffset.UtcNow + (call.Timeout ?? AgentLimits.DefaultTimeout);
-            await EventAsync("deadline", at.ToString("O"));
-            return at;
+                return recorded.At + limit;
+            var now = DateTimeOffset.UtcNow;
+            await RecordAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(key, "deadline", (now + limit).ToString("O"), now)]));
+            return now + limit;
         }
 
         /// <summary>
@@ -250,8 +251,8 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         /// <summary>How long one or more of the step's questions has been open, counting overlapping questions once.</summary>
         async Task<TimeSpan> QuestionWaitAsync(DateTimeOffset now)
         {
-            var opened = (await EventsAsync()).Where(e => e.Kind == AgentEndpoint.QuestionOpenedEvent)
-                .GroupBy(e => e.Detail).ToDictionary(g => g.Key, g => g.Min(e => e.At));
+            var opened = (await EventsAsync()).Where(e => e is { Kind: AgentEndpoint.QuestionOpenedEvent, Data.QuestionId: not null })
+                .GroupBy(e => e.Data!.QuestionId!).ToDictionary(g => g.Key, g => g.Min(e => e.At));
             var questions = Must(await owner.Records.QueryAsync<QuestionRecord>(Queries.Questions, new Dictionary<string, string> { ["step_key"] = key }, ct));
             var spans = questions.Where(q => opened.ContainsKey(q.QuestionId))
                 .Select(q => (From: opened[q.QuestionId], To: q.Status == QuestionRecord.Open ? now : q.At))
@@ -296,7 +297,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
 
             startRevision = branch.Head;
             // Where the step started, for a later clean_up route's reset (docs/03 section 4.1).
-            await EventAsync("start", $"{repo.FullName} {startRevision}");
+            await EventAsync("start", $"{repo.FullName} {startRevision}", new() { Repository = repo.FullName, Revision = startRevision });
             manifest = await ManifestAsync();
             hiddenRevision = Must(await vcs.ResolveAsync(repo, hiddenRef, ct), "read the hidden reference");
             // An earlier attempt's commits are used only when they build on the branch as it is now. A hidden
@@ -317,7 +318,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             copy = new WorkingCopyRef(SandboxHandle.None, paths.Checkout);
 
             var attached = await sandboxes.AttachAsync(key, ct);
-            if (attached.Ok && !(await EventsAsync()).Any(e => e.Kind == "sandbox" && e.Detail.StartsWith("created ", StringComparison.Ordinal)))
+            if (attached.Ok && !(await EventsAsync()).Any(e => e.Kind == "sandbox"))
             {
                 // A sandbox whose preparation did not finish is removed and made again.
                 await sandboxes.DisposeAsync(attached.Value!, CancellationToken.None);
@@ -331,7 +332,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
                 reattached = true;
                 copy = copy with { Sandbox = sandbox };
                 events.Add("re-attached to the sandbox");
-                await EventAsync("sandbox", "re-attached " + sandbox.Id);
+                await EventAsync("sandbox_attached", "re-attached " + sandbox.Id);
                 return false;
             }
 
@@ -551,7 +552,8 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
 
         async Task RecordAsync(RecordBatch batch) => Must(await owner.Records.AppendAsync(batch, CancellationToken.None));
 
-        Task EventAsync(string kind, string detail) => RecordAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(key, kind, detail, DateTimeOffset.UtcNow)]));
+        Task EventAsync(string kind, string detail, AgentEventData? data = null) =>
+            RecordAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(key, kind, detail, DateTimeOffset.UtcNow, data)]));
 
         /// <summary>
         /// Starts or re-attaches to the session, supervises it, and collects a report, continuing the session with
@@ -604,7 +606,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
                         running = Must(await runtime.ContinueAsync(sandbox, task with { Session = number }, limits, message!, ct), "continue the session");
                     }
 
-                    await EventAsync("session", $"{number} started");
+                    await EventAsync("session", $"{number} started", new() { Session = number });
                     // docs/08 section 6.1: the record names the runtime instance and model each step ran on (LOG 267).
                     events.Add($"session {number} started on runtime {spec.Runtime ?? owner.Providers.Instances("agent_runtime").FirstOrDefault().Name}"
                                + $" with model {spec.Model ?? "of the runtime"}");
@@ -624,7 +626,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
                 if (result.End == SessionEnd.Failed && await RefusedModelRequestsAsync() is { } refused)
                     // A runtime may print a refusal as text it does not parse (LOG 499): the engine's own model records decide.
                     result = result with { End = SessionEnd.ModelRefused, Detail = refused + (result.Detail is { Length: > 0 } said ? $"; the runtime said: {Trim(said)}" : "") };
-                await EventAsync("session", $"{number} ended {result.End}");
+                await EventAsync("session", $"{number} ended {result.End}", new() { Session = number, End = result.End });
                 if (result.Transcript is { } transcript)
                 {
                     events.Add($"transcript of session {number}: {transcript}");
@@ -633,7 +635,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
                         ArtifactNames.TranscriptType, transcript, null, false, DateTimeOffset.UtcNow)]));
                 }
                 await PushCommitsAsync();
-                if (result.End is SessionEnd.ModelUnreachable or SessionEnd.EngineUnreachable or SessionEnd.Lost)
+                if (Resumable(result.End))
                     throw new ApplicationFailureException($"the session stopped resumably: {result.Detail}", errorType: "infrastructure");
                 if (result.End == SessionEnd.ModelRefused)
                     throw new StepCannotAnswerException($"the model refused the step's requests, a configuration fault: {result.Detail}");
@@ -702,11 +704,10 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         async Task<string?> RefusedModelRequestsAsync()
         {
             var all = await EventsAsync();
-            var since = all.Select((e, i) => (e, i)).LastOrDefault(x => x.e.Kind == "session" && x.e.Detail.Contains(" ended ", StringComparison.Ordinal)).i;
-            var requests = all.Skip(since).Where(e => e.Kind == "model").Select(e => e.Detail).ToList();
-            static bool Refused(string detail) => detail.Split(' ') is [_, _, "401" or "403", ..];
-            return requests.Count > 0 && requests.All(Refused)
-                ? $"the model's upstream refused all {requests.Count} of the session's requests ({requests[^1].Split(' ')[2]})"
+            var since = all.Select((e, i) => (e, i)).LastOrDefault(x => x.e is { Kind: "session", Data.End: not null }).i;
+            var requests = all.Skip(since).Where(e => e.Kind == "model").Select(e => e.Data?.Status).ToList();
+            return requests.Count > 0 && requests.All(status => status is 401 or 403)
+                ? $"the model's upstream refused all {requests.Count} of the session's requests ({requests[^1]})"
                 : null;
         }
 
@@ -727,11 +728,9 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             var stops = new List<bool>();
             for (var i = 0; i < all.Count; i++)
             {
-                if (all[i].Kind != "session" || !all[i].Detail.EndsWith(SessionEnd.ModelUnreachable, StringComparison.Ordinal)
-                    && !all[i].Detail.EndsWith(SessionEnd.EngineUnreachable, StringComparison.Ordinal) && !all[i].Detail.EndsWith(SessionEnd.Lost, StringComparison.Ordinal))
+                if (all[i] is not { Kind: "session", Data: { Session: { } number, End: { } end } } || !Resumable(end))
                     continue;
-                var number = all[i].Detail.Split(' ')[0];
-                var started = all.Take(i).LastOrDefault(e => e is { Kind: "session" } && e.Detail == $"{number} started");
+                var started = all.Take(i).LastOrDefault(e => e is { Kind: "session", Data.End: null } && e.Data.Session == number);
                 var startIndex = started is null ? 0 : all.ToList().IndexOf(started);
                 stops.Add(all.Skip(startIndex).Take(i - startIndex).Any(e => e.Kind is "hook_pre_tool_use" or "pushed"));
             }
@@ -743,22 +742,18 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
                 throw new StepCannotAnswerException($"the agent's session stopped {stops.Count} times; a person must look");
         }
 
+        /// <summary>Whether a session that ended so is continued in a new one.</summary>
+        static bool Resumable(string end) => end is SessionEnd.ModelUnreachable or SessionEnd.EngineUnreachable or SessionEnd.Lost;
+
         static string Trim(string text) => text.Length > 300 ? text[..300] + "..." : text;
 
         /// <summary>The current session from the record store: its number, and the message to continue it with when it ended resumably.</summary>
         async Task<(string? Session, int Number, string? Message)> LatestSessionAsync()
         {
-            var sessions = (await EventsAsync()).Where(e => e.Kind == "session").Select(e => e.Detail.Split(' ')).ToList();
-            if (sessions.Count == 0)
+            if ((await EventsAsync()).LastOrDefault(e => e.Kind == "session")?.Data is not { Session: { } number } last)
                 return (null, 0, null);
-            var last = sessions.Last();
-            var number = int.Parse(last[0], System.Globalization.CultureInfo.InvariantCulture);
-            if (last[1] == "started")
-                return ($"{number}", number, null);
-            // A session that stopped resumably is continued in a new one; one that ended otherwise is collected again.
-            return last.ElementAtOrDefault(2) is SessionEnd.ModelUnreachable or SessionEnd.EngineUnreachable or SessionEnd.Lost
-                ? ($"{number}", number, Interrupted)
-                : ($"{number}", number, null);
+            // A session that stopped resumably is continued in a new one; one that runs, or ended otherwise, is collected again.
+            return ($"{number}", number, last.End is { } end && Resumable(end) ? Interrupted : null);
         }
 
         /// <summary>
@@ -886,8 +881,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             var commits = head == startRevision ? 0 : Must(await vcs.CountCommitsAsync(copy, startRevision, head, ct), "count the step's commits");
             var changed = Must(await vcs.ChangedFilesAsync(copy, baseline, head, ct), "list the changed files");
             var stepEvents = await EventsAsync();
-            var opened = stepEvents.Where(e => e.Kind == "hook_post_tool_use" && e.Detail.Contains(' ', StringComparison.Ordinal))
-                .Select(e => Relative(e.Detail[(e.Detail.IndexOf(' ', StringComparison.Ordinal) + 1)..])).ToHashSet(StringComparer.Ordinal);
+            var opened = stepEvents.Where(e => e.Kind == "hook_post_tool_use").Select(e => e.Data?.File).OfType<string>().Select(Relative).ToHashSet(StringComparer.Ordinal);
             var hooked = stepEvents.Any(e => e.Kind == "hook_pre_tool_use");
             if (call.Contract.OutputTypes.ContainsKey("commits"))
                 outputs["commits"] = commits.ToString(System.Globalization.CultureInfo.InvariantCulture);

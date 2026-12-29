@@ -114,12 +114,12 @@ public static partial class ApiApp
                 waits ??= await QueryAsync<WaitRecord>(Queries.Waits, run.RunId);
                 overrides ??= await QueryAsync<OverrideRecord>(Queries.Overrides, run.RunId);
                 var interventions = waits.Where(w => w.Kind == "intervention").GroupBy(w => w.WaitId).ToDictionary(g => g.Key, g => g.Last().StepId, StringComparer.Ordinal);
-                var answered = (await AnswersAsync()).Where(a => Delivered(a.Result) && interventions.ContainsKey(a.WaitId))
+                var answered = (await AnswersAsync()).Where(a => a.State == DeliveryStates.Delivered && interventions.ContainsKey(a.WaitId))
                     .Select(a => (Record: a, Args: ArgsOf(a.Answer)))
                     .Where(a => a.Args is { Action: Overrides.GrantAttempts } args && (args.StepId ?? interventions[a.Record.WaitId]) == stepId)
                     .Select(a => new GrantView(a.Args!.Attempts, a.Args.Actor, a.Record.Reason ?? a.Args.Reason, a.Record.At));
                 var overridden = overrides.GroupBy(o => o.OverrideId).Select(g => g.Last())
-                    .Where(o => o.Key is Overrides.GrantAttempts or Overrides.GrantAttemptsBeyond && o.StepId == stepId && Delivered(o.Result)
+                    .Where(o => o.Key is Overrides.GrantAttempts or Overrides.GrantAttemptsBeyond && o.StepId == stepId && o.State == DeliveryStates.Delivered
                                 && long.TryParse(o.Change.GetValueOrDefault("attempts"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
                     .Select(o => new GrantView(long.Parse(o.Change["attempts"], System.Globalization.CultureInfo.InvariantCulture), o.Actor, o.Reason, o.At));
                 return answered.Concat(overridden).OrderBy(g => g.At).ToList();
@@ -207,7 +207,7 @@ public static partial class ApiApp
 
     /// <summary>The answer that closed the wait: the last one the run replied to, or null if it closed otherwise (a timeout, steering).</summary>
     static ClosedAnswer? ClosedAnswerOf(WaitRecord w, IReadOnlyList<AnswerRecord> answers) =>
-        answers.LastOrDefault(a => a.WaitId == w.WaitId && Delivered(a.Result)) is { } a && ArgsOf(a.Answer) is { } args
+        answers.LastOrDefault(a => a.WaitId == w.WaitId && a.State == DeliveryStates.Delivered) is { } a && ArgsOf(a.Answer) is { } args
             ? new ClosedAnswer(args.Actor, ChoiceOf(args), a.Reason ?? args.Reason, a.At)
             : null;
 
@@ -245,8 +245,7 @@ public static partial class ApiApp
         var step = w.StepId;
         return w.Kind switch
         {
-            "intervention" when w.Cause?.Outcome == Actions.AttemptsExhausted || (w.Cause is null && w.Prompt.StartsWith("attempts exhausted", StringComparison.Ordinal))
-                => $"{step} has used all its attempts",
+            "intervention" when w.Cause?.Outcome == Actions.AttemptsExhausted => $"{step} has used all its attempts",
             "intervention" => $"{step} needs you: {(w.Cause?.Outcome is { } outcome ? outcome.Replace('_', ' ') : Bounded(FirstLine(w.Prompt) ?? "an intervention", 80))}",
             "patch_approval" => $"{w.Patch?.ProposerStepId ?? step} proposes a plan change",
             "breakpoint" => $"Paused before {step}",

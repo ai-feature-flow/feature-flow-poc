@@ -371,7 +371,7 @@ public sealed partial class RunCore
     /// </summary>
     void Skip(StepSkipped s)
     {
-        Trace("skip_set", s.StepId, $"{s.Outcome} {By(s.Actor, s.Reason)}");
+        Trace(new TraceEntry("skip_set", s.StepId, $"{s.Outcome} {By(s.Actor, s.Reason)}") { Outcome = s.Outcome });
         State.Skips[s.StepId] = s.Outcome;
         var running = Running().Contains(s.StepId);
         if (running)
@@ -391,7 +391,7 @@ public sealed partial class RunCore
         record.MoveAside();
         record.Executions++;
         record.Current = new Execution { Number = record.Executions, Skipped = true };
-        Trace("skipped", step.Id, outcome);
+        Trace(new TraceEntry("skipped", step.Id, outcome) { Outcome = outcome });
         Progressed();
         Finish(step, record, outcome);
     }

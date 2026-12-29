@@ -60,7 +60,7 @@ public static partial class ApiApp
             // The record is the grant: nothing is delivered to the run, whose workflow trusts the API's checks.
             var record = new OverrideRecord(id, "grant-" + Guid.NewGuid().ToString("N")[..12], GrantRole, caller.Actor, body.Reason, null,
                 new Dictionary<string, string> { ["person"] = person, ["role"] = body.Role, ["set"] = body.Withdraw ? "false" : "true" },
-                body.Withdraw ? "withdrawn" : "granted", DateTimeOffset.UtcNow);
+                body.Withdraw ? "withdrawn" : "granted", DateTimeOffset.UtcNow, DeliveryStates.Delivered);
             var written = await Records.AppendAsync(new RecordBatch(Overrides: [record]), ct);
             return written.Ok ? Results.Json(new OverrideResponse(record.OverrideId, record.Result), Json) : NotRecorded(id, written.Error!);
         }

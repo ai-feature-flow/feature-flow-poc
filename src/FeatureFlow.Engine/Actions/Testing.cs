@@ -141,10 +141,9 @@ static class Testing
         {
             var triggered = ActionRun.Must(await ci.TriggerAsync(repo, new CiJobRef(tier.Ci!.Job, new Dictionary<string, string>()), head, run.Ct),
                 $"start CI for tier {tier.Name}");
-            return $"{triggered.Id} {triggered.Url}".TrimEnd();
+            return ($"{triggered.Id} {triggered.Url}".TrimEnd(), new() { Reference = triggered.Id, Url = triggered.Url });
         });
-        var parts = recorded.Detail.Split(' ', 2);
-        var started = new CiRunRef(repo, parts[0], head, parts.Length > 1 ? parts[1] : null, recorded.At);
+        var started = new CiRunRef(repo, recorded.Data!.Reference!, head, recorded.Data.Url, recorded.At);
         run.Events.Add($"tier {tier.Name} delegated to CI: {started.Url ?? started.Id}");
         while (true)
         {

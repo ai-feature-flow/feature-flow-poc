@@ -136,7 +136,7 @@ export function AnswerBar({ runId, wait, context, answers, aside, note, initiall
             {line}
           </p>
         ))}
-        {answer.pending !== undefined && <p class="ff-dec-pending">Recorded: {answer.pending}</p>}
+        {answer.pending !== undefined && <p class="ff-dec-pending">{answer.pending}</p>}
         {confirm && sent && (
           <div class="ff-dec-refused">
             <p>Go on to {sent.step_id}? This needs a comment.</p>

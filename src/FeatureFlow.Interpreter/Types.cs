@@ -435,9 +435,15 @@ public sealed record ApplyResult(bool Accepted, IReadOnlyList<string> Errors, Pa
     public static ApplyResult Refused(params string[] errors) => new(false, errors);
 }
 
-/// <summary>One entry of the run's timeline, for tests and the record.</summary>
+/// <summary>One entry of the run's timeline, for tests and the record: <see cref="Detail"/> is for people, the other fields for code (<c>TimelineRecord</c>).</summary>
 public sealed record TraceEntry(string Kind, string StepId, string? Detail = null)
 {
+    public int? Execution { get; init; }
+    public string? Outcome { get; init; }
+    public string? WaitId { get; init; }
+    public string? Actor { get; init; }
+    public int? Reminder { get; init; }
+
     public override string ToString() => Detail is null ? $"{Kind} {StepId}" : $"{Kind} {StepId}: {Detail}";
 }
 
@@ -466,7 +472,8 @@ public static class WaitKinds
 /// question holds the agent's text as its <see cref="Reason"/>, its <see cref="Options"/>, the execution that asked it
 /// (<see cref="StepKey"/>) and when it times out (<see cref="Deadline"/>); an action's decision holds its choices as
 /// <see cref="Options"/> where they are not the usual ones; a gate with an open interactive session is
-/// <see cref="Session"/>. <see cref="Reminders"/> counts the reminders sent while it is open.
+/// <see cref="Session"/>; a patch approval holds why it needs a person as <see cref="NeedsApproval"/>.
+/// <see cref="Reminders"/> counts the reminders sent while it is open.
 /// </summary>
 public sealed record OpenWait(string Id, WaitKind Kind, string StepId, string? Outcome, string Reason, PatchDocument? Patch = null, bool FromChild = false)
 {
@@ -477,6 +484,7 @@ public sealed record OpenWait(string Id, WaitKind Kind, string StepId, string? O
     public IReadOnlyList<string>? Options { get; init; }
     public DateTimeOffset? Deadline { get; init; }
     public bool Session { get; init; }
+    public IReadOnlyList<string>? NeedsApproval { get; init; }
     public int Reminders { get; init; }
 }
 

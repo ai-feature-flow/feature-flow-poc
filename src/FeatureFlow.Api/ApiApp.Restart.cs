@@ -88,7 +88,7 @@ public static partial class ApiApp
                 change["skips"] = string.Join(", ", skips);
             // Dated as the ended run: a second request's record then never replaces one the started run has written.
             return await LaunchAsync(start, run.UpdatedAt, new OverrideRecord(id, "override-" + Guid.NewGuid().ToString("N")[..12], Overrides.Restart, caller.Actor, reason, body.StepId,
-                change, "restarted", DateTimeOffset.UtcNow), ct);
+                change, "restarted", DateTimeOffset.UtcNow, DeliveryStates.Delivered), ct);
         }
 
         static IResult AlreadyRestarted(string id, string later) => Error(400, $"run {id} was already restarted, as {later}: restart that run");

@@ -46,7 +46,7 @@ public sealed class RunSummaryTests : IAsyncDisposable
                 new TimelineRecord(project, 1, "started", "epics.children", null, now),
                 new TimelineRecord(e0, 1, "started", "tickets.children", null, now),
                 new TimelineRecord(t0, 1, "started", "plan.plan", null, now),
-                new TimelineRecord(t0, 2, "completed", "plan.plan", "planned", now),
+                new TimelineRecord(t0, 2, "completed", "plan.plan", "planned", now, Outcome: "planned"),
                 new TimelineRecord(t0, 3, "started", "implement", null, now),
                 new TimelineRecord(e1, 1, "started", "tickets.children", null, now),
             ],

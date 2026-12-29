@@ -87,7 +87,7 @@ public sealed partial class RunCore
         {
             before &= step.Id != target.Id;
             if ((before || Kept(step)) && !keeping.Contains(step.Id) && State.Steps.GetValueOrDefault(step.Id)?.Current?.Outcome is { } outcome)
-                Trace("kept", step.Id, outcome);
+                Trace(new TraceEntry("kept", step.Id, outcome) { Outcome = outcome });
         }
 
         if (!unfinished)

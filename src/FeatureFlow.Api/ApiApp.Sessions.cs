@@ -73,20 +73,17 @@ public static partial class ApiApp
             return Results.Json(new SessionDetail(SessionViewOf(session), WorkspaceOf(document), drafts, consumed), Json);
         }
 
-        /// <summary>A session's checks, each with its result's content and what the run's timeline says of it.</summary>
+        /// <summary>A session's checks, each with its result's content.</summary>
         public async Task<IResult> SessionChecksAsync(HttpContext context, Caller caller, string sid)
         {
             var ct = context.RequestAborted;
             if (await SessionAsync(sid, ct) is not { } session || !await MayViewAsync(caller, session.RunId, ct))
                 return Error(404, $"no session {sid}");
             var records = (await Records.QueryAsync<SessionCheckRecord>(Queries.SessionChecks, new Dictionary<string, string> { ["session_id"] = sid }, ct)).Unwrap();
-            var timeline = (await Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string> { ["run_id"] = session.RunId, ["after"] = "0" }, ct)).Unwrap()
-                .Where(t => t.Kind == "session_check" && t.Detail?.StartsWith(sid + " ", StringComparison.Ordinal) == true).ToList();
             var checks = new List<SessionCheckView>();
             foreach (var check in records)
                 checks.Add(new SessionCheckView(check.CheckId, check.StepId, check.Revision, check.Inputs, check.Status, check.ResultRef, check.At,
-                    timeline.LastOrDefault(t => t.Detail?.StartsWith($"{sid} {check.CheckId} ", StringComparison.Ordinal) == true)?.Detail,
-                    check.ResultRef is { } reference ? await TextAsync(reference, ct) : null));
+                    check.Detail, check.ResultRef is { } reference ? await TextAsync(reference, ct) : null));
             return Results.Json(new SessionChecks(checks), Json);
         }
 
@@ -180,8 +177,8 @@ public static partial class ApiApp
         async Task<SessionDocument?> DocumentAsync(string sid, CancellationToken ct)
         {
             var events = (await Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = SessionNames.EventKey(sid) }, ct)).Unwrap();
-            return events.LastOrDefault(e => e.Kind == SessionNames.WorkspaceEvent) is { } recorded
-                ? JsonSerializer.Deserialize<SessionDocument>(await TextAsync(recorded.Detail, ct), Stored)
+            return events.LastOrDefault(e => e.Kind == SessionNames.WorkspaceEvent)?.Data?.Reference is { } recorded
+                ? JsonSerializer.Deserialize<SessionDocument>(await TextAsync(recorded, ct), Stored)
                 : null;
         }
 

@@ -63,7 +63,7 @@ public sealed partial class RunActivities
             var documentRef = await PutJsonAsync(store, document, ct);
             var now = DateTimeOffset.UtcNow;
             EngineActions.Must(await services.RecordStore.AppendAsync(new RecordBatch(
-                AgentEvents: [new AgentEventRecord(SessionNames.EventKey(open.SessionId), SessionNames.WorkspaceEvent, documentRef, now)],
+                AgentEvents: [new AgentEventRecord(SessionNames.EventKey(open.SessionId), SessionNames.WorkspaceEvent, documentRef, now, new() { Reference = documentRef })],
                 Sessions: [new SessionRecord(open.SessionId, open.RunId, open.WaitId, open.StepId, "", open.Repository, open.Branch, baseRevision,
                     SessionStatuses.Prepared, null, null, now)]), ct), "record the session");
             return new SessionOpened(baseRevision, instructions);

@@ -29,9 +29,6 @@ public static partial class ApiApp
             .Described<FindingDetail>("getFinding", 200, 404);
     }
 
-    /// <summary>The result an answer is recorded with while it waits for more people to answer the same way (<c>min_count</c>).</summary>
-    const string Pending = "pending: ";
-
     /// <summary>The most a person's reason may be, in UTF-8 bytes (LOG 432).</summary>
     public const int MaxReasonBytes = 4 * 1024;
 
@@ -116,7 +113,7 @@ public static partial class ApiApp
                 {
                     var progress = $"{people.Count} of {minCount} people have answered this way ({rule.Source})";
                     var recorded = await Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, JsonSerializer.Serialize(args, Stored),
-                        Pending + progress, DateTimeOffset.UtcNow, args.Reason)]), ct);
+                        "pending: " + progress, DateTimeOffset.UtcNow, args.Reason, DeliveryStates.Pending)]), ct);
                     if (!recorded.Ok)
                         return NotRecorded(run.RunId, recorded.Error!);
                     return Results.Json(new AnswerResponse("recorded: " + progress), Json, statusCode: 202);
@@ -133,7 +130,7 @@ public static partial class ApiApp
 
             var answerText = JsonSerializer.Serialize(args, Stored);
             return await DeliverAndRecordAsync(run.RunId, RunWorkflowNames.Answer, args,
-                result => new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, answerText, result, DateTimeOffset.UtcNow, args.Reason)]),
+                (state, result) => new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, answerText, result, DateTimeOffset.UtcNow, args.Reason, state)]),
                 result => new AnswerResponse(result), ct);
         }
 
@@ -143,7 +140,7 @@ public static partial class ApiApp
         /// </summary>
         static IEnumerable<AnswerRecord> PendingAnswers(WaitRecord wait, IEnumerable<AnswerRecord> answers) =>
             answers.Where(a => a.WaitId == wait.WaitId).GroupBy(a => a.Actor, StringComparer.Ordinal).Select(g => g.Last())
-                .Where(a => a.Result.StartsWith(Pending, StringComparison.Ordinal));
+                .Where(a => a.State == DeliveryStates.Pending);
 
         /// <summary>Whether a recorded answer is the same answer as <paramref name="args"/>, whoever gave it and whatever their reason.</summary>
         static bool SameWay(string recorded, AnswerArgs args)
@@ -403,7 +400,7 @@ public static partial class ApiApp
             var args = new AbortArgs(caller.Actor, body.Reason, body.ClosePullRequests);
             var text = args.ClosePullRequests ? args.Reason + " (close pull requests)" : args.Reason;
             return await DeliverAndRecordAsync(id, RunWorkflowNames.Abort, args,
-                result => new RecordBatch(Answers: [new AnswerRecord(id, "abort", caller.Actor, text, result, DateTimeOffset.UtcNow, args.Reason)]),
+                (state, result) => new RecordBatch(Answers: [new AnswerRecord(id, "abort", caller.Actor, text, result, DateTimeOffset.UtcNow, args.Reason, state)]),
                 result => new AnswerResponse(result), context.RequestAborted);
         }
     }
