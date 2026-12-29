@@ -81,7 +81,7 @@ public sealed partial class RunCore
         if (patch.ResumeAt is { } at && FindIn(at) is { } step)
         {
             if (ReExpanded(patch, step) is { } container)
-                ResumeExpanded(container);
+                ResumeUnfinished(container, "expanded again");
             else
                 State.Pending.Add(new Entry(step, false));
         }
@@ -103,11 +103,12 @@ public sealed partial class RunCore
     }
 
     /// <summary>
-    /// Resumes a parallel an expansion changed as a go to its branches does (<see cref="Reopen"/>): only the branches that have
-    /// not ended with class <c>success</c> run, new ones included; a succeeded branch keeps its outcome for the join, which
-    /// decides again. A parallel still running goes on: its join decides as it would have.
+    /// Resumes a parallel an expansion changed, or a parallel or chain a restart enters, as a go to its branches does
+    /// (<see cref="Reopen"/>): only the branches that have not ended with class <c>success</c> run, new ones included; a
+    /// succeeded branch keeps its outcome for the join, which decides again. A parallel still running goes on: its join
+    /// decides as it would have.
     /// </summary>
-    void ResumeExpanded(Step container)
+    void ResumeUnfinished(Step container, string why)
     {
         var before = State.Containers[container.Id];
         if (before.Active)
@@ -121,7 +122,7 @@ public sealed partial class RunCore
         };
         State.Containers[container.Id] = state;
         Trace("reopened", container.Id,
-            $"expanded again: {state.Branches.Count(b => b == BranchStatus.Waiting)} branch(es) run, {state.Branches.Count(b => b == BranchStatus.Succeeded)} succeeded kept; the join decides again");
+            $"{why}: {state.Branches.Count(b => b == BranchStatus.Waiting)} branch(es) run, {state.Branches.Count(b => b == BranchStatus.Succeeded)} succeeded kept; the join decides again");
         DecideJoin(container, state);
     }
 

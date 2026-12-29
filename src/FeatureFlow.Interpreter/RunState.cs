@@ -153,4 +153,10 @@ public sealed class RunState
 
     /// <summary>What the next agent is told (docs/04 section 3.5): reports' summaries, people's answers and work failures, oldest first, at most <see cref="RunContexts.MaxEntries"/>.</summary>
     public List<ContextEntry> Context { get; } = [];
+
+    /// <summary>
+    /// Where the run was when it ended: every position it left and the step that ended it. Empty until then. A restart goes
+    /// on from here (<see cref="RunCore.Restart"/>).
+    /// </summary>
+    public List<string> StoppedAt { get; } = [];
 }

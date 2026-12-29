@@ -18,6 +18,12 @@ public sealed record StartRunRequest(
 
 public sealed record StartRunResponse(string RunId);
 
+/// <summary>
+/// <c>POST /runs/{id}/restart</c>: a new run that goes on from an ended one at <see cref="StepId"/> of its plan, a step or fragment
+/// id; without it, at the plan's first step. <see cref="AcceptUnprotected"/> is as on <see cref="StartRunRequest"/>.
+/// </summary>
+public sealed record RestartRunRequest(string? StepId = null, string? Reason = null, bool AcceptUnprotected = false);
+
 /// <summary><c>GET /runs</c>: the runs the caller views, most recently updated first.</summary>
 public sealed record RunList(IReadOnlyList<RunSummary> Runs);
 
@@ -46,7 +52,11 @@ public sealed record RunSummary(
     int NeedsYou = 0,
     int Running = 0);
 
-/// <summary>A run as its page shows it; <see cref="Detail"/> says why it ended or what it waits on, when there is something to say. The trailing fields are as on <see cref="RunSummary"/>.</summary>
+/// <summary>
+/// A run as its page shows it; <see cref="Detail"/> says why it ended or what it waits on, when there is something to say.
+/// <see cref="RestartedFrom"/> is the ended run it restarts and <see cref="RestartedAs"/> the run that restarts it, each null
+/// when there is none; the second is given by <c>GET /runs/{id}</c> only. The other trailing fields are as on <see cref="RunSummary"/>.
+/// </summary>
 public sealed record RunView(
     string RunId,
     string? ParentRunId,
@@ -62,7 +72,9 @@ public sealed record RunView(
     TrackerIssueView? TrackerIssue = null,
     string? Title = null,
     DateTimeOffset? StartedAt = null,
-    IReadOnlyList<PullRequestLink>? PullRequests = null);
+    IReadOnlyList<PullRequestLink>? PullRequests = null,
+    string? RestartedFrom = null,
+    string? RestartedAs = null);
 
 /// <summary>A run's tracker issue: its key (<c>ACME-12</c>, <c>owner/repo#200</c>), and its title and link when they could be read.</summary>
 public sealed record TrackerIssueView(string Key, string? Title, string? Url);

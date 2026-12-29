@@ -93,6 +93,22 @@ public sealed class OverrideAuthorisationTests
         Assert.All(actors, a => Assert.Equal("lee", a));
     }
 
+    /// <summary>A restart is its own route and starts a run instead of reaching one: its roles are asked first, and the run here has not ended.</summary>
+    [Theory]
+    [InlineData(Overrides.Restart, "steerer", "approver")]
+    public async Task A_restart_by_default_is_for_its_roles_only(string key, string may, string mayNot)
+    {
+        await using var world = await WorldAsync();
+        var path = $"runs/{Run}/{key}";
+
+        var (refused, refusal) = await ApiWorld.PostAsync(world.As("pat", mayNot), path, "{}");
+        Assert.Equal(HttpStatusCode.Forbidden, refused);
+        Assert.Contains("pat may not", refusal, StringComparison.Ordinal);
+        var (allowed, text) = await ApiWorld.PostAsync(world.As("lee", may), path, "{}");
+        Assert.Equal(HttpStatusCode.BadRequest, allowed);
+        Assert.Contains("has not ended", text, StringComparison.Ordinal);
+    }
+
     /// <summary>docs/05 section 3.3: an administrator may answer whatever people role the rule names, here through the API's own check.</summary>
     [Theory]
     [InlineData("viewer")]
@@ -147,7 +163,7 @@ public sealed class OverrideAuthorisationTests
     }
 
     /// <summary>
-    /// Done-when 1, mechanically: the two theories above between them give every key of the catalogue (docs/05 section 5)
+    /// Done-when 1, mechanically: the theories above between them give every key of the catalogue (docs/05 section 5)
     /// a role that may and one that may not use it, and each variant its base key; and each row's roles agree with the
     /// catalogue's defaults. A key added to the catalogue without a row fails here.
     /// </summary>
@@ -157,7 +173,8 @@ public sealed class OverrideAuthorisationTests
         static IEnumerable<string[]> Rows(string method) =>
             typeof(OverrideAuthorisationTests).GetMethod(method)!.GetCustomAttributes(typeof(InlineDataAttribute), false).Cast<InlineDataAttribute>().Select(a => a.Data.Cast<string>().ToArray());
 
-        var keys = Rows(nameof(Each_override_by_default_is_for_its_roles_only_and_records_the_authenticated_actor)).ToList();
+        var keys = Rows(nameof(Each_override_by_default_is_for_its_roles_only_and_records_the_authenticated_actor))
+            .Concat(Rows(nameof(A_restart_by_default_is_for_its_roles_only))).ToList();
         var variants = Rows(nameof(A_steerer_holds_no_variant_and_an_administrator_holds_it)).ToList();
         var baseKeys = Overrides.DefaultRoles.Keys.Except(Overrides.Variants.Values.SelectMany(v => v)).ToHashSet();
         Assert.Equal(baseKeys.Order(StringComparer.Ordinal), keys.Select(r => r[0]).Distinct().Order(StringComparer.Ordinal));

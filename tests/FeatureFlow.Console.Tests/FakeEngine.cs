@@ -189,22 +189,34 @@ public sealed partial class FakeEngine : IClientInterceptor
 
     // Start: the run running, its plan indexed as the record activity indexes it, and for m7s:templates/decide its gate.
 
+    /// <summary>The core of each run started here, as it was at its start.</summary>
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, RunCore> cores = new(StringComparer.Ordinal);
+
     async Task StartAsync(RunStart start)
     {
         lock (Starts)
             Starts.Add(start);
-        await RunAsync(start.RunId, start.Template, "running", start.Requester, start.Repositories);
+        await AppendAsync(new RecordBatch([new RunRecord(start.RunId, null, start.Template, "running", start.Requester, start.Repositories, false, Now(), null,
+            RestartedFrom: start.RestartedFrom)]));
         var parameters = start.Parameters.ToDictionary(p => p.Key, p => YamlWriter.Read(p.Value));
         if (LibraryReference.TryParse(start.Template) is { } template
             && RunCore.Start(Libraries, template, new RunInfo(start.RunId, start.Repositories, parameters)).Core is { } core)
+        {
+            cores[start.RunId] = core;
             foreach (var revision in core.TakeRevisions())
             {
                 var stored = (await Artifacts.PutAsync(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(revision.Write())), Ct)).Unwrap();
                 await AppendAsync(new RecordBatch(Artifacts:
                     [new ArtifactRecord(start.RunId, "", revision.Revision, ArtifactNames.PlanRevision, ArtifactNames.PlanRevision, stored.Id, null, false, Now())]));
             }
+        }
 
-        if (start.Template == "m7s:templates/decide")
+        if (start.Restart is { StepId: { } step } restart)
+        {
+            await TraceAsync(start.RunId, "restarted", step, $"by {restart.Actor}: {restart.Reason}");
+            await StartStepAsync(start.RunId, step);
+        }
+        else if (start.Template == "m7s:templates/decide")
         {
             await StartStepAsync(start.RunId, "go_ahead");
             await OpenWaitAsync(start.RunId);
@@ -305,6 +317,13 @@ public sealed partial class FakeEngine : IClientInterceptor
             throw new Refusal($"the run has ended ({run.Status})");
         lock (Aborts)
             Aborts.Add(abort);
+        if (cores.TryRemove(update.RunId, out var core))
+        {
+            // The run's state, for a restart. Written before the waits close, so nothing slow comes between that and the run's end.
+            core.Apply(new RunAborted(abort.Reason));
+            await ProduceAsync(run.RunId, "", ArtifactNames.RunState, RunCore.WriteState(core.Snapshot()), execution: 0);
+        }
+
         foreach (var wait in await OpenWaitsAsync(update.RunId))
             await CloseWaitAsync(update.RunId, wait.WaitId);
         await RunAsync(run.RunId, run.Template, "aborted", run.Requester, run.Repositories, run.ParentRunId, abort.Reason);

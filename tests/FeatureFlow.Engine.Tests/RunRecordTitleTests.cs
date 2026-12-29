@@ -3,6 +3,7 @@ using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Local;
 using FeatureFlow.Providers.Testing;
+using Temporalio.Activities;
 using Temporalio.Testing;
 
 namespace FeatureFlow.Engine.Tests;
@@ -39,6 +40,11 @@ public sealed class RunRecordTitleTests
         await new ActivityEnvironment().RunAsync(() => Activities(withTracker).RecordAsync(new RecordBatch([run]), null));
         return (await records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = run.RunId }, Ct)).Unwrap().Single();
     }
+
+    /// <summary>A record activity scheduled before the ended run's state was added has two arguments, and still runs: the SDK fails a call with fewer than are required.</summary>
+    [Fact]
+    public void A_record_activity_scheduled_without_an_ended_state_runs() =>
+        Assert.Equal(2, ActivityDefinition.CreateAll(Activities()).Single(a => a.Name == "Record").RequiredParameterCount);
 
     [Fact]
     public async Task A_runs_issue_title_is_read_once_and_kept_while_its_issue_is_the_same()

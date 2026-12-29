@@ -19,10 +19,10 @@ public sealed record LibrarySnapshot(string Name, IReadOnlyDictionary<string, st
 
 /// <summary>
 /// What run start gives the workflow: the locked libraries, the run's policy, any blocking diagnostics, and the effective
-/// policy view (docs/05 section 7) for the run start record.
+/// policy view (docs/05 section 7) for the run start record. <see cref="Ended"/> is the state a restart begins from.
 /// </summary>
 public sealed record Prepared(IReadOnlyList<LibrarySnapshot> Libraries, RunPolicy Policy, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings,
-    IReadOnlyDictionary<string, string>? DefaultBranches = null, IReadOnlyList<string>? EffectivePolicy = null);
+    IReadOnlyDictionary<string, string>? DefaultBranches = null, IReadOnlyList<string>? EffectivePolicy = null, CarriedCore? Ended = null);
 
 /// <summary>A child run as its parent reads it: its Temporal status, its result (its run status), and the latest artifact of each name it produced.</summary>
 public sealed record ChildRead(string Status, string? Result, IReadOnlyDictionary<string, string>? Artifacts = null);
@@ -41,7 +41,10 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     readonly EngineActions actions = new(services.Providers);
 
-    /// <summary>Run start (docs/07 section 7): load the locked libraries, then checks 18, 19, 21 and 22 against this worker's configuration.</summary>
+    /// <summary>
+    /// Run start (docs/07 section 7): load the locked libraries, then checks 18, 19, 21 and 22 against this worker's configuration.
+    /// A restart is checked as it will begin, from the ended run's state, and once it passes takes over what the ended run left.
+    /// </summary>
     [Activity]
     public async Task<Prepared> PrepareAsync(RunStart start)
     {
@@ -58,13 +61,22 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
         var oneTeam = Approval.MoreThanOneTeam(services.Organisation, start.Repositories);
         var team = Approval.TeamFor(services.Organisation, start.Repositories);
         EffectiveApproval ApprovalOf(string type) => Approval.For(type, services.Organisation.Policy, team, declared);
+        var ended = start.Restart is { } restart ? RunCore.ReadState(await ReadTextAsync(restart.StateRef)) : null;
+        string? cannotRestart = null;
         var template = LibraryReference.TryParse(start.Template);
         if (template is null)
             d.Add(Checks.ReferenceResolves, $"'{start.Template}' is not a template reference");
         else
         {
-            var (core, loaded) = RunCore.Start(libraries, template, RunInfoOf(start), policy.ToOptions());
-            d.AddRange(loaded);
+            RunCore? core;
+            if (ended is not null)
+                (core, cannotRestart) = RunCore.Restart(libraries, template, ended, start.RunId, start.Restart!, policy.ToOptions());
+            else
+            {
+                (core, var loaded) = RunCore.Start(libraries, template, RunInfoOf(start), policy.ToOptions());
+                d.AddRange(loaded);
+            }
+
             RunStartChecks.LibraryRequirements(libraries, EngineInfo.Version, d);
             if (core is not null)
             {
@@ -85,9 +97,10 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
             if (services.Providers.ForRun(type, start.DryRun) is { } provider && await provider.CheckAsync(ct) is { Ok: false } failed)
                 throw new ApplicationFailureException($"{type} is not usable: {failed.Error!.Message}");
 
-        return new Prepared(snapshots, policy,
-            d.Where(x => x.Blocks).Select(x => x.ToString()).Concat(oneTeam is null ? [] : [oneTeam]).ToList(),
-            d.Where(x => !x.Blocks).Select(x => x.ToString()).ToList(), defaultBranches, effective);
+        var errors = d.Where(x => x.Blocks).Select(x => x.ToString()).Concat(new[] { oneTeam, cannotRestart }.OfType<string>()).ToList();
+        if (start.Restart is { } from && errors.Count == 0)
+            await TakeOverAsync(from.RunId, start.RunId, ct);
+        return new Prepared(snapshots, policy, errors, d.Where(x => !x.Blocks).Select(x => x.ToString()).ToList(), defaultBranches, effective, ended);
     }
 
     /// <summary>
@@ -380,26 +393,29 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
 
     /// <summary>
     /// Writes records for the API to read (docs/02 section 5), and indexes each plan revision given: stored as JSON in the
-    /// artifact store and recorded under no step, its revision as the execution (LOG 404).
+    /// artifact store and recorded under no step, its revision as the execution (LOG 404). <paramref name="ended"/>, a root
+    /// run's state when it ends, is indexed the same way with the record that ends it, for a restart;
+    /// it has a default so that a call scheduled without it still runs.
     /// </summary>
     [Activity]
-    public async Task RecordAsync(RecordBatch batch, IReadOnlyList<PlanSource>? revisions)
+    public async Task RecordAsync(RecordBatch batch, IReadOnlyList<PlanSource>? revisions, CarriedCore? ended = null)
     {
         var ct = ActivityExecutionContext.Current.CancellationToken;
-        if (revisions is { Count: > 0 })
+        var indexed = new List<ArtifactRecord>(batch.Artifacts ?? []);
+        async Task IndexAsync(string runId, int execution, string name, string text)
         {
-            var indexed = new List<ArtifactRecord>(batch.Artifacts ?? []);
-            foreach (var revision in revisions)
-            {
-                var stored = await services.ArtifactStore.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(revision.Write())), ct);
-                if (!stored.Ok)
-                    throw new ApplicationFailureException($"artifact store: {stored.Error!.Message}");
-                indexed.Add(new ArtifactRecord(revision.RunId, "", revision.Revision, ArtifactNames.PlanRevision, ArtifactNames.PlanRevision,
-                    stored.Value!.Id, null, false, DateTimeOffset.UtcNow));
-            }
-
-            batch = batch with { Artifacts = indexed };
+            var stored = await services.ArtifactStore.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ct);
+            if (!stored.Ok)
+                throw new ApplicationFailureException($"artifact store: {stored.Error!.Message}");
+            indexed.Add(new ArtifactRecord(runId, "", execution, name, name, stored.Value!.Id, null, false, DateTimeOffset.UtcNow));
         }
+
+        foreach (var revision in revisions ?? [])
+            await IndexAsync(revision.RunId, revision.Revision, ArtifactNames.PlanRevision, revision.Write());
+        if (ended is not null)
+            await IndexAsync(ended.Run.Id, 0, ArtifactNames.RunState, RunCore.WriteState(ended));
+        if (indexed.Count > 0)
+            batch = batch with { Artifacts = indexed };
 
         if (batch.Runs is { Count: > 0 } runs && runs.Any(r => r.TrackerIssue is not null))
             batch = batch with { Runs = await Task.WhenAll(runs.Select(r => WithTrackerTitleAsync(r, ct))) };
