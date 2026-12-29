@@ -18,9 +18,9 @@ public sealed record Manifest(
     IReadOnlyList<LibraryDependency> Dependencies,
     IReadOnlyList<Entrypoint> Entrypoints);
 
-public sealed record RoleItem(string Name, string WriteAccess, IReadOnlyList<string> Tools, ItemRef? DeprecatedBy);
+public sealed record RoleItem(string Name, string WriteAccess, IReadOnlyList<string> Tools);
 
-public sealed record ArtifactTypeItem(string Name, string Format, bool Evidence, IReadOnlyList<ItemRef> CompatibleWith, IReadOnlyList<string> ProducedBy, ItemRef? DeprecatedBy)
+public sealed record ArtifactTypeItem(string Name, string Format, bool Evidence, IReadOnlyList<ItemRef> CompatibleWith)
 {
     /// <summary>The JSON Schema (<see cref="ArtifactSchema"/>), or null for none or an engine-defined shape (<c>schema: engine</c>).</summary>
     public YNode? Schema { get; init; }
@@ -138,9 +138,8 @@ public static class LibraryItemReader
     }
 
     /// <summary>Reads the common header: api_version, kind and metadata. Returns the metadata reader, unfinished.</summary>
-    public static MapReader? Header(MapReader r, string kind, string expectedName, DiagnosticBag d, out ItemRef? deprecatedBy)
+    public static MapReader? Header(MapReader r, string kind, string expectedName, DiagnosticBag d)
     {
-        deprecatedBy = null;
         var api = r.String("api_version", required: true);
         if (api is not null && api != ApiVersion)
             r.Error($"api_version must be {ApiVersion}, not '{api}'", r.Map["api_version"]!.Location);
@@ -154,21 +153,7 @@ public static class LibraryItemReader
         if (name is not null && name != expectedName)
             meta.Error($"metadata.name '{name}' does not match the file name '{expectedName}'", meta.Map["name"]!.Location);
         meta.String("description");
-        deprecatedBy = ReadDeprecated(meta, d);
         return meta;
-    }
-
-    /// <summary>
-    /// <c>metadata.deprecated: { replacement: &lt;reference&gt; }</c> marks an item deprecated (check 35).
-    /// </summary>
-    static ItemRef? ReadDeprecated(MapReader meta, DiagnosticBag d)
-    {
-        if (MapReader.Of(meta.Node("deprecated"), d, "metadata.deprecated") is not { } dep)
-            return null;
-        var node = dep.Required("replacement");
-        dep.String("reason");
-        dep.Finish();
-        return node is null ? null : Ref(node, dep, "metadata.deprecated.replacement");
     }
 
     public static RoleItem? ReadRole(YNode root, string name, DiagnosticBag d)
@@ -176,7 +161,7 @@ public static class LibraryItemReader
         var r = MapReader.Of(root, d, "a role");
         if (r is null)
             return null;
-        var meta = Header(r, "role", name, d, out var deprecated);
+        var meta = Header(r, "role", name, d);
         meta?.Finish();
         var access = r.Enum("write_access", WriteAccess.Levels, required: true) ?? "none";
         var tools = r.StringList("tools");
@@ -187,7 +172,7 @@ public static class LibraryItemReader
         // Nothing matched a role's requirements against a runtime (LOG 487).
         ConfigurationReader.NotInVersion1(r, "requires", "requires");
         r.Finish();
-        return new RoleItem(name, access, tools, deprecated);
+        return new RoleItem(name, access, tools);
     }
 
     public static ArtifactTypeItem? ReadArtifactType(YNode root, string name, DiagnosticBag d)
@@ -195,11 +180,10 @@ public static class LibraryItemReader
         var r = MapReader.Of(root, d, "an artifact type");
         if (r is null)
             return null;
-        var meta = Header(r, "artifact_type", name, d, out var deprecated);
+        var meta = Header(r, "artifact_type", name, d);
         meta?.Finish();
         var format = r.Enum("format", ["json", "yaml", "markdown"], required: true) ?? "json";
         var evidence = r.Bool("evidence") ?? false;
-        var producedBy = r.StringList("produced_by");
         var compatible = new List<ItemRef>();
         foreach (var item in Seq(r.Node("compatible_with"), d, "compatible_with"))
             if (Ref(item, r, "compatible_with entry") is { } c)
@@ -225,9 +209,8 @@ public static class LibraryItemReader
             md.Finish();
         }
 
-        r.StringList("rules");
         r.Finish();
-        return new ArtifactTypeItem(name, format, evidence, compatible, producedBy, deprecated)
+        return new ArtifactTypeItem(name, format, evidence, compatible)
         {
             Schema = schema as YMap,
             RequiredHeadings = headings,

@@ -22,7 +22,7 @@ public sealed record StepContractFacts(
 
 /// <summary>
 /// An agent step's settings from the plan (docs/04 section 3): the role's write access and tool classes, the rendered task and
-/// its library, skills, limits, push and uncommitted-work settings, the run's level, the artifacts it consumes by key (the
+/// its library, skills, limits, push setting, the run's level, the artifacts it consumes by key (the
 /// findings ledger by its view name), the role's name, which the run's <c>role_mapping</c> maps to a runtime, and the run
 /// context rendered for it (docs/04 section 3.5), null with <c>context: none</c> or when the run has none; and why this
 /// execution runs (<see cref="RunContexts.RenderCauses"/>, LOG 513), null when nothing sent it back, whatever its context.
@@ -37,7 +37,6 @@ public sealed record AgentStepFacts(
     int QuestionsMax,
     TimeSpan? QuestionsTimeout,
     bool Push,
-    string OnUncommitted,
     string Level,
     IReadOnlyDictionary<string, string> Consumed,
     string? Role,
@@ -159,7 +158,6 @@ public sealed partial class RunCore
             (int)(limits?.QuestionsMax ?? (limits?.QuestionsTimeout is not null ? 3 : 0)),
             Durations.Parse(limits?.QuestionsTimeout),
             agent.Push,
-            agent.OnUncommitted,
             Plan.Document.Level ?? "run",
             consumed,
             agent.Role?.Reference?.Name,

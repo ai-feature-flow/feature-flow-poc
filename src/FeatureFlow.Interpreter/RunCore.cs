@@ -376,6 +376,15 @@ public sealed partial class RunCore
         _ => StepActivity.Engine,
     };
 
+    /// <summary>Cancels a running step, or one interrupted and waiting to resume, and notes it on the timeline.</summary>
+    void Stop(string stepId)
+    {
+        LeaveInFlight(stepId);
+        State.Pending.RemoveAll(e => e.StepId == stepId && e.Resumes);
+        Trace("cancelled", stepId);
+        Cancel(stepId);
+    }
+
     /// <summary>Stops a running step: its activity, and the child run a <c>run.child</c> step started.</summary>
     void Cancel(string stepId)
     {
@@ -416,8 +425,8 @@ public sealed partial class RunCore
     public long Allowance(Step step) =>
         step.Limits?.Attempts ?? step.Scope.DocumentScope.Document.Defaults.Limits?.Attempts ?? Options.DefaultAttempts;
 
-    /// <summary>The race allowance (<see cref="Validation.StepCaps.RaceAllowance"/>): the step's or its document's, else the engine default held to the per-step ceiling.</summary>
-    public long RaceAllowance(Step step) => Validation.StepCaps.RaceAllowance(step, Options.DefaultRaces, Options.StepCeiling);
+    /// <summary>How many races a merge may lose: the installation's default, held to the organisation's per-step ceiling (LOG 348).</summary>
+    public long RaceAllowance => Math.Min(Options.DefaultRaces, Options.StepCeiling ?? long.MaxValue);
 
     /// <summary>
     /// What sent a step back when its allowance is spent: the run context's summary of the execution of another step whose route
@@ -433,9 +442,9 @@ public sealed partial class RunCore
         var allowance = Allowance(step) + record.AttemptsGranted;
         if (record.AttemptsUsed >= allowance)
             return $"{record.AttemptsUsed} of {allowance} attempts used";
-        var races = RaceAllowance(step) + record.AttemptsGranted;
+        var races = RaceAllowance + record.AttemptsGranted;
         if (CountsRaces(step) && record.RacesUsed >= races)
-            return $"{record.RacesUsed} of {races} races lost (limits.races)";
+            return $"{record.RacesUsed} of {races} races lost (defaults.limits.races)";
         var ceiling = Options.RunCeiling + State.RunCeilingGranted;
         if (State.RunAttempts >= ceiling)
             return $"the run ceiling of {ceiling} attempts is reached";
@@ -499,7 +508,7 @@ public sealed partial class RunCore
     {
         if (State.Status != RunStatus.Running)
             // A proposal its step could never make is refused for that reason, even when its step's end also ended the run.
-            return ApplyResult.Refused(input is LibraryOverrideProposed p && SteeringError(p) is { } why ? why : $"the run has ended ({State.Status.Name()})");
+            return ApplyResult.Refused(input is LibraryOverrideProposed p && SteeringError(p) is { } why ? why.Error : $"the run has ended ({State.Status.Name()})");
         return input switch
         {
             StepCompleted c => Completed(c),
@@ -603,7 +612,7 @@ public sealed partial class RunCore
         Hold(step, record, c.Artifacts);
         if (CountsRaces(step))
         {
-            // LOG 61: an execution that lost a race counts against limits.races, any other against attempts.
+            // LOG 61: an execution that lost a race counts against the race allowance, any other against attempts.
             if (c.Outcome == "base_moved")
                 record.RacesUsed++;
             else
@@ -973,11 +982,7 @@ public sealed partial class RunCore
     void CancelWithin(string containerId)
     {
         foreach (var id in State.InFlight.Where(id => InContainer(id, containerId)).ToList())
-        {
-            LeaveInFlight(id);
-            Trace("cancelled", id);
-            Cancel(id);
-        }
+            Stop(id);
 
         State.Pending.RemoveAll(e => InContainer(e.StepId, containerId));
         foreach (var wait in State.Waits.Where(w => !w.FromChild && InContainer(w.StepId, containerId)).ToList())
@@ -1020,11 +1025,9 @@ public sealed partial class RunCore
     List<string> MoveTo(string target, bool cleanUp)
     {
         var stopped = new List<string>();
-        foreach (var id in State.InFlight.ToList())
+        foreach (var id in Running().ToList())
         {
-            LeaveInFlight(id);
-            Trace("cancelled", id);
-            Cancel(id);
+            Stop(id);
             stopped.Add(id);
         }
 

@@ -207,32 +207,6 @@ public class RunStartCheckTests
     static Std.Edit MergeInput(string input, string value) => new("fragments/merge_into_parent.yaml",
         "      squash: { expr: \"params.squash\" }\n", $"      squash: {{ expr: \"params.squash\" }}\n      {input}: {value}\n");
 
-    [Fact]
-    public void Check_22_races_above_the_per_step_ceiling_are_refused_and_a_merge_asking_none_is_held_to_it()
-    {
-        var (_, plan) = Load(new Std.Edit("fragments/merge_into_parent.yaml",
-            "    produces: [{ name: merge_record", "    limits: { races: 13 }\n    produces: [{ name: merge_record"));
-        var d = new DiagnosticBag();
-        RunStartChecks.Caps(plan, Policy(perStep: 12), Allowance, d);
-        Assert.Equal([Checks.LockedCap], Blocking(d));
-        Assert.Contains("allows 13 races, above policy.attempts.ceiling.per_step 12", d.Single(x => x.Blocks).Message, StringComparison.Ordinal);
-
-        // Std's merge asks for no races: it gets the engine default held to the ceiling, so a ceiling below the default refuses no races.
-        var (_, std) = Load();
-        var held = new DiagnosticBag();
-        RunStartChecks.Caps(std, Policy(perStep: 3), Allowance, held);
-        Assert.DoesNotContain(held, x => x.Message.Contains("races", StringComparison.Ordinal));
-        Assert.Equal(3, StepCaps.RaceAllowance(std.AllSteps.First(s => s.Action == "scm.merge"), 10, 3));
-        Assert.Equal(13, StepCaps.RaceAllowance(plan.AllSteps.First(s => s.Action == "scm.merge"), 10, 3));
-
-        // A race allowance asked for in the document's defaults is a request too, and is refused the same way.
-        var (_, byDefaults) = Load(new Std.Edit("fragments/merge_into_parent.yaml",
-            "artifact_types:\n  - std:artifact_types/check_results", "defaults:\n  limits: { races: 13 }\n\nartifact_types:\n  - std:artifact_types/check_results"));
-        var viaDefaults = new DiagnosticBag();
-        RunStartChecks.Caps(byDefaults, Policy(perStep: 12), Allowance, viaDefaults);
-        Assert.Contains(viaDefaults, x => x.Blocks && x.Message.Contains("allows 13 races, above policy.attempts.ceiling.per_step 12", StringComparison.Ordinal));
-    }
-
     [Theory]
     [InlineData(">=0.1.0 <2.0.0", "2.0.0", false)]
     [InlineData(">=1.0.0", "0.9.9", false)]

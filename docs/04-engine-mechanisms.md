@@ -73,7 +73,7 @@ other table is keyed by action name (F10). An entry holds:
 | Evidence | The evidence type it makes, indexed when the step does not declare it (LOG 180) | The artifact index; std's validators |
 | Waits between reads | Whether it may wait on the outside world, so a hand-over interrupts it (LOG 139) | The hand-over |
 | Raises gate | The type suffix of the decision it raises while it runs: `scm.merge`'s `<level>.merge_action` (section 4.5) | Check 16, the effective policy view, the core |
-| Counts races | Whether a lost race counts against `limits.races` rather than attempts: `scm.merge` (LOG 61) | The core, check 22 |
+| Counts races | Whether a lost race counts against the race allowance rather than attempts: `scm.merge` (LOG 61) | The core |
 | Opens pull request | The pull request it opens, as its `pull_request` output: the run's work in a repository (`scm.pull_request`), which later actions there act on, or a publication (`artifact.publish`) (LOG 385) | An action's scope (work only); closing the run's pull requests on abort (both) |
 
 An outcome a plan leaves unrouted is refused at load whatever the action
@@ -139,7 +139,7 @@ reports.
    `transcript:<n>`, however it ended, so a failed attempt's transcript is
    listed too (LOG 393). When the agent reports, read its result from the
    runtime (the report is a hint; the read confirms, `docs/02`). Commit leftover
-   changes unless `on_uncommitted: fail`.
+   changes.
 5. **Verify.** Check the reported outcome is declared; check produced artifacts
    and outputs against their contracts; for a role with no write access, check
    nothing was committed. Each produced artifact is copied out once and its
@@ -584,7 +584,7 @@ Merges the work branch into its parent branch.
 | Inputs | `engine_can_merge` (default `true`: merge without asking a person), `squash` (default `false`), `require_checks` (default `true`: a passing `ci.checks` result for the exact head being merged must exist), `require_tested` (default `true`: a passing `test.run` result for the exact head being merged must exist). The organisation may lock `require_checks` and `require_tested` on (`docs/05` section 3.1) |
 | Outcomes | `merged`; `base_moved` (the parent moved since catch-up); `checks_failed` (required evidence is missing, and the engine would have merged without asking or a person chose `check_again`); `declined` (the `<level>.merge_action` decision was rejected, or the pull request was closed without merging; section 4.5) |
 | Idempotency | If the parent already contains the merge, or a person's merge is on the code host, the merge happened: `merged` |
-| Limits | Attempts 3 by default, used by executions that end other than `base_moved`. A `base_moved` loop through catch-up re-enters this step and counts against `limits.races` instead (default 10, held to the organisation's per-step attempts ceiling where that is lower), checked on every execution like any allowance (F4), so a work branch that keeps losing races is still bounded, then escalates. A refusal means a sibling merged, so the loop cannot spin without progress (SP4; LOG 61). A `limits.races` above the per-step attempts ceiling is refused at run start and in a patch (`docs/05` section 3.1, LOG 340) |
+| Limits | Attempts 3 by default, used by executions that end other than `base_moved`. A `base_moved` loop through catch-up re-enters this step and counts against the installation's `defaults.limits.races` instead (default 10, held to the organisation's per-step attempts ceiling where that is lower), checked on every execution like any allowance (F4), so a work branch that keeps losing races is still bounded, then escalates. A refusal means a sibling merged, so the loop cannot spin without progress (SP4; LOG 61). |
 
 When the engine merges: it builds the merge commit (or squash commit) from
 exactly the head the evidence was recorded for, and pushes it to the parent,

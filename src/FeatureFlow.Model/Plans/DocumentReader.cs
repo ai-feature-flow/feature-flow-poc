@@ -15,7 +15,7 @@ public static class DocumentReader
         var r = MapReader.Of(root, d, $"a {kind}");
         if (r is null)
             return null;
-        var meta = LibraryItemReader.Header(r, kind, name, d, out var deprecated);
+        var meta = LibraryItemReader.Header(r, kind, name, d);
         string? level = null, description = null, branchPattern = null, trackerParameter = null;
         SourceLocation? branchPatternLocation = null, trackerParameterLocation = null;
         ItemRef? multiRepositoryTemplate = null;
@@ -117,7 +117,6 @@ public static class DocumentReader
             Exits = exits,
             ExitsLocation = exitsLocation,
             MaxWorkItems = maxWorkItems,
-            DeprecatedBy = deprecated,
         };
         return new Result(info, steps, defaults);
     }

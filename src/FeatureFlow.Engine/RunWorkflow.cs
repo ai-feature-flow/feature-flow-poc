@@ -86,7 +86,7 @@ public partial class RunWorkflow
             if (input.Restart is { } restart)
             {
                 var (restarted, error) = RunCore.Restart(libraries, Template, prepared.Ended!, input.RunId, restart, policy.ToOptions(), prepared.DefaultBranches);
-                core = restarted ?? throw new ApplicationFailureException($"the restart passed run start but cannot begin: {error}");
+                core = restarted ?? throw new ApplicationFailureException($"the restart passed run start but cannot begin: {error?.Error}");
             }
             else
             {
@@ -218,7 +218,7 @@ public partial class RunWorkflow
     public void ValidateAnswer(AnswerArgs answer)
     {
         if (core?.Route(answer, submitting.Contains(answer.WaitId)) is Refused refused)
-            throw new ApplicationFailureException(refused.Error);
+            throw RefusalOf(refused);
     }
 
     [WorkflowUpdate(RunWorkflowNames.Answer)]
@@ -230,7 +230,7 @@ public partial class RunWorkflow
             case Duplicate:
                 return new AnswerReply("duplicate");
             case Refused refused:
-                throw new ApplicationFailureException(refused.Error);
+                throw RefusalOf(refused);
             case Submits submits:
                 return await SubmitAsync(answer, submits.StepId);
         }
@@ -244,6 +244,11 @@ public partial class RunWorkflow
             await CloseSessionAsync(answer, session);
         return new AnswerReply("recorded");
     }
+
+    /// <summary>A refusal as the update's failure, with what the person may confirm as its detail.</summary>
+    static ApplicationFailureException RefusalOf(Refused refused) => refused.Confirm is { } confirm
+        ? new(refused.Error, errorType: RunWorkflowNames.Unconfirmed, details: [confirm])
+        : new(refused.Error);
 
     [WorkflowUpdateValidator(nameof(AbortAsync))]
     public void ValidateAbort(AbortArgs abort)
@@ -415,7 +420,7 @@ public partial class RunWorkflow
         {
             var binding = policy?.AgentFor(a.Role);
             agent = new AgentStepSpec(a.WriteAccess, a.Tools, a.TaskText, a.TaskLibrary, a.Skills, a.CorrectionTurns, a.QuestionsMax,
-                a.QuestionsTimeout ?? AgentLimits.DefaultQuestionsTimeout, a.Push, a.OnUncommitted, a.Level,
+                a.QuestionsTimeout ?? AgentLimits.DefaultQuestionsTimeout, a.Push, a.Level,
                 input.Repositories.ToDictionary(r => r, _ => branch),
                 // A child's parent branch is its parent run's work branch; otherwise the agent worker reads the default branch from the code host.
                 input.ParentBranch is { } parentBranch ? input.Repositories.ToDictionary(r => r, _ => parentBranch) : new Dictionary<string, string>(),

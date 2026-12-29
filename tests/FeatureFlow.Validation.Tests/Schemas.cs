@@ -117,7 +117,6 @@ public static class Schemas
         [
             ("name!", Text("The file's name, without .yaml")),
             ("description", Text()),
-            ("deprecated", Keys(("replacement!", Item(kind + "s")), ("reason", Text()))),
             ("branch_pattern", Text("How the run's work branches are named, such as ff/{{ run.level }}/{{ params.ticket_id }}")),
         ];
         if (!fragment)
@@ -163,7 +162,7 @@ public static class Schemas
             ["target"] = AnyOf([Text("A step id"), List(AnyOf(Directives(guarded: true)), "Guarded targets: the first whose when is true"), .. Directives(guarded: false)]),
             ["limits"] = Keys(
                 ("attempts", Whole()), ("timeout", Duration()), ("correction_turns", Whole()),
-                ("questions", Keys(("max", Whole()), ("timeout", Duration()))), ("races", Whole())),
+                ("questions", Keys(("max", Whole()), ("timeout", Duration())))),
             ["tracker"] = Keys(("on_start", Text("The status when the step starts")), ("on", Map(Text(), "The status for each outcome"))),
             ["produced"] = List(Keys(("name!", Text()), ("type!", Item("artifact_types")))),
         };
@@ -193,7 +192,7 @@ public static class Schemas
         [
             ("name", Text("A label for people, and what a sibling branch's depends_on names")),
             (form + "!", Form(form)),
-            ("with", Of("object", "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }")),
+            ("with", Of("object", "Inputs: literals, { expr: <cel> }")),
             ("routes", Map(Defined("target"), form == "use" ? "The target of each exit" : "The target of each outcome")),
             ("protected", Flag()),
             ("tracker", Defined("tracker")),
@@ -212,11 +211,7 @@ public static class Schemas
             ("repository", Value("The repository the step works on, or { expr: <cel> }")),
         ]);
         if (form is "agent" or "decision")
-            keys.AddRange(
-            [
-                ("outcomes", Outcomes("Each outcome's class, or ~ for an outcome no default routes")),
-                ("verdicts", Map(Keys(("accept", List(Text())), ("reject", List(Text()))), "What each artifact's outcomes mean")),
-            ]);
+            keys.Add(("outcomes", Outcomes("Each outcome's class, or ~ for an outcome no default routes")));
         if (form == "decision")
             keys.Add(("ratifies", Map(List(Text()), "The artifacts the outcome that approves the plan ratifies")));
         return Keys([.. keys]);
@@ -231,7 +226,7 @@ public static class Schemas
             ("write_access", OneOf(WriteAccess.Levels, "May only tighten the role's")),
             ("context", OneOf(["full", "none"], "Whether the agent is shown earlier steps' summaries")),
             ("planning", Keys(("targets", List(OneOf(["self", "parent"]))), ("templates", List(Item("templates"))))),
-            ("push", Flag()), ("on_uncommitted", OneOf(["commit", "fail"]))),
+            ("push", Flag())),
         "decision" => Keys(
             ("type!", Text("A decision type a library declares")), ("prompt", Item("prompts")),
             ("auto", Text("The outcome to choose without a person, where policy allows")),

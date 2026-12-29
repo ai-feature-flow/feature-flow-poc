@@ -1,3 +1,4 @@
+using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.AspNetCore.Http;
@@ -54,6 +55,15 @@ public static partial class ApiApp
             var roles = RolesIn(caller, scope);
             return Overrides.Variants.GetValueOrDefault(key, []).Where(v => RolesForKey(v).Intersect(roles).Any()).ToList();
         }
+
+        /// <summary>
+        /// Null when the caller may confirm that protected steps are left unrun: none are, or they may skip a protected step,
+        /// which needs <c>skip</c> and <c>skip_protected</c>; else the refusal. Every action that takes <paramref name="skips"/> asks this.
+        /// </summary>
+        IResult? RefuseSkips(Caller caller, RoleScope scope, IReadOnlyList<string>? skips) =>
+            skips is not { Count: > 0 } ? null
+            : new[] { Overrides.Skip, Overrides.SkipProtected }
+                .Select(key => Refuse(caller, scope, RolesForKey(key), $"leave protected steps unrun ({key})")).FirstOrDefault(r => r is not null);
 
         /// <summary>
         /// Whether the caller may answer the wait now, and if not the refusal; the one rule for the answer path and for

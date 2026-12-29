@@ -76,7 +76,7 @@ public sealed class WorkBranchTests : IAsyncDisposable
     async Task<StepOutcome> RunAsync(string step)
     {
         var contract = new StepContract([new OutcomeSpec("done", "success")], new Dictionary<string, string>(), [], new Dictionary<string, string>());
-        var spec = new AgentStepSpec("none", ["read"], "Review it.", null, [], 0, 0, TimeSpan.FromHours(1), false, "commit", "ticket",
+        var spec = new AgentStepSpec("none", ["read"], "Review it.", null, [], 0, 0, TimeSpan.FromHours(1), false, "ticket",
             new Dictionary<string, string> { [repo.FullName] = Branch }, new Dictionary<string, string>(), new Dictionary<string, string>(), "wf", "no-lock");
         var call = new StepCall(new StepIdentity("run-1", "ticket_delivery", step, 1, $"run-1/{step}/1"), "agent", "std:roles/reviewer",
             new Dictionary<string, string>(), contract, false, TimeSpan.FromMinutes(5), spec);

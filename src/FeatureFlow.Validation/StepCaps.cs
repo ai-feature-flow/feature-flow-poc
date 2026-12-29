@@ -6,9 +6,8 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Validation;
 
 /// <summary>
-/// The organisation's caps on what one step asks for (docs/05 section 3.1; check 22): the per-step attempts ceiling, which
-/// also bounds <c>scm.merge</c>'s <c>limits.races</c> (LOG 340), and the <c>merge.require_checks</c> and
-/// <c>merge.require_tested</c> floors. Run start applies it to every step and a patch to the steps it adds or changes, so
+/// The organisation's caps on what one step asks for (docs/05 section 3.1; check 22): the per-step attempts ceiling, and the
+/// <c>merge.require_checks</c> and <c>merge.require_tested</c> floors. Run start applies it to every step and a patch to the steps it adds or changes, so
 /// the two paths cannot disagree (F1).
 /// </summary>
 public sealed record StepCaps(long? AttemptsPerStep, Cap<bool>? RequireChecks, Cap<bool>? RequireTested)
@@ -26,13 +25,8 @@ public sealed record StepCaps(long? AttemptsPerStep, Cap<bool>? RequireChecks, C
     /// </summary>
     public IEnumerable<string> Breaches(Step step, long attempts)
     {
-        if (AttemptsPerStep is { } ceiling)
-        {
-            if (step.ConsumesAttempts && attempts > ceiling)
-                yield return $"{step.Id} allows {N(attempts)} attempts, above policy.attempts.ceiling.per_step {N(ceiling)} (F4)";
-            if (step.Descriptor?.CountsRaces == true && RacesAsked(step) is { } races && races > ceiling)
-                yield return $"{step.Id} allows {N(races)} races, above policy.attempts.ceiling.per_step {N(ceiling)} (F4)";
-        }
+        if (AttemptsPerStep is { } ceiling && step.ConsumesAttempts && attempts > ceiling)
+            yield return $"{step.Id} allows {N(attempts)} attempts, above policy.attempts.ceiling.per_step {N(ceiling)} (F4)";
 
         if (step.Descriptor?.CountsRaces != true)
             yield break;
@@ -42,17 +36,6 @@ public sealed record StepCaps(long? AttemptsPerStep, Cap<bool>? RequireChecks, C
                     ? $"{step.Id} sets {input} false; {key} is locked true"
                     : $"{step.Id} sets {input} to {ReadableForm.Describe(value, step.Scope)}; {key} is locked true, so {input} must be true or unset";
     }
-
-    /// <summary>The race allowance a step asks for: its own <c>limits.races</c>, else its document's <c>defaults.limits</c>; null for neither.</summary>
-    public static long? RacesAsked(Step step) =>
-        step.Limits?.Races ?? step.Scope.DocumentScope.Document.Defaults.Limits?.Races;
-
-    /// <summary>
-    /// A step's race allowance: what it asks for, else the installation's default held to the per-step ceiling, so the
-    /// ceiling bounds races on every path without refusing a step that asks for none (LOG 348).
-    /// </summary>
-    public static long RaceAllowance(Step step, long defaultRaces, long? ceiling) =>
-        RacesAsked(step) ?? (ceiling is { } c ? Math.Min(defaultRaces, c) : defaultRaces);
 
     static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
 }

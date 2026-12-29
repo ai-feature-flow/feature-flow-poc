@@ -89,7 +89,6 @@ public sealed record AgentSpec(
     string Context,
     PlanningSpec? Planning,
     bool Push,
-    string OnUncommitted,
     SourceLocation? ToolsLocation);
 
 public sealed record PlanningSpec(IReadOnlyList<string> Targets, IReadOnlyList<ItemRef> Templates);
@@ -115,9 +114,7 @@ public sealed record ArtifactIn(string Name, string From, bool Optional, ItemRef
 
 public sealed record OutputDecl(string Name, string Type, SourceLocation Location);
 
-public sealed record Verdict(IReadOnlyList<string> Accept, IReadOnlyList<string> Reject);
-
-public sealed record Limits(long? Attempts, string? Timeout, long? CorrectionTurns, long? QuestionsMax, string? QuestionsTimeout, long? Races);
+public sealed record Limits(long? Attempts, string? Timeout, long? CorrectionTurns, long? QuestionsMax, string? QuestionsTimeout);
 
 public sealed record TrackerSpec(string? OnStart, IReadOnlyDictionary<string, string> On, SourceLocation Location);
 
@@ -172,7 +169,6 @@ public sealed class Step
     public SourceLocation? RoutesLocation { get; set; }
     public List<ArtifactOut> Produces { get; } = [];
     public List<ArtifactIn> Consumes { get; } = [];
-    public Dictionary<string, Verdict> Verdicts { get; } = [];
     public Dictionary<string, IReadOnlyList<string>> Ratifies { get; } = [];
 
     /// <summary>
@@ -190,9 +186,6 @@ public sealed class Step
     public bool Protected { get; set; }
     public TrackerSpec? Tracker { get; set; }
     public List<Expression> Expressions { get; } = [];
-
-    /// <summary>Names bound with <c>{ from_artifact: name }</c> in <c>with</c> (docs/03 section 6.3).</summary>
-    public List<(string Name, SourceLocation Location)> FromArtifacts { get; } = [];
 
     public Container? Container { get; set; }
 

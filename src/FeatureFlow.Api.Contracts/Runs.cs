@@ -22,9 +22,10 @@ public sealed record StartRunResponse(string RunId);
 
 /// <summary>
 /// <c>POST /runs/{id}/restart</c>: a new run that goes on from an ended one at <see cref="StepId"/> of its plan, a step or fragment
-/// id; without it, at the plan's first step. <see cref="AcceptUnprotected"/> is as on <see cref="StartRunRequest"/>.
+/// id; without it, at the plan's first step. <see cref="AcceptUnprotected"/> is as on <see cref="StartRunRequest"/>;
+/// <see cref="Skips"/> confirms the protected steps it leaves unrun.
 /// </summary>
-public sealed record RestartRunRequest(string? StepId = null, string? Reason = null, bool AcceptUnprotected = false);
+public sealed record RestartRunRequest(string? StepId = null, string? Reason = null, bool AcceptUnprotected = false, IReadOnlyList<string>? Skips = null);
 
 /// <summary>
 /// <c>GET /runs?page=</c>: the runs the caller views, in whole run trees. The first page (the default) has every tree whose

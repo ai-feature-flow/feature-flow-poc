@@ -76,7 +76,7 @@ limit. Validation reports where a request was capped.
 | Checks before merging | `require_checks` on `scm.merge` | `merge.require_checks`: locked true, a workflow cannot turn checks off. The step may leave `require_checks` unset or set it to a literal `true`; any other value, an expression included, is refused, since run start cannot show that an expression gives `true` (LOG 347) |
 | Tests before merging | `require_tested` on `scm.merge` | `merge.require_tested`, applied as `merge.require_checks` is (LOG 342) |
 | Attempts | `limits.attempts` | Ceilings per step form and per run (F4) |
-| Merge races | `limits.races` on `scm.merge` | None of its own: the per-step attempts ceiling (LOG 340). A `limits.races` above it is refused; a merge step that sets none, itself or in its document's `defaults.limits`, gets the installation's default held to the ceiling (LOG 348) |
+| Merge races | Nothing: the allowance is the installation's `defaults.limits.races` | None of its own: the allowance is held to the per-step attempts ceiling (LOG 348) |
 | Work items | `budget.max_work_items` on the root template | Ceiling (F11), always locked (LOG 187); an administrator may raise a running tree's limit (`raise_work_items`, section 5) |
 | How far agents plan without a person | Nothing: a template cannot ask. Whoever starts the run may ask that a person approves every plan (`approve_plans`) | `planning.levels`, per level (section 6) |
 | Agent roles | The roles a template's steps name | `planning.allowed_roles` for steps an agent adds (section 6) |
@@ -215,8 +215,9 @@ answer whose choice routes the step as a failure (a gate's outcome of class
 `failure`, such as `rejected`, or `reject` on `merge_action`), `merge_anyway`, ending a run at
 an intervention or a breakpoint (`end`), an abort, a library override, `raise_work_items`, and a
 `go_to` or `replan` override (which cancel the work in flight, LOG 572) are
-refused without one (400), and so is a grant beyond the hard ceiling, which the
-run refuses (409) since only it knows the ceilings. For the privileged ones the
+refused without one (400), and so are a grant beyond the hard ceiling and an
+action that must be confirmed (below), which the run refuses (409) since only it
+knows the ceilings and what the action would do. For the privileged ones the
 reason is their audit trail. The answer
 record keeps it beside the choice (`docs/04` section 4.1); where none is given,
 none is recorded or invented.
@@ -225,11 +226,11 @@ none is recorded or invented.
 |---|---|---|---|
 | Answer a decision | `answer` | `docs/04` section 4 | Per approval rules |
 | Recovery action at an intervention | `recover` | Retry, go to, re-plan, grant attempts, end (`docs/01` section 7.2) | `steerer` |
-| Go to a step | `go_to` | On a running run, outside an intervention: cancel every step in flight and its child run, end every active parallel or chain's branches without deciding its join, withdraw every open wait, and enter the step, with `change.clean_up` (`true` or `false`, default `false`) as a route's. Checked as the recovery go to is: the step is in the plan, `clean_up` does not aim at a decision, and no protected step is left unrun. A step inside a parallel or chain that is running or has not started is refused (go to the container); one inside a decided join runs its branch again. An agent step entered so is told who sent the run there and why. A reason is required. A run that has ended is refused. The result names what was cancelled (LOG 572) | `steerer` |
+| Go to a step | `go_to` | On a running run, outside an intervention: cancel every step in flight and its child run, end every active parallel or chain's branches without deciding its join, withdraw every open wait, and enter the step, with `change.clean_up` (`true` or `false`, default `false`) as a route's. Checked as the recovery go to is: the step is in the plan, and `clean_up` does not aim at a decision. What it cancels, and any protected step it leaves unrun, is confirmed first (below). A step inside a parallel or chain that is running or has not started is refused (go to the container); one inside a decided join runs its branch again. An agent step entered so is told who sent the run there and why. A reason is required. A run that has ended is refused. The result names what was skipped and cancelled (LOG 572) | `steerer` |
 | Re-plan | `replan` | As `go_to`, to an agent step with `planning` (LOG 572) | `steerer` |
 | Instructions for a step's next attempt | `instruct` | `change.text`, at most 4,096 bytes, added to an agent step's next prompt with who gave it, until the step next succeeds (`docs/04` section 3.5). Replacing the prompt text is not offered: it would let a person drop the reporting instructions (LOG 573) | `steerer`; `admin` for a step in protected content (`instruct_protected`) |
 | Set or clear a breakpoint | `breakpoint` | Pause before a step | `steerer` |
-| Skip a step | `skip` | Mark it as having ended with a chosen outcome, without running it. The record shows it was skipped | `steerer`; `admin` for a protected step |
+| Skip a step | `skip` | Mark it as having ended with a chosen outcome, without running it. The record shows it was skipped. A running step is cancelled first, with its child run, once that is confirmed (below). A parallel or chain running its branches is not skipped: skip the branches, or go to a later step | `steerer`; `admin` for a protected step |
 | Amend the plan | `amend` | Apply a patch (`docs/03` section 10). Not bound by F3 | `steerer`; `admin` for protected content |
 | Change a step's role | `change_role` | Only by a person, never by an agent's patch | `admin` |
 | Grant attempts | `grant_attempts` | Up to the hard ceiling (F4); beyond it, for one run, with a reason, its audit trail (LOG 502) | `steerer`; `admin` beyond the hard ceiling (`grant_attempts_beyond`) |
@@ -240,6 +241,19 @@ none is recorded or invented.
 | Abort | `abort` | End the run with status `aborted`. Branches and pull requests are left as they are unless the person asks otherwise | `steerer` |
 | Restart an ended run | `restart` | Start a new run that goes on from an ended one, at a chosen step or the first (re-run). See below | `steerer` |
 
+**Confirming what an action skips or cancels.** Going to a step, re-planning,
+the same two as recovery actions, and a restart may leave protected steps unrun;
+a go to, a re-plan and the skip of a running step may cancel work. One rule
+covers them all:
+
+| Topic | Rule |
+|---|---|
+| Asking | The run refuses the action (409) and lists what it would do: `confirm`, with `skips`, the protected steps left unrun, and `cancels`, the steps whose work or wait it stops. The run works out both; a client only shows them |
+| Confirming | The same request again with those step ids (`change.skips` and `change.cancels` on an override, separated by commas; `skips` on an answer or a restart, which cancel nothing else) and a reason. It is then done at once |
+| If the run moved on meanwhile | The run works the lists out again. If either now holds a step that was not confirmed, it refuses with the new lists, so an action never does more than the person confirmed |
+| Who may confirm `skips` | Whoever may skip those steps one by one: `skip` and `skip_protected` (403 otherwise) |
+| The record | The timeline has `passed_over` for each protected step left unrun and `cancelled` or `wait_closed` for everything stopped. A step passed over is not marked to be skipped: if the run comes back to it, it runs |
+
 **Restarting an ended run.** The ended run stays as it is; `POST
 /runs/{id}/restart` starts a new run linked to it. The console offers it as
 Restart from a step and Re-run.
@@ -249,7 +263,7 @@ Restart from a step and Re-run.
 | Which runs | A root run that has ended, whatever its status, and has not been restarted yet: a second restart is made from the new run, and of two requests at once one is refused. A child run is restarted through its root, from the `run.child` step that started it |
 | Kept | The plan with its patches, the parameters, the locked library versions and library overrides, the work branch and open pull requests, and every step's executions, outputs, artifacts and findings. The ended run's child runs become the new run's |
 | Afresh | Attempts and grants. Breakpoints and skips not yet reached are dropped. The policy in force now applies, and an unprotected default branch is accepted again. A role granted on the ended run (section 3.4) and a raise of its work-item limit (`raise_work_items`) stay with that run. The child runs taken over do count toward the new run's limit, so it may be reached at once; an administrator then raises it again |
-| Where it may begin | As a `go_to`: at any step of the plan that leaves no protected step unrun. A parallel or chain that had not finished is entered whole, and its succeeded branches do not run again; a step inside one that was still running is refused. The first step is always allowed |
+| Where it may begin | As a `go_to`: at any step of the plan, with any protected step it leaves unrun confirmed. A parallel or chain that had not finished is entered whole, and its succeeded branches do not run again; a step inside one that was still running is refused. The first step is always allowed |
 | How it gets the ended run's state | From the artifact store and the record store, never from Temporal, which may no longer hold the ended run (`docs/02` section 5) |
 
 **Never overridable:** the floors in section 1, but for what an administrator

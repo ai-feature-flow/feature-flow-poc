@@ -14,7 +14,6 @@ metadata:
 
 format: yaml
 evidence: false
-compatible_with: []
 validators: [document_rules]   # same_as names a finding in the run's ledger at the same repository and file, checked when the report is produced (LOG 511)
 
 schema:

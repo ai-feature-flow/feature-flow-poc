@@ -70,6 +70,8 @@ public static partial class ApiApp
             var scope = ScopeOf(run);
             if (Refuse(caller, scope, RolesForKey(key), $"use the {key} override") is { } refused)
                 return refused;
+            if (RefuseSkips(caller, scope, Impact.Of(change).Skips) is { } refusedSkips)
+                return refusedSkips;
             // The limit is the whole tree's, so it is raised, and authorised, on the root.
             if (key == Overrides.RaiseWorkItems && run.ParentRunId is { } parent)
                 return Error(409, $"run {id} is a child of {parent}: its tree's work-item limit is raised on the root run");

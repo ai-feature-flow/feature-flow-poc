@@ -19,23 +19,6 @@
         "description": {
           "type": "string"
         },
-        "deprecated": {
-          "type": "object",
-          "properties": {
-            "replacement": {
-              "type": "string",
-              "description": "A library reference: <library>:templates/<name>",
-              "pattern": "^[a-z][a-z0-9_]*:templates/[a-z][a-z0-9_]*$"
-            },
-            "reason": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "replacement"
-          ]
-        },
         "branch_pattern": {
           "type": "string",
           "description": "How the run's work branches are named, such as ff/{{ run.level }}/{{ params.ticket_id }}"
@@ -380,10 +363,6 @@
             }
           },
           "additionalProperties": false
-        },
-        "races": {
-          "type": "integer",
-          "minimum": 0
         }
       },
       "additionalProperties": false
@@ -502,13 +481,6 @@
             },
             "push": {
               "type": "boolean"
-            },
-            "on_uncommitted": {
-              "type": "string",
-              "enum": [
-                "commit",
-                "fail"
-              ]
             }
           },
           "additionalProperties": false,
@@ -519,7 +491,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",
@@ -648,28 +620,6 @@
               "blocked",
               null
             ]
-          }
-        },
-        "verdicts": {
-          "type": "object",
-          "description": "What each artifact's outcomes mean",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "accept": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "reject": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "additionalProperties": false
           }
         }
       },
@@ -750,13 +700,6 @@
             },
             "push": {
               "type": "boolean"
-            },
-            "on_uncommitted": {
-              "type": "string",
-              "enum": [
-                "commit",
-                "fail"
-              ]
             }
           },
           "additionalProperties": false,
@@ -767,7 +710,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",
@@ -896,28 +839,6 @@
               "blocked",
               null
             ]
-          }
-        },
-        "verdicts": {
-          "type": "object",
-          "description": "What each artifact's outcomes mean",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "accept": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "reject": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "additionalProperties": false
           }
         }
       },
@@ -1017,7 +938,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",
@@ -1146,28 +1067,6 @@
               "blocked",
               null
             ]
-          }
-        },
-        "verdicts": {
-          "type": "object",
-          "description": "What each artifact's outcomes mean",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "accept": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "reject": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "additionalProperties": false
           }
         },
         "ratifies": {
@@ -1273,7 +1172,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",
@@ -1404,28 +1303,6 @@
             ]
           }
         },
-        "verdicts": {
-          "type": "object",
-          "description": "What each artifact's outcomes mean",
-          "additionalProperties": {
-            "type": "object",
-            "properties": {
-              "accept": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "reject": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "additionalProperties": false
-          }
-        },
         "ratifies": {
           "type": "object",
           "description": "The artifacts the outcome that approves the plan ratifies",
@@ -1480,7 +1357,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",
@@ -1639,7 +1516,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",
@@ -1809,7 +1686,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",
@@ -1975,7 +1852,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",
@@ -2170,7 +2047,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",
@@ -2361,7 +2238,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",
@@ -2505,7 +2382,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",
@@ -2541,7 +2418,7 @@
         },
         "with": {
           "type": "object",
-          "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+          "description": "Inputs: literals, { expr: <cel> }"
         },
         "routes": {
           "type": "object",

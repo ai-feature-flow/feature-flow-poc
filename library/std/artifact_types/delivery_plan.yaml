@@ -10,7 +10,6 @@ metadata:
 
 format: yaml
 evidence: false
-compatible_with: []
 validators: [document_rules]   # its rules below, checked when the document is produced (LOG 247)
 
 schema:
@@ -78,7 +77,7 @@ schema:
           default: [new, reused, modified]
         semantic_review: { enum: [required, none] }
 
-rules:
-  - Criterion ids are unique within the document; method ids are unique within their criterion
-  - A criterion with an owner has no verification methods
-  - An owner appears only in an epic-scope document, with kind ticket, or kind epic and the document's own scope id
+# What document_rules checks here beyond the schema:
+# - Criterion ids are unique within the document; method ids are unique within their criterion
+# - A criterion with an owner has no verification methods
+# - An owner appears only in an epic-scope document, with kind ticket, or kind epic and the document's own scope id

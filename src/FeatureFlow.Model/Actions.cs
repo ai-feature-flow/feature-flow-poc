@@ -96,7 +96,7 @@ public sealed record ActionDescriptor(
     /// <summary>The suffix of the gate type the action raises while it runs (<c>&lt;level&gt;.merge_action</c>, LOG 331); null for none.</summary>
     public string? RaisesGate { get; init; }
 
-    /// <summary>Whether the action merges: a lost race (<c>base_moved</c>) counts against <c>limits.races</c>, not attempts (LOG 61).</summary>
+    /// <summary>Whether the action merges: a lost race (<c>base_moved</c>) counts against the installation's race allowance, not attempts (LOG 61).</summary>
     public bool CountsRaces { get; init; }
 
     /// <summary>The pull request the action opens, published as its <c>pull_request</c> output; null for none (LOG 385).</summary>

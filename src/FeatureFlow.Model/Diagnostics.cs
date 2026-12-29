@@ -65,7 +65,6 @@ public static class Checks
     public const int ConsumedArtifacts = 32;
     public const int TierTags = 33;
     public const int UnusedParameter = 34;
-    public const int DeprecatedReference = 35;
     public const int WorkBranch = 36;
     public const int FailureRouteArtifact = 37;
     public const int OneRepository = 38;
@@ -106,7 +105,6 @@ public static class Checks
         [32] = "consumed artifacts exist",
         [33] = "tier tags match the manifest",
         [34] = "unused parameter",
-        [35] = "deprecated library reference",
         [36] = "work branch is the default or parent branch",
         [37] = "a failure route enters a step without an artifact it consumes",
         [38] = "one repository",
@@ -115,8 +113,8 @@ public static class Checks
 
     public static string Title(int check) => Titles.TryGetValue(check, out var title) ? title : "check";
 
-    /// <summary>Checks 34 and 35 warn; every other check blocks (docs/09 section 1).</summary>
-    public static Severity SeverityOf(int check) => check is UnusedParameter or DeprecatedReference ? Severity.Warning : Severity.Error;
+    /// <summary>Check 34 warns; every other check blocks (docs/09 section 1).</summary>
+    public static Severity SeverityOf(int check) => check is UnusedParameter ? Severity.Warning : Severity.Error;
 }
 
 /// <summary>An append-only list of diagnostics, with the severity taken from the check number.</summary>

@@ -122,7 +122,6 @@ steps:
     produces:
       verified: [{ name: fix_verification, type: std:artifact_types/triage }]
       not_fixed: [{ name: fix_verification, type: std:artifact_types/triage }]
-    verdicts: { verified: { accept: [fix_claims] }, not_fixed: { reject: [fix_claims] } }
     outcomes: { verified: success, not_fixed: failure }
     routes: { not_fixed: fix }
 
