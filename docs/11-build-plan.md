@@ -40,15 +40,13 @@ is the first input to the code; the design documents are cited by the code's
 tests; and a design change and the code change it causes can land in one
 commit. The repository can be renamed later without losing history.
 
-`spikes/` stays where it is, unchanged, as evidence (section 6).
-
 ### 2.2 Toolchain
 
 | Item | Choice |
 |---|---|
 | Runtime | .NET 10 (`net10.0`), as every spike used. `global.json` pins the SDK |
 | Temporal SDK | `Temporalio`, at the spikes' version (1.21.0) or the latest at M0 |
-| Expressions | `Cel.NET` (2.3.1 in Spike 1), restricted as Spike 1 measured (`archive/docs/15` section 9.2) |
+| Expressions | `Cel.NET` (2.3.1 in Spike 1), restricted as Spike 1 measured |
 | YAML | `YamlDotNet` (16.3.0 in Spike 3), configured to refuse unknown keys (`docs/07` section 4) |
 | Tests | xUnit v3. Tests that need Temporal, Docker, a real agent or GitHub are tagged by category, so the default run needs none of them |
 | Package versions | Central package management (`Directory.Packages.props`) |
@@ -123,7 +121,7 @@ The `hosts/` projects are the images the project ships. An organisation's
 distribution repository (`docs/06` section 4) writes its own host projects
 against the `Hosting` and `Providers.Standard` packages and adds its providers;
 `samples/distribution` is one, and the reference-rule and solution checks leave
-`samples/` out, as they do `spikes/`.
+`samples/` out.
 
 The pure core is a project of its own (LOG 66). `docs/02` section 2.1 already
 says everything outside `await` is a pure function of plan and state; making it
@@ -187,7 +185,7 @@ implements the formats of LOG 62 to 65, approved 2026-11-01.
 |---|---|
 | Builds | The pure core of `docs/02` section 2.1: ready steps, starting on first completion, routing, re-entry clearing a step's current outcome (DR12), attempt allowances and run ceilings checked on every execution (F4), the race allowance for `base_moved` (LOG 61), `incomplete` without an end route (F9), patches with checks 3, 17 and 25 to 30, `plan.expand` as a deterministic patch. The workflow test file runner (`docs/09` section 4.3) and `ff test`. Std's workflow tests, which its README lists as not yet written |
 | Done when | Each std template has re-drive tests for its main path, the fix loop, escalation on exhausted attempts, a `base_moved` race, and (for `project_delivery`) partial delivery. Each run-time rule of `docs/09` section 3 that the core owns has a test |
-| Verified by | Removing the allowance check on re-entry makes the fix-loop test run past its ceiling and fail (Spike 3 ran a fix step 213 times this way, `archive/docs/18` section 4). Removing the end-route rule makes the unrouted-failure test report `completed` and fail |
+| Verified by | Removing the allowance check on re-entry makes the fix-loop test run past its ceiling and fail (Spike 3 ran a fix step 213 times this way). Removing the end-route rule makes the unrouted-failure test report `completed` and fail |
 
 ### M3. A runnable engine with fake providers
 
@@ -277,28 +275,28 @@ have.
 
 ## 6. What carries over from spike code
 
-Spike code is throwaway by convention (`CONTRIBUTING.md`, "Spikes"). Nothing in
-`src/` references `spikes/`. Where spike code is useful, the relevant part is
-copied into `src/`, rewritten to the version 1 interfaces and naming, and given
-tests before it is relied on. The spikes stay unchanged as evidence.
+Spike code is throwaway by convention (`CONTRIBUTING.md`, "Spikes"). Where
+it is useful, the relevant part is copied into `src/`, rewritten to the version 1
+interfaces and naming, and given tests before it is relied on. The spike code
+itself is no longer in `main` (`docs/PLAN.md` section 5).
 
 | Spike code | Carries over | How |
 |---|---|---|
-| `spikes/01-interpreter`: interpreter, plan, patches | The approach only | The plan schema and continue-as-new rule changed. Rewritten in M2 and M3 |
-| `spikes/01-interpreter/src/CelChecks` | The CEL restriction settings and the four checks (restriction, determinism, cost estimate, cost limit) | Ported as `Expressions` tests in M1 |
-| `spikes/01-interpreter`: crash, outage and history-capture harnesses | The test methods | Rewritten as M3 integration tests |
-| `spikes/01-interpreter/tests/histories` | Nothing | They record the spike's workflow, not version 1's. M3 records new ones |
-| `spikes/02-real-run`: GitHub App client and credential broker | Token minting and refusing wider scopes | Ported in M4 |
-| `spikes/02-real-run`: GitHub code host provider | Response mapping, including the 204 | Ported in M5 to the new interface, without `CreateBranchAsync` (`docs/06` section 2) |
-| `spikes/02-real-run`: GitHub Actions CI provider | Triggering and polling | Ported in M5; `GetExpectedRunsAsync` was new, replaced after M5 by `HasCiAsync` (LOG 147) |
-| `spikes/02-real-run`: Claude Code and Copilot CLI runtime providers | Command lines, output parsing, usage | Ported in M4 and M8; reporting moves to the MCP tools (SP3) |
-| `spikes/02-real-run`: plan loader, findings; `spikes/03-concurrent`: plan YAML | Nothing | The language and the ledger changed |
-| `spikes/03-concurrent`: pre-submit | The parity method | Reference for M7 |
-| `spikes/04-continue-as-new` | The scenario and its controls | Rewritten as the M3 integration test |
-| `spikes/05-ask-human`: replica | Endpoint shapes (open a question, long-poll for its answer) | Reference for the M4 agent worker |
-| `spikes/05-ask-human`, `spikes/06-reporting`: Python sandbox and hook clients | Behaviour: retry across replicas, hold then stop, contract checks, correction turns | Rewritten in .NET in M4 (LOG 67) |
-| `spikes/07-lock-free-merge` | Merge-commit construction and the expected-revision push; the scenario | Reference for the M5 VCS provider; the scenario becomes its test |
-| `spikes/08-model-proxy` | Header handling and response streaming | Reference for the M4 model proxy |
+| Spike 1: interpreter, plan, patches | The approach only | The plan schema and continue-as-new rule changed. Rewritten in M2 and M3 |
+| Spike 1: CEL checks | The CEL restriction settings and the four checks (restriction, determinism, cost estimate, cost limit) | Ported as `Expressions` tests in M1 |
+| Spike 1: crash, outage and history-capture harnesses | The test methods | Rewritten as M3 integration tests |
+| Spike 1: recorded histories | Nothing | They record the spike's workflow, not version 1's. M3 records new ones |
+| Spike 2: GitHub App client and credential broker | Token minting and refusing wider scopes | Ported in M4 |
+| Spike 2: GitHub code host provider | Response mapping, including the 204 | Ported in M5 to the new interface, without `CreateBranchAsync` (`docs/06` section 2) |
+| Spike 2: GitHub Actions CI provider | Triggering and polling | Ported in M5; `GetExpectedRunsAsync` was new, replaced after M5 by `HasCiAsync` (LOG 147) |
+| Spike 2: Claude Code and Copilot CLI runtime providers | Command lines, output parsing, usage | Ported in M4 and M8; reporting moves to the MCP tools (SP3) |
+| Spike 2: plan loader, findings; Spike 3: plan YAML | Nothing | The language and the ledger changed |
+| Spike 3: pre-submit | The parity method | Reference for M7 |
+| SP1: continue-as-new | The scenario and its controls | Rewritten as the M3 integration test |
+| SP2: replica | Endpoint shapes (open a question, long-poll for its answer) | Reference for the M4 agent worker |
+| SP2 and SP3: Python sandbox and hook clients | Behaviour: retry across replicas, hold then stop, contract checks, correction turns | Rewritten in .NET in M4 (LOG 67) |
+| SP4: lock-free merge | Merge-commit construction and the expected-revision push; the scenario | Reference for the M5 VCS provider; the scenario becomes its test |
+| SP5: model proxy | Header handling and response streaming | Reference for the M4 model proxy |
 | `tools/gh_*.py` | Branch-protection inspection | Kept as tools, for setting up the fixture repository |
 
 ---

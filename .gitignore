@@ -18,20 +18,8 @@ src/FeatureFlow.Console/src/api/schema.gen.d.ts
 # Local run state
 .feature-flow/
 
-# Spike 1 local run state: Temporal dev server database and process logs
+# Local run state of the spikes, whose code is no longer in main (docs/PLAN.md section 5). Old clones may still
+# hold it, a minted token among it, which must never be committed. The leading slash leaves docs/spikes/ tracked.
+/spikes/
 .spike/
-spikes/01-interpreter/.logs/
-
-# Spike 2 local run state: agent runtime scratch, and the fixture checkout
-spikes/02-real-run/agent-runtime-work/
-spikes/02-real-run/fixture/
-
-# Spike 2 real-run local state: Temporal dev server database, minted tokens and
-# scratch. The token file must never be committed.
 .spike2/
-spikes/02-real-run/src/fixture/
-spikes/02-real-run/src/agent-runtime-work/
-spikes/02-real-run/src/results/
-
-# Spike 3 local run state: per-ticket clones, records scratch, Temporal db
-spikes/03-concurrent/work/

@@ -1,8 +1,7 @@
 namespace FeatureFlow.Expressions.Tests;
 
 /// <summary>
-/// Spike 1's four CEL checks (spikes/01-interpreter/src/CelChecks; archive/docs/15 section 9.2), ported
-/// against the restrictions of docs/03 section 5.2: restriction, determinism, cost estimate, cost limit.
+/// Spike 1's four CEL checks, ported against the restrictions of docs/03 section 5.2: restriction, determinism, cost estimate, cost limit.
 /// </summary>
 public class CelExpressionsTests
 {

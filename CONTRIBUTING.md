@@ -13,10 +13,9 @@ handover, which it replaces.
 | The alpha and first full release plan | `docs/12-build-plan-phase-2.md` |
 | Milestone results notes and handovers | `docs/build/` |
 | Judgement calls made without the product owner; approvals are recorded there | `docs/LOG.md` |
-| The first design | `archive/docs/`, read-only. Spike results there are the evidence the new design cites: `archive/docs/15` (Spike 1), `16` (Spike 2 and the Claude Code proof), `17` and `18` (Spike 3) |
-| Reviews from the product owner | `archive/docs/reviews/` for the first design; later reviews arrive in pull requests or in `docs/build/` |
+| The first design, with the results of Spikes 1 to 3, and all spike code | Deleted from `main`; `docs/PLAN.md` section 5 links to their last state |
+| Reviews from the product owner | In pull requests or in `docs/build/` |
 | Spike results for the new design (SP1 to SP5) | `docs/spikes/` |
-| Spike code | `spikes/01-interpreter` to `spikes/08-model-proxy` |
 | Engine code | `src/`, the hosts in `hosts/`, tests in `tests/`, the standard library in `library/std/` |
 | Fixture repositories | `ai-feature-flow/feature-flow-example`, a small .NET API the spikes run against, and `ai-feature-flow/feature-flow-example-client`, its client library (from M6, for runs over two repositories) |
 

@@ -8,10 +8,10 @@ were made, so earlier references still resolve:
 
 | Prefix | Origin |
 |---|---|
-| A, S, DP | Assumptions, suggestions and discussion points of the first design (`archive/docs/02`) |
-| Q | The brief's open questions, decided in `archive/docs/03` |
-| L | Workflow language decisions (`archive/docs/14`) |
-| DR | Design requirements from the spikes (`archive/docs/08` section 1.3) |
+| A, S, DP | Assumptions, suggestions and discussion points of the first design |
+| Q | The brief's open questions, decided in the first design |
+| L | Workflow language decisions of the first design |
+| DR | Design requirements from the spikes |
 | RW | Decisions taken for the rewrite (`docs/PLAN.md` section 3) |
 | LOG | Judgement calls awaiting the product owner's review (`docs/LOG.md`) |
 
@@ -149,19 +149,19 @@ Where the claims this design relies on were evidenced.
 
 | Claim | Evidence |
 |---|---|
-| An interpreter on Temporal survives worker crashes and applies re-plans mid-run | Spike 1, `archive/docs/15` sections 3 and 4 |
-| History per step and carried state per step | Spike 1, `archive/docs/15` section 6.1 |
-| One polling activity costs about 11 events | Spike 1, `archive/docs/15` section 6.2 |
-| Crash recovery time is dominated by heartbeat detection | Spike 1, `archive/docs/15` section 6.4 |
-| Cel.NET can be restricted, is deterministic and is fast enough | Spike 1, `archive/docs/15` section 9.2 |
-| A real ticket run end to end with a real agent and code host | Spike 2, `archive/docs/16` sections 2 and 12 |
-| CI delegation of a Docker tier | Spike 2, `archive/docs/16` section 2 |
-| Hook behaviour of Claude Code and Copilot CLI | Spike 2, `archive/docs/16` sections 4 and 12 |
-| Short-lived, scoped credentials from the broker | Spike 2, `archive/docs/16` section 2 |
-| Review verdicts differ on unchanged input | Spike 2, `archive/docs/16` section 2 |
-| Concurrent tickets, catch-up, re-test on change, conflicts resolved by an agent | Spike 3, `archive/docs/18` section 2 |
-| An epic-level review catches cross-ticket defects ticket reviews miss | Spike 3, `archive/docs/18` section 3 |
-| Attempt ceilings must be checked on loop re-entry | Spike 3, `archive/docs/18` section 4 |
+| An interpreter on Temporal survives worker crashes and applies re-plans mid-run | Spike 1 |
+| History per step and carried state per step | Spike 1 |
+| One polling activity costs about 11 events | Spike 1 |
+| Crash recovery time is dominated by heartbeat detection | Spike 1 |
+| Cel.NET can be restricted, is deterministic and is fast enough | Spike 1 |
+| A real ticket run end to end with a real agent and code host | Spike 2 |
+| CI delegation of a Docker tier | Spike 2 |
+| Hook behaviour of Claude Code and Copilot CLI | Spike 2 |
+| Short-lived, scoped credentials from the broker | Spike 2 |
+| Review verdicts differ on unchanged input | Spike 2 |
+| Concurrent tickets, catch-up, re-test on change, conflicts resolved by an agent | Spike 3 |
+| An epic-level review catches cross-ticket defects ticket reviews miss | Spike 3 |
+| Attempt ceilings must be checked on loop re-entry | Spike 3 |
 | Continue-as-new with running children and open decisions loses nothing | SP1, `docs/spikes/sp1-results.md` section 5 |
 | An open question survives the loss of the agent worker replica serving it; a hook call during an outage holds rather than denies | SP2, `docs/spikes/sp2-results.md` section 5 |
 | An agent given an infrastructure error by an engine tool improvises a result | SP2, `docs/spikes/sp2-results.md` section 5.3 |

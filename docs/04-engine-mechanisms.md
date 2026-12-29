@@ -179,7 +179,7 @@ tagged with the run, step, execution and session:
 
 | What survived | What happens |
 |---|---|
-| The sandbox | The new worker re-attaches by key. Uncommitted files are kept. The runtime reloads the conversation from the recorded session reference. Nothing comes from the old worker's memory (Spike 3 found that dependency, `archive/docs/18` section 4) |
+| The sandbox | The new worker re-attaches by key. Uncommitted files are kept. The runtime reloads the conversation from the recorded session reference. Nothing comes from the old worker's memory (Spike 3 found that dependency) |
 | Nothing | A new sandbox, checked out at the hidden reference's last commit. A fresh session, told that the previous attempt was interrupted |
 
 A resume is free if the agent made progress since the last one (`docs/01`
@@ -595,8 +595,8 @@ section 6.3). With `require_tested` and `require_checks` on, nothing without
 evidence can land unless an administrator merges it anyway, on the record
 (section 4.5). A merge the engine may make without asking never does: it ends
 `checks_failed`.
-There is no merge lock: work merges the way a team of developers does
-(`archive/docs/20`). After a squash, the engine closes the pull request with a
+There is no merge lock: work merges the way a team of developers does.
+After a squash, the engine closes the pull request with a
 link to the squash commit, because the code host does not show it as merged.
 
 When the engine may not merge without asking (`engine_can_merge: false`, or F1),

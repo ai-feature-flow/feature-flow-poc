@@ -10,7 +10,7 @@ using Temporalio.Exceptions;
 namespace FeatureFlow.Integration.Tests;
 
 /// <summary>
-/// SP1's scenario (docs/spikes/sp1-results.md, spikes/04-continue-as-new) rewritten against this interpreter:
+/// SP1's scenario (docs/spikes/sp1-results.md) rewritten against this interpreter:
 /// a parent with child runs, decisions open from the start and a chain of actions continues-as-new many times;
 /// children end and answers arrive during hand-overs, and none is lost. The checks are SP1's, with its
 /// thresholds scaled to one run. Its negative controls (a child signalling the parent's run id; the default
