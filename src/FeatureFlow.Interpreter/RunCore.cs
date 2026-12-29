@@ -550,65 +550,6 @@ public sealed partial class RunCore
                 { ByStep = step.Id, Outcome = c.Outcome });
     }
 
-    /// <summary>Checks an outcome, outputs and artifacts against the step's contract (docs/09 section 3, output contracts).</summary>
-    Dictionary<string, object?> CheckOutputs(Step step, StepCompleted c, List<string> errors)
-    {
-        var outcome = step.Outcomes().FirstOrDefault(o => o.Name == c.Outcome && o.Name != Actions.AttemptsExhausted);
-        if (outcome is null)
-            errors.Add($"{step.Id}: '{c.Outcome}' is not an outcome of the step ({string.Join(", ", step.Outcomes().Where(o => o.Name != Actions.AttemptsExhausted).Select(o => o.Name))})");
-
-        var outputs = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var (name, value) in c.Outputs ?? new Dictionary<string, object?>())
-        {
-            var type = OutputType(step, name);
-            if (type is null)
-            {
-                errors.Add($"{step.Id}: output '{name}' is not declared");
-                continue;
-            }
-
-            var (converted, error) = Values.Convert(value, type == "dyn" ? null : type);
-            if (error is not null)
-                errors.Add($"{step.Id}: output '{name}': {error}");
-            else
-                outputs[name] = converted;
-        }
-
-        if (outcome is { Class: OutcomeClass.Success })
-            foreach (var declared in step.Outputs.Where(o => !outputs.ContainsKey(o.Name) && c.Outputs?.ContainsKey(o.Name) != true))
-                errors.Add($"{step.Id}: declared output '{declared.Name}' was not reported (LOG 79)");
-
-        if (outcome is not null)
-        {
-            var promised = step.Produces.Where(p => p.Outcome == c.Outcome || (p.Outcome is null && outcome.Class == OutcomeClass.Success)).Select(p => p.Name).ToHashSet();
-            var given = (c.Artifacts ?? new Dictionary<string, string>()).Keys.ToHashSet();
-            // A run.child step holds its child's artifacts, which its own contract does not list (docs/03 section 9.3).
-            foreach (var name in given.Except(promised).Where(_ => step.Descriptor?.Handling != ActionHandling.ChildRun).Order(StringComparer.Ordinal))
-                errors.Add($"{step.Id}: artifact '{name}' is not declared for outcome '{c.Outcome}'");
-            foreach (var name in promised.Except(given).Order(StringComparer.Ordinal))
-                errors.Add($"{step.Id}: outcome '{c.Outcome}' promises artifact '{name}', which was not produced");
-        }
-
-        return outputs;
-    }
-
-    /// <summary>
-    /// The declared type of an output: the step's declaration, an engine output of agent steps (docs/04 section
-    /// 3.6), or an action's published output. "dyn" for an action whose outputs docs/04 does not list; null when
-    /// the step cannot publish it.
-    /// </summary>
-    public static string? OutputType(Step step, string name)
-    {
-        if (step.Outputs.FirstOrDefault(o => o.Name == name) is { } declared)
-            return declared.Type;
-        return step.Form switch
-        {
-            StepForm.Agent => Actions.AgentEngineOutputs.FirstOrDefault(o => o.Name == name)?.Type,
-            StepForm.Action => step.Descriptor?.OutputType(name),
-            _ => null,
-        };
-    }
-
     ApplyResult Failed(StepFailed f)
     {
         if (StepById(f.StepId) is not { } step || !State.InFlight.Contains(f.StepId))
@@ -657,19 +598,6 @@ public sealed partial class RunCore
         Hold(step, record, a.Artifacts);
         Finish(step, record, a.Outcome);
         return ApplyResult.Ok;
-    }
-
-    /// <summary>Why a decision answer's artifacts are not exactly those its outcome promises, or null; an answer with none is not checked.</summary>
-    static string? SessionArtifactsError(Step step, DecisionAnswered a)
-    {
-        if (a.Artifacts is null)
-            return null;
-        var promised = step.Produces.Where(p => p.Outcome == a.Outcome || (p.Outcome is null && step.Outcomes().Any(o => o.Name == a.Outcome && o.Class == OutcomeClass.Success)))
-            .Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
-        var given = a.Artifacts.Keys.ToHashSet(StringComparer.Ordinal);
-        var errors = given.Except(promised).Order(StringComparer.Ordinal).Select(n => $"artifact '{n}' is not declared for outcome '{a.Outcome}'")
-            .Concat(promised.Except(given).Order(StringComparer.Ordinal).Select(n => $"outcome '{a.Outcome}' promises artifact '{n}', which was not submitted")).ToList();
-        return errors.Count == 0 ? null : $"{a.StepId}: {string.Join("; ", errors)}";
     }
 
     /// <summary>

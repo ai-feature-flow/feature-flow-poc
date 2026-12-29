@@ -47,23 +47,6 @@ public sealed partial class RunCore
             ? step
             : null;
 
-    /// <summary>The artifacts an outcome of a step promises: those declared for it, and those declared for every success.</summary>
-    public static IReadOnlyList<string> Promised(Step step, string outcome) => step.Produces
-        .Where(p => p.Outcome == outcome || (p.Outcome is null && step.Outcomes().Any(o => o.Name == outcome && o.Class == Model.OutcomeClass.Success)))
-        .Select(p => p.Name).Distinct().ToList();
-
-    /// <summary>The outcome a submission takes: the one that promises the session's files (std: <c>submitted</c>), else the first success.</summary>
-    public static string SubmitOutcome(Step step)
-    {
-        var files = step.Decision!.Session!.Files.Select(f => f.Name).ToList();
-        return step.DeclaredOutcomes.FirstOrDefault(o => Promised(step, o.Name) is { Count: > 0 } promised && files.All(promised.Contains))?.Name
-               ?? step.DeclaredOutcomes.FirstOrDefault(o => o.Class == Model.OutcomeClass.Success)?.Name
-               ?? step.DeclaredOutcomes.First().Name;
-    }
-
-    /// <summary>The outcome abandoning takes: the first declared one that is not a success (std: <c>abandoned</c>).</summary>
-    public static string? AbandonOutcome(Step step) => step.DeclaredOutcomes.FirstOrDefault(o => o.Class != Model.OutcomeClass.Success)?.Name;
-
     /// <summary>A session's repository (its own, else the run's first) and folder, evaluated now. Throws <see cref="EvaluationException"/>.</summary>
     public (string Repository, string Folder) SessionWorkspace(string stepId)
     {

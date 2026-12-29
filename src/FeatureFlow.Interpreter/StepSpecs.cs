@@ -100,17 +100,6 @@ public sealed partial class RunCore
             Durations.Parse(step.Limits?.Timeout), agent), null);
     }
 
-    static StepContractFacts Contract(Step step)
-    {
-        var zero = ZeroOutputs(step);
-        return new StepContractFacts(
-            step.Outcomes().Where(o => o.Name != Actions.AttemptsExhausted).Select(o => new OutcomeFact(o.Name, o.Class.Name())).ToList(),
-            zero.Keys.ToDictionary(n => n, n => OutputType(step, n) ?? "dyn"),
-            step.Produces.Select(p => new ArtifactPromise(p.Outcome, p.Name, p.Type?.Reference?.ToString())).ToList(),
-            zero,
-            step.Outputs.Select(o => o.Name).ToList());
-    }
-
     AgentStepSettings AgentSettings(Step step)
     {
         var agent = step.Agent!;

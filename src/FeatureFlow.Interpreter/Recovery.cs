@@ -123,31 +123,6 @@ public sealed partial class RunCore
         return ApplyResult.Ok;
     }
 
-    /// <summary>
-    /// Every output a step publishes, at its type's zero value: its declared outputs, the engine's outputs of an
-    /// agent step (docs/04 section 3.6; <c>coverage_known</c> true) and an action's published outputs. What a
-    /// fake or recording provider reports when nothing else is given, as the re-drive runner does (LOG 75).
-    /// </summary>
-    public static Dictionary<string, object?> ZeroOutputs(Step step)
-    {
-        var names = step.Outputs.Select(o => o.Name).ToList();
-        if (step.Form == StepForm.Agent)
-            names.AddRange(Model.Actions.AgentEngineOutputs.Select(o => o.Name));
-        else if (step.Descriptor?.Outputs is { } fixedOutputs)
-            names.AddRange(fixedOutputs.Select(o => o.Name));
-        var outputs = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var name in names.Distinct())
-            outputs[name] = name == "coverage_known" ? true : OutputType(step, name) switch
-            {
-                "number" => 0L,
-                "boolean" => false,
-                "string" => "",
-                "array" => new List<object?>(),
-                _ => null,
-            };
-        return outputs;
-    }
-
     /// <summary>A <c>run.child</c> step's outcome from the child's run status (docs/03 section 9.3).</summary>
     public static string ChildOutcome(RunStatus status) => status switch
     {
