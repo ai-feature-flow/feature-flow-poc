@@ -16,14 +16,14 @@ sealed class PolicyEndpoints(ApiServices services, RunAccess access, PlanReading
     }
 
     /// <summary>
-    /// The policy in force for a run, read now, as answers and overrides are checked (docs/05 section 8), for a viewer of the
-    /// run. Each decision type its plan can open (a decision step's type, else <c>&lt;level&gt;.decision</c>; an action's gate
-    /// type, such as <c>ticket.merge_action</c>) with its steps and the rule <see cref="Approval.For"/> finds in the run's
-    /// scope: the roles that may answer (an admin wherever a steerer may), how many must, whether it may be answered
-    /// automatically (a plan approval by <c>planning.levels</c>), and whether the rule is the organisation's, a library's or the engine's default. The library rules
-    /// are those of the libraries the run is locked to. Each override key of the catalogue but <c>answer</c> and
-    /// <c>answer_question</c>, its roles and whether the caller holds one; and the attempt limits configuration sets, null where it
-    /// leaves the engine's default.
+    /// The policy in force for a run, read now, as answers and overrides are checked, for a viewer of the run. Each
+    /// decision type its plan can open (a decision step's type, else <c>&lt;level&gt;.decision</c>; an action's gate
+    /// type, such as <c>ticket.merge_action</c>) with its steps and the rule <see cref="Approval.For"/> finds in the
+    /// run's scope: the roles that may answer (an admin wherever a steerer may), how many must, whether it may be
+    /// answered automatically (a plan approval by <c>planning.levels</c>), and whether the rule is the organisation's,
+    /// a library's or the engine's default. The library rules are those of the libraries the run is locked to. Each
+    /// override key of the catalogue but <c>answer</c> and <c>answer_question</c>, its roles and whether the caller
+    /// holds one; and the attempt limits configuration sets, null where it leaves the engine's default.
     /// </summary>
     public async Task<IResult> RunPolicyAsync(HttpContext context, Caller caller, string id)
     {
@@ -40,10 +40,12 @@ sealed class PolicyEndpoints(ApiServices services, RunAccess access, PlanReading
         {
             IReadOnlyList<DecisionTypeItem> declared = [.. loaded.Libraries.DecisionTypes];
             var level = plan.Document.Level ?? "run";
-            // What a person writes in an interactive session, a person approves (docs/05 section 6.1).
+            // What a person writes in an interactive session, a person approves.
             var written = plan.AllSteps.SelectMany(s => s.Decision?.Session?.Files ?? []).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
             var types = plan.AllSteps
-                .Select(s => (Step: s.Id, PlanApproval: s.Ratifies.Count > 0, Unattended: s.UnattendedApproval is { } outcome && !written.Overlaps(s.Ratifies[outcome]), Type: s.Form == Model.Plans.StepForm.Decision ? s.Decision?.Type ?? $"{level}.decision" : s.Descriptor?.GateType(level)))
+                .Select(s => (Step: s.Id, PlanApproval: s.Ratifies.Count > 0,
+                    Unattended: s.UnattendedApproval is { } outcome && !written.Overlaps(s.Ratifies[outcome]),
+                    Type: s.Form == Model.Plans.StepForm.Decision ? s.Decision?.Type ?? $"{level}.decision" : s.Descriptor?.GateType(level)))
                 .Where(x => x.Type is not null).GroupBy(x => x.Type!, StringComparer.Ordinal);
             foreach (var type in types)
             {
@@ -57,7 +59,8 @@ sealed class PolicyEndpoints(ApiServices services, RunAccess access, PlanReading
 
         var held = caller.Actor == PeopleRoles.PolicyActor ? [] : access.RolesIn(caller, scope);
         // Answers have no roles of their own: the decisions' rules above say who answers (Overrides.cs).
-        var overrides = Overrides.DefaultRoles.Keys.Where(k => k is not (Overrides.Answer or Overrides.AnswerQuestion)).Select(k => (Key: k, Roles: access.RolesForKey(k)))
+        var overrides = Overrides.DefaultRoles.Keys.Where(k => k is not (Overrides.Answer or Overrides.AnswerQuestion))
+            .Select(k => (Key: k, Roles: access.RolesForKey(k)))
             .Select(o => new OverridePolicyView(o.Key, o.Roles, o.Roles.Intersect(held).Any())).ToList();
         var attempts = new AttemptPolicyView(services.Installation.DefaultAttempts, policy.AttemptsPerRun, policy.HardPerStep, policy.HardPerRun);
         return Results.Json(new RunPolicyView(id, decisions, overrides, attempts), Json);

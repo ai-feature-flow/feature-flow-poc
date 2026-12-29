@@ -7,7 +7,7 @@ namespace FeatureFlow.Providers.GitHub;
 
 /// <summary>
 /// The GitHub App's JWT: RS256, <c>iss</c> the App id, issued 60 seconds in the past and valid for nine minutes
-/// (GitHub allows ten). Ported from Spike 2 (<c>spikes/02-real-run</c>, <c>GitHubAppJwt</c>).
+/// (GitHub allows ten).
 /// </summary>
 public static class AppJwt
 {

@@ -21,9 +21,9 @@ public sealed record FindingsReportItem(string? SameAs, FindingsReportLocation? 
 public sealed record FindingsReportDocument(IReadOnlyList<FindingsReportItem?>? Findings);
 
 /// <summary>
-/// <c>document_rules</c>: the <c>rules</c> std's artifact types state that a schema cannot (LOG 247), over one document at a
-/// time, so the engine checks them when an agent produces the document and the agent corrects them in its session
-/// (docs/01 section 5.4). Rules that compare documents (owners, links) stay with the cross-artifact validators.
+/// <c>document_rules</c>: the <c>rules</c> std's artifact types state that a schema cannot, over one document at a time, so
+/// the engine checks them when an agent produces the document and the agent corrects them in its session. Rules that compare
+/// documents (owners, links) stay with the cross-artifact validators.
 /// </summary>
 static class DocumentRules
 {
@@ -43,7 +43,7 @@ static class DocumentRules
                 foreach (var duplicate in (triage.Entries ?? []).Where(e => !string.IsNullOrEmpty(e.Finding)).GroupBy(e => e.Finding).Where(g => g.Count() > 1))
                     c.Error("duplicate_id", $"finding {duplicate.Key} is triaged {duplicate.Count()} times; give it one entry", subject.Name, duplicate.Key);
 
-        // A finding's same_as names the ledger finding it repeats, at the same place (LOG 511); the request carries the run's ledger.
+        // A finding's same_as names the ledger finding it repeats, at the same place; the request carries the run's ledger.
         var ledger = c.Request.Findings.GroupBy(f => f.FindingId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         foreach (var subject in c.Present(Types.FindingsReport))
             if (await c.ReadAsync<FindingsReportDocument>(subject) is { } report)
@@ -51,11 +51,15 @@ static class DocumentRules
                 {
                     var sameAs = finding!.SameAs!.Trim();
                     if (!ledger.TryGetValue(sameAs, out var named))
-                        c.Error("unknown_finding", $"same_as {sameAs} is not a finding in this run's ledger; name a ledger id from findings_ledger, or leave same_as out for a new finding",
+                        c.Error("unknown_finding",
+                            $"same_as {sameAs} is not a finding in this run's ledger; name a ledger id from findings_ledger, or leave same_as out for a new " +
+                            "finding",
                             subject.Name, sameAs);
                     else if (!SamePlace(finding.Location?.Repository, finding.Location?.File, named.Finding.Location))
-                        c.Error("same_as_elsewhere", $"same_as {sameAs} names a finding in {named.Finding.Location.Repository} {named.Finding.Location.File}, but this finding is in " +
-                            $"{finding.Location?.Repository} {finding.Location?.File}; same_as is only for the same problem at the same place, so leave it out for a finding elsewhere",
+                        c.Error("same_as_elsewhere",
+                            $"same_as {sameAs} names a finding in {named.Finding.Location.Repository} {named.Finding.Location.File}, but this finding is in " +
+                            $"{finding.Location?.Repository} {finding.Location?.File}; same_as is only for the same problem at the same place, so leave it " +
+                            "out for a finding elsewhere",
                             subject.Name, sameAs);
                 }
     }

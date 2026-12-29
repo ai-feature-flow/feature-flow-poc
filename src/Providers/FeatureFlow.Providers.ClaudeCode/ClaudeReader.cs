@@ -77,7 +77,8 @@ public sealed class ClaudeReader(bool live = false) : TranscriptReader(live)
             case "result":
                 DurationMs = Number(record["duration_ms"]);
                 var usage = record["usage"];
-                InputTokens = (Number(usage?["input_tokens"]) ?? 0) + (Number(usage?["cache_creation_input_tokens"]) ?? 0) + (Number(usage?["cache_read_input_tokens"]) ?? 0);
+                InputTokens = (Number(usage?["input_tokens"]) ?? 0) + (Number(usage?["cache_creation_input_tokens"]) ?? 0)
+                    + (Number(usage?["cache_read_input_tokens"]) ?? 0);
                 OutputTokens = Number(usage?["output_tokens"]);
                 Add(AgentTurnKind.Result, at, Text(record["result"]) ?? Text(record["api_error"])).Failed = Flag(record["is_error"]) == true;
                 break;

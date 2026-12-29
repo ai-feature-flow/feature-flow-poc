@@ -4,7 +4,7 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// An agent session's transcript, the runtime's own output, read as turns (console A4) by that runtime
+/// An agent session's transcript, the runtime's own output, read as turns by that runtime
 /// (<see cref="ProviderFactory.ReadTranscript"/>) and given in the API's shape.
 /// </summary>
 public static class Transcripts

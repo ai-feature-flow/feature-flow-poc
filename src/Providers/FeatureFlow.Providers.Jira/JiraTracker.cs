@@ -9,15 +9,15 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.Jira;
 
 /// <summary>
-/// The Jira tracker provider (docs/06 section 3.6), over Jira Cloud's REST API v3. An issue's key is Jira's
-/// (<c>ACME-12</c>); <see cref="IssueSpec.Project"/> is a project key, default the configured one. The configuration's
-/// <c>status_map</c> maps a library status to a Jira status name, and a status it does not name is the Jira status of the
-/// same name; a transition takes the workflow's transition into that
-/// status. Hierarchy is Jira's <c>parent</c>: a child of an epic is created with the configured issue type, a child of
-/// any other issue as a subtask. A link is a Jira issue link whose type's name or description matches the library's link
-/// type. Text is written as plain paragraphs. A create's idempotency key is a label <c>ff-key-&lt;hash&gt;</c> (JQL finds
-/// labels exactly; it is left out of <see cref="Issue.Labels"/>), a comment's a hidden comment property. There are no
-/// custom fields. Agents never hold this identity (F5).
+/// The Jira tracker provider, over Jira Cloud's REST API v3. An issue's key is Jira's (<c>ACME-12</c>);
+/// <see cref="IssueSpec.Project"/> is a project key, default the configured one. The configuration's <c>status_map</c>
+/// maps a library status to a Jira status name, and a status it does not name is the Jira status of the same name; a
+/// transition takes the workflow's transition into that status. Hierarchy is Jira's <c>parent</c>: a child of an epic is
+/// created with the configured issue type, a child of any other issue as a subtask. A link is a Jira issue link whose
+/// type's name or description matches the library's link type. Text is written as plain paragraphs. A create's
+/// idempotency key is a label <c>ff-key-&lt;hash&gt;</c> (JQL finds labels exactly; it is left out of
+/// <see cref="Issue.Labels"/>), a comment's a hidden comment property. There are no custom fields. Agents never hold this
+/// identity.
 /// </summary>
 public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyDictionary<string, string>? statusMap = null, string issueType = "Task")
     : ITrackerProvider
@@ -57,7 +57,10 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
 
     static ProviderException NotFound(IssueRef issue) => ProviderCall.Failure("not_found", $"no issue {issue.Key}");
 
-    /// <summary>The label that marks an issue created with <paramref name="key"/>: labels hold no spaces and at most 255 characters, so the key is hashed.</summary>
+    /// <summary>
+    /// The label that marks an issue created with <paramref name="key"/>: labels hold no spaces and at most 255
+    /// characters, so the key is hashed.
+    /// </summary>
     public static string MarkerLabel(string key) => MarkerPrefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..20];
 
     /// <summary>Plain text as Atlassian Document Format: one paragraph per line.</summary>
@@ -150,7 +153,7 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
     /// <summary>
     /// Adopts the project's issue that carries the key's label; otherwise creates one (201), as a subtask when its parent
     /// is not an epic. A missing parent is <c>not_found</c> and nothing is created. A retry whose search does not show the
-    /// first issue makes a duplicate, a rare one that is accepted (docs/06 section 3.6).
+    /// first issue makes a duplicate, a rare one that is accepted.
     /// </summary>
     public Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken) =>
         ProviderCall.RunAsync(async () =>
@@ -203,7 +206,8 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
         read.Expect(200, "GET the project");
         var name = (read.Json?["issueTypes"] as JsonArray ?? []).FirstOrDefault(t => t?["subtask"]?.GetValue<bool>() == true)?["name"]?.GetValue<string>();
         if (name is null)
-            throw ProviderCall.Failure("validation_failed", $"project {inProject} has no subtask issue type, so an issue that is not an epic cannot have children");
+            throw ProviderCall.Failure("validation_failed",
+                $"project {inProject} has no subtask issue type, so an issue that is not an epic cannot have children");
         subtaskTypes[inProject] = name;
         return name;
     }
@@ -262,8 +266,10 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
                          ?? list.FirstOrDefault(t => string.Equals(t?["name"]?.GetValue<string>(), target, StringComparison.OrdinalIgnoreCase));
             if (chosen?["id"]?.GetValue<string>() is not { } id)
                 throw ProviderCall.Failure("validation_failed",
-                    $"Jira's workflow offers no transition from '{current}' to '{target}' for {issue.Key} (it offers {string.Join(", ", list.Select(t => t?["to"]?["name"]?.GetValue<string>()))})");
-            var moved = await api.SendAsync(HttpMethod.Post, Path(issue.Key) + "/transitions", new JsonObject { ["transition"] = new JsonObject { ["id"] = id } }.ToJsonString(),
+                    $"Jira's workflow offers no transition from '{current}' to '{target}' for {issue.Key} (it offers " +
+                    $"{string.Join(", ", list.Select(t => t?["to"]?["name"]?.GetValue<string>()))})");
+            var moved = await api.SendAsync(HttpMethod.Post, Path(issue.Key) + "/transitions",
+                new JsonObject { ["transition"] = new JsonObject { ["id"] = id } }.ToJsonString(),
                 cancellationToken);
             moved.Expect(204, "POST a transition");
         });
@@ -343,7 +349,8 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
             var all = new List<JsonNode>();
             for (var page = 0; page < 10; page++)
             {
-                var read = await api.SendAsync(HttpMethod.Get, $"{Path(issueKey)}/comment?expand=properties&maxResults=100&startAt={all.Count}", null, cancellationToken);
+                var read = await api.SendAsync(HttpMethod.Get, $"{Path(issueKey)}/comment?expand=properties&maxResults=100&startAt={all.Count}", null,
+                    cancellationToken);
                 if (read.Code != 200 || read.Json is not { } json)
                     throw read.Unexpected("GET the comments");
                 var items = (json["comments"] as JsonArray ?? []).Where(c => c is not null).ToList();

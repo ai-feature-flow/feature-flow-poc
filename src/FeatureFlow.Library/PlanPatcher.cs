@@ -5,10 +5,10 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Library;
 
 /// <summary>
-/// Applies patches to the expanded plan before routes are resolved (docs/03 section 10.2), so a patched plan
-/// gets defaults, next-step routing and every load check exactly as a written one does. A step a patch
-/// supplies is written in the scope of its target: its id and its route targets are local to the template or
-/// fragment that holds the target. Errors that stop an operation are check 28.
+/// Applies patches to the expanded plan before routes are resolved, so a patched plan gets defaults, next-step routing
+/// and every load check exactly as a written one does. A step a patch supplies is written in the scope of its target:
+/// its id and its route targets are local to the template or fragment that holds the target. Errors that stop an
+/// operation are reported as <see cref="Checks.PatchLoadChecks"/>.
 /// </summary>
 sealed class PlanPatcher(DiagnosticBag d, Plan plan, PlanLayout layout, StepExpander expander)
 {
@@ -197,7 +197,7 @@ sealed class PlanPatcher(DiagnosticBag d, Plan plan, PlanLayout layout, StepExpa
         var entry = op.Step;
         if (entry.Has("routes"))
         {
-            d.Add(Checks.ParallelRoutes, "a branch has no routes: its outcome's class is reported to the join (docs/03 section 8.1)", entry["routes"]!.Location, target.Id);
+            d.Add(Checks.ParallelRoutes, "a branch has no routes: its outcome's class is reported to the join", entry["routes"]!.Location, target.Id);
             entry = new YMap(entry.Entries.Where(e => e.Key.Text != "routes").ToList(), entry.Location);
         }
 

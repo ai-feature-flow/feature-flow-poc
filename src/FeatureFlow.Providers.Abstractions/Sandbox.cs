@@ -2,17 +2,17 @@ using FeatureFlow.Model;
 
 namespace FeatureFlow.Providers.Abstractions;
 
-/// <summary>A sandbox, created by the sandbox provider. M3's scripted runtime runs with <see cref="None"/>.</summary>
+/// <summary>A sandbox, created by the sandbox provider. <see cref="None"/> stands for no sandbox, where the runtime runs without one.</summary>
 public sealed record SandboxHandle(string Id, string Provider)
 {
     public static readonly SandboxHandle None = new("none", "none");
 }
 
 /// <summary>
-/// What a sandbox is created with (docs/06 section 3.1). <see cref="Home"/> is the runtime's home directory,
-/// which the engine creates with startup files it controls (DR19); <see cref="Environment"/> holds no credential
-/// (F6). <see cref="ReadOnlyPaths"/> are made unwritable for the agent (a read-only checkout, docs/04 section 3.7).
-/// <see cref="Image"/> is the repository's <c>environment.image</c>; null for the provider's own image (LOG 440).
+/// What a sandbox is created with. <see cref="Home"/> is the runtime's home directory, which the engine creates with
+/// startup files it controls, since the runtime's shell reads them; <see cref="Environment"/> holds no credential.
+/// <see cref="ReadOnlyPaths"/> are made unwritable for the agent (a read-only checkout). <see cref="Image"/> is the
+/// repository's <c>environment.image</c>; null for the provider's own image.
 /// </summary>
 public sealed record SandboxSpec(
     string Key,
@@ -21,13 +21,14 @@ public sealed record SandboxSpec(
     IReadOnlyList<string> Folders,
     string? Image = null);
 
-/// <summary>Which image a container sandbox is created from (docs/06 section 3.1).</summary>
+/// <summary>Which image a container sandbox is created from.</summary>
 public static class SandboxImages
 {
     /// <summary>
     /// The spec's image when it names one the installation allows: the provider's own <paramref name="image"/>, or one
     /// matching a pattern of its <c>allowed_images</c> (<c>*</c> matches any run of characters; case matters, as it does in
-    /// an image's name and tag). Any other is refused for a person, as <c>cannot_answer</c> (LOG 441).
+    /// an image's name and tag). Any other is refused for a person, as <c>cannot_answer</c>: an agent can edit the
+    /// manifest that names the image, and an image of its choosing could lift the sandbox's network limits.
     /// </summary>
     public static ProviderResult<string> Choose(SandboxSpec spec, string image, IReadOnlyList<string> allowed) =>
         spec.Image is not { } wanted || wanted == image ? ProviderResult<string>.Success(image)
@@ -53,7 +54,8 @@ public static class NetworkAccessModes
     public const string None = "none";
 
     /// <summary>The instance's setting; anything but the three modes is refused, so a mistyped one never leaves a sandbox open.</summary>
-    public static string Read(ProviderContext context) => context.Instance.Settings["network_access"] is null ? Internet : context.Setting("network_access") switch
+    public static string Read(ProviderContext context) =>
+        context.Instance.Settings["network_access"] is null ? Internet : context.Setting("network_access") switch
     {
         Internet => Internet,
         Allowlist => Allowlist,
@@ -74,7 +76,7 @@ public sealed record CommandStatus(bool Running, int? ExitCode, string Output, l
 
 /// <summary>
 /// The sandbox provider (docs/06 section 3.1). Commands are started and polled, never awaited, so a long command
-/// survives a worker restart: <see cref="AttachCommandAsync"/> finds it again by key (risk R18).
+/// survives a worker restart: <see cref="AttachCommandAsync"/> finds it again by key.
 /// </summary>
 public interface ISandboxProvider : IProvider
 {

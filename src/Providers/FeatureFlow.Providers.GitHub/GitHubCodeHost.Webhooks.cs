@@ -8,8 +8,8 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.GitHub;
 
 /// <summary>
-/// GitHub's webhooks for the inbound gateway (docs/02 section 2.3): a delivery is verified by its
-/// <c>X-Hub-Signature-256</c>, the hex HMAC-SHA256 of the body under the webhook's secret, compared in constant time
+/// GitHub's webhooks for the inbound gateway: a delivery is verified by its <c>X-Hub-Signature-256</c>, the hex
+/// HMAC-SHA256 of the body under the webhook's secret, compared in constant time
 /// (https://docs.github.com/webhooks/using-webhooks/validating-webhook-deliveries). A verified event about something a
 /// wait reads (a pull request and its reviews, checks, statuses, workflow runs, issues, pushes) names its repository;
 /// any other names none and wakes nothing.
@@ -52,7 +52,8 @@ public sealed partial class GitHubCodeHost : IInboundEventSource
             if (body is null)
                 throw ProviderCall.Failure("validation_failed", "the delivery's body is not JSON: set the webhook's content type to application/json");
             var action = body["action"]?.GetValueKind() == JsonValueKind.String ? body["action"]!.GetValue<string>() : null;
-            var repository = body["repository"]?["full_name"]?.GetValueKind() == JsonValueKind.String ? body["repository"]!["full_name"]!.GetValue<string>() : null;
+            var repository = body["repository"]?["full_name"]?.GetValueKind() == JsonValueKind.String ? body["repository"]!["full_name"]!.GetValue<string>()
+                : null;
             return new InboundEvent(Source, delivery, action is null ? name : $"{name}.{action}",
                 WakingEvents.Contains(name) ? repository : null);
         });

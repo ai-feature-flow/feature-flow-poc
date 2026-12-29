@@ -107,7 +107,7 @@ public class EffectivePolicyTests
             (true, [new MergeTarget("acme/api", "main"), new MergeTarget("acme/poc-x", "main"), new MergeTarget("acme/web", null)]));
 
         var who = Row(rows, "deliver.merge", "who merges");
-        Assert.Equal(("engine_can_merge = true", "engine_may_merge: acme/poc-*", "F1: policy.merge.default_branch.engine_may_merge"), (who.Request, who.Cap, who.From));
+        Assert.Equal(("engine_can_merge = true", "engine_may_merge: acme/poc-*", "policy.merge.default_branch.engine_may_merge"), (who.Request, who.Cap, who.From));
         Assert.Equal("the engine merges into acme/api's default branch main once a person approves; the engine merges into acme/poc-x's default branch main; " +
                      "the engine merges into acme/web (not its default branch)", who.Result);
         var checks = Row(rows, "deliver.merge", "checks before merging");

@@ -17,11 +17,11 @@ public sealed record SandboxRule(string Pattern, int Exit = 0, string Output = "
     IReadOnlyDictionary<string, string?>? Edits = null, IReadOnlyList<string>? Chunks = null);
 
 /// <summary>
-/// The <c>memory</c> sandbox provider (M5): a scripted sandbox for engine tests of <c>test.run</c>, <c>analysis.run</c>
-/// and the manifest's commands, with no container. Each sandbox holds files in memory; commands do what the latest
-/// matching <see cref="SandboxRule"/> says (else exit 0) and are recorded in <see cref="Commands"/>. With the
-/// <c>memory</c> VCS, a checkout is the shared world's working copy, which a rule's <see cref="SandboxRule.Edits"/>
-/// change as a formatter would. Sandboxes configured with the same <c>world</c> share one instance (<see cref="Named"/>).
+/// The <c>memory</c> sandbox provider: a scripted sandbox for engine tests of <c>test.run</c>, <c>analysis.run</c> and
+/// the manifest's commands, with no container. Each sandbox holds files in memory; commands do what the latest matching
+/// <see cref="SandboxRule"/> says (else exit 0) and are recorded in <see cref="Commands"/>. With the <c>memory</c> VCS, a
+/// checkout is the shared world's working copy, which a rule's <see cref="SandboxRule.Edits"/> change as a formatter
+/// would. Sandboxes configured with the same <c>world</c> share one instance (<see cref="Named"/>).
 /// </summary>
 public sealed class MemorySandbox(Func<IArtifactStoreProvider> store, InMemoryForge? forge = null) : ISandboxProvider
 {
@@ -180,7 +180,8 @@ public sealed class MemorySandbox(Func<IArtifactStoreProvider> store, InMemoryFo
         }
     }
 
-    public Task<ProviderResult<Unit>> CancelCommandAsync(CommandHandle command, CancellationToken cancellationToken) => Done(ProviderResult<Unit>.Success(default));
+    public Task<ProviderResult<Unit>> CancelCommandAsync(CommandHandle command, CancellationToken cancellationToken) =>
+        Done(ProviderResult<Unit>.Success(default));
 
     public Task<ProviderResult<Unit>> CopyInAsync(SandboxHandle sandbox, ArtifactRef source, string path, bool readOnly, CancellationToken cancellationToken) =>
         ProviderCall.RunAsync(async () =>

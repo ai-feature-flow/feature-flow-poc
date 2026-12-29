@@ -7,7 +7,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace FeatureFlow.Api;
 
-/// <summary>The authenticators and people roles an installation configures (docs/07 section 2, <c>api.auth</c>).</summary>
+/// <summary>The authenticators and people roles an installation configures (<c>api.auth</c>).</summary>
 public static class ApiAuthentication
 {
     /// <summary>No sign-in under mode <c>none</c>; OIDC first, then the local token where it has a secret; the local token alone otherwise.</summary>
@@ -20,10 +20,10 @@ public static class ApiAuthentication
 }
 
 /// <summary>
-/// Mode <c>none</c> (docs/02 section 7, LOG 457): every request is the installation's <c>api.auth</c> actor with its roles,
-/// whatever its <c>Authorization</c> header says. Safe only because the API then listens on loopback alone
+/// Mode <c>none</c>: every request is the installation's <c>api.auth</c> actor with its roles, whatever its
+/// <c>Authorization</c> header says. Safe only because the API then listens on loopback alone
 /// (<see cref="ApiApp.RefuseUnlessLoopback"/>) and answers only requests that a page of another site cannot make
-/// (<see cref="Refusal"/>, LOG 469).
+/// (<see cref="Refusal"/>).
 /// </summary>
 public sealed class NoSignInAuthenticator : IAuthenticator
 {
@@ -31,10 +31,11 @@ public sealed class NoSignInAuthenticator : IAuthenticator
         Task.FromResult<Caller?>(new Caller(services.Installation.ApiAuth.Actor, services.Installation.ApiAuth.Roles));
 
     /// <summary>
-    /// Why a request is refused under mode <c>none</c>, or null (LOG 469). With no credential to check, the API answers only
-    /// what a program on this machine or the console's own pages send, never what a page of another site makes a browser send:
+    /// Why a request is refused under mode <c>none</c>, or null. With no credential to check, the API answers only what
+    /// a program on this machine or the console's own pages send, never what a page of another site makes a browser
+    /// send:
     /// <list type="bullet">
-    /// <item>the connection reached a loopback address, whatever Kestrel bound (review R7);</item>
+    /// <item>the connection reached a loopback address, whatever Kestrel bound;</item>
     /// <item><c>Host</c> names loopback, on any port (a browser sends the host it was asked for, so DNS rebinding
     /// names the attacker's; a port forward may change the port);</item>
     /// <item><c>Sec-Fetch-Site</c>, where sent, is <c>same-origin</c> or <c>none</c> (the console is same-origin; a
@@ -60,12 +61,12 @@ public sealed class NoSignInAuthenticator : IAuthenticator
 }
 
 /// <summary>
-/// OIDC bearer tokens (docs/02 section 7): the issuer's metadata and keys are discovered from
-/// <c>{issuer}/.well-known/openid-configuration</c> and cached; a token must be signed by one of its keys, issued by the
-/// configured issuer for the configured audience, and unexpired. The actor is the <c>actor_claim</c> claim and the groups
-/// the <c>role_claim</c> claim; the organisation-wide roles come from the groups (docs/05 section 3.3). A token that is
-/// not a JWT is left to the next authenticator; an invalid one is refused, never passed on as someone else. A token signed by
-/// a key the cache lacks is refused and asks for a refresh, so later requests see a rotated key (LOG 220).
+/// OIDC bearer tokens: the issuer's metadata and keys are discovered from
+/// <c>{issuer}/.well-known/openid-configuration</c> and cached; a token must be signed by one of its keys, issued by
+/// the configured issuer for the configured audience, and unexpired. The actor is the <c>actor_claim</c> claim and the
+/// groups the <c>role_claim</c> claim; the organisation-wide roles come from the groups. A token that is not a JWT is
+/// left to the next authenticator; an invalid one is refused, never passed on as someone else. A token signed by a key
+/// the cache lacks is refused and asks for a refresh, so later requests see a rotated key.
 /// </summary>
 public sealed class OidcAuthenticator : IAuthenticator
 {
@@ -89,7 +90,7 @@ public sealed class OidcAuthenticator : IAuthenticator
         if (!handler.CanReadToken(token))
             return null;
         var result = await ValidateAsync(token, context.RequestAborted);
-        // A key the cached metadata lacks may be a rotated one: the next request reads the issuer's keys again (LOG 220).
+        // A key the cached metadata lacks may be a rotated one: the next request reads the issuer's keys again.
         if (result.Exception is SecurityTokenSignatureKeyNotFoundException)
             metadata.RequestRefresh();
         if (!result.IsValid)
@@ -131,9 +132,9 @@ public sealed class OidcAuthenticator : IAuthenticator
 }
 
 /// <summary>
-/// People roles in a run's scope (docs/05 section 3.3): from the caller's identity-provider groups, through the
-/// organisation's <c>roles</c> and the run's team's; a credential with no groups (the local token) keeps its own roles.
-/// Either way, held roles imply the roles below them (<see cref="PeopleRoles.Expand"/>).
+/// People roles in a run's scope: from the caller's identity-provider groups, through the organisation's <c>roles</c>
+/// and the run's team's; a credential with no groups (the local token) keeps its own roles. Either way, held roles
+/// imply the roles below them (<see cref="PeopleRoles.Expand"/>).
 /// </summary>
 public sealed class OrganisationRoles(OrganisationConfig organisation) : IPeopleRoles
 {

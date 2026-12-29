@@ -4,8 +4,8 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Local;
 
 /// <summary>
-/// The factories of this package, by type and kind, for a host to register (docs/06 section 4). The test doubles
-/// (<c>memory</c>, <c>fake</c>, <c>scripted</c>, <c>recording</c>) are in <c>FeatureFlow.Providers.Testing</c>.
+/// The factories of this package, by type and kind, for a host to register. The test doubles (<c>memory</c>,
+/// <c>fake</c>, <c>scripted</c>, <c>recording</c>) are in <c>FeatureFlow.Providers.Testing</c>.
 /// </summary>
 public static class LocalProviders
 {

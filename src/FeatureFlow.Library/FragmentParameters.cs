@@ -4,7 +4,7 @@ using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Library;
 
-/// <summary>Binds a fragment's parameters and replaces its <c>{ param: }</c> fields with their values (docs/03 section 11).</summary>
+/// <summary>Binds a fragment's parameters and replaces its <c>{ param: }</c> fields with their values.</summary>
 sealed class FragmentParameters(DiagnosticBag d)
 {
     /// <summary>The parameters substituted so far, as <c>&lt;scope id&gt;|&lt;name&gt;</c>.</summary>
@@ -22,7 +22,10 @@ sealed class FragmentParameters(DiagnosticBag d)
         }, "", null, standalone: true);
     }
 
-    /// <summary>Checks the bindings of a fragment's parameters by a step's <c>use</c>, and returns the lookup that substitutes its <c>{ param: }</c> fields.</summary>
+    /// <summary>
+    /// Checks the bindings of a fragment's parameters by a step's <c>use</c>, and returns the lookup that substitutes
+    /// its <c>{ param: }</c> fields.
+    /// </summary>
     public Func<string, SubstitutionResult> Bind(YNode raw, string fragment, IReadOnlyDictionary<string, YNode> bindings, SourceLocation at, string useId)
     {
         var decls = ReadParameterDecls(raw);
@@ -67,8 +70,8 @@ sealed class FragmentParameters(DiagnosticBag d)
     }
 
     /// <summary>
-    /// Replaces each <c>{ param: name }</c> with the parameter's literal value (LOG 62). The
-    /// <c>parameters</c> section itself is left alone.
+    /// Replaces each <c>{ param: name }</c> with the parameter's literal value. The <c>parameters</c> section itself is
+    /// left alone.
     /// </summary>
     public YNode Substitute(YNode raw, Func<string, SubstitutionResult> lookup, string scopeId, string? useId, bool standalone = false)
     {
@@ -95,7 +98,7 @@ sealed class FragmentParameters(DiagnosticBag d)
 
                     if (result.IsExpression)
                     {
-                        d.Add(Checks.Fragment, $"{{ param: {name} }} needs a literal value, but '{name}' is bound to an expression (LOG 62)", m.Location, useId);
+                        d.Add(Checks.Fragment, $"{{ param: {name} }} needs a literal value, but '{name}' is bound to an expression", m.Location, useId);
                         return new YUnbound(name, m.Location);
                     }
 

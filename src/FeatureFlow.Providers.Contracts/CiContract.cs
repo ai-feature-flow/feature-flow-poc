@@ -3,8 +3,8 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The CI provider's contract (docs/06 section 3.5): triggered and polled runs, results and logs read into
-/// the artifact store, and whether a head has CI at all. A provider's test project subclasses it.
+/// The CI provider's contract: triggered and polled runs, results and logs read into the artifact store, and whether a
+/// head has CI at all. A provider's test project subclasses it.
 /// </summary>
 public abstract class CiContract : ContractBase
 {
@@ -57,7 +57,8 @@ public abstract class CiContract : ContractBase
     [Fact]
     public async Task A_third_partys_check_has_no_log()
     {
-        Refused(await Ci.ReadLogAsync(Repo, new CheckRun("sonar", CheckStates.Completed, Conclusions.Failure, null, "https://sonar.example/1"), Ct), "not_found");
+        Refused(await Ci.ReadLogAsync(Repo, new CheckRun("sonar", CheckStates.Completed, Conclusions.Failure, null, "https://sonar.example/1"), Ct),
+            "not_found");
     }
 
     [Fact]

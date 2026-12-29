@@ -1,6 +1,6 @@
 namespace FeatureFlow.Expressions;
 
-/// <summary>An expression found between <c>{{</c> and <c>}}</c> in task or prompt text (docs/03 section 6.3).</summary>
+/// <summary>An expression found between <c>{{</c> and <c>}}</c> in task or prompt text.</summary>
 public sealed record TextExpression(string Text, int Line, int Column);
 
 public static class TemplateText

@@ -6,8 +6,8 @@ namespace FeatureFlow.Library;
 
 /// <summary>
 /// Values known when a template is loaded or bound: parameters, the run's repositories (so a <c>for_each</c>
-/// over <c>run.repositories</c> expands in full, docs/03 section 8.2), and the patches applied so far, in order.
-/// Plan revision n is the template loaded with the first n - 1 patches (docs/01 section 2).
+/// over <c>run.repositories</c> expands in full), and the patches applied so far, in order. Plan revision n is the
+/// template loaded with the first n - 1 patches.
 /// </summary>
 public sealed record LoadOptions(
     IReadOnlyDictionary<string, YNode>? Parameters = null,
@@ -16,8 +16,8 @@ public sealed record LoadOptions(
 
 /// <summary>
 /// Loads a template into an expanded <see cref="Plan"/>: fragments replaced by their steps with ids
-/// prefixed (docs/03 section 11; LOG 62), <c>for_each</c> expanded into a <c>parallel</c> or a chain
-/// (section 8.2), and every outcome's route resolved after defaults (section 4.3).
+/// prefixed, <c>for_each</c> expanded into a <c>parallel</c> or a chain, and every outcome's route resolved after
+/// defaults.
 /// </summary>
 public sealed class PlanLoader
 {

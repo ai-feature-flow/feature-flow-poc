@@ -3,15 +3,18 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The tracker provider's contract (docs/06 section 3.6): idempotent creates and comments, partial updates, transitions by
-/// library status name and idempotent links. A provider's test project subclasses it; each test makes its own
-/// issues with unique keys and labels, so it can run against a shared real tracker.
+/// The tracker provider's contract: idempotent creates and comments, partial updates, transitions by library status
+/// name and idempotent links. A provider's test project subclasses it; each test makes its own issues with unique keys
+/// and labels, so it can run against a shared real tracker.
 /// </summary>
 public abstract class TrackerContract : ContractBase
 {
     protected abstract ITrackerProvider Tracker { get; }
 
-    /// <summary>Two library statuses the provider's configuration maps, such as <c>in_progress</c> and <c>done</c>; a subclass configures its provider's <c>status_map</c> to map them.</summary>
+    /// <summary>
+    /// Two library statuses the provider's configuration maps, such as <c>in_progress</c> and <c>done</c>; a subclass
+    /// configures its provider's <c>status_map</c> to map them.
+    /// </summary>
     protected abstract (string First, string Second) Statuses { get; }
 
     /// <summary>The bodies of an issue's comments, read from the tracker as a person would see them.</summary>

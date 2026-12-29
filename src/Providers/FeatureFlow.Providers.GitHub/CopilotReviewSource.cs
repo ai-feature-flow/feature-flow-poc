@@ -7,15 +7,15 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.GitHub;
 
 /// <summary>
-/// Copilot code review as a findings source (docs/06 section 3.7, kind <c>copilot_review</c>): <c>findings.record</c> asks
-/// Copilot to review a pull request's head and reads its review comments as a <c>findings_report</c>. Copilot is asked by
-/// requesting <c>copilot-pull-request-reviewer[bot]</c> as a reviewer; it then posts one review for the head it saw.
-/// Stateless: the handle names the pull request and revision, and the pull request says where the request is.
+/// Copilot code review as a findings source (kind <c>copilot_review</c>): <c>findings.record</c> asks Copilot to review a
+/// pull request's head and reads its review comments as a <c>findings_report</c>. Copilot is asked by requesting
+/// <c>copilot-pull-request-reviewer[bot]</c> as a reviewer; it then posts one review for the head it saw. Stateless: the
+/// handle names the pull request and revision, and the pull request says where the request is.
 /// </summary>
 /// <remarks>
 /// Copilot gives no rule ids or severities. Every comment is rule <c>copilot-review</c>, severity <c>medium</c>, basis
 /// <c>reasoned</c>, and blocking only when the instance sets <c>blocking: true</c>; the fingerprint's snippet is the lines
-/// the comment is on, from its diff hunk, so a re-review of unchanged lines matches (LOG 165).
+/// the comment is on, from its diff hunk, so a re-review of unchanged lines matches.
 /// </remarks>
 public sealed class CopilotReviewSource(GitHubApi api, Func<IArtifactStoreProvider> store, bool blocking = false) : IFindingsSourceProvider
 {
@@ -104,7 +104,8 @@ public sealed class CopilotReviewSource(GitHubApi api, Func<IArtifactStoreProvid
                 return new CollectStatus(CollectStates.Ready);
             return await AskedAsync(target, cancellationToken)
                 ? new CollectStatus(CollectStates.Pending)
-                : new CollectStatus(CollectStates.Unavailable, $"Copilot is not asked to review {target.Repo.FullName}#{target.PullRequest} and has not reviewed {target.Revision[..10]}");
+                : new CollectStatus(CollectStates.Unavailable,
+                    $"Copilot is not asked to review {target.Repo.FullName}#{target.PullRequest} and has not reviewed {target.Revision[..10]}");
         });
 
     /// <summary>Copilot's review comments on the revision, as a findings report in the artifact store.</summary>
@@ -117,7 +118,8 @@ public sealed class CopilotReviewSource(GitHubApi api, Func<IArtifactStoreProvid
             if (reviewed is not { } review)
                 throw ProviderCall.Failure("validation_failed", $"{handle.Id} is not ready: Copilot has not reviewed {target.Revision[..10]}");
             var comments = await api.ListAsync(target.Repo, Read,
-                $"/repos/{target.Repo.FullName}/pulls/{target.PullRequest}/reviews/{review.ToString(CultureInfo.InvariantCulture)}/comments", j => j as JsonArray, cancellationToken);
+                $"/repos/{target.Repo.FullName}/pulls/{target.PullRequest}/reviews/{review.ToString(CultureInfo.InvariantCulture)}/comments",
+                j => j as JsonArray, cancellationToken);
             var report = new FindingsReport(1, comments.Select(c => FindingOf(target.Repo, c)).ToList(), "copilot");
             return (await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(ArtifactShapes.WriteLibrary(report))), cancellationToken)).Unwrap();
         });
@@ -126,7 +128,8 @@ public sealed class CopilotReviewSource(GitHubApi api, Func<IArtifactStoreProvid
     ReportedFinding FindingOf(RepoRef repo, JsonNode comment)
     {
         var body = comment["body"]?.GetValue<string>() ?? "";
-        var title = body.Split('\n').Select(l => l.Trim().TrimStart('#', '*', '>', ' ').TrimEnd('*').Trim()).FirstOrDefault(l => l.Length > 0) ?? "Copilot review comment";
+        var title = body.Split('\n').Select(l => l.Trim().TrimStart('#', '*', '>', ' ').TrimEnd('*').Trim()).FirstOrDefault(l => l.Length > 0)
+            ?? "Copilot review comment";
         if (title.Length > 120)
             title = title[..117] + "...";
         return new ReportedFinding(Rule, title, body.Length > 0 ? body : title, "medium", blocking, FindingBases.Reasoned,
@@ -159,7 +162,8 @@ public sealed class CopilotReviewSource(GitHubApi api, Func<IArtifactStoreProvid
     /// <summary>The id of Copilot's latest review of the revision, or null.</summary>
     async Task<long?> CopilotReviewAsync(Target target, CancellationToken cancellationToken)
     {
-        var reviews = await api.ListAsync(target.Repo, Read, $"/repos/{target.Repo.FullName}/pulls/{target.PullRequest}/reviews", j => j as JsonArray, cancellationToken);
+        var reviews = await api.ListAsync(target.Repo, Read, $"/repos/{target.Repo.FullName}/pulls/{target.PullRequest}/reviews", j => j as JsonArray,
+            cancellationToken);
         return reviews
             .Where(r => IsCopilot(r["user"]?["login"]?.GetValue<string>()) && r["commit_id"]?.GetValue<string>() == target.Revision)
             .Select(r => r["id"]?.GetValue<long>())
@@ -169,7 +173,8 @@ public sealed class CopilotReviewSource(GitHubApi api, Func<IArtifactStoreProvid
     /// <summary>Whether Copilot is among the pull request's requested reviewers.</summary>
     async Task<bool> AskedAsync(Target target, CancellationToken cancellationToken)
     {
-        var response = await api.SendAsync(target.Repo, Read, HttpMethod.Get, $"/repos/{target.Repo.FullName}/pulls/{target.PullRequest}/requested_reviewers", null,
+        var response = await api.SendAsync(target.Repo, Read, HttpMethod.Get, $"/repos/{target.Repo.FullName}/pulls/{target.PullRequest}/requested_reviewers",
+            null,
             cancellationToken);
         return response.Code == 200
             ? Names(response.Json?["users"]).Any(IsCopilot)
@@ -180,5 +185,6 @@ public sealed class CopilotReviewSource(GitHubApi api, Func<IArtifactStoreProvid
 
     /// <summary>Copilot's reviewer login: the bot's, or <c>Copilot</c> as some responses show it.</summary>
     static bool IsCopilot(string? login) =>
-        login is not null && (login.StartsWith("copilot-pull-request-reviewer", StringComparison.OrdinalIgnoreCase) || login.Equals("Copilot", StringComparison.OrdinalIgnoreCase));
+        login is not null && (login.StartsWith("copilot-pull-request-reviewer", StringComparison.OrdinalIgnoreCase)
+            || login.Equals("Copilot", StringComparison.OrdinalIgnoreCase));
 }

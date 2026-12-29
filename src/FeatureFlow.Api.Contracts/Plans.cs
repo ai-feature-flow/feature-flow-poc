@@ -1,6 +1,9 @@
 namespace FeatureFlow.Api.Contracts;
 
-/// <summary>A step's form (docs/03), as the readable form names it: a <c>run.child</c> step is an action, and a fragment's steps are in the plan in its place.</summary>
+/// <summary>
+/// A step's form, as the readable form names it: a <c>run.child</c> step is an action, and a fragment's steps are in
+/// the plan in its place.
+/// </summary>
 public enum StepForm
 {
     Agent,
@@ -12,8 +15,8 @@ public enum StepForm
 }
 
 /// <summary>
-/// <c>GET /runs/{id}/plan</c>: the run's current plan revision: its readable form (docs/09 section 4.4) and each step with
-/// its status; and the groups its steps sit in (a fragment's use, a branch of a <c>for_each</c> or <c>parallel</c>).
+/// <c>GET /runs/{id}/plan</c>: the run's current plan revision: its readable form and each step with its status; and
+/// the groups its steps sit in (a fragment's use, a branch of a <c>for_each</c> or <c>parallel</c>).
 /// </summary>
 public sealed record PlanView(
     string RunId,
@@ -38,7 +41,10 @@ public enum PlanChange
     Changed,
 }
 
-/// <summary>A group of steps: its id (a fragment's use id, or <c>&lt;container&gt;#&lt;index&gt;</c>), the group or step it sits in, its kind, its label and, for a branch, its item.</summary>
+/// <summary>
+/// A group of steps: its id (a fragment's use id, or <c>&lt;container&gt;#&lt;index&gt;</c>), the group or step it sits
+/// in, its kind, its label and, for a branch, its item.
+/// </summary>
 public sealed record PlanGroupView(string Id, string? Parent, GroupKind Kind, string Label, string? Item);
 
 /// <summary>
@@ -77,7 +83,10 @@ public sealed record PlanStepView(
 /// </summary>
 public sealed record RunActionsView(IReadOnlyDictionary<string, string> Refused, IReadOnlyList<StepActionsView> Steps);
 
-/// <summary>A step's refused override keys with why (for <c>go_to</c> and <c>replan</c>, the step as the target), and the outcomes a skip of it may choose.</summary>
+/// <summary>
+/// A step's refused override keys with why (for <c>go_to</c> and <c>replan</c>, the step as the target), and the
+/// outcomes a skip of it may choose.
+/// </summary>
 public sealed record StepActionsView(string StepId, IReadOnlyDictionary<string, string> Refused, IReadOnlyList<string> SkipOutcomes);
 
 /// <summary>An outcome of a step: its name, its class, where it routes, and the artifacts the step produces on it (by name; empty where none).</summary>

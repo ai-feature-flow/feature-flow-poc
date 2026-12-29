@@ -31,10 +31,10 @@ public sealed record GitHubResponse(HttpStatusCode Status, byte[] Body, Uri? Loc
 
 /// <summary>
 /// The REST and GraphQL client the GitHub code host and Actions providers share. One pooled connection handler for
-/// the process (DR18: connections are reused; DR20: the platform trust store). Tokens come from the credential broker
-/// only, scoped to one repository and the permissions the caller names, and are cached until five minutes before
-/// they end. An error status is thrown as its reason (docs/06 section 1.1), for the provider's public method to return; each
-/// provider method maps the success statuses it documents and treats any other as <c>unexpected_response</c>.
+/// the process reuses connections and validates against the platform's trust store. Tokens come from the credential broker
+/// only, scoped to one repository and the permissions the caller names, and are cached until five minutes before they end.
+/// An error status is thrown as its reason, for the provider's public method to return; each provider method maps the
+/// success statuses it documents and treats any other as <c>unexpected_response</c>.
 /// </summary>
 public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandler? handler = null, string apiBase = "https://api.github.com")
 {
@@ -42,7 +42,7 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
 
     readonly HttpClient http = new(handler ?? Shared, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(30) };
 
-    // docs/06 section 1.2: an artifact get may take 5 minutes.
+    // An artifact download may be large, so it gets longer than an API call.
     readonly HttpClient downloads = new(handler ?? Shared, disposeHandler: false) { Timeout = TimeSpan.FromMinutes(5) };
     readonly Dictionary<string, Credential> tokens = [];
     readonly SemaphoreSlim gate = new(1, 1);
@@ -51,7 +51,7 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
 
     public ICredentialBroker? Broker => broker();
 
-    /// <summary>What a person is told to check when GitHub refuses the engine's credential (docs/06 section 1.1, LOG 451).</summary>
+    /// <summary>What a person is told to check when GitHub refuses the engine's credential.</summary>
     public const string FaultHint = "Check the installation's credential broker: the GitHub App's key, installation and permissions";
 
     public async Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) =>
@@ -84,8 +84,7 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
     /// Sends a request for <paramref name="repo"/> with a token holding <paramref name="permissions"/>. Error statuses
     /// are thrown as their classified error; every other status, success or redirect, comes back as the response. A
     /// configuration fault (401, or a 403 that is not a missing permission) is retried once, after
-    /// <see cref="FreshTokenDelay"/>, with a freshly issued token, then thrown for the engine to stop for a person
-    /// (docs/06 section 1.1).
+    /// <see cref="FreshTokenDelay"/>, with a freshly issued token, then thrown for the engine to stop for a person.
     /// </summary>
     public async Task<GitHubResponse> SendAsync(RepoRef repo, IReadOnlyDictionary<string, string> permissions, HttpMethod method, string path,
         object? body, CancellationToken cancellationToken, string accept = "application/vnd.github+json")
@@ -103,7 +102,7 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
         object? body, bool fresh, string accept, CancellationToken cancellationToken)
     {
         var token = await TokenAsync(repo, permissions, fresh, cancellationToken);
-        // The token is only ever sent to the API (review finding 9): an absolute URL elsewhere is a programming error.
+        // The token is only ever sent to the API: an absolute URL elsewhere is a programming error.
         if (!path.StartsWith('/') && !path.StartsWith(ApiBase + "/", StringComparison.Ordinal))
             throw new ArgumentException($"{path} is not under {ApiBase}", nameof(path));
         using var request = new HttpRequestMessage(method, path.StartsWith(ApiBase + "/", StringComparison.Ordinal) ? path : ApiBase + path);
@@ -124,7 +123,7 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
     /// <summary>
     /// Downloads what a redirect points to (logs and artifacts live in blob storage), without GitHub's token, streamed
     /// into a temporary file that is deleted when the stream is disposed. More than <paramref name="maxBytes"/> is
-    /// refused with <c>validation_failed</c> (review finding 6).
+    /// refused with <c>validation_failed</c>.
     /// </summary>
     public async Task<Stream> DownloadAsync(Uri location, long maxBytes, CancellationToken cancellationToken)
     {
@@ -145,8 +144,10 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
             {
                 using var response = await downloads.GetAsync(location, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
                 if (!response.IsSuccessStatusCode)
-                    throw ProviderCall.Failure((int)response.StatusCode >= 500 ? "server_error" : "not_found", $"the download answered {(int)response.StatusCode}");
-                if (response.Content.Headers.ContentLength > maxBytes || !await CopyCappedAsync(await response.Content.ReadAsStreamAsync(cancellationToken), file, maxBytes, cancellationToken))
+                    throw ProviderCall.Failure((int)response.StatusCode >= 500 ? "server_error" : "not_found",
+                        $"the download answered {(int)response.StatusCode}");
+                if (response.Content.Headers.ContentLength > maxBytes || !await CopyCappedAsync(await response.Content.ReadAsStreamAsync(cancellationToken),
+                    file, maxBytes, cancellationToken))
                     throw ProviderCall.Failure("validation_failed", $"the download is larger than {maxBytes} bytes");
                 file.Position = 0;
                 return file;
@@ -176,7 +177,10 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
         return true;
     }
 
-    /// <summary>Every page of a list, following <c>Link: rel="next"</c>, up to <paramref name="maxPages"/>. <paramref name="items"/> picks the list out of a page.</summary>
+    /// <summary>
+    /// Every page of a list, following <c>Link: rel="next"</c>, up to <paramref name="maxPages"/>.
+    /// <paramref name="items"/> picks the list out of a page.
+    /// </summary>
     public async Task<List<JsonNode>> ListAsync(RepoRef repo, IReadOnlyDictionary<string, string> permissions, string path,
         Func<JsonNode, JsonArray?> items, CancellationToken cancellationToken, int maxPages = 10)
     {
@@ -220,7 +224,10 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
         return json["data"]!;
     }
 
-    /// <summary>docs/06 section 1.1. GitHub's message is kept (it names the fault, never a credential); the request body is not quoted.</summary>
+    /// <summary>
+    /// An error status as its provider error reason. GitHub's message is kept (it names the fault, never a credential);
+    /// the request body is not quoted.
+    /// </summary>
     static ProviderError Classify(HttpResponseMessage response, string text, HttpMethod method, string path)
     {
         var message = "";
@@ -239,7 +246,7 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
         return (int)response.StatusCode switch
         {
             403 or 429 when rateLimited || (int)response.StatusCode == 429 => new ProviderError("rate_limited", what, retryAfter ?? ResetDelay(response)),
-            // The App's installation lacks a permission: a configuration fault for a person, never retried (review finding 3).
+            // The App's installation lacks a permission: a configuration fault for a person, never retried.
             403 when message.Contains("Resource not accessible by", StringComparison.Ordinal) =>
                 new ProviderError("rejected", $"configuration fault: the GitHub App has no permission for this. {what}"),
             410 => new ProviderError("not_found", what),
@@ -270,7 +277,7 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
         ["actions"] = "read",
     };
 
-    /// <summary>The permissions the code host provider's reads ask for (review finding 8): nothing it reads needs write.</summary>
+    /// <summary>The permissions the code host provider's reads ask for: nothing it reads needs write.</summary>
     public static readonly IReadOnlyDictionary<string, string> CodeHostReadPermissions = new Dictionary<string, string>
     {
         ["contents"] = "read",
@@ -279,7 +286,7 @@ public sealed class GitHubApi(Func<ICredentialBroker?> broker, HttpMessageHandle
         ["actions"] = "read",
     };
 
-    /// <summary>A full commit SHA: what the providers accept as a revision before putting it into a URL (review finding 9).</summary>
+    /// <summary>A full commit SHA: what the providers accept as a revision before putting it into a URL.</summary>
     public static bool IsRevision(string value) => value.Length == 40 && value.All(Uri.IsHexDigit);
 
     /// <summary>The permissions the Actions provider asks for: dispatching needs <c>actions: write</c>; the trigger tag needs <c>contents: write</c>.</summary>

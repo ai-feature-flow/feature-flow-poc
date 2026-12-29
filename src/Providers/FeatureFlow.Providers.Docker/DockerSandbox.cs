@@ -5,21 +5,20 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.Docker;
 
 /// <summary>
-/// The local Docker sandbox (docs/06 section 3.1; the solo profile). One container per step, named from the step's key,
-/// so a new worker finds it again after a restart (docs/02 section 4.3). Commands and copies are
-/// <see cref="ShellSandbox"/>'s, over <c>docker exec</c>.
+/// The local Docker sandbox (the solo profile). One container per step, named from the step's key, so a new worker
+/// finds it again after a restart. Commands and copies are <see cref="ShellSandbox"/>'s, over <c>docker exec</c>.
 /// <para>
-/// The container's environment holds only what <see cref="SandboxSpec.Environment"/> gives, never a credential (F6). The
-/// agent runs as an unprivileged user, so a path made read-only cannot be changed by it. The home directory is created
-/// empty, with empty shell startup files (DR19). The container reaches the agent worker as <c>host.docker.internal</c>,
-/// and its network is closed at creation to everything but <paramref name="reach"/> (the agent worker, and the hosts of an
-/// allowlist) and, with the <c>internet</c> <paramref name="networkAccess"/>, the public internet
+/// The container's environment holds only what <see cref="SandboxSpec.Environment"/> gives, never a credential. The agent
+/// runs as an unprivileged user, so a path made read-only cannot be changed by it. The home directory is created empty,
+/// with empty shell startup files. The container reaches the agent worker as <c>host.docker.internal</c>, and its network
+/// is closed at creation to everything but <paramref name="reach"/> (the agent worker, and the hosts of an allowlist) and,
+/// with the <c>internet</c> <paramref name="networkAccess"/>, the public internet
 /// (<see cref="ShellSandbox.NetworkScript"/>): the container has <c>NET_ADMIN</c> for root's rules, and the agent's user,
-/// with no capabilities, cannot change them (M4 follow-up 12).
+/// with no capabilities, cannot change them.
 /// </para>
 /// <para>
 /// The container is made from <paramref name="image"/>, or from the repository's image when the spec names one that
-/// <paramref name="allowedImages"/> allows (<see cref="SandboxImages"/>, LOG 440, 441).
+/// <paramref name="allowedImages"/> allows (<see cref="SandboxImages"/>).
 /// </para>
 /// <para>
 /// The container is limited to <paramref name="cpu"/> CPUs, <paramref name="memory"/> of memory and <paramref name="pids"/>
@@ -96,7 +95,7 @@ public sealed class DockerSandbox(string image, string user, decimal cpu, string
             if (inspect.Text.Trim() != "true")
                 await Docker(["start", name], "start", cancellationToken);
             // Every attach makes sure the network is closed: a restarted container starts with no rules, and an earlier attach
-            // may have started it and failed before closing it (review R2, F1).
+            // may have started it and failed before closing it.
             await Check(ExecAsync(handle, EnsureNetworkScript(reach, Internet), null, cancellationToken), "close its network");
             return handle;
         });
@@ -112,7 +111,8 @@ public sealed class DockerSandbox(string image, string user, decimal cpu, string
 
     protected override async Task<ShellRun> ExecAsync(SandboxHandle sandbox, string script, Stream? input, CancellationToken cancellationToken)
     {
-        List<string> arguments = input is null ? ["exec", "-u", "root", sandbox.Id, "sh", "-c", script] : ["exec", "-i", "-u", "root", sandbox.Id, "sh", "-c", script];
+        List<string> arguments = input is null ? ["exec", "-u", "root", sandbox.Id, "sh", "-c", script]
+            : ["exec", "-i", "-u", "root", sandbox.Id, "sh", "-c", script];
         var run = (await cli.RunAsync(arguments, cancellationToken, input)).Unwrap();
         return new ShellRun(run.Exit, run.Output, run.Error);
     }

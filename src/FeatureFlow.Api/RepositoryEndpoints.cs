@@ -7,7 +7,7 @@ using static FeatureFlow.Api.ApiHttp;
 
 namespace FeatureFlow.Api;
 
-/// <summary>Repositories (A16): those registered and those runs name; registering one.</summary>
+/// <summary>Repositories: those registered and those runs name; registering one.</summary>
 sealed class RepositoryEndpoints(ApiServices services, RunAccess access)
 {
     public void Map(WebApplication app)
@@ -18,7 +18,7 @@ sealed class RepositoryEndpoints(ApiServices services, RunAccess access)
             .Taking<RegisterRepositoryRequest>().Described<RepositoryView>("registerRepository", 201, 400, 409);
     }
 
-    /// <summary>The host of every repository registered in B1: GitHub, by name or URL (a local Git path is E5, later).</summary>
+    /// <summary>The host of every registered repository: GitHub, by name or URL. A local Git path is not supported yet.</summary>
     const string GitHubHost = "github";
 
     /// <summary>
@@ -37,8 +37,10 @@ sealed class RepositoryEndpoints(ApiServices services, RunAccess access)
         }
 
         var parts = name.Split('/');
-        static bool Owner(string s) => s.Length is > 0 and <= 39 && !s.StartsWith('-') && !s.EndsWith('-') && s.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
-        static bool Repository(string s) => s.Length is > 0 and <= 100 && s is not ("." or "..") && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
+        static bool Owner(string s) => s.Length is > 0 and <= 39 && !s.StartsWith('-') && !s.EndsWith('-')
+            && s.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
+        static bool Repository(string s) => s.Length is > 0 and <= 100 && s is not ("." or "..")
+            && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
         return parts.Length == 2 && Owner(parts[0]) && Repository(parts[1]) ? name : null;
     }
 
@@ -57,13 +59,14 @@ sealed class RepositoryEndpoints(ApiServices services, RunAccess access)
         var named = runs.SelectMany(r => r.Repositories).Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(name => !registered.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
             .Select(name => new RepositoryView(name, GitHubHost, GitHubNameOf(name) is { } n ? $"https://github.com/{n}" : null, null, false, null, null));
-        var all = registered.Select(RepositoryViewOf).Concat(named).OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Name, StringComparer.Ordinal);
+        var all = registered.Select(RepositoryViewOf).Concat(named).OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Name, StringComparer.Ordinal);
         return Results.Json(new RepositoryList(all.ToList()), Json);
     }
 
     /// <summary>
     /// Registers a GitHub repository by <c>owner/name</c> or URL, once the code host has found it and its default branch.
-    /// Anyone signed in may register (product owner, 24 Nov: a benign action); a local path is refused until E5.
+    /// Anyone signed in may register, since it does no harm; a local path is refused, as it is not supported yet.
     /// </summary>
     public async Task<IResult> RegisterRepositoryAsync(HttpContext context, Caller caller)
     {
@@ -71,7 +74,7 @@ sealed class RepositoryEndpoints(ApiServices services, RunAccess access)
         if (body is null)
             return malformed!;
         if (body.Path is not null)
-            return Error(400, "registering a local Git repository by path is not supported yet (E5); register a GitHub repository by owner/name or URL");
+            return Error(400, "registering a local Git repository by path is not supported yet; register a GitHub repository by owner/name or URL");
         if (body.Github is null || GitHubNameOf(body.Github) is not { } name)
             return Error(400, "github must name a GitHub repository, as owner/name or https://github.com/owner/name");
         var ct = context.RequestAborted;

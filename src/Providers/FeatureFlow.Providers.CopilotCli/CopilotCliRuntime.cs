@@ -9,22 +9,22 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.CopilotCli;
 
 /// <summary>
-/// Settings of a Copilot CLI runtime instance (docs/07 section 2): <c>model</c> and <c>executable</c>, and <see cref="GitHub"/>,
-/// whether its <c>model_access.auth</c> is <c>github</c>; the rest are fixed defaults (LOG 91).
+/// Settings of a Copilot CLI runtime instance: <c>model</c> and <c>executable</c>, and <see cref="GitHub"/>, whether its
+/// <c>model_access.auth</c> is <c>github</c>; the rest are fixed defaults.
 /// </summary>
-public sealed record CopilotCliOptions(string Model, string Executable = "copilot", TimeSpan? HookHold = null, TimeSpan? ClientRetry = null, bool GitHub = false)
+public sealed record CopilotCliOptions(string Model, string Executable = "copilot", TimeSpan? HookHold = null, TimeSpan? ClientRetry = null,
+    bool GitHub = false)
     : AgentRuntimeOptions(Model, Executable, HookHold, ClientRetry);
 
 /// <summary>
-/// The GitHub Copilot CLI runtime (docs/06 section 3.2), run in a sandbox, ported from Spike 2's provider:
-/// <c>copilot</c> in prompt mode with JSON-lines output, the prompt on standard input, a session id fixed from the step's
-/// key so a continuation resumes the same conversation.
+/// The GitHub Copilot CLI runtime, run in a sandbox: <c>copilot</c> in prompt mode with JSON-lines output, the prompt on
+/// standard input, a session id fixed from the step's key so a continuation resumes the same conversation.
 /// <para>
 /// The model is reached only through the model proxy of its instance's <c>model_access</c>, with the step's token as the
-/// CLI's only credential (F6, LOG 293, 497). With <c>auth: github</c> the CLI runs natively, on Copilot quota: the step's
-/// token, prefixed <c>ghs_</c>, is its GitHub token and the proxy is its Copilot API (<c>COPILOT_API_URL</c>), so its
-/// own requests reach the proxy, which holds the real GitHub token. Otherwise (<c>api_key</c>, <c>oauth</c>) the proxy is
-/// a custom provider of the Anthropic Messages API, with the step's token as its key and <c>COPILOT_OFFLINE</c>.
+/// CLI's only credential. With <c>auth: github</c> the CLI runs natively, on Copilot quota: the step's token, prefixed
+/// <c>ghs_</c>, is its GitHub token and the proxy is its Copilot API (<c>COPILOT_API_URL</c>), so its own requests reach
+/// the proxy, which holds the real GitHub token. Otherwise (<c>api_key</c>, <c>oauth</c>) the proxy is a custom provider
+/// of the Anthropic Messages API, with the step's token as its key and <c>COPILOT_OFFLINE</c>.
 /// </para>
 /// <para>
 /// Its settings come from the engine alone: <c>COPILOT_HOME</c> is the step's own root-owned sticky folder, whose
@@ -41,8 +41,8 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
     public const string Homes = "/ff/copilot";
 
     /// <summary>
-    /// A step's <c>COPILOT_HOME</c>, by its key (M8 follow-up 15). The sandbox is the step's and is removed with it; the path is
-    /// the step's too, so no other step's sessions could read what an agent left in it.
+    /// A step's <c>COPILOT_HOME</c>, by its key. The sandbox is the step's and is removed with it; the path is the step's too,
+    /// so no other step's sessions could read what an agent left in it.
     /// </summary>
     public static string Home(string stepKey) =>
         Homes + "/" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(stepKey)))[..16];
@@ -62,7 +62,7 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
 
     /// <summary>
     /// Copilot's hooks report its tools by Claude Code's names (<c>view</c> is <c>Read</c>, <c>create</c> is <c>Write</c>,
-    /// <c>bash</c> is <c>Bash</c>; LOG 293); its own names, as offered, are read too (LOG 445).
+    /// <c>bash</c> is <c>Bash</c>); its own names, as offered, are read too.
     /// </summary>
     protected override IReadOnlyDictionary<string, string> CompanionTools { get; } = new Dictionary<string, string>
     {
@@ -83,7 +83,7 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
     /// <summary>The session id for a step's key: stable, so a continuation resumes the same conversation.</summary>
     public static string SessionId(string stepKey) => StableSessionId("copilot/" + stepKey);
 
-    /// <summary>The user settings: the hook command for every hook Copilot fires, with its timeout (DR16), and nothing else.</summary>
+    /// <summary>The user settings: the hook command for every hook Copilot fires, with its timeout, and nothing else.</summary>
     public JsonObject Settings()
     {
         JsonArray Hook(string name) => new(new JsonObject
@@ -104,7 +104,7 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
         };
     }
 
-    /// <summary>The engine's MCP server, served by the sandbox client, with its tool timeout (DR16).</summary>
+    /// <summary>The engine's MCP server, served by the sandbox client, with its tool timeout.</summary>
     public JsonObject McpConfig(AgentTask task, AgentLimits limits) => new()
     {
         ["mcpServers"] = new JsonObject
@@ -122,9 +122,9 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
     };
 
     /// <summary>
-    /// The step's token is the CLI's only credential (F6): with <c>auth: github</c>, prefixed <c>ghs_</c>, its GitHub token,
-    /// which outranks <c>GH_TOKEN</c> and <c>GITHUB_TOKEN</c>, with the proxy as its Copilot API and offline mode off, as the
-    /// CLI refuses offline without a custom provider (LOG 497); otherwise the custom provider's key, offline.
+    /// The step's token is the CLI's only credential: with <c>auth: github</c>, prefixed <c>ghs_</c>, its GitHub token, which
+    /// outranks <c>GH_TOKEN</c> and <c>GITHUB_TOKEN</c>, with the proxy as its Copilot API and offline mode off, as the CLI
+    /// refuses offline without a custom provider; otherwise the custom provider's key, offline.
     /// </summary>
     protected override IReadOnlyDictionary<string, string> RuntimeEnvironment(AgentTask task, AgentLimits limits, EngineEndpoints engine, AgentPaths paths)
     {
@@ -151,7 +151,7 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
         return env;
     }
 
-    /// <summary>What a continuation keeps of the step's <c>COPILOT_HOME</c>: only what <c>--resume</c> reads (LOG 497).</summary>
+    /// <summary>What a continuation keeps of the step's <c>COPILOT_HOME</c>: only what <c>--resume</c> reads.</summary>
     public static readonly IReadOnlyList<string> Resumed = ["session-state", "session-store.db*", "config.json"];
 
     /// <summary>
@@ -166,7 +166,8 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
         var clear = resume
             ? $"mkdir -p {home} && find {home} -mindepth 1 -maxdepth 1 {string.Join(" ", Resumed.Select(n => $"! -name '{n}'"))} -exec rm -rf {{}} + && "
             : $"rm -rf {home} && mkdir -p {home} && ";
-        var (exit, output) = (await sandboxes.RunAsync(sandbox, new SandboxCommand(["sh", "-c", clear + $"chown root {home} && chmod 1777 {home}"], AsRoot: true),
+        var (exit, output) = (await sandboxes.RunAsync(sandbox, new SandboxCommand(["sh", "-c", clear + $"chown root {home} && chmod 1777 {home}"],
+            AsRoot: true),
             $"{key}/home", cancellationToken)).Unwrap();
         if (exit != 0)
             throw ProviderCall.Failure("server_error", "the Copilot home could not be created: " + output);
@@ -210,13 +211,16 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
         return "exec " + string.Join(" ", parts.Select(Quote)) + " < " + Quote(promptFile);
     }
 
-    /// <summary>Copilot shows the agent only the exit code of a hook that exits 2, so a denial is its JSON decision with the reason (LOG 293).</summary>
+    /// <summary>
+    /// Copilot shows the agent only the exit code of a hook that exits 2, so a denial is its JSON decision with the
+    /// reason.
+    /// </summary>
     public override HookReply Deny(string reason) =>
         new(0, Output: new JsonObject { ["permissionDecision"] = "deny", ["permissionDecisionReason"] = reason }.ToJsonString());
 
     /// <summary>
-    /// Copilot is not known to stop on <c>continue: false</c> (M8 follow-up 15), so the call is blocked by exit 2, which
-    /// Copilot honours and shows the agent nothing of (LOG 293): no engine error reaches the agent (LOG 60).
+    /// Copilot is not known to stop on <c>continue: false</c>, so the call is blocked by exit 2, which Copilot honours
+    /// and shows the agent nothing of: no engine error reaches the agent.
     /// </summary>
     protected override HookReply Unreachable { get; } = new(2);
 
@@ -257,23 +261,24 @@ public sealed class CopilotCliRuntime(CopilotCliOptions options, Func<ISandboxPr
     }
 }
 
-/// <summary>The factories of this package, by type and kind, for a host to register (docs/06 section 4).</summary>
+/// <summary>The factories of this package, by type and kind, for a host to register.</summary>
 public static class CopilotCliProviders
 {
     public static IReadOnlyList<ProviderFactory> Factories { get; } = [Runtime()];
 
-    /// <summary>The runtime's factory. <paramref name="tune"/> lets a test change the fixed defaults (LOG 91).</summary>
+    /// <summary>The runtime's factory. <paramref name="tune"/> lets a test change the fixed defaults.</summary>
     public static ProviderFactory Runtime(Func<CopilotCliOptions, CopilotCliOptions>? tune = null) =>
         new("agent_runtime", CopilotCliRuntime.KindName, ["model", "executable", "model_access"], c =>
         {
-            // The model is reached through the engine's proxy alone (F6); with auth github the CLI's GitHub token is the step's.
+            // The model is reached through the engine's proxy alone; with auth github the CLI's GitHub token is the step's.
             if (c.Instance.Settings["model_access"] is not YMap access || access["mode"].ScalarText() != "proxy")
-                throw new InvalidOperationException($"providers.agent_runtime.instances.{c.Instance.Name} needs model_access with mode proxy (F6)");
+                throw new InvalidOperationException($"providers.agent_runtime.instances.{c.Instance.Name} needs model_access with mode proxy");
             var options = new CopilotCliOptions(c.Setting("model") ?? "claude-haiku-4-5", c.Setting("executable") ?? "copilot",
                 GitHub: access["auth"].ScalarText() == "github");
             return new CopilotCliRuntime(
                 tune?.Invoke(options) ?? options,
-                () => c.Provider("sandbox") as ISandboxProvider ?? throw new InvalidOperationException("Copilot CLI runs in a sandbox: configure a sandbox provider"),
+                () => c.Provider("sandbox") as ISandboxProvider
+                    ?? throw new InvalidOperationException("Copilot CLI runs in a sandbox: configure a sandbox provider"),
                 () => c.Provider("artifact_store") as IArtifactStoreProvider ?? throw new InvalidOperationException("Copilot CLI needs an artifact store"));
         })
         {

@@ -4,14 +4,14 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The record store's contract for the records every run writes (docs/02 section 5, docs/06 section 3.12): runs, waits,
-/// the timeline, answers and locks, and the agent step's records (docs/02 section 4.2). Runs, waits, locks, agent steps
-/// and questions are kept by key, the last write winning, except that a closing wait keeps what its opening record said
-/// and a question once answered or timed out is not reopened; the timeline is kept once per run and sequence number, so a
-/// retried append adds nothing; answers, reports and agent events are appended in order. Each query answers for its own
-/// run or step only. The findings ledger and M7's records have their own suites (<see cref="FindingsLedgerContract"/>,
-/// <see cref="SteeringRecordsContract"/>). A record store's test project subclasses it; each test uses its own ids, so it
-/// can run against a shared database.
+/// The record store's contract for the records every run writes: runs, waits, the timeline, answers and locks, and the
+/// agent step's records. Runs, waits, locks, agent steps and questions are kept by key, the last write winning, except
+/// that a closing wait keeps what its opening record said and a question once answered or timed out is not reopened;
+/// the timeline is kept once per run and sequence number, so a retried append adds nothing; answers, reports and agent
+/// events are appended in order. Each query answers for its own run or step only. The findings ledger and the records
+/// of people and steering have their own suites (<see cref="FindingsLedgerContract"/>,
+/// <see cref="SteeringRecordsContract"/>). A record store's test project subclasses it; each test uses its own ids, so
+/// it can run against a shared database.
 /// </summary>
 public abstract class RecordStoreContract : ContractBase
 {
@@ -137,10 +137,12 @@ public abstract class RecordStoreContract : ContractBase
     {
         TimelineRecord T(long sequence, string kind, string? detail = null) => new(Id("run"), sequence, kind, "plan", detail, At);
         Ok(await Append(new RecordBatch(Timeline: [T(2, "completed", "planned"), T(1, "started")])));
-        Ok(await Append(new RecordBatch(Timeline: [T(2, "completed", "a retried append adds nothing"), T(3, "started"), new TimelineRecord(Id("other"), 1, "started", "x", null, At)])));
+        Ok(await Append(new RecordBatch(Timeline: [T(2, "completed", "a retried append adds nothing"), T(3, "started"),
+            new TimelineRecord(Id("other"), 1, "started", "x", null, At)])));
 
         var timeline = await Query<TimelineRecord>(Queries.Timeline, ("run_id", Id("run")));
-        Assert.Equal([(1L, "started", (string?)null), (2L, "completed", "planned"), (3L, "started", null)], timeline.Select(t => (t.Sequence, t.Kind, t.Detail)));
+        Assert.Equal([(1L, "started", (string?)null), (2L, "completed", "planned"), (3L, "started", null)],
+            timeline.Select(t => (t.Sequence, t.Kind, t.Detail)));
         Assert.Equal([3L], (await Query<TimelineRecord>(Queries.Timeline, ("run_id", Id("run")), ("after", "2"))).Select(t => t.Sequence));
     }
 
@@ -179,7 +181,8 @@ public abstract class RecordStoreContract : ContractBase
     [Fact]
     public async Task Reports_and_agent_events_are_appended_in_order_per_step()
     {
-        var report = new StepReport("done", new Dictionary<string, string> { ["count"] = "2" }, new Dictionary<string, string> { ["summary"] = "sha256:s" }, "Did it");
+        var report = new StepReport("done", new Dictionary<string, string> { ["count"] = "2" },
+            new Dictionary<string, string> { ["summary"] = "sha256:s" }, "Did it");
         Ok(await Append(new RecordBatch(
             Reports: [new ReportRecord(Id("step"), 1, false, null, ["outcome 'finished' is not declared"], At)],
             AgentEvents: [new AgentEventRecord(Id("step"), "hook", "allowed Bash", At)])));
@@ -190,7 +193,8 @@ public abstract class RecordStoreContract : ContractBase
         var reports = await Query<ReportRecord>(Queries.Reports, ("step_key", Id("step")));
         Assert.Equal([(1, false), (2, true)], reports.Select(r => (r.Sequence, r.Accepted)));
         Assert.Equal(["outcome 'finished' is not declared"], reports[0].Errors);
-        Assert.Equal(("done", "2", "sha256:s", "Did it"), (reports[1].Report!.Outcome, reports[1].Report!.Outputs["count"], reports[1].Report!.Artifacts["summary"], reports[1].Report!.Summary));
+        Assert.Equal(("done", "2", "sha256:s", "Did it"), (reports[1].Report!.Outcome, reports[1].Report!.Outputs["count"],
+            reports[1].Report!.Artifacts["summary"], reports[1].Report!.Summary));
         Assert.Equal(["hook", "push"], (await Query<AgentEventRecord>(Queries.AgentEvents, ("step_key", Id("step")))).Select(e => e.Kind));
     }
 
@@ -213,15 +217,17 @@ public abstract class RecordStoreContract : ContractBase
     [Fact]
     public async Task A_query_for_another_record_type_than_it_returns_is_a_programming_error()
     {
-        await Assert.ThrowsAnyAsync<ArgumentException>(() => Store.QueryAsync<WaitRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = Id("run") }, Ct));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => Store.QueryAsync<WaitRecord>(Queries.Run,
+            new Dictionary<string, string> { ["run_id"] = Id("run") }, Ct));
     }
 
-    // ---- Changes (docs/06 section 3.12, LOG 397). The store may be shared, so each test reads only its own runs' changes. ----
+    // ---- Changes. The store may be shared, so each test reads only its own runs' changes. ----
 
     async Task<long> LatestChange() => (await Query<ChangeRecord>(Queries.LatestChange)).SingleOrDefault()?.Sequence ?? 0;
 
     async Task<List<ChangeRecord>> ChangesAfter(long after) =>
-        [.. (await Query<ChangeRecord>(Queries.Changes, ("after", after.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Where(c => c.RunId.StartsWith(unique, StringComparison.Ordinal))];
+        [.. (await Query<ChangeRecord>(Queries.Changes, ("after", after.ToString(System.Globalization.CultureInfo.InvariantCulture))))
+            .Where(c => c.RunId.StartsWith(unique, StringComparison.Ordinal))];
 
     [Fact]
     public async Task Changes_are_written_with_the_records()
@@ -238,7 +244,8 @@ public abstract class RecordStoreContract : ContractBase
 
         var changes = await ChangesAfter(before);
         Assert.Equal(
-            [(Id("a"), ChangeKinds.RunChanged, (string?)null), (Id("b"), ChangeKinds.RunChanged, null), (Id("a"), ChangeKinds.WaitOpened, "gate-1"), (Id("a"), ChangeKinds.WaitClosed, "gate-1")],
+            [(Id("a"), ChangeKinds.RunChanged, (string?)null), (Id("b"), ChangeKinds.RunChanged, null), (Id("a"), ChangeKinds.WaitOpened, "gate-1"),
+                (Id("a"), ChangeKinds.WaitClosed, "gate-1")],
             changes.Select(c => (c.RunId, c.Kind, c.WaitId)));
         Assert.All(changes, c => Assert.True(c.Sequence > before && c.At > At, $"change {c.Sequence} at {c.At}"));
     }
@@ -258,7 +265,8 @@ public abstract class RecordStoreContract : ContractBase
         Assert.True(latest >= all[2].Sequence);
         // A reader that has read up to a change is given only what was committed after it.
         Assert.Equal([Id("second"), Id("third")], (await ChangesAfter(all[0].Sequence)).Select(c => c.RunId));
-        Assert.Equal([Id("first")], (await Query<ChangeRecord>(Queries.Changes, ("after", (all[0].Sequence - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)), ("limit", "1")))
+        Assert.Equal([Id("first")], (await Query<ChangeRecord>(Queries.Changes,
+                ("after", (all[0].Sequence - 1).ToString(System.Globalization.CultureInfo.InvariantCulture)), ("limit", "1")))
             .Select(c => c.RunId));
     }
 
@@ -268,12 +276,14 @@ public abstract class RecordStoreContract : ContractBase
         var finished = Enumerable.Range(1, 5).Select(n => $"done-{n}").ToList();
         Ok(await Append(new RecordBatch(Runs:
         [
-            Run("going", "running", minutes: 1), Run("going.a", "completed", "going", 3), Run("going.a.b", "running", "going.a", 2), Run("new", "starting", minutes: 4),
+            Run("going", "running", minutes: 1), Run("going.a", "completed", "going", 3), Run("going.a.b", "running", "going.a", 2),
+            Run("new", "starting", minutes: 4),
             // Two updated at the same moment page by id; a child follows its root, whatever its own status and time.
             .. finished.Select((id, i) => Run(id, i == 0 ? "failed" : "completed", minutes: 10 + i / 2)),
             Run("done-1.a", "running", "done-1", 20),
         ])));
-        List<string> Ours(IEnumerable<RunRecord> runs) => [.. runs.Where(r => r.RunId.StartsWith(unique, StringComparison.Ordinal)).Select(r => r.RunId[(unique.Length + 1)..])];
+        List<string> Ours(IEnumerable<RunRecord> runs) => [.. runs.Where(r => r.RunId.StartsWith(unique, StringComparison.Ordinal))
+            .Select(r => r.RunId[(unique.Length + 1)..])];
 
         Assert.Equal(["new", "going.a", "going.a.b", "going"], Ours(await Query<RunRecord>(Queries.ActiveTrees)));
         Assert.Equal(["done-1.a", "done-5", "done-3", "done-4", "done-1", "done-2"], Ours(await Query<RunRecord>(Queries.FinishedTrees)));
@@ -282,7 +292,8 @@ public abstract class RecordStoreContract : ContractBase
         var roots = new List<string>();
         for (var offset = 0; ; offset += 2)
         {
-            var page = await Query<RunRecord>(Queries.FinishedTrees, ("limit", "2"), ("offset", offset.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            var page = await Query<RunRecord>(Queries.FinishedTrees, ("limit", "2"),
+                ("offset", offset.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             if (page.Count == 0)
                 break;
             Assert.InRange(page.Count(r => r.ParentRunId is null), 1, 2);

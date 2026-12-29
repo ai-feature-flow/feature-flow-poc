@@ -8,8 +8,8 @@ using static FeatureFlow.Api.ApiHttp;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// <c>POST /runs/{id}/grants</c> (docs/05 section 3.4): an administrator gives a person a people role on one run, or
-/// withdraws it. Recorded among the run's overrides, and read back from there by every permission check.
+/// <c>POST /runs/{id}/grants</c>: an administrator gives a person a people role on one run, or withdraws it. Recorded
+/// among the run's overrides, and read back from there by every permission check.
 /// </summary>
 sealed class GrantEndpoints(ApiServices services, RunAccess access, Decisions decisions)
 {
@@ -41,7 +41,7 @@ sealed class GrantEndpoints(ApiServices services, RunAccess access, Decisions de
         if (person.Length == 0)
             return Error(400, "person is required: the name the person's answers are recorded with");
         if (person == PeopleRoles.PolicyActor)
-            return Error(400, $"'{person}' is the actor of automatic answers, not a person, and may not be granted a role (F8)");
+            return Error(400, $"'{person}' is the actor of automatic answers, not a person, and may not be granted a role");
         // Otherwise an administrator could undo policy.admin_includes_approver: false alone.
         if (person == caller.Actor && !body.Withdraw)
             return Error(403, $"{person} may not grant a role to themselves; another administrator can");

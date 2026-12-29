@@ -61,6 +61,23 @@ implementing features and making design decisions.
   requirements?") catch what slips through. Weigh a defence's complexity against
   how likely and how harmful the cheat is.
 
+## Comments, messages and line length
+
+For the C# in `src/`:
+
+- **A comment gives its reason in a plain sentence, or is deleted.** It never
+  cites a decision-log number, a rule or finding code on its own, a build plan
+  or a review. Point to a design document only where the reader needs the
+  document itself, and make the comment clear without it. Delete a comment that
+  only repeats the code.
+- **A message a person can see makes sense on its own.** Errors, refusals,
+  diagnostics, log lines and command-line text cite neither the log nor a
+  document.
+- **No line is over 160 characters** (`.editorconfig`).
+
+`SourceTextTests` in `tests/FeatureFlow.Architecture.Tests` fails on a line that
+is too long or cites the log, and lists the projects not yet rewritten.
+
 ## The review cycle
 
 Design and code work (`src/`, `hosts/`, `tests/`, `docs/`) go through pull

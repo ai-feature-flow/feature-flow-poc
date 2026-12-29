@@ -5,11 +5,11 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.StdValidators;
 
 /// <summary>
-/// The standard validator provider (docs/06 section 3.8, docs/04 section 10.2): the eight validators of std's
-/// workflows. Deterministic: each reads only its request, artifact content from the artifact store, files at fixed
-/// revisions from the code host (<c>tests_added</c>) and ancestry between fixed revisions from the VCS provider's clones
-/// (<c>requirement_trace</c>). Evidence is only what an engine action produced: an index entry with an action and an
-/// evidence type (F7). Problems in a subject's content are issues; a store or code host that fails is the provider's error.
+/// The standard validator provider: the eight validators of std's workflows. Deterministic: each reads only its request,
+/// artifact content from the artifact store, files at fixed revisions from the code host (<c>tests_added</c>) and ancestry
+/// between fixed revisions from the VCS provider's clones (<c>requirement_trace</c>). Evidence is only what an engine
+/// action produced: an index entry with an action and an evidence type. Problems in a subject's content are issues; a store
+/// or code host that fails is the provider's error.
 /// </summary>
 public sealed class StdValidators(Func<IArtifactStoreProvider?> store, Func<ICodeHostProvider?> codeHost, Func<IVcsProvider?> vcs) : IValidatorProvider
 {
@@ -23,20 +23,24 @@ public sealed class StdValidators(Func<IArtifactStoreProvider?> store, Func<ICod
                 [Types.Requirements, Types.DeliveryPlan], new Dictionary<string, string> { ["require_coverage"] = "boolean" }, []),
             Requirements.SupportAsync),
         (new ValidatorDescriptor(Names.RequirementOwnership,
-                "Every item of a parent-written plan names an owner its scope allows: an epic (or the project itself) in a project plan, a ticket (or the epic itself) in an epic plan",
+                "Every item of a parent-written plan names an owner its scope allows: an epic (or the project itself) in a project plan, a ticket (or the " +
+                "epic itself) in an epic plan",
                 [Types.Requirements, Types.DeliveryPlan], None, []),
             Requirements.OwnershipAsync),
         (new ValidatorDescriptor(Names.RequirementInheritance,
-                "The run's plan holds every item the parent's plan gives its scope, with id and links unchanged (and wording, unless allow_rewording), holds none another owns, " +
+                "The run's plan holds every item the parent's plan gives its scope, with id and links unchanged (and wording, unless allow_rewording), holds " +
+                "none another owns, " +
                 "and names no owner; passes when there is no parent plan",
                 [Types.Requirements, Types.DeliveryPlan], new Dictionary<string, string> { ["allow_rewording"] = "boolean" }, []),
             Requirements.InheritanceAsync),
         (new ValidatorDescriptor(Names.VerificationMethodSupport,
-                "Every acceptance criterion without an owner has a verification method, and one with an owner has none; method ids are unique in their criterion",
+                "Every acceptance criterion without an owner has a verification method, and one with an owner has none; method ids are unique in their " +
+                "criterion",
                 [Types.DeliveryPlan], None, []),
             Requirements.MethodSupportAsync),
         (new ValidatorDescriptor(Names.VerificationSatisfaction,
-                "Every method of every criterion without an owner is claimed; each claimed test is of the method's repository and tier, of an allowed change, " +
+                "Every method of every criterion without an owner is claimed; each claimed test is of the method's repository and tier, of an allowed " +
+                "change, " +
                 "and passed in the engine's own test results at the repository's frozen revision",
                 [Types.DeliveryPlan, Types.EvidenceClaims, Types.TestResults], None, []),
             Evidence.SatisfactionAsync),
@@ -46,7 +50,8 @@ public sealed class StdValidators(Func<IArtifactStoreProvider?> store, Func<ICod
                 [Types.Requirements], None, [Types.TraceReport]),
             Evidence.TraceAsync),
         (new ValidatorDescriptor(Names.TestsAdded,
-                "For every finding the triage left open with a regression test applicable, the fix claims a test, in the finding's repository, whose source file " +
+                "For every finding the triage left open with a regression test applicable, the fix claims a test, in the finding's repository, whose source " +
+                "file " +
                 "is new or changed since the revision the finding was raised on, and holds the test",
                 [Types.EvidenceClaims, Types.Triage], None, []),
             Evidence.TestsAddedAsync),
@@ -137,7 +142,8 @@ public sealed class Check(ValidationRequest request, IArtifactStoreProvider stor
         Issues.Add(new ValidationIssue(code, ValidationSeverities.Warning, message, subject, item));
 
     public bool Option(string name, bool fallback) =>
-        request.Options.TryGetValue(name, out var text) && JsonSerializer.Deserialize<JsonElement>(text) is { ValueKind: JsonValueKind.True or JsonValueKind.False } value
+        request.Options.TryGetValue(name, out var text)
+        && JsonSerializer.Deserialize<JsonElement>(text) is { ValueKind: JsonValueKind.True or JsonValueKind.False } value
             ? value.GetBoolean()
             : fallback;
 
@@ -147,7 +153,7 @@ public sealed class Check(ValidationRequest request, IArtifactStoreProvider stor
 
     /// <summary>
     /// Whether a plan link's <c>artifact</c> names this subject: by its name, or, for a subject from another run, by the
-    /// name the agent step's sandbox gives it (<c>parent/requirements</c>, LOG 153, 191), which names only that subject.
+    /// name the agent step's sandbox gives it (<c>parent/requirements</c>), which names only that subject.
     /// </summary>
     public static bool Names(ValidationSubject s, string? artifact) =>
         artifact == s.Name || (s.From != "current" && artifact == $"{s.From.Replace(':', '/')}/{s.Name}");
@@ -224,8 +230,8 @@ public sealed class Check(ValidationRequest request, IArtifactStoreProvider stor
 
     /// <summary>
     /// Whether an item is given to a child to prove: its owner is a child kind its plan's scope may name (an epic of a project,
-    /// a ticket of an epic), which is never the plan's own kind. Any other owner, the run itself included, leaves the item the run's own
-    /// to prove (review F1): a planner cannot excuse a criterion from its tests by naming an owner.
+    /// a ticket of an epic), which is never the plan's own kind. Any other owner, the run itself included, leaves the item the
+    /// run's own to prove: a planner cannot excuse a criterion from its tests by naming an owner.
     /// </summary>
     public static bool Delegated(PlanItem item, PlanScope? scope) =>
         item.Owner is { Kind: { } kind, Id.Length: > 0 } && scope is not null && kind == ChildKind(scope.Kind);
@@ -253,7 +259,10 @@ public sealed class Check(ValidationRequest request, IArtifactStoreProvider stor
         return request.Artifacts.Where(a => own.Contains(a.Ref)).Select(a => a.RunId).ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <summary>Index entries an engine action produced as evidence of a type (F7): never an agent's or a decision's. The producers are the actions whose descriptor makes that evidence.</summary>
+    /// <summary>
+    /// Index entries an engine action produced as evidence of a type: never an agent's or a decision's. The producers
+    /// are the actions whose descriptor makes that evidence.
+    /// </summary>
     public IEnumerable<ArtifactRecord> EngineEvidence(string type)
     {
         var actions = Model.Actions.Producing(type);
@@ -294,7 +303,7 @@ public sealed class Check(ValidationRequest request, IArtifactStoreProvider stor
     }
 }
 
-/// <summary>The factories of this package, by type and kind, for a host to register (docs/06 section 4).</summary>
+/// <summary>The factories of this package, by type and kind, for a host to register.</summary>
 public static class StdValidatorProviders
 {
     public static IReadOnlyList<ProviderFactory> Factories { get; } =

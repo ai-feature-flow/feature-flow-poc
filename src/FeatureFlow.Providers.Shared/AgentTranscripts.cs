@@ -8,11 +8,11 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Shared;
 
 /// <summary>
-/// An agent session's output read as turns and as activity entries (console A4, live activity), by its runtime's
-/// <see cref="TranscriptReader"/>. Streaming deltas are merged into the turn they build, or dropped where a final event carries the whole, and never make an entry:
-/// a message is an entry once complete. Event types read for nothing are passed over; any other, and any line that is not
-/// a JSON object, is counted as unread, never fatal. Turns and entries come from the same code for each event, so the two
-/// views cannot drift.
+/// An agent session's output read as turns and as activity entries (the console's live activity), by its runtime's
+/// <see cref="TranscriptReader"/>. Streaming deltas are merged into the turn they build, or dropped where a final event
+/// carries the whole, and never make an entry: a message is an entry once complete. Event types read for nothing are
+/// passed over; any other, and any line that is not a JSON object, is counted as unread, never fatal. Turns and entries
+/// come from the same code for each event, so the two views cannot drift.
 /// </summary>
 public static class AgentTranscripts
 {
@@ -85,7 +85,8 @@ public abstract class TranscriptReader(bool live)
 
     protected void Unread(string type) => unread[type] = unread.GetValueOrDefault(type) + 1;
 
-    public AgentTurns Turns() => new(Runtime, Model, Started, DurationMs ?? (long?)(Last - Started)?.TotalMilliseconds, ToolCalls, ModelCalls, InputTokens, OutputTokens,
+    public AgentTurns Turns() => new(Runtime, Model, Started, DurationMs ?? (long?)(Last - Started)?.TotalMilliseconds, ToolCalls, ModelCalls, InputTokens,
+        OutputTokens,
         turns.Select(t => t.ToTurn()).ToList(), unread.Select(u => new AgentUnread(u.Key, u.Value)).ToList());
 
     internal static JsonObject? ObjectOf(string line)
@@ -194,7 +195,8 @@ public abstract class TranscriptReader(bool live)
     {
         ToolCalls++;
         Add(tool, id);
-        Entry(ActivityKinds.ToolStarted, tool.At, id, tool.Name, Head(tool.Summary, AgentTranscripts.SummaryCap), Head(tool.Arguments, AgentTranscripts.ArgumentsCap), false);
+        Entry(ActivityKinds.ToolStarted, tool.At, id, tool.Name, Head(tool.Summary, AgentTranscripts.SummaryCap),
+            Head(tool.Arguments, AgentTranscripts.ArgumentsCap), false);
         return tool;
     }
 

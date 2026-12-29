@@ -11,10 +11,10 @@ namespace FeatureFlow.Providers.S3;
 public sealed record S3StoreOptions(string Bucket, string Region, string? Endpoint, string? AccessKeyRef, string? SecretKeyRef);
 
 /// <summary>
-/// The artifact store on the S3 API (docs/06 section 3.12; LOG 266): AWS S3, or any store that speaks it (MinIO, path
-/// style, when <see cref="S3StoreOptions.Endpoint"/> is set). Immutable and content-addressed, like the filesystem
-/// store: an artifact is the object <c>sha256/&lt;hex&gt;</c>, written once. With no key references the SDK's own
-/// credential chain applies (an EKS service account's role, for example), so no key is in configuration either way.
+/// The artifact store on the S3 API: AWS S3, or any store that speaks it (MinIO, path style, when
+/// <see cref="S3StoreOptions.Endpoint"/> is set). Immutable and content-addressed, like the filesystem store: an
+/// artifact is the object <c>sha256/&lt;hex&gt;</c>, written once. With no key references the SDK's own credential
+/// chain applies (an EKS service account's role, for example), so no key is in configuration either way.
 /// </summary>
 public sealed class S3ArtifactStore(S3StoreOptions options, Func<string, CancellationToken, Task<ProviderResult<string>>> resolveSecret)
     : IArtifactStoreProvider, IDisposable
@@ -56,7 +56,8 @@ public sealed class S3ArtifactStore(S3StoreOptions options, Func<string, Cancell
 
                 var s3 = await ClientAsync(ct);
                 if (!await ExistsAsync(s3, hex, ct))
-                    await s3.PutObjectAsync(new PutObjectRequest { BucketName = options.Bucket, Key = KeyOf(hex), FilePath = temp, ContentType = "application/octet-stream" }, ct);
+                    await s3.PutObjectAsync(
+                        new PutObjectRequest { BucketName = options.Bucket, Key = KeyOf(hex), FilePath = temp, ContentType = "application/octet-stream" }, ct);
                 return new ArtifactRef("sha256:" + hex);
             }
             finally
@@ -153,14 +154,16 @@ public sealed class S3ArtifactStore(S3StoreOptions options, Func<string, Cancell
     }
 
     /// <summary>
-    /// docs/06 section 1.1: a refused key is <c>unauthenticated</c> or <c>forbidden</c>, a missing bucket <c>not_found</c>,
-    /// throttling <c>rate_limited</c>, a 5xx <c>server_error</c>, and a store that cannot be reached <c>unreachable</c>.
+    /// The provider error reason for a failure: a refused key is <c>unauthenticated</c> or <c>forbidden</c>, a missing
+    /// bucket <c>not_found</c>, throttling <c>rate_limited</c>, a 5xx <c>server_error</c>, and a store that cannot be
+    /// reached <c>unreachable</c>.
     /// </summary>
     ProviderError? Classify(Exception e, CancellationToken ct) => e switch
     {
         ProviderException p => p.Error,
         AmazonS3Exception { ErrorCode: "NoSuchBucket" } => new ProviderError("not_found", $"the bucket {options.Bucket} does not exist"),
-        AmazonS3Exception { ErrorCode: "SlowDown" } or AmazonS3Exception { StatusCode: HttpStatusCode.TooManyRequests } => new ProviderError("rate_limited", $"S3: {e.Message}"),
+        AmazonS3Exception { ErrorCode: "SlowDown" } or AmazonS3Exception { StatusCode: HttpStatusCode.TooManyRequests } =>
+            new ProviderError("rate_limited", $"S3: {e.Message}"),
         AmazonS3Exception { ErrorCode: "InvalidAccessKeyId" or "SignatureDoesNotMatch" } or AmazonS3Exception { StatusCode: HttpStatusCode.Unauthorized }
             => new ProviderError("unauthenticated", $"S3: {e.Message}"),
         AmazonS3Exception { StatusCode: HttpStatusCode.Forbidden } => new ProviderError("forbidden", $"S3: {e.Message}"),

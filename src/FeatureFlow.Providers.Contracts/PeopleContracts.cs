@@ -3,10 +3,10 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The notifications provider's contract (docs/06 section 3.10): a message lands in the channel named, a reply in a thread
-/// lands in that thread and not at the top level, a decision request carries what a person needs to answer it (the
-/// prompt, its choices, and the run and wait it belongs to), and a channel the provider cannot post to is <c>not_found</c>
-/// with nothing posted. A provider's test project subclasses it, reading posts back through its own means.
+/// The notifications provider's contract: a message lands in the channel named, a reply in a thread lands in that
+/// thread and not at the top level, a decision request carries what a person needs to answer it (the prompt, its
+/// choices, and the run and wait it belongs to), and a channel the provider cannot post to is <c>not_found</c> with
+/// nothing posted. A provider's test project subclasses it, reading posts back through its own means.
 /// </summary>
 public abstract class NotificationsContract : ContractBase
 {
@@ -49,7 +49,8 @@ public abstract class NotificationsContract : ContractBase
     [Fact]
     public async Task A_decision_request_carries_its_prompt_choices_run_and_wait()
     {
-        var request = new DecisionRequest($"{unique}-run", $"{unique}-wait", "gate", "ticket.spec_approval", $"{unique} approve the spec?", ["approved", "rejected"]);
+        var request = new DecisionRequest($"{unique}-run", $"{unique}-wait", "gate", "ticket.spec_approval", $"{unique} approve the spec?",
+            ["approved", "rejected"]);
 
         Ok(await Notifications.PostDecisionAsync(Channel, request, null, Ct));
 
@@ -61,7 +62,8 @@ public abstract class NotificationsContract : ContractBase
     public async Task An_unknown_channel_is_not_found_and_nothing_is_posted()
     {
         Refused(await Notifications.SendAsync(UnknownChannel, Message($"{unique} lost"), null, Ct), "not_found");
-        Refused(await Notifications.PostDecisionAsync(UnknownChannel, new DecisionRequest("r", "w", "gate", "t", $"{unique} lost", ["a"]), null, Ct), "not_found");
+        Refused(await Notifications.PostDecisionAsync(UnknownChannel, new DecisionRequest("r", "w", "gate", "t", $"{unique} lost", ["a"]), null, Ct),
+            "not_found");
 
         Assert.DoesNotContain(await MessagesAsync(Channel, null), m => m.Contains($"{unique} lost", StringComparison.Ordinal));
     }

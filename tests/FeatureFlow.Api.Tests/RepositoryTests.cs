@@ -98,7 +98,7 @@ public sealed class RepositoryTests : IAsyncDisposable
 
     [Theory]
     [InlineData("""{ "github": "acme/missing" }""", "acme/missing was not found on GitHub")]
-    [InlineData("""{ "path": "/home/pat/src/api" }""", "by path is not supported yet (E5)")]
+    [InlineData("""{ "path": "/home/pat/src/api" }""", "by path is not supported yet;")]
     [InlineData("""{ "github": "https://gitlab.com/acme/api" }""", "github must name a GitHub repository")]
     [InlineData("""{ "github": "acme/api/extra" }""", "github must name a GitHub repository")]
     [InlineData("{}", "github must name a GitHub repository")]

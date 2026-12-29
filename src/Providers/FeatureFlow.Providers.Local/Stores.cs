@@ -8,8 +8,8 @@ using Microsoft.Data.Sqlite;
 namespace FeatureFlow.Providers.Local;
 
 /// <summary>
-/// The artifact store on the local filesystem (docs/06 section 3.12; the solo profile, docs/07 section 6).
-/// Immutable and content-addressed: a blob is stored once under the SHA-256 of its bytes.
+/// The artifact store on the local filesystem (the solo profile). Immutable and content-addressed: a blob is stored
+/// once under the SHA-256 of its bytes.
 /// </summary>
 public sealed class FileSystemArtifactStore(string root) : IArtifactStoreProvider
 {
@@ -99,9 +99,9 @@ public sealed class FileSecrets(string path, IReadOnlyList<string>? fromEnvironm
 }
 
 /// <summary>
-/// The record store in SQLite (docs/06 section 3.12; the solo profile): a <see cref="SqlRecordStore"/> with SQLite's dialect.
-/// Text orders by SQLite's binary collation, which is ordinal. Times are kept as ISO 8601 text in UTC, which orders as the
-/// times do. SQLite has one writer at a time, so the numbers of the changes are in commit order without a lock.
+/// The record store in SQLite (the solo profile): a <see cref="SqlRecordStore"/> with SQLite's dialect. Text orders by
+/// SQLite's binary collation, which is ordinal. Times are kept as ISO 8601 text in UTC, which orders as the times do. SQLite
+/// has one writer at a time, so the numbers of the changes are in commit order without a lock.
 /// </summary>
 public sealed class SqliteRecordStore : SqlRecordStore
 {

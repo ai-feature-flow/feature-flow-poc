@@ -16,8 +16,8 @@ sealed class WaitReading(ApiServices services, PlanReading plans, Decisions deci
     /// (<see cref="Decisions.MayAnswerAsync"/>), who has answered while more must (<c>min_count</c>), and once closed the answer that
     /// closed it. <paramref name="answers"/> is the run's answers, or null to read them only if a wait needs them.
     /// </summary>
-    public async Task<IReadOnlyList<WaitView>> WaitViewsAsync(Caller caller, RunRecord run, IReadOnlyList<WaitRecord> waits, IReadOnlyList<AnswerRecord>? answers,
-        CancellationToken ct)
+    public async Task<IReadOnlyList<WaitView>> WaitViewsAsync(Caller caller, RunRecord run, IReadOnlyList<WaitRecord> waits,
+        IReadOnlyList<AnswerRecord>? answers, CancellationToken ct)
     {
         var reads = new WaitReads(services, plans, run, answers, ct);
         var views = new List<WaitView>();
@@ -34,11 +34,10 @@ sealed class WaitReading(ApiServices services, PlanReading plans, Decisions deci
     }
 
     /// <summary>
-    /// What a wait's view shows beyond its record (A5, A7, A11, A15; design-v2 s4.5), from the run's other records, each read
-    /// once and only when a wait needs it: its title and one-line summary; for an intervention, its cause with the attempts
-    /// people granted the step; for a patch approval, the patch; for a gate, the view its decision type
-    /// chose and the session on it; for the merge view, the pull request;
-    /// and on an open gate, each consumed artifact's type and <c>changes</c>.
+    /// What a wait's view shows beyond its record, from the run's other records, each read once and only when a wait
+    /// needs it: its title and one-line summary; for an intervention, its cause with the attempts people granted the
+    /// step; for a patch approval, the patch; for a gate, the view its decision type chose and the session on it; for
+    /// the merge view, the pull request; and on an open gate, each consumed artifact's type and <c>changes</c>.
     /// </summary>
     sealed class WaitReads(ApiServices services, PlanReading plans, RunRecord run, IReadOnlyList<AnswerRecord>? answers, CancellationToken ct)
     {
@@ -112,14 +111,16 @@ sealed class WaitReading(ApiServices services, PlanReading plans, Decisions deci
         {
             waits ??= await QueryAsync<WaitRecord>(Queries.Waits, run.RunId);
             overrides ??= await QueryAsync<OverrideRecord>(Queries.Overrides, run.RunId);
-            var interventions = waits.Where(w => w.Kind == "intervention").GroupBy(w => w.WaitId).ToDictionary(g => g.Key, g => g.Last().StepId, StringComparer.Ordinal);
+            var interventions = waits.Where(w => w.Kind == "intervention").GroupBy(w => w.WaitId)
+                .ToDictionary(g => g.Key, g => g.Last().StepId, StringComparer.Ordinal);
             var answered = (await AnswersAsync()).Where(a => a.State == DeliveryStates.Delivered && interventions.ContainsKey(a.WaitId))
                 .Select(a => (Record: a, Args: RecordViews.ArgsOf(a.Answer)))
                 .Where(a => a.Args is { Action: Overrides.GrantAttempts } args && (args.StepId ?? interventions[a.Record.WaitId]) == stepId)
                 .Select(a => new GrantView(a.Args!.Attempts, a.Args.Actor, a.Record.Reason ?? a.Args.Reason, a.Record.At));
             var overridden = overrides.GroupBy(o => o.OverrideId).Select(g => g.Last())
                 .Where(o => o.Key is Overrides.GrantAttempts or Overrides.GrantAttemptsBeyond && o.StepId == stepId && o.State == DeliveryStates.Delivered
-                            && long.TryParse(o.Change.GetValueOrDefault("attempts"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
+                            && long.TryParse(o.Change.GetValueOrDefault("attempts"), System.Globalization.NumberStyles.None,
+                                System.Globalization.CultureInfo.InvariantCulture, out _))
                 .Select(o => new GrantView(long.Parse(o.Change["attempts"], System.Globalization.CultureInfo.InvariantCulture), o.Actor, o.Reason, o.At));
             return answered.Concat(overridden).OrderBy(g => g.At).ToList();
         }
@@ -132,7 +133,10 @@ sealed class WaitReading(ApiServices services, PlanReading plans, Decisions deci
             return chosen is null ? null : RecordViews.PullRequestViewOf(chosen);
         }
 
-        /// <summary>How many of the run's own findings need a person (<see cref="FindingsLedger.NeedsPerson"/>), in the classes its plan's person triage decides.</summary>
+        /// <summary>
+        /// How many of the run's own findings need a person (<see cref="FindingsLedger.NeedsPerson"/>), in the classes
+        /// its plan's person triage decides.
+        /// </summary>
         async Task<int> NeedPersonAsync()
         {
             if (needPerson is { } known)
@@ -143,7 +147,7 @@ sealed class WaitReading(ApiServices services, PlanReading plans, Decisions deci
             return (needPerson = ledger.Findings.Count(f => f.RunId == run.RunId && FindingsLedger.NeedsPerson(f, classes, ledger.HistoryOf(f), people))).Value;
         }
 
-        /// <summary>A consumed artifact with the type the run (or its parent) indexed it under, and its document's <c>changes</c> (LOG 508).</summary>
+        /// <summary>A consumed artifact with the type the run (or its parent) indexed it under, and its document's <c>changes</c>.</summary>
         async Task<ConsumedArtifactView> TypedAsync(ConsumedArtifactView consumed)
         {
             if (consumed.Ref is not { } reference)
@@ -172,7 +176,7 @@ sealed class WaitReading(ApiServices services, PlanReading plans, Decisions deci
     }
 
     /// <summary>
-    /// Who has answered an open wait each way while it needs <paramref name="needed"/> people (LOG 221): its
+    /// Who has answered an open wait each way while it needs <paramref name="needed"/> people: its
     /// <see cref="Decisions.PendingAnswers"/>, grouped as <see cref="Decisions.SameWay"/> counts them.
     /// </summary>
     public static IReadOnlyList<AnswerProgress> ProgressOf(WaitRecord w, IReadOnlyList<AnswerRecord> answers, int needed)
@@ -219,8 +223,9 @@ sealed class WaitReading(ApiServices services, PlanReading plans, Decisions deci
         new(p.ProposerType, p.ProposerStepId, p.Reason, p.NeedsApproval, p.ResumeAt, p.BaseRevision, p.FromChild, p.Document);
 
     /// <summary>
-    /// A wait's title (design-v2 s4.5): by kind, then for a gate by its session or its decision type's view (a triage of
-    /// findings, a spec approval, a merge), else the prompt's heading. <paramref name="triage"/> is how many findings need a person, where known.
+    /// A wait's title: by kind, then for a gate by its session or its decision type's view (a triage of findings, a
+    /// spec approval, a merge), else the prompt's heading. <paramref name="triage"/> is how many findings need a
+    /// person, where known.
     /// </summary>
     static string WaitTitleOf(WaitRecord w, RunRecord run, DecisionView? view, PullRequestView? pullRequest, int? triage, bool session)
     {
@@ -228,7 +233,9 @@ sealed class WaitReading(ApiServices services, PlanReading plans, Decisions deci
         return w.Kind switch
         {
             "intervention" when w.Cause?.Outcome == Actions.AttemptsExhausted => $"{step} has used all its attempts",
-            "intervention" => $"{step} needs you: {(w.Cause?.Outcome is { } outcome ? outcome.Replace('_', ' ') : Bounded(FirstLine(w.Prompt) ?? "an intervention", 80))}",
+            "intervention" => $"{step} needs you: " + (w.Cause?.Outcome is { } outcome
+                ? outcome.Replace('_', ' ')
+                : Bounded(FirstLine(w.Prompt) ?? "an intervention", 80)),
             "patch_approval" => $"{w.Patch?.ProposerStepId ?? step} proposes a plan change",
             "breakpoint" => $"Paused before {step}",
             "question" => $"{step} asks",
@@ -260,7 +267,8 @@ sealed class WaitReading(ApiServices services, PlanReading plans, Decisions deci
 
     /// <summary>A text's first heading, when its first line is one (<c># Approve the plan</c>), without its marks.</summary>
     static string? HeadingOf(string text) =>
-        text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) is ['#', ..] heading && heading.TrimStart('#').Trim() is { Length: > 0 } title ? title : null;
+        text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) is ['#', ..] heading
+            && heading.TrimStart('#').Trim() is { Length: > 0 } title ? title : null;
 
     /// <summary>A text's first line that is neither empty nor a heading, trimmed; null when it has none.</summary>
     static string? FirstLine(string text) =>

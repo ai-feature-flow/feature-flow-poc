@@ -5,16 +5,16 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Providers.Abstractions;
 
 /// <summary>
-/// What the ledger answers (docs/01 section 6): the counts of the <c>findings</c> namespace route guards read (docs/03
-/// section 5.3), and the ledger view the engine stages for a step that consumes <c>findings_ledger</c> (LOG 63). Both
-/// read a run's ledger as <see cref="Queries.Findings"/> returns it: the run's own findings and its descendants'.
+/// What the ledger answers: the counts of the <c>findings</c> namespace route guards read, and the ledger view the
+/// engine stages for a step that consumes <c>findings_ledger</c>. Both read a run's ledger as
+/// <see cref="Queries.Findings"/> returns it: the run's own findings and its descendants'.
 /// </summary>
 public static class FindingsLedger
 {
-    /// <summary>The reserved artifact name a step consumes to be given the ledger view (LOG 63).</summary>
+    /// <summary>The reserved artifact name a step consumes to be given the ledger view.</summary>
     public const string ViewName = "findings_ledger";
 
-    /// <summary>The names of the <c>findings</c> namespace, in docs/03's order.</summary>
+    /// <summary>The names of the <c>findings</c> namespace.</summary>
     public static readonly IReadOnlyList<string> Names =
         ["open", "open_blocking", "open_demonstrated", "fixed", "declined", "escalated", "reraised_unchanged", "repeat_fixes"];
 
@@ -60,15 +60,16 @@ public static class FindingsLedger
     }
 
     /// <summary>
-    /// Whether an agent may not clear the finding alone (review F1, LOG 168, 248): it is in one of <paramref name="classes"/>,
-    /// the classes the workflow's person triage decides (<see cref="PersonClasses"/>). A person decides such a finding unless a
-    /// person already did (<see cref="NeedsPerson"/>).
+    /// Whether an agent may not clear the finding alone: it is in one of <paramref name="classes"/>, the classes the
+    /// workflow's person triage decides (<see cref="PersonClasses"/>). A person decides such a finding unless a person
+    /// already did (<see cref="NeedsPerson"/>).
     /// </summary>
     public static bool AgentMayNotClear(FindingRecord finding, IReadOnlySet<string> classes) => ClassesOf(finding).Any(classes.Contains);
 
     /// <summary>
-    /// Whether the finding needs a person's decision (LOG 512): an agent may not clear it alone, and no person set its current
-    /// state. <paramref name="history"/> is the finding's events in order; <paramref name="people"/> the actors of its run's answers.
+    /// Whether the finding needs a person's decision: an agent may not clear it alone, and no person set its current
+    /// state. <paramref name="history"/> is the finding's events in order; <paramref name="people"/> the actors of its
+    /// run's answers.
     /// </summary>
     public static bool NeedsPerson(FindingRecord finding, IReadOnlySet<string> classes, IEnumerable<FindingEventRecord> history, IReadOnlySet<string> people) =>
         AgentMayNotClear(finding, classes) && PersonDecision(history, people) is null;
@@ -76,8 +77,8 @@ public static class FindingsLedger
     /// <summary>
     /// The classes a person decides in a run of <paramref name="plan"/>: the union of the classes of its
     /// <c>findings.triage</c> steps (<see cref="FindingClasses.PersonDecides"/>, read on their literals as the engine reads the
-    /// evaluated inputs), or the default when no step sets <c>complete: true</c>. Both inputs are literal (check 31 refuses an
-    /// expression, null or empty value), so the plan alone answers it.
+    /// evaluated inputs), or the default when no step sets <c>complete: true</c>. Both inputs are literal (validation
+    /// refuses an expression, null or empty value), so the plan alone answers it.
     /// </summary>
     public static IReadOnlySet<string> PersonClasses(Plan plan)
     {
@@ -88,10 +89,10 @@ public static class FindingsLedger
     }
 
     /// <summary>
-    /// The person who set the finding's current state (LOG 512), or null: the actor of the triage event that last changed it,
-    /// if a person's, or of a person's triage restating it since (the latest such). Re-raises and agents' events that leave
-    /// the state alone do not undo a person's decision. <paramref name="people"/> are the actors of the run's answers (F8); a
-    /// step's own triage is recorded under the step's id.
+    /// The person who set the finding's current state, or null: the actor of the triage event that last changed it, if
+    /// a person's, or of a person's triage restating it since (the latest such). Re-raises and agents' events that
+    /// leave the state alone do not undo a person's decision. <paramref name="people"/> are the actors of the run's
+    /// answers, whom the API authenticated; a step's own triage is recorded under the step's id.
     /// </summary>
     public static string? PersonDecision(IEnumerable<FindingEventRecord> history, IReadOnlySet<string> people)
     {

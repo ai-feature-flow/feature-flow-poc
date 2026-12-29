@@ -3,10 +3,10 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The record store's contract for the findings ledger and the artifact index (docs/02 section 5, docs/01 section 6):
-/// finding records are kept per run and id with the last write winning; a run's view includes its descendants' ledgers
-/// and artifacts, never its parent's or a sibling's; finding events keep their order and are appended once per key, as
-/// artifacts are once per run, step, execution and name. A record store's test project subclasses it with a fresh store.
+/// The record store's contract for the findings ledger and the artifact index: finding records are kept per run and id
+/// with the last write winning; a run's view includes its descendants' ledgers and artifacts, never its parent's or a
+/// sibling's; finding events keep their order and are appended once per key, as artifacts are once per run, step,
+/// execution and name. A record store's test project subclasses it with a fresh store.
 /// </summary>
 public abstract class FindingsLedgerContract : ContractBase
 {
@@ -25,18 +25,21 @@ public abstract class FindingsLedgerContract : ContractBase
     /// <summary>root has children a and b; a has a child a1.</summary>
     async Task TreeAsync()
     {
-        RunRecord R(string id, string? parent) => new(Run(id), parent is null ? null : Run(parent), "std:templates/epic_delivery", "running", "someone", [], false, At, null);
+        RunRecord R(string id, string? parent) => new(Run(id), parent is null ? null : Run(parent), "std:templates/epic_delivery", "running",
+            "someone", [], false, At, null);
         Ok(await Append(new RecordBatch(Runs: [R("root", null), R("a", "root"), R("b", "root"), R("a1", "a")])));
     }
 
     static ReportedFinding Reported(string rule, string severity = "high") =>
-        new(rule, $"Title {rule}", "Description", severity, true, FindingBases.Reasoned, new FindingLocation("acme/api", "src/Orders.cs", "Orders.Add", "if (x) {"));
+        new(rule, $"Title {rule}", "Description", severity, true, FindingBases.Reasoned,
+            new FindingLocation("acme/api", "src/Orders.cs", "Orders.Add", "if (x) {"));
 
     FindingRecord Finding(string run, string rule, string state = FindingStates.Open, string severity = "high")
     {
         var reported = Reported(rule, severity);
         var fingerprint = Fingerprints.Of(reported);
-        return new FindingRecord(Run(run), Fingerprints.LedgerId(Run(run), fingerprint), fingerprint, reported, "review", "a-model", state, "rev1", "rev1", 0, 0, 0,
+        return new FindingRecord(Run(run), Fingerprints.LedgerId(Run(run), fingerprint), fingerprint, reported, "review", "a-model",
+            state, "rev1", "rev1", 0, 0, 0,
             false, At);
     }
 
@@ -113,7 +116,8 @@ public abstract class FindingsLedgerContract : ContractBase
         await TreeAsync();
         var (inRoot, inA1, inB) = (Finding("root", "R1"), Finding("a1", "R3"), Finding("b", "R4"));
         Ok(await Append(new RecordBatch(Findings: [inRoot, inA1, inB], FindingEvents:
-            [Event(inA1, "k1", FindingEventKinds.Raised, FindingStates.Open), Event(inB, "k1", FindingEventKinds.Raised, FindingStates.Open), Event(inRoot, "k1", FindingEventKinds.Raised, FindingStates.Open)])));
+            [Event(inA1, "k1", FindingEventKinds.Raised, FindingStates.Open), Event(inB, "k1", FindingEventKinds.Raised, FindingStates.Open),
+                Event(inRoot, "k1", FindingEventKinds.Raised, FindingStates.Open)])));
         Ok(await Append(new RecordBatch(FindingEvents: [Event(inA1, "k2", FindingEventKinds.Triaged, FindingStates.Declined) with { Reason = "say \"no\"" }])));
 
         foreach (var run in new[] { "root", "a", "b" })

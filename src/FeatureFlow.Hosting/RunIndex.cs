@@ -10,18 +10,18 @@ namespace FeatureFlow.Hosting;
 public sealed record ReconcileResult(int Runs, IReadOnlyList<RunRecord> Rebuilt);
 
 /// <summary>
-/// The reconcile job (docs/02 section 5, recovery): rebuilds the run index, the record store's <see cref="RunRecord"/>s,
-/// from Temporal, for example after a database is restored from a backup older than its runs. It reads every run
-/// workflow on the installation's task queue and writes a record for each run the store lacks, and for each the store
-/// shows open that Temporal has closed. A record that agrees is left alone, so a second reconcile writes nothing. A run's
-/// template, parent and parent step, the run it restarts, requester, repositories, dry run, tracker issue and start come from the input its
-/// workflow's current run started with (a first run's start, when its input has none, is when Temporal started it); its
-/// level, and its issue's title and link while the issue is the same, from the record it replaces; its status from
-/// Temporal: an open workflow is <c>running</c>, a completed one has its result (the run's own status), a failed one is
-/// <c>failed</c>, and one terminated, cancelled or timed out outside the engine <c>incomplete</c> (F9: never
-/// <c>completed</c>). A rebuilt record is dated when its workflow closed, or for an open run when its current workflow
-/// run started, so any record the run writes itself is newer and wins (LOG 290): a run that ends during the pass is
-/// never set back to <c>running</c>. Waits, timelines and the rest are not rebuilt: the run index is what lists and links runs.
+/// The reconcile job: rebuilds the run index, the record store's <see cref="RunRecord"/>s, from Temporal, for example after a
+/// database is restored from a backup older than its runs. It reads every run workflow on the installation's task queue and
+/// writes a record for each run the store lacks, and for each the store shows open that Temporal has closed. A record that
+/// agrees is left alone, so a second reconcile writes nothing. A run's template, parent and parent step, the run it restarts,
+/// requester, repositories, dry run, tracker issue and start come from the input its workflow's current run started with (a
+/// first run's start, when its input has none, is when Temporal started it); its level, and its issue's title and link while
+/// the issue is the same, from the record it replaces; its status from Temporal: an open workflow is <c>running</c>, a
+/// completed one has its result (the run's own status), a failed one is <c>failed</c>, and one terminated, cancelled or timed
+/// out outside the engine <c>incomplete</c>, never <c>completed</c>, since it did not reach an end. A rebuilt record is dated
+/// when its workflow closed, or for an open run when its current workflow run started, so any record the run writes itself is
+/// newer and wins: a run that ends during the pass is never set back to <c>running</c>. Waits, timelines and the rest are not
+/// rebuilt: the run index is what lists and links runs.
 /// </summary>
 public static class RunIndex
 {
@@ -30,7 +30,8 @@ public static class RunIndex
     public static async Task<ReconcileResult> ReconcileAsync(ITemporalClient client, string taskQueue, IRecordStoreProvider records, CancellationToken ct)
     {
         var ids = new SortedSet<string>(StringComparer.Ordinal);
-        await foreach (var execution in client.ListWorkflowsAsync($"WorkflowType = '{RunWorkflowNames.Workflow}' AND TaskQueue = '{taskQueue}'").WithCancellation(ct))
+        await foreach (var execution in client.ListWorkflowsAsync($"WorkflowType = '{RunWorkflowNames.Workflow}' AND TaskQueue = '{taskQueue}'")
+            .WithCancellation(ct))
             ids.Add(execution.Id);
 
         var rebuilt = new List<RunRecord>();

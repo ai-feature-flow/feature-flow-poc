@@ -4,7 +4,7 @@ namespace FeatureFlow.Providers.StdValidators;
 
 /// <summary>
 /// The validators that compare claims with the engine's evidence: satisfaction, the trace, and tests added by a fix. Test
-/// evidence is only what an engine test action recorded (<see cref="Check.EngineEvidence"/>, F7); a baseline run proves nothing
+/// evidence is only what an engine test action recorded (<see cref="Check.EngineEvidence"/>); a baseline run proves nothing
 /// about the change.
 /// </summary>
 static class Evidence
@@ -21,7 +21,7 @@ static class Evidence
         {
             if (await c.ReadEngineAsync<TestEvidence>(record.Ref) is not { Baseline: false } evidence)
                 continue;
-            // test.integration across repositories names each tier "<repository>: <tier>" (LOG 120).
+            // test.integration across repositories names each tier "<repository>: <tier>".
             var repositories = evidence.Repository.Split(", ");
             foreach (var tier in evidence.Tiers)
                 observed.Add(repositories.Length > 1 && tier.Tier.Split(": ", 2) is [var repository, var name] && repositories.Contains(repository)
@@ -92,13 +92,14 @@ static class Evidence
         var claimSubjects = c.Present(Types.EvidenceClaims);
         var evidence = c.EngineEvidence(Types.TestResults).ToList();
         foreach (var subject in c.Present(Types.TestResults).Where(s => evidence.All(e => e.Ref != s.Artifact!.Id)))
-            c.Error("not_evidence", $"{Check.Describe(subject)} was not produced by an engine test action, so it is not evidence (F7)", subject.Name);
+            c.Error("not_evidence", $"{Check.Describe(subject)} was not produced by an engine test action, so it is not evidence", subject.Name);
         if (c.Present(Types.DeliveryPlan).Count == 0 && claimSubjects.Count == 0)
             // An epic's criteria are owned and proved by its tickets; it has neither (std's check_satisfaction).
             return;
         if (c.Present(Types.DeliveryPlan).Count == 0 || claimSubjects.Count == 0)
         {
-            c.Error("missing_subject", claimSubjects.Count == 0 ? "the delivery plan's methods have no claims" : "there are claims but no delivery plan to check them against");
+            c.Error("missing_subject", claimSubjects.Count == 0 ? "the delivery plan's methods have no claims"
+                : "there are claims but no delivery plan to check them against");
             return;
         }
 
@@ -112,18 +113,20 @@ static class Evidence
         foreach (var plan in plans)
             foreach (var criterion in plan.Value.Items.Where(i => !string.IsNullOrEmpty(i.Id)))
             {
-                // Excused only when given to a child that planned it (review F1); otherwise this run proves it itself.
+                // Excused only when given to a child that planned it; otherwise this run proves it itself.
                 if (Check.Delegated(criterion, plan.Value.Scope))
                 {
                     tree ??= await TreeAsync(c);
-                    if (tree.Plans.Any(p => !own.Contains(p.RunId) && Owns(criterion.Owner!, p.Document.Scope) && p.Document.Items.Any(i => i.Id == criterion.Id)))
+                    if (tree.Plans.Any(p => !own.Contains(p.RunId) && Owns(criterion.Owner!, p.Document.Scope)
+                        && p.Document.Items.Any(i => i.Id == criterion.Id)))
                         continue;
                 }
 
                 if (criterion.Verification is not { Count: > 0 })
                     c.Error("unproved", criterion.Owner is null
                         ? $"{criterion.Id} has no verification method, so nothing proves it"
-                        : $"{criterion.Id} is owned by {criterion.Owner.Kind} {criterion.Owner.Id}, which has planned no copy of it, and has no verification method of its own",
+                        : $"{criterion.Id} is owned by {criterion.Owner.Kind} {criterion.Owner.Id}, which has planned no copy of it, and has no verification " +
+                            "method of its own",
                         plan.Subject.Name, criterion.Id);
                 foreach (var method in criterion.Verification ?? [])
                 {
@@ -139,10 +142,15 @@ static class Evidence
                     var frozen = c.Frozen(method.Repository);
                     foreach (var test in tests)
                     {
-                        if (test.Repository is null || method.Repository is null || !Check.SameRepository(test.Repository, method.Repository) || test.Tier != method.Tier)
-                            c.Error("claim_mismatch", $"{where} claims {Name(test)} in {test.Repository} {test.Tier}; the method is {method.Repository} {method.Tier}", plan.Subject.Name, criterion.Id);
+                        if (test.Repository is null || method.Repository is null || !Check.SameRepository(test.Repository, method.Repository)
+                            || test.Tier != method.Tier)
+                            c.Error("claim_mismatch",
+                                $"{where} claims {Name(test)} in {test.Repository} {test.Tier}; the method is {method.Repository} {method.Tier}",
+                                plan.Subject.Name, criterion.Id);
                         if (!(method.AllowedTestChanges ?? AllChanges).Contains(test.Change ?? ""))
-                            c.Error("change_not_allowed", $"{where} claims {Name(test)} as {test.Change ?? "(no change)"}; the method allows {string.Join(", ", method.AllowedTestChanges ?? AllChanges)}",
+                            c.Error("change_not_allowed",
+                                $"{where} claims {Name(test)} as {test.Change ?? "(no change)"}; the method allows " +
+                                $"{string.Join(", ", method.AllowedTestChanges ?? AllChanges)}",
                                 plan.Subject.Name, criterion.Id);
                         if (frozen is not var (repository, revision))
                         {
@@ -152,15 +160,19 @@ static class Evidence
 
                         var tiers = Tiers(observed, repository, revision, method.Tier);
                         if (tiers.Count == 0)
-                            c.Error("not_tested", $"{where}: the engine has no test results for {repository} at {Revisions.Short(revision)}, the revision checked", plan.Subject.Name, criterion.Id);
+                            c.Error("not_tested",
+                                $"{where}: the engine has no test results for {repository} at {Revisions.Short(revision)}, the revision checked",
+                                plan.Subject.Name, criterion.Id);
                         else if (NotPassed(test.Id ?? "", tiers) is { } why)
-                            c.Error("test_not_passed", $"{where} claims {Name(test)}, which did not pass at {Revisions.Short(revision)}: {why}", plan.Subject.Name, criterion.Id);
+                            c.Error("test_not_passed", $"{where} claims {Name(test)}, which did not pass at {Revisions.Short(revision)}: {why}",
+                                plan.Subject.Name, criterion.Id);
                     }
                 }
             }
 
         foreach (var claim in claims.Where(x => !methods.Contains((x.Criterion, x.Verification))))
-            c.Error("unknown_claim", $"a claim names {claim.Criterion}/{claim.Verification}, which is no method of a criterion this run proves", item: claim.Criterion);
+            c.Error("unknown_claim", $"a claim names {claim.Criterion}/{claim.Verification}, which is no method of a criterion this run proves",
+                item: claim.Criterion);
     }
 
     /// <summary>A plan in the run tree: the run that produced it, its name there, and its content.</summary>
@@ -231,13 +243,15 @@ static class Evidence
     /// own methods' claims to passing tests, or through the items of its run that support it. Gaps and proving tests are
     /// added to the lists.
     /// </summary>
-    static async Task TraceItemAsync(Check c, Tree tree, Plan plan, PlanItem item, List<string> gaps, List<string> tests, HashSet<(string, string, string)> seen)
+    static async Task TraceItemAsync(Check c, Tree tree, Plan plan, PlanItem item, List<string> gaps, List<string> tests,
+        HashSet<(string, string, string)> seen)
     {
         if (!seen.Add((plan.RunId, plan.Name, item.Id!)))
             return;
         if (item.Owner is { } owner && !Owns(owner, plan.Document.Scope))
         {
-            var holders = tree.Plans.Where(p => p.RunId != plan.RunId && Owns(owner, p.Document.Scope)).Select(p => (Plan: p, Item: p.Document.Items.FirstOrDefault(i => i.Id == item.Id)))
+            var holders = tree.Plans.Where(p => p.RunId != plan.RunId && Owns(owner, p.Document.Scope))
+                .Select(p => (Plan: p, Item: p.Document.Items.FirstOrDefault(i => i.Id == item.Id)))
                 .Where(h => h.Item is not null).ToList();
             if (holders.Count == 0)
             {
@@ -286,7 +300,8 @@ static class Evidence
                     var proved = false;
                     var runs = tree.Observed.Where(o => o.RunId == plan.RunId);
                     foreach (var revision in runs.Where(o => Check.SameRepository(o.Repository, repository)).Select(o => o.Revision).Distinct())
-                        if (NotPassed(test.Id ?? "", Tiers(runs, repository, revision, method.Tier)) is null && await ContainedAsync(c, tree, repository, head, revision))
+                        if (NotPassed(test.Id ?? "", Tiers(runs, repository, revision, method.Tier)) is null
+                            && await ContainedAsync(c, tree, repository, head, revision))
                         {
                             tests.Add($"{repository} {method.Tier} {Name(test)} at {Revisions.Short(revision)}");
                             proved = true;
@@ -302,7 +317,8 @@ static class Evidence
         }
 
         var supporters = tree.Plans.Where(p => p.RunId == plan.RunId && p != plan)
-            .SelectMany(p => p.Document.Items.Where(i => !string.IsNullOrEmpty(i.Id) && (i.Supports ?? []).Any(l => l.Artifact == plan.Name && l.Requirement == item.Id)).Select(i => (p, i)))
+            .SelectMany(p => p.Document.Items.Where(i => !string.IsNullOrEmpty(i.Id)
+                && (i.Supports ?? []).Any(l => l.Artifact == plan.Name && l.Requirement == item.Id)).Select(i => (p, i)))
             .ToList();
         if (supporters.Count == 0)
             gaps.Add(plan.Document.IsPlan ? $"{item.Id}: it has no verification method and no owner" : $"{item.Id}: nothing supports it");
@@ -310,7 +326,7 @@ static class Evidence
             await TraceItemAsync(c, tree, p, i, gaps, tests, seen);
     }
 
-    /// <summary><c>requirement_trace</c> (docs/01 section 8): offers a trace report whether or not the trace holds.</summary>
+    /// <summary><c>requirement_trace</c>: offers a trace report whether or not the trace holds.</summary>
     public static async Task TraceAsync(Check c)
     {
         var subjects = c.Present(Types.Requirements);
@@ -328,7 +344,8 @@ static class Evidence
                 continue;
             // The subject's run is the one whose index entry is this very artifact; its supporters are found there.
             var record = c.Request.Artifacts.FirstOrDefault(a => a.Ref == subject.Artifact!.Id);
-            var plan = tree.Plans.FirstOrDefault(p => p.RunId == record?.RunId && p.Name == record?.Name) ?? new Plan(record?.RunId ?? "", subject.Name, document);
+            var plan = tree.Plans.FirstOrDefault(p => p.RunId == record?.RunId && p.Name == record?.Name)
+                ?? new Plan(record?.RunId ?? "", subject.Name, document);
             foreach (var requirement in document.Items.Where(i => !string.IsNullOrEmpty(i.Id)))
             {
                 var (gaps, tests) = (new List<string>(), new List<string>());
@@ -344,11 +361,11 @@ static class Evidence
     }
 
     /// <summary>
-    /// <c>tests_added</c> (docs/04 section 10.2). A claimed test counts for a finding when it is in the finding's repository,
-    /// it passed in this run's own engine test results at the frozen revision, and its source file is not the file the
-    /// finding is about, exists at the frozen revision holding the test (its id's last part), and is new or different since
-    /// the revision the finding was raised on. Files are read through the code host at those revisions, so the check needs
-    /// no checkout (LOG 172, 178). An agent's claim alone never satisfies it: only the engine's observation does.
+    /// <c>tests_added</c>. A claimed test counts for a finding when it is in the finding's repository, it passed in this
+    /// run's own engine test results at the frozen revision, and its source file is not the file the finding is about, exists
+    /// at the frozen revision holding the test (its id's last part), and is new or different since the revision the finding
+    /// was raised on. Files are read through the code host at those revisions, so the check needs no checkout. An agent's
+    /// claim alone never satisfies it: only the engine's observation does.
     /// </summary>
     public static async Task TestsAddedAsync(Check c)
     {
@@ -360,8 +377,9 @@ static class Evidence
             tests.AddRange(((await c.ReadAsync<ClaimsDocument>(subject))?.Claims ?? []).SelectMany(x => x.Tests ?? []));
 
         // Any triage subject (the triager's, a person's) may leave a finding open; a later one may decide otherwise, which the
-        // ledger shows: one it now holds declined or escalated needs no test (review F2, LOG 248).
-        var settled = c.Request.Findings.Where(f => f.State is FindingStates.Declined or FindingStates.Escalated).Select(f => f.FindingId).ToHashSet(StringComparer.Ordinal);
+        // ledger shows: one it now holds declined or escalated needs no test.
+        var settled = c.Request.Findings.Where(f => f.State is FindingStates.Declined or FindingStates.Escalated).Select(f => f.FindingId)
+            .ToHashSet(StringComparer.Ordinal);
         var needed = entries.Where(e => e.State == FindingStates.Open && e.RegressionTest?.Applicable != false && !settled.Contains(e.Finding))
             .DistinctBy(e => e.Finding).ToList();
         if (needed.Count == 0 || await OwnObservedAsync(c) is not var (_, observed))
@@ -376,7 +394,8 @@ static class Evidence
 
             if (finding.RaisedRevision is not { } raised)
             {
-                c.Error("no_raised_revision", $"{entry.Finding} has no revision it was raised on, so a new test cannot be told from an old one", item: entry.Finding);
+                c.Error("no_raised_revision", $"{entry.Finding} has no revision it was raised on, so a new test cannot be told from an old one",
+                    item: entry.Finding);
                 continue;
             }
 
@@ -402,8 +421,9 @@ static class Evidence
                     continue;
                 }
 
-                // A test the engine already saw pass when the finding was raised is not new (review N3).
-                if (test.Change == "new" && NotPassed(test.Id!, observed.Where(o => Check.SameRepository(o.Repository, repository) && o.Revision == raised).ToList()) is null)
+                // A test the engine already saw pass when the finding was raised is not new.
+                if (test.Change == "new" && NotPassed(test.Id!, observed.Where(o => Check.SameRepository(o.Repository, repository) && o.Revision == raised)
+                    .ToList()) is null)
                 {
                     why.Add($"{Name(test)} is claimed as new, but it already passed at {Revisions.Short(raised)}, where the finding was raised");
                     continue;
@@ -445,7 +465,8 @@ static class Evidence
 
             if (!added)
                 c.Error("no_test_added",
-                    $"{entry.Finding} was raised at {Revisions.Short(raised)}; the fix claims no test in {repository} that is new or changed since then" + (why.Count > 0 ? ": " + string.Join("; ", why) : ""),
+                    $"{entry.Finding} was raised at {Revisions.Short(raised)}; the fix claims no test in {repository} that is new or changed since then"
+                    + (why.Count > 0 ? ": " + string.Join("; ", why) : ""),
                     item: entry.Finding);
         }
     }

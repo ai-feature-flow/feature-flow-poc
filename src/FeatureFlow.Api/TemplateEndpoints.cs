@@ -9,7 +9,7 @@ using static FeatureFlow.Api.ApiHttp;
 
 namespace FeatureFlow.Api;
 
-/// <summary>Templates (G10): the organisation libraries' entrypoints, with the parameters a start form asks for.</summary>
+/// <summary>Templates: the organisation libraries' entrypoints, with the parameters a start form asks for.</summary>
 sealed class TemplateEndpoints(ApiServices services, RunAccess access)
 {
     public void Map(WebApplication app)
@@ -21,9 +21,9 @@ sealed class TemplateEndpoints(ApiServices services, RunAccess access)
     readonly LibraryCache libraries = new(TimeProvider.System);
 
     /// <summary>
-    /// The entrypoints of each organisation library (docs/08 section 2), for any authenticated caller (LOG 400): listing
-    /// them shows no run's data, and starting a run is still authorised in its scope. A library that cannot be read is
-    /// listed with why, not a failure of the route.
+    /// The entrypoints of each organisation library, for any authenticated caller: listing them shows no run's data,
+    /// and starting a run is still authorised in its scope. A library that cannot be read is listed with why, not a
+    /// failure of the route.
     /// </summary>
     public async Task<IResult> TemplatesAsync(HttpContext context)
     {

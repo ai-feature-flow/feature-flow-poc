@@ -7,10 +7,10 @@ namespace FeatureFlow.Providers.Contracts;
 public sealed record ValidatorFixture(string Description, ValidationRequest Request, bool Valid, string? Code = null);
 
 /// <summary>
-/// The validator provider's contract (docs/06 section 3.8, docs/04 section 10.2): every validator it describes has a
-/// passing and a failing fixture and meets them, the verdict agrees with the issues, the same request gives the same
-/// result, offered reports are of the types described, and unknown validators and options are refused. A provider's test
-/// project subclasses it with its fixtures.
+/// The validator provider's contract: every validator it describes has a passing and a failing fixture and meets them,
+/// the verdict agrees with the issues, the same request gives the same result, offered reports are of the types
+/// described, and unknown validators and options are refused. A provider's test project subclasses it with its
+/// fixtures.
 /// </summary>
 public abstract class ValidatorContract : ContractBase
 {

@@ -159,7 +159,7 @@ public enum WaitKind
     Stuck,
 }
 
-/// <summary>The screen a gate's decision type chooses in its library (<c>view</c>, docs/05 section 4).</summary>
+/// <summary>The screen a gate's decision type chooses in its library (<c>view</c>).</summary>
 public enum DecisionView
 {
     Triage,
@@ -247,10 +247,16 @@ public sealed record AnswerProgress(string Choice, IReadOnlyList<string> Actors,
 /// <summary>The answer that closed a wait: who, which choice, their reason, and when.</summary>
 public sealed record ClosedAnswer(string Actor, string Choice, string? Reason, DateTimeOffset At);
 
-/// <summary>An answer as recorded: the wait (<c>abort</c> for an abort), who, the choice, their reason, and the result (<c>sent</c>, the run's reply, <c>pending: ...</c> or <c>refused: ...</c>).</summary>
+/// <summary>
+/// An answer as recorded: the wait (<c>abort</c> for an abort), who, the choice, their reason, and the result
+/// (<c>sent</c>, the run's reply, <c>pending: ...</c> or <c>refused: ...</c>).
+/// </summary>
 public sealed record AnswerView(string WaitId, string Actor, string Choice, string? Reason, string Result, DateTimeOffset At);
 
-/// <summary>A run-time override as recorded: its key, who and why (null when no reason was given), the step and the change by argument name, and the result.</summary>
+/// <summary>
+/// A run-time override as recorded: its key, who and why (null when no reason was given), the step and the change by
+/// argument name, and the result.
+/// </summary>
 public sealed record OverrideView(
     string OverrideId,
     string Key,

@@ -6,7 +6,7 @@ using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Api;
 
-/// <summary>An artifact's bytes read as text, and its text read as a document (A7).</summary>
+/// <summary>An artifact's bytes read as text, and its text read as a document.</summary>
 static class ArtifactDocuments
 {
     /// <summary>Bytes as UTF-8 text, or null when they are not text: not UTF-8, or holding a NUL.</summary>
@@ -36,7 +36,9 @@ static class ArtifactDocuments
             case "json" or "yaml" when DataOf(text) is { } data:
                 return new ArtifactDocument(format, data, null);
             case "markdown":
-                return FrontMatterOf(text) is { } parts ? new ArtifactDocument("markdown", parts.Data, parts.Body) : new ArtifactDocument("markdown", null, text);
+                return FrontMatterOf(text) is { } parts
+                    ? new ArtifactDocument("markdown", parts.Data, parts.Body)
+                    : new ArtifactDocument("markdown", null, text);
             case null when text.TrimStart() is ['{' or '[', ..] && JsonText(text):
                 return new ArtifactDocument("json", DataOf(text), null);
             case null when FrontMatterOf(text) is { } split:
@@ -66,7 +68,10 @@ static class ArtifactDocuments
         return YamlText.Parse(text, "artifact", d) is { } node && !d.HasErrors ? YamlWriter.Write(node) : null;
     }
 
-    /// <summary>A Markdown document's front matter (a YAML map between <c>---</c> lines that open it) as JSON text, and the body after it; null without one.</summary>
+    /// <summary>
+    /// A Markdown document's front matter (a YAML map between <c>---</c> lines that open it) as JSON text, and the body
+    /// after it; null without one.
+    /// </summary>
     static (string Data, string Body)? FrontMatterOf(string text)
     {
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
@@ -78,13 +83,17 @@ static class ArtifactDocuments
             : null;
     }
 
-    /// <summary>A document's <c>changes</c> (LOG 508): the top-level list of a YAML or JSON document, or the front-matter key of a Markdown one; null without one.</summary>
+    /// <summary>
+    /// A document's <c>changes</c>, where a revised document says what is new in it: the top-level list of a YAML or
+    /// JSON document, or the front-matter key of a Markdown one; null without one.
+    /// </summary>
     public static IReadOnlyList<string>? ChangesOf(ArtifactDocument document)
     {
         if (document.Data is not { } data)
             return null;
         using var json = JsonDocument.Parse(data);
-        return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("changes", out var changes) && changes.ValueKind == JsonValueKind.Array
+        return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("changes", out var changes)
+            && changes.ValueKind == JsonValueKind.Array
             ? changes.EnumerateArray().Select(c => c.ValueKind == JsonValueKind.String ? c.GetString()! : c.GetRawText()).ToList()
             : null;
     }

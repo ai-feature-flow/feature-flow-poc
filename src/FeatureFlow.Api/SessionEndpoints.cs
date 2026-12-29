@@ -12,11 +12,11 @@ using static FeatureFlow.Api.ApiHttp;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// Interactive sessions (docs/04 section 4.4): fetch, pre-submit checks, submit and abandon, as the authenticated person
-/// (F8). Reading a session needs <c>viewer</c> in its run's scope, as reading the run does; acting on one needs what
-/// answering its decision needs: the approval rule's roles in the run's scope and <c>from_chat</c>, read now (docs/05
-/// sections 3 and 8). A submission and an abandonment are answers and go through the one answer path
-/// (<c>SubmitAnswerAsync</c>, with <c>min_count</c>); a check is the run's <c>session_check</c> update.
+/// Interactive sessions: fetch, pre-submit checks, submit and abandon, as the authenticated person. Reading a session
+/// needs <c>viewer</c> in its run's scope, as reading the run does; acting on one needs what answering its decision
+/// needs: the approval rule's roles in the run's scope and <c>from_chat</c>, read now. A submission and an abandonment
+/// are answers and go through the one answer path (<c>SubmitAnswerAsync</c>, with <c>min_count</c>); a check is the
+/// run's <c>session_check</c> update.
 /// </summary>
 sealed class SessionEndpoints(ApiServices services, RunAccess access, Decisions decisions)
 {
@@ -36,7 +36,7 @@ sealed class SessionEndpoints(ApiServices services, RunAccess access, Decisions 
             .Taking<SessionAbandonRequest>().Described<AnswerResponse>("abandonSession", 200, 400, 403, 404, 409, 503).Produces<AnswerResponse>(202);
     }
 
-    /// <summary>A session, with the command that opens it locally (A15), as the hand-off's instructions give it.</summary>
+    /// <summary>A session, with the command that opens it locally, as the hand-off's instructions give it.</summary>
     static SessionView SessionViewOf(SessionRecord s) =>
         new(s.SessionId, s.RunId, s.WaitId, s.StepId, s.Person, s.Repository, s.Branch, s.BaseRevision, s.Status, s.SubmittedRevision, s.Artifacts, s.At,
             $"ff session fetch {s.SessionId} --out .ff-session");
@@ -50,7 +50,8 @@ sealed class SessionEndpoints(ApiServices services, RunAccess access, Decisions 
     {
         if (!await MayViewAsync(caller, id, context.RequestAborted))
             return Error(404, $"no run {id}");
-        var sessions = (await services.Records.QueryAsync<SessionRecord>(Queries.Sessions, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap();
+        var sessions = (await services.Records.QueryAsync<SessionRecord>(Queries.Sessions, new Dictionary<string, string> { ["run_id"] = id },
+            context.RequestAborted)).Unwrap();
         return Results.Json(new SessionList(sessions.Select(SessionViewOf).ToList()), Json);
     }
 
@@ -77,7 +78,8 @@ sealed class SessionEndpoints(ApiServices services, RunAccess access, Decisions 
         var ct = context.RequestAborted;
         if (await SessionAsync(sid, ct) is not { } session || !await MayViewAsync(caller, session.RunId, ct))
             return Error(404, $"no session {sid}");
-        var records = (await services.Records.QueryAsync<SessionCheckRecord>(Queries.SessionChecks, new Dictionary<string, string> { ["session_id"] = sid }, ct)).Unwrap();
+        var records = (await services.Records.QueryAsync<SessionCheckRecord>(Queries.SessionChecks,
+            new Dictionary<string, string> { ["session_id"] = sid }, ct)).Unwrap();
         var checks = new List<SessionCheckView>();
         foreach (var check in records)
             checks.Add(new SessionCheckView(check.CheckId, check.StepId, check.Revision, check.Inputs, check.Status, check.ResultRef, check.At,
@@ -104,7 +106,9 @@ sealed class SessionEndpoints(ApiServices services, RunAccess access, Decisions 
         }
         catch (Exception e) when (e is WorkflowUpdateFailedException or RpcException)
         {
-            return Error(409, e is RpcException ? $"run {session!.RunId} has ended or cannot take updates: {e.Message}" : e.InnerException?.Message ?? e.Message);
+            return Error(409, e is RpcException
+                ? $"run {session!.RunId} has ended or cannot take updates: {e.Message}"
+                : e.InnerException?.Message ?? e.Message);
         }
     }
 
@@ -124,9 +128,10 @@ sealed class SessionEndpoints(ApiServices services, RunAccess access, Decisions 
         var document = await DocumentAsync(sid, context.RequestAborted);
         if (document is null)
             return Error(409, $"session {sid} has no workspace: see the run's timeline");
-        // A submission says what it submits; with no words of the person's own, that is its reason (LOG 391).
+        // A submission says what it submits; with no words of the person's own, that is its reason.
         var reason = string.IsNullOrWhiteSpace(body.Reason) ? $"submitted {revision}" : body.Reason;
-        return await decisions.SubmitAnswerAsync(context, caller, run!, wait!, new AnswerArgs(session!.WaitId, caller.Actor, document.SubmitOutcome, null, Revision: revision, Reason: reason));
+        return await decisions.SubmitAnswerAsync(context, caller, run!, wait!,
+            new AnswerArgs(session!.WaitId, caller.Actor, document.SubmitOutcome, null, Revision: revision, Reason: reason));
     }
 
     public async Task<IResult> AbandonSessionAsync(HttpContext context, Caller caller, string sid)
@@ -141,7 +146,8 @@ sealed class SessionEndpoints(ApiServices services, RunAccess access, Decisions 
             return refused;
         if ((await DocumentAsync(sid, context.RequestAborted))?.AbandonOutcome is not { } outcome)
             return Error(409, $"session {sid}'s decision declares no outcome to abandon it with; answer it with ff run answer");
-        return await decisions.SubmitAnswerAsync(context, caller, run!, wait!, new AnswerArgs(session!.WaitId, caller.Actor, outcome, null, Reason: body.Reason));
+        return await decisions.SubmitAnswerAsync(context, caller, run!, wait!,
+            new AnswerArgs(session!.WaitId, caller.Actor, outcome, null, Reason: body.Reason));
     }
 
     /// <summary>
@@ -170,11 +176,13 @@ sealed class SessionEndpoints(ApiServices services, RunAccess access, Decisions 
         await access.RunAsync(runId, ct) is { } run && access.RolesIn(caller, access.ScopeOf(run)).Contains(PeopleRoles.Viewer);
 
     async Task<SessionRecord?> SessionAsync(string sid, CancellationToken ct) =>
-        (await services.Records.QueryAsync<SessionRecord>(Queries.Session, new Dictionary<string, string> { ["session_id"] = sid }, ct)).Unwrap().FirstOrDefault();
+        (await services.Records.QueryAsync<SessionRecord>(Queries.Session, new Dictionary<string, string> { ["session_id"] = sid }, ct))
+            .Unwrap().FirstOrDefault();
 
     async Task<SessionDocument?> DocumentAsync(string sid, CancellationToken ct)
     {
-        var events = (await services.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = SessionNames.EventKey(sid) }, ct)).Unwrap();
+        var events = (await services.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents,
+            new Dictionary<string, string> { ["step_key"] = SessionNames.EventKey(sid) }, ct)).Unwrap();
         return events.LastOrDefault(e => e.Kind == SessionNames.WorkspaceEvent)?.Data?.Reference is { } recorded
             ? JsonSerializer.Deserialize<SessionDocument>(await TextAsync(recorded, ct), Stored)
             : null;

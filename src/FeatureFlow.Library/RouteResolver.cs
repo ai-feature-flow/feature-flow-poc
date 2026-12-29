@@ -3,7 +3,7 @@ using FeatureFlow.Model.Plans;
 
 namespace FeatureFlow.Library;
 
-/// <summary>Resolves every outcome's route after defaults (docs/03 section 4.3).</summary>
+/// <summary>Resolves every outcome's route after defaults.</summary>
 sealed class RouteResolver(DiagnosticBag d, Plan plan, PlanLayout layout)
 {
     public void ResolveRoutes()
@@ -43,11 +43,10 @@ sealed class RouteResolver(DiagnosticBag d, Plan plan, PlanLayout layout)
 
     /// <summary>
     /// The route of an outcome with no route of its own, written in <paramref name="scope"/> at a position
-    /// whose next step in the lane is <paramref name="nextIndex"/> (docs/03 section 4.3). In a branch the
-    /// outcome is reported to the join and no document defaults apply (section 8.1). Otherwise the
-    /// document's own <c>defaults</c> apply, by outcome name then by class; a fragment's steps do not fall
-    /// through to their caller's defaults (LOG 72), so a fragment routes its own failures, normally to its
-    /// exits. Then: for class success, the next step in list order within the same document; for
+    /// whose next step in the lane is <paramref name="nextIndex"/>. In a branch the outcome is reported to the join and
+    /// no document defaults apply. Otherwise the document's own <c>defaults</c> apply, by outcome name then by class; a
+    /// fragment's steps do not fall through to their caller's defaults, so a fragment routes its own failures, normally
+    /// to its exits. Then: for class success, the next step in list order within the same document; for
     /// <c>attempts_exhausted</c>, the engine's escalation. Returns null when none applies.
     /// </summary>
     ResolvedRoute? Fallback(Scope scope, Outcome outcome, string laneId, int nextIndex)
@@ -57,9 +56,11 @@ sealed class RouteResolver(DiagnosticBag d, Plan plan, PlanLayout layout)
         {
             var defaults = scope.DocumentScope.Document.Defaults;
             if (defaults.ByOutcome.TryGetValue(outcome.Name, out var byOutcome))
-                return Target(byOutcome.Target, scope.DocumentScope, null) is { } t ? new ResolvedRoute(outcome.Name, outcome.Class, t, RouteSource.ByOutcome) : null;
+                return Target(byOutcome.Target, scope.DocumentScope, null) is { } t ? new ResolvedRoute(outcome.Name, outcome.Class, t, RouteSource.ByOutcome)
+                    : null;
             if (outcome.Class != OutcomeClass.None && defaults.ByClass.TryGetValue(outcome.Class, out var byClass))
-                return Target(byClass.Target, scope.DocumentScope, null) is { } t ? new ResolvedRoute(outcome.Name, outcome.Class, t, RouteSource.ByClass) : null;
+                return Target(byClass.Target, scope.DocumentScope, null) is { } t ? new ResolvedRoute(outcome.Name, outcome.Class, t, RouteSource.ByClass)
+                    : null;
         }
 
         if (outcome.Class == OutcomeClass.Success && Next(scope, laneId, nextIndex) is { } next)
@@ -118,7 +119,7 @@ sealed class RouteResolver(DiagnosticBag d, Plan plan, PlanLayout layout)
 
     /// <summary>
     /// An exit routes like an outcome of the <c>use</c> entry, in the caller: the entry's route, then
-    /// <see cref="Fallback"/> at the position after the fragment (docs/03 section 11).
+    /// <see cref="Fallback"/> at the position after the fragment.
     /// </summary>
     Resolved? Exit(ExitFragment exit, Scope scope, Step? from)
     {
@@ -132,7 +133,9 @@ sealed class RouteResolver(DiagnosticBag d, Plan plan, PlanLayout layout)
         var declared = fragment.Document.Exits.FirstOrDefault(e => e.Name == exit.Exit);
         if (declared is null)
         {
-            d.Add(Checks.RouteTarget, $"exit '{exit.Exit}' is not one of the fragment's exits ({string.Join(", ", fragment.Document.Exits.Select(e => e.Name))})", exit.Location, from?.Id);
+            d.Add(Checks.RouteTarget,
+                $"exit '{exit.Exit}' is not one of the fragment's exits ({string.Join(", ", fragment.Document.Exits.Select(e => e.Name))})", exit.Location,
+                from?.Id);
             return null;
         }
 
@@ -148,7 +151,8 @@ sealed class RouteResolver(DiagnosticBag d, Plan plan, PlanLayout layout)
         if (Fallback(fragment.Parent!, declared, span.Lane, span.Last + 1) is { } fallback)
             return fallback.Target;
 
-        d.Add(Checks.Fragment, $"exit '{exit.Exit}' (class {declared.Class.Name()}) of fragment use '{fragment.UseId}' is not routed", fragment.UseLocation, fragment.UseId);
+        d.Add(Checks.Fragment, $"exit '{exit.Exit}' (class {declared.Class.Name()}) of fragment use '{fragment.UseId}' is not routed", fragment.UseLocation,
+            fragment.UseId);
         return null;
     }
 }

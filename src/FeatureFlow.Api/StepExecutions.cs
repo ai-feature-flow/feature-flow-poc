@@ -8,7 +8,7 @@ namespace FeatureFlow.Api;
 /// <summary>A step's executions, and what one has staged, as the run's timeline and agent events record them.</summary>
 static class StepExecutions
 {
-    /// <summary>The timeline kinds that end a step's execution, as the console's step page has read them (B1).</summary>
+    /// <summary>The timeline kinds that end a step's execution, as the console's step page reads them.</summary>
     public static readonly HashSet<string> ExecutionEnds = new(StringComparer.Ordinal)
         { "completed", "auto_resolved", "attempt_failed", "retried", "exhausted", "escalated", "cancelled", "interrupted" };
 

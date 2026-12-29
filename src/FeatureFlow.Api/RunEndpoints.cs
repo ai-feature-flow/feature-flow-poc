@@ -36,7 +36,8 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
 
     /// <summary>A plain branch name: not a full reference, no spaces or Git's forbidden characters, no empty or dot-led parts.</summary>
     static bool ValidBranch(string name) =>
-        name.Length is > 0 and <= 200 && !name.StartsWith("refs/", StringComparison.Ordinal) && !name.EndsWith('/') && !name.EndsWith(".lock", StringComparison.Ordinal)
+        name.Length is > 0 and <= 200 && !name.StartsWith("refs/", StringComparison.Ordinal) && !name.EndsWith('/')
+            && !name.EndsWith(".lock", StringComparison.Ordinal)
         && !name.Contains("..", StringComparison.Ordinal) && !name.Contains("@{", StringComparison.Ordinal)
         && name.All(c => c > ' ' && c != 127 && c is not ('~' or '^' or ':' or '?' or '*' or '[' or '\\'))
         && name.Split('/').All(part => part.Length > 0 && !part.StartsWith('.'));
@@ -50,7 +51,8 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         if (LibraryReference.TryParse(template) is null)
             return Error(400, LibraryReference.ConstraintRefusal(template) ?? "template must be a template reference, such as std:templates/ticket_delivery");
         var repositories = body.Repositories ?? [];
-        // Starting a run steers work in its repositories (LOG 219); a run is in at most one team's scope (LOG 217).
+        // Starting a run steers work in its repositories; a run is in at most one team's scope, so adding a repository
+        // cannot pick a looser team.
         if (Approval.MoreThanOneTeam(services.Organisation, repositories) is { } teams)
             return Error(400, teams);
         var scope = access.ScopeOf(repositories);
@@ -73,12 +75,12 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         }
 
         var dryRun = body.DryRun;
-        // The branch the run's work branch starts from and merges into (LOG 137); default the repository's default branch.
+        // The branch the run's work branch starts from and merges into; default the repository's default branch.
         var parentBranch = body.ParentBranch;
         if (parentBranch is not null && !ValidBranch(parentBranch))
             return Error(400, $"parent_branch must be a branch name, such as ff/epic/billing, not '{parentBranch}'");
         // The run's tracker issue (run.tracker_issue): its input, read from the tracker, and where declarative updates go.
-        // A template that names its tracker parameter gives it from that parameter (LOG 501).
+        // A template that names its tracker parameter gives it from that parameter.
         static bool NotAKey(string? issue) => issue is not null && (issue.Length is 0 or > 200 || issue.Any(char.IsControl));
         const string keyRefusal = "tracker_issue must be a tracker key, such as ACME-12 or owner/repo#12";
         if (NotAKey(body.TrackerIssue))
@@ -86,7 +88,7 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         var handOver = services.Installation.ContinueAsNewEvents;
         if (body.ContinueAsNewEvents is { } requested)
         {
-            // A run's own hand-over threshold is an administrator's override (LOG 87), and never below the floor.
+            // A run's own hand-over threshold is an administrator's override, and never below the floor.
             if (access.Refuse(caller, scope, [PeopleRoles.Admin], "set continue_as_new_events") is { } notAdmin)
                 return notAdmin;
             if (requested < ConfigurationReader.MinimumHandOverEvents)
@@ -97,9 +99,11 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         var (libraries, unreplaced) = Library.Library.Replace(await OpenLibrariesAsync(context.RequestAborted), services.Organisation.LibraryOverrides);
         if (unreplaced.Count > 0)
             return Error(400, string.Join("; ", unreplaced));
-        // Checks 18 and 38 before the run exists (LOG 495): a missing or mistyped parameter, or too many repositories, is the caller's to fix.
+        // Checked before the run exists: a missing or mistyped parameter, or too many repositories, is the caller's to
+        // fix.
         var bound = parameters.ToDictionary(p => p.Key, p => YamlWriter.Read(p.Value, $"params.{p.Key}"));
-        var check = RunCore.CheckStart(new LibrarySet(libraries), LibraryReference.TryParse(template)!, new RunInfo("", repositories, bound, TrackerIssue: body.TrackerIssue));
+        var check = RunCore.CheckStart(new LibrarySet(libraries), LibraryReference.TryParse(template)!,
+            new RunInfo("", repositories, bound, TrackerIssue: body.TrackerIssue));
         if (check.Problems.Count > 0)
             return Error(400, string.Join("; ", check.Problems));
         var trackerIssue = check.TrackerIssue;
@@ -124,9 +128,11 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
     async Task<IResult> LaunchAsync(RunStart start, DateTimeOffset now, OverrideRecord? restart, CancellationToken ct)
     {
         var runId = start.RunId;
-        var run = new RunRecord(runId, null, start.Template, "starting", start.Requester, start.Repositories, start.DryRun, now, null, RestartedFrom: start.RestartedFrom);
+        var run = new RunRecord(runId, null, start.Template, "starting", start.Requester, start.Repositories, start.DryRun, now, null,
+            RestartedFrom: start.RestartedFrom);
         var stored = (await services.Artifacts.PutAsync(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(start, Stored)), ct)).Unwrap().Id;
-        (await services.Records.AppendAsync(new RecordBatch([run], Locks: [new LockRecord(runId, start.LockRef, now)], Overrides: restart is null ? null : [restart],
+        (await services.Records.AppendAsync(new RecordBatch([run], Locks: [new LockRecord(runId, start.LockRef, now)],
+            Overrides: restart is null ? null : [restart],
             Artifacts: [new ArtifactRecord(runId, "", 0, ArtifactNames.RunStart, ArtifactNames.RunStart, stored, null, false, now)]), ct)).Unwrap();
         try
         {
@@ -135,7 +141,8 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         }
         catch (WorkflowAlreadyStartedException) when (restart is not null)
         {
-            (await services.Records.AppendAsync(new RecordBatch(Overrides: [restart with { Result = "refused: already restarted", State = DeliveryStates.Refused }]), CancellationToken.None)).Unwrap();
+            (await services.Records.AppendAsync(new RecordBatch(Overrides:
+                [restart with { Result = "refused: already restarted", State = DeliveryStates.Refused }]), CancellationToken.None)).Unwrap();
             return AlreadyRestarted(restart.RunId, runId);
         }
         catch (Exception e)
@@ -154,9 +161,9 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
     }
 
     /// <summary>
-    /// Check 24's warning for each repository whose default branch is unprotected, so the person is asked before the run
-    /// exists. The run's own check decides: a repository that cannot be read here is left to it, and so is every one where
-    /// the organisation requires protection, since there is nothing to accept.
+    /// A warning for each repository whose default branch is unprotected, so the person is asked before the run exists.
+    /// The run's own check decides: a repository that cannot be read here is left to it, and so is every one where the
+    /// organisation requires protection, since there is nothing to accept.
     /// </summary>
     async Task<IReadOnlyList<string>> UnprotectedAsync(IReadOnlyList<string> repositories, bool dryRun, CancellationToken ct)
     {
@@ -188,8 +195,8 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
     }
 
     /// <summary>
-    /// The run's lock (docs/08 sections 3 and 5.1): every content file of the organisation's libraries stored
-    /// by content hash, and the lock that lists them, with the items replaced, stored as an artifact itself.
+    /// The run's lock: every content file of the organisation's libraries stored by content hash, and the lock that
+    /// lists them, with the items replaced, stored as an artifact itself.
     /// </summary>
     async Task<string> WriteLockAsync(IReadOnlyList<Library.Library> libraries, CancellationToken ct)
     {
@@ -210,9 +217,9 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
     const int FinishedTreesPage = 50;
 
     /// <summary>
-    /// A page of the runs the caller may read (<see cref="RunList"/>): those where it is a viewer in the run's scope (docs/05
-    /// section 3.3), each with its pull requests; and for the root of an active tree (A1), the steps current across the tree's
-    /// active runs the caller views, how many of them run, and how many of its waits need the caller, as <c>GET /attention</c>
+    /// A page of the runs the caller may read (<see cref="RunList"/>): those where it is a viewer in the run's scope,
+    /// each with its pull requests; and for the root of an active tree, the steps current across the tree's active runs
+    /// the caller views, how many of them run, and how many of its waits need the caller, as <c>GET /attention</c>
     /// decides it. Each kind of record is read once for all the runs, so the queries do not grow with them.
     /// </summary>
     public async Task<IResult> ListAsync(HttpContext context, Caller caller, int page)
@@ -236,7 +243,8 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         var visible = all.Where(r => !left.Contains(r.RunId) && access.RolesIn(caller, access.ScopeOf(r)).Contains(PeopleRoles.Viewer)).ToList();
         var viewed = visible.Select(r => r.RunId).ToHashSet(StringComparer.Ordinal);
         var trees = visible.Where(r => r.ParentRunId is null && RunAccess.Active(r))
-            .ToDictionary(r => r.RunId, root => Subtree(root, r => children[r.RunId]).Where(r => RunAccess.Active(r) && viewed.Contains(r.RunId)).ToList(), StringComparer.Ordinal);
+            .ToDictionary(r => r.RunId, root => Subtree(root, r => children[r.RunId]).Where(r => RunAccess.Active(r) && viewed.Contains(r.RunId))
+                .ToList(), StringComparer.Ordinal);
         var going = trees.Values.SelectMany(t => t).ToList();
         var lockOf = await LocksOfAsync(all, ct);
         var waits = await OfRunsAsync<WaitRecord>(Queries.Waits, going, w => w.RunId, ct, ("open", "true"));
@@ -255,8 +263,10 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
     }
 
     /// <summary>The runs' records of one kind, read in one query (<c>run_ids</c>), by run.</summary>
-    async Task<ILookup<string, T>> OfRunsAsync<T>(string query, IEnumerable<RunRecord> runs, Func<T, string> runOf, CancellationToken ct, params (string Key, string Value)[] others) =>
-        (await services.Records.QueryAsync<T>(query, others.Append(("run_ids", Queries.Many(runs.Select(r => r.RunId)))).ToDictionary(p => p.Item1, p => p.Item2), ct)).Unwrap()
+    async Task<ILookup<string, T>> OfRunsAsync<T>(string query, IEnumerable<RunRecord> runs, Func<T, string> runOf, CancellationToken ct,
+        params (string Key, string Value)[] others) =>
+        (await services.Records.QueryAsync<T>(query, others.Append(("run_ids", Queries.Many(runs.Select(r => r.RunId))))
+            .ToDictionary(p => p.Item1, p => p.Item2), ct)).Unwrap()
         .ToLookup(runOf, StringComparer.Ordinal);
 
     /// <summary>What <see cref="PlanReading.LockOfAsync"/> answers for each of the runs of whole trees, read in one query.</summary>
@@ -309,11 +319,13 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         var artifacts = await OfRunsAsync<ArtifactRecord>(Queries.Artifacts, runs, a => a.RunId, ct);
         foreach (var run in runs)
         {
-            var steps = PlanReading.Statuses(timelines[run.RunId], waits[run.RunId].Where(w => w.Kind != "")).Where(s => s.Value is "running" or "retrying" || s.Value.StartsWith("waiting(", StringComparison.Ordinal)).ToList();
+            var steps = PlanReading.Statuses(timelines[run.RunId], waits[run.RunId].Where(w => w.Kind != ""))
+                .Where(s => s.Value is "running" or "retrying" || s.Value.StartsWith("waiting(", StringComparison.Ordinal)).ToList();
             if (steps.Count == 0)
                 continue;
             var plan = (await plans.LoadPlanAsync(run, null, null, ct, [.. artifacts[run.RunId]], lockOf)).Plan?.Plan;
-            current.AddRange(steps.Where(s => plan?.StepById(s.Key) is not ({ Container: not null } or { Form: FeatureFlow.Model.Plans.StepForm.Action, Action: "run.child" }))
+            current.AddRange(steps.Where(s =>
+                plan?.StepById(s.Key) is not ({ Container: not null } or { Form: FeatureFlow.Model.Plans.StepForm.Action, Action: "run.child" }))
                 .Select(s => new CurrentStep(run.RunId, s.Key, s.Value)));
         }
 
@@ -321,11 +333,11 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
     }
 
     /// <summary>
-    /// The run's page (LOG 396): the run; every wait, open first, then closed ones most recently closed first, each with
-    /// whether the caller may answer it now (<see cref="Decisions.CheckAnswer"/>), who has answered while more must
-    /// (<c>min_count</c>), and the answer that closed it; the timeline after <paramref name="after"/>; the children; every
-    /// answer and override recorded; the override keys the caller may use on it; its pull requests as last read; its inputs
-    /// (the parameters of its latest plan revision); and the steps current in it and its active descendants (A1, A5).
+    /// The run's page: the run; every wait, open first, then closed ones most recently closed first, each with whether
+    /// the caller may answer it now (<see cref="Decisions.CheckAnswer"/>), who has answered while more must
+    /// (<c>min_count</c>), and the answer that closed it; the timeline after <paramref name="after"/>; the children;
+    /// every answer and override recorded; the override keys the caller may use on it; its pull requests as last read;
+    /// its inputs (the parameters of its latest plan revision); and the steps current in it and its active descendants.
     /// </summary>
     public async Task<IResult> ShowAsync(HttpContext context, Caller caller, string id, string? after)
     {
@@ -334,10 +346,11 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         var run = (await services.Records.QueryAsync<RunRecord>(Queries.Run, p, ct)).Unwrap().FirstOrDefault();
         if (run is null || !access.RolesIn(caller, access.ScopeOf(run)).Contains(PeopleRoles.Viewer))
             return Error(404, $"no run {id}");
-        // A wait closed before any record of its opening was written has no kind (LOG 374): there is nothing to show of it.
+        // A wait closed before any record of its opening was written has no kind: there is nothing to show of it.
         var waits = (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, p, ct)).Unwrap().Where(w => w.Kind != "")
             .OrderByDescending(w => w.Open).ThenByDescending(w => w.Open ? DateTimeOffset.MinValue : w.UpdatedAt).ToList();
-        var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = after ?? "0" }, ct)).Unwrap();
+        var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline,
+            new Dictionary<string, string>(p) { ["after"] = after ?? "0" }, ct)).Unwrap();
         var children = (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = id }, ct)).Unwrap();
         var answers = (await services.Records.QueryAsync<AnswerRecord>(Queries.Answers, p, ct)).Unwrap();
         var overrides = (await services.Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap();
@@ -359,24 +372,30 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         await CollectAsync(run, children);
         var open = await OfRunsAsync<WaitRecord>(Queries.Waits, subtree, w => w.RunId, ct, ("open", "true"));
 
-        return Results.Json(new RunDetail(RecordViews.ViewOf(run, pullRequests.Select(RecordViews.PullRequestLinkOf).ToList()) with { RestartedAs = RestartedAs(overrides) }, views, timeline.Select(RecordViews.EntryOf).ToList(),
-            children.Select(RecordViews.SummaryOf).ToList(), answers.Select(RecordViews.AnswerViewOf).ToList(), overrides.Select(RecordViews.OverrideViewOf).ToList(),
-            OverridesAllowed(caller, access.ScopeOf(run)), pullRequests.Select(RecordViews.PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, open, lockOf: null, ct),
+        return Results.Json(new RunDetail(
+            RecordViews.ViewOf(run, pullRequests.Select(RecordViews.PullRequestLinkOf).ToList()) with { RestartedAs = RestartedAs(overrides) },
+            views, timeline.Select(RecordViews.EntryOf).ToList(),
+            children.Select(RecordViews.SummaryOf).ToList(), answers.Select(RecordViews.AnswerViewOf).ToList(),
+            overrides.Select(RecordViews.OverrideViewOf).ToList(),
+            OverridesAllowed(caller, access.ScopeOf(run)), pullRequests.Select(RecordViews.PullRequestViewOf).ToList(), inputs,
+            await CurrentStepsAsync(subtree, open, lockOf: null, ct),
             RunAccess.Active(run) ? (services.Providers.ForRun("sandbox", run.DryRun) as ISandboxProvider)?.NetworkAccess : null), Json);
     }
 
     /// <summary>
     /// The run-time override keys the caller may use in the scope, variants included, as <c>POST /runs/{id}/overrides</c> and
     /// <c>POST /runs/{id}/abort</c> would authorise them. Answering and recovering are not listed: a wait's <c>can_answer</c>
-    /// says whether the caller may (LOG 417). <c>merge_anyway</c> is, since <c>can_answer</c> does not tell a decision's choices apart;
-    /// and so is <c>grant_role</c> for an administrator (<c>POST /runs/{id}/grants</c>), which no configuration gives to another role.
+    /// says whether the caller may. <c>merge_anyway</c> is, since <c>can_answer</c> does not tell a decision's choices
+    /// apart; and so is <c>grant_role</c> for an administrator (<c>POST /runs/{id}/grants</c>), which no configuration
+    /// gives to another role.
     /// </summary>
     IReadOnlyList<string> OverridesAllowed(Caller caller, RoleScope scope)
     {
         if (caller.Actor == PeopleRoles.PolicyActor)
             return [];
         var roles = access.RolesIn(caller, scope);
-        return Overrides.DefaultRoles.Keys.Where(k => k is not (Overrides.Answer or Overrides.AnswerQuestion or Overrides.Recover) && access.RolesForKey(k).Intersect(roles).Any())
+        return Overrides.DefaultRoles.Keys.Where(k => k is not (Overrides.Answer or Overrides.AnswerQuestion or Overrides.Recover)
+            && access.RolesForKey(k).Intersect(roles).Any())
             .Concat(roles.Contains(PeopleRoles.Admin) ? [RunAccess.GrantRole] : []).ToList();
     }
 
@@ -385,9 +404,9 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         overrides.LastOrDefault(o => o.Key == Overrides.Restart)?.Change.GetValueOrDefault("run_id");
 
     /// <summary>
-    /// Restarting an ended run (docs/05 section 5): a new run linked to it, with its template, parameters, library versions and
-    /// work branch, that begins at a step of its plan, or at the first. 409 is only for what the caller may accept: a default
-    /// branch without protection, as for a start, and protected steps left unrun; every other refusal is 400.
+    /// Restarting an ended run: a new run linked to it, with its template, parameters, library versions and work
+    /// branch, that begins at a step of its plan, or at the first. 409 is only for what the caller may accept: a
+    /// default branch without protection, as for a start, and protected steps left unrun; every other refusal is 400.
     /// </summary>
     public async Task<IResult> RestartAsync(HttpContext context, Caller caller, string id)
     {
@@ -427,7 +446,8 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         {
             at = at with { StepId = body.StepId, Actor = caller.Actor, Reason = reason, Skips = body.Skips };
             var (libraries, _) = await plans.LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct);
-            if (RunCore.Restart(libraries, LibraryReference.TryParse(was.Template)!, RunCore.ReadState(await plans.ReadTextAsync(at.StateRef, ct)), runId, at).Refusal is { } error)
+            if (RunCore.Restart(libraries, LibraryReference.TryParse(was.Template)!,
+                RunCore.ReadState(await plans.ReadTextAsync(at.StateRef, ct)), runId, at).Refusal is { } error)
                 return Error(error.Confirm is null ? 400 : 409, $"run {id} cannot be restarted there: {error.Error}", error.Confirm);
         }
 
@@ -447,8 +467,8 @@ sealed class RunEndpoints(ApiServices services, ILogger logger, RunAccess access
         if (body.Skips is { Count: > 0 } skips)
             change["skips"] = string.Join(", ", skips);
         // Dated as the ended run: a second request's record then never replaces one the started run has written.
-        return await LaunchAsync(start, run.UpdatedAt, new OverrideRecord(id, "override-" + Guid.NewGuid().ToString("N")[..12], Overrides.Restart, caller.Actor, reason, body.StepId,
-            change, "restarted", DateTimeOffset.UtcNow, DeliveryStates.Delivered), ct);
+        return await LaunchAsync(start, run.UpdatedAt, new OverrideRecord(id, "override-" + Guid.NewGuid().ToString("N")[..12], Overrides.Restart,
+            caller.Actor, reason, body.StepId, change, "restarted", DateTimeOffset.UtcNow, DeliveryStates.Delivered), ct);
     }
 
     static IResult AlreadyRestarted(string id, string later) => Error(400, $"run {id} was already restarted, as {later}: restart that run");

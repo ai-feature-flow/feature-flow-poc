@@ -16,13 +16,13 @@ using Temporalio.Worker;
 
 namespace FeatureFlow.Hosting;
 
-/// <summary>The installation and organisation files, read and checked (docs/07 section 7, startup).</summary>
+/// <summary>The installation and organisation files, read and checked.</summary>
 public sealed record FeatureFlowConfiguration(InstallationConfig Installation, OrganisationConfig Organisation)
 {
     /// <summary>
     /// Tests only: the model proxies' HTTP handler, so an integration test can trust its stand-in's certificate for
     /// <c>auth: github</c>, which needs an https upstream. Not configurable: production validates the upstream with the
-    /// platform's trust store (DR20).
+    /// platform's trust store.
     /// </summary>
     internal HttpMessageHandler? ModelProxyHandlerForTests { get; init; }
 
@@ -43,9 +43,9 @@ public sealed record FeatureFlowConfiguration(InstallationConfig Installation, O
 }
 
 /// <summary>
-/// Composition (docs/06 section 4): selects and creates each configured provider instance from the factories a
-/// host registers, by type and kind. An instance whose kind no factory provides, or with a setting its factory
-/// does not take, is a configuration error. Each instance is wrapped by the engine's decorator (<see cref="ProviderCalls"/>).
+/// Composition: selects and creates each configured provider instance from the factories a host registers, by type and kind.
+/// An instance whose kind no factory provides, or with a setting its factory does not take, is a configuration error. Each
+/// instance is wrapped by the engine's decorator (<see cref="ProviderCalls"/>).
 /// </summary>
 public static class ProviderComposer
 {
@@ -100,11 +100,12 @@ public static class ProviderComposer
 
     /// <summary>
     /// What a host logs once after composition: a tracker instance with statuses to map and no <c>status_map</c>
-    /// passes each status as its own name, and a run already started is not checked again (docs/06 section 3.6).
+    /// passes each status as its own name, and a run already started is not checked again.
     /// </summary>
     public static IEnumerable<string> Warnings(ProviderSet providers) =>
         providers.Instances("tracker").Where(i => i.Provider is ITrackerProvider { MappedStatuses.Count: 0 }).Select(i =>
-            $"providers.tracker.instances.{i.Name} has no status_map: a status a run moves an issue to is passed to the tracker as its own name, and a run started before is not checked again at run start (docs/06 section 3.6)");
+            $"providers.tracker.instances.{i.Name} has no status_map: a status a run moves an issue to is passed to the tracker as its own name, and a run " +
+            "started before is not checked again at run start");
 }
 
 /// <summary>A running engine in one process: any of the orchestration worker, the agent worker and the API, as a host chooses.</summary>
@@ -133,7 +134,7 @@ public sealed class FeatureFlowHost : IAsyncDisposable
     public static async Task<FeatureFlowHost> StartAsync(FeatureFlowConfiguration configuration, IEnumerable<ProviderFactory> factories,
         bool orchestrationWorker, bool agentWorker, string? apiUrl)
     {
-        // Before providers or Temporal, so a refused address does not wait on them (LOG 457).
+        // Before providers or Temporal, so a refused address does not wait on them.
         if (apiUrl is not null)
             ApiApp.RefuseUnlessLoopback(configuration.Installation.ApiAuth, [apiUrl]);
         var providers = ProviderComposer.Compose(configuration.Installation, factories);
@@ -151,8 +152,9 @@ public sealed class FeatureFlowHost : IAsyncDisposable
         var queue = configuration.Installation.TaskQueue;
         if (orchestrationWorker)
         {
-            host.Run(new TemporalWorker(client, new TemporalWorkerOptions(queue).AddWorkflow<RunWorkflow>().AddWorkflow<NotifyWorkflow>().AddAllActivities(activities)));
-            // Stuck-run detection (docs/02 section 8) runs beside the orchestration worker; it only records and notifies.
+            host.Run(new TemporalWorker(client, new TemporalWorkerOptions(queue).AddWorkflow<RunWorkflow>().AddWorkflow<NotifyWorkflow>()
+                .AddAllActivities(activities)));
+            // Stuck-run detection runs beside the orchestration worker; it only records and notifies.
             host.workers.Add(new StuckRuns(services, client, client.Options.LoggerFactory.CreateLogger<StuckRuns>()).RunAsync(host.stop.Token));
         }
         if (agentWorker)
@@ -180,37 +182,41 @@ public sealed class FeatureFlowHost : IAsyncDisposable
     }
 
     /// <summary>
-    /// The agent worker (docs/02 section 1): the agent step's activity on the agent queue and, when the installation
-    /// sets <c>agent_worker.listen</c>, the endpoint sandboxes call: hooks, engine tools and the model proxy (LOG 68).
+    /// The agent worker: the agent step's activity on the agent queue and, when the installation sets
+    /// <c>agent_worker.listen</c>, the endpoint sandboxes call: hooks, engine tools and the model proxy.
     /// </summary>
     async Task StartAgentWorkerAsync(FeatureFlowConfiguration configuration, ProviderSet providers, ITemporalClient client, string queue)
     {
         var settings = configuration.Installation.AgentWorker ?? AgentWorkerConfig.None;
         var secrets = providers.ForRun("secrets", false) as ISecretsProvider;
         var key = settings.TokenKeyRef is { } reference
-            ? (await (secrets ?? throw new StartupRefusal("agent_worker.token_key_ref needs a secrets provider")).ResolveAsync(reference, CancellationToken.None)).Unwrap()
+            ? (await (secrets ?? throw new StartupRefusal("agent_worker.token_key_ref needs a secrets provider"))
+                .ResolveAsync(reference, CancellationToken.None)).Unwrap()
             : Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var tokens = StepTokens.FromSecret(key);
-        var options = new AgentWorkerOptions(settings.Urls, settings.ModelBaseUrl ?? (settings.Urls.FirstOrDefault()?.TrimEnd('/') + "/model"), settings.CommitInterval,
+        var options = new AgentWorkerOptions(settings.Urls, settings.ModelBaseUrl ?? (settings.Urls.FirstOrDefault()?.TrimEnd('/') + "/model"),
+            settings.CommitInterval,
             settings.SandboxClient);
         Run(new TemporalWorker(client, new TemporalWorkerOptions(TaskQueues.Agent(queue)).AddAllActivities(new AgentActivities(providers, tokens, options))));
         if (settings.Listen is not { } listen)
             return;
         var services = new AgentEndpointServices(tokens, providers.Required<IRecordStoreProvider>("record_store"), new TemporalRunSignals(client),
-            ModelProxies(configuration.Installation, secrets, configuration.ModelProxyHandlerForTests), name => providers.Instance("agent_runtime", name) as IAgentHooks);
+            ModelProxies(configuration.Installation, secrets, configuration.ModelProxyHandlerForTests),
+            name => providers.Instance("agent_runtime", name) as IAgentHooks);
         agentEndpoint = AgentEndpoint.Build(services, listen);
         await agentEndpoint.StartAsync();
         AgentEndpointAddress = agentEndpoint.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
     }
 
     /// <summary>
-    /// The model proxy of each agent runtime instance, from its own <c>model_access</c> (docs/07 section 2; LOG 446):
-    /// <c>key_ref</c> names the credential, <c>upstream</c> the model's API (default the Anthropic API), <c>auth</c> how it
-    /// is sent: <c>api_key</c> (the default), <c>oauth</c> for a subscription token, or <c>github</c> for a GitHub token to
-    /// the Copilot API (LOG 496). A step's token names its instance, whose proxy alone serves it. <paramref name="handler"/>
-    /// is for tests; by default each proxy validates its upstream with the platform's trust store.
+    /// The model proxy of each agent runtime instance, from its own <c>model_access</c>: <c>key_ref</c> names the
+    /// credential, <c>upstream</c> the model's API (default the Anthropic API), <c>auth</c> how it is sent: <c>api_key</c>
+    /// (the default), <c>oauth</c> for a subscription token, or <c>github</c> for a GitHub token to the Copilot API. A
+    /// step's token names its instance, whose proxy alone serves it. <paramref name="handler"/> is for tests; by default
+    /// each proxy validates its upstream with the platform's trust store.
     /// </summary>
-    public static IReadOnlyDictionary<string, ModelProxy> ModelProxies(InstallationConfig installation, ISecretsProvider? secrets, HttpMessageHandler? handler = null)
+    public static IReadOnlyDictionary<string, ModelProxy> ModelProxies(InstallationConfig installation, ISecretsProvider? secrets,
+        HttpMessageHandler? handler = null)
     {
         var proxies = new Dictionary<string, ModelProxy>(StringComparer.Ordinal);
         if (!installation.Providers.TryGetValue("agent_runtime", out var runtimes))
@@ -231,7 +237,7 @@ public sealed class FeatureFlowHost : IAsyncDisposable
     /// <summary>
     /// What is wrong with an agent runtime instance's proxy <c>model_access</c>, refused at composition: an <c>auth</c>
     /// the proxy does not know, or <c>auth: github</c> without an https <c>upstream</c>, since the default upstream is the
-    /// Anthropic API and the GitHub token would go there (LOG 496).
+    /// Anthropic API and the GitHub token would go there.
     /// </summary>
     public static string? ModelAccessProblem(string name, ProviderInstanceConfig instance)
     {
@@ -240,7 +246,8 @@ public sealed class FeatureFlowHost : IAsyncDisposable
         var auth = access["auth"].ScalarText() ?? "api_key";
         if (!ModelProxy.Auths.Contains(auth))
             return $"providers.agent_runtime.instances.{name}: model_access.auth '{auth}' is not one of {string.Join(", ", ModelProxy.Auths)}";
-        return auth == "github" && !(Uri.TryCreate(access["upstream"].ScalarText(), UriKind.Absolute, out var upstream) && upstream.Scheme == Uri.UriSchemeHttps)
+        return auth == "github" && !(Uri.TryCreate(access["upstream"].ScalarText(), UriKind.Absolute, out var upstream)
+            && upstream.Scheme == Uri.UriSchemeHttps)
             ? $"providers.agent_runtime.instances.{name}: model_access.auth github needs an https upstream, the account's Copilot API"
             : null;
     }
@@ -307,7 +314,7 @@ public static class HostArguments
     /// <summary>
     /// Runs a host (<see cref="StartAsync"/>), or, with the first argument <c>reconcile</c>, rebuilds the run index once and
     /// exits (<see cref="RunIndex"/>). A refusal to start (<see cref="StartupRefusal"/>) is written to standard error as its
-    /// message alone, and the host exits 2 (LOG 494).
+    /// message alone, and the host exits 2.
     /// </summary>
     public static async Task<int> RunAsync(string[] args, IEnumerable<ProviderFactory> factories, bool orchestration, bool agent, bool apiHost,
         TextWriter? error = null)
@@ -332,7 +339,8 @@ public static class HostArguments
     /// host with a web endpoint never exited on SIGTERM: ASP.NET's handler took the signal and stopped only the endpoint.
     /// When a worker fails, the host writes why to standard error, stops the rest and exits 1, so the platform restarts it.
     /// </summary>
-    static async Task<int> StartAsync(FeatureFlowConfiguration configuration, IEnumerable<ProviderFactory> factories, bool orchestration, bool agent, bool apiHost,
+    static async Task<int> StartAsync(FeatureFlowConfiguration configuration, IEnumerable<ProviderFactory> factories, bool orchestration, bool agent,
+        bool apiHost,
         TextWriter error)
     {
         using var cancel = new CancellationTokenSource();
@@ -371,7 +379,8 @@ public static class HostArguments
         (await records.CheckAsync(CancellationToken.None)).Unwrap();
         var client = await TemporalConnection.ConnectAsync(configuration.Installation, providers);
         var result = await RunIndex.ReconcileAsync(client, configuration.Installation.TaskQueue, records, CancellationToken.None);
-        await output.WriteLineAsync($"reconcile: {result.Runs} runs in Temporal on {configuration.Installation.TaskQueue}, {result.Rebuilt.Count} records rebuilt");
+        await output.WriteLineAsync(
+            $"reconcile: {result.Runs} runs in Temporal on {configuration.Installation.TaskQueue}, {result.Rebuilt.Count} records rebuilt");
         foreach (var run in result.Rebuilt)
             await output.WriteLineAsync($"  {run.RunId} {run.Status}");
         return 0;

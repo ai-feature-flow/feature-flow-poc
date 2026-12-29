@@ -7,9 +7,9 @@ namespace FeatureFlow.Providers.Testing;
 public sealed record PostedMessage(MessageRef Ref, MessageRef? Thread, string Text, DecisionRequest? Decision);
 
 /// <summary>
-/// Notifications in memory, for engine tests (docs/06 section 3.10): every post is kept by channel, in order. A channel
-/// is known once <see cref="AddChannel"/> names it; posting to any other is <c>not_found</c>. Providers with the same
-/// world share their messages.
+/// Notifications in memory, for engine tests: every post is kept by channel, in order. A channel is known once
+/// <see cref="AddChannel"/> names it; posting to any other is <c>not_found</c>. Providers with the same world share
+/// their messages.
 /// </summary>
 public sealed class InMemoryNotifications : INotificationsProvider
 {
@@ -35,9 +35,11 @@ public sealed class InMemoryNotifications : INotificationsProvider
     public Task<ProviderResult<MessageRef>> SendAsync(string channel, Notification message, MessageRef? thread, CancellationToken cancellationToken) =>
         Task.FromResult(Post(channel, thread, $"[{message.Event}] {message.Title}\n{message.Text}", null));
 
-    public Task<ProviderResult<MessageRef>> PostDecisionAsync(string channel, DecisionRequest request, MessageRef? thread, CancellationToken cancellationToken) =>
+    public Task<ProviderResult<MessageRef>> PostDecisionAsync(string channel, DecisionRequest request, MessageRef? thread,
+        CancellationToken cancellationToken) =>
         Task.FromResult(Post(channel, thread,
-            $"[{NotificationEvents.DecisionNeeded}: {request.Kind}] {request.DecisionType} in {request.RunId} ({request.WaitId})\n{request.Prompt}\nChoices: {string.Join(", ", request.Choices)}",
+            $"[{NotificationEvents.DecisionNeeded}: {request.Kind}] {request.DecisionType} in {request.RunId} ({request.WaitId})\n{request.Prompt}\nChoices: " +
+            $"{string.Join(", ", request.Choices)}",
             request));
 
     ProviderResult<MessageRef> Post(string channel, MessageRef? thread, string text, DecisionRequest? decision)

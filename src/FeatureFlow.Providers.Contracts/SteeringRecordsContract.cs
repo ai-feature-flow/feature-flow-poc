@@ -3,10 +3,10 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The record store's contract for M7's records (docs/05 section 5, docs/06 sections 3.10 and 3.11): overrides are an
-/// audit trail, appended in order with the actor, reason and change kept, and never replaced; a notification is kept once
-/// per de-duplication key with its first message, so a restarted sender finds it; a session and its checks keep their last
-/// write. Each query answers for its own run or session only. A record store's test project subclasses it with a fresh store.
+/// The record store's contract for the records of people and steering: overrides are an audit trail, appended in order
+/// with the actor, reason and change kept, and never replaced; a notification is kept once per de-duplication key with
+/// its first message, so a restarted sender finds it; a session and its checks keep their last write. Each query
+/// answers for its own run or session only. A record store's test project subclasses it with a fresh store.
 /// </summary>
 public abstract class SteeringRecordsContract : ContractBase
 {
@@ -23,7 +23,8 @@ public abstract class SteeringRecordsContract : ContractBase
         Ok(await Store.QueryAsync<T>(query, parameters.ToDictionary(p => p.Key, p => p.Value), Ct));
 
     OverrideRecord Override(string run, string id, string result) =>
-        new(Id(run), Id(id), "skip_protected", "a-person", "the step is broken", "review", new Dictionary<string, string> { ["outcome"] = "approved" }, result, At);
+        new(Id(run), Id(id), "skip_protected", "a-person", "the step is broken", "review",
+            new Dictionary<string, string> { ["outcome"] = "approved" }, result, At);
 
     [Fact]
     public async Task Overrides_are_appended_in_order_with_actor_reason_and_change_and_never_replaced()
@@ -34,7 +35,8 @@ public abstract class SteeringRecordsContract : ContractBase
         var stored = await Query<OverrideRecord>(Queries.Overrides, ("run_id", Id("run")));
 
         Assert.Equal(["sent", "recorded"], stored.Select(o => o.Result));
-        Assert.All(stored, o => Assert.Equal((Id("o1"), "skip_protected", "a-person", "the step is broken", "review"), (o.OverrideId, o.Key, o.Actor, o.Reason, o.StepId)));
+        Assert.All(stored, o => Assert.Equal((Id("o1"), "skip_protected", "a-person", "the step is broken", "review"),
+            (o.OverrideId, o.Key, o.Actor, o.Reason, o.StepId)));
         Assert.Equal("approved", stored[0].Change["outcome"]);
     }
 
@@ -75,7 +77,8 @@ public abstract class SteeringRecordsContract : ContractBase
                 submitted is null ? null : new Dictionary<string, string> { ["spec"] = "sha256:1" }, At);
         SessionCheckRecord C(string session, string check, string status) => new(Id(session), check, "review_spec", "rev2", "inputs-digest", status, null, At);
 
-        Ok(await Append(new RecordBatch(Sessions: [S("s1", "run", SessionStatuses.Prepared), S("s2", "run", SessionStatuses.Prepared), S("s3", "other", SessionStatuses.Prepared)],
+        Ok(await Append(new RecordBatch(Sessions: [S("s1", "run", SessionStatuses.Prepared), S("s2", "run", SessionStatuses.Prepared),
+            S("s3", "other", SessionStatuses.Prepared)],
             SessionChecks: [C("s1", "c1", "running"), C("s1", "c2", "running"), C("s2", "c1", "running")])));
         Ok(await Append(new RecordBatch(Sessions: [S("s1", "run", SessionStatuses.Submitted, "rev3")], SessionChecks: [C("s1", "c1", "passed")])));
 

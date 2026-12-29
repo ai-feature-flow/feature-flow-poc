@@ -20,10 +20,10 @@ public static class CollectStates
 public sealed record CollectStatus(string State, string? Reason = null);
 
 /// <summary>
-/// A findings source (docs/06 section 3.7): an external reviewer behind <c>findings.record</c>'s <c>source</c> (RW5), such as
-/// Copilot review on a pull request, SonarCloud or a SARIF file from CI. Requests are started and polled, never waited on
-/// inside a call. What it returns is a <see cref="FindingsReport"/> artifact, the same type an agent reviewer produces,
-/// so the ledger treats both alike.
+/// A findings source (docs/06 section 3.7): an external reviewer behind <c>findings.record</c>'s <c>source</c>, such as
+/// Copilot review on a pull request, SonarCloud or a SARIF file from CI. Requests are started and polled, never waited
+/// on inside a call. What it returns is a <see cref="FindingsReport"/> artifact, the same type an agent reviewer
+/// produces, so the ledger treats both alike.
 /// </summary>
 public interface IFindingsSourceProvider : IProvider
 {

@@ -10,7 +10,7 @@ namespace FeatureFlow.Library;
 /// </summary>
 public sealed class LibraryFiles
 {
-    /// <summary>The top-level folders and files that hold library content (docs/08 section 1).</summary>
+    /// <summary>The top-level folders and files that hold library content.</summary>
     public static readonly IReadOnlyList<string> ContentFolders =
         ["templates", "fragments", "roles", "artifact_types", "decision_types", "tasks", "prompts", "skills", "references"];
 
@@ -61,7 +61,7 @@ public sealed class LibraryFiles
     public static string Hash(string text) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }
 
-/// <summary>One library pinned by a run's lock: its name, version and every content file by hash (docs/08 section 5.1).</summary>
+/// <summary>One library pinned by a run's lock: its name, version and every content file by hash.</summary>
 public sealed record LockedLibrary(string Name, string? Version, IReadOnlyDictionary<string, string> Files);
 
 /// <summary>
@@ -75,7 +75,10 @@ public sealed record LibraryLock(IReadOnlyList<LockedLibrary> Libraries, IReadOn
         new(library.Name, library.Manifest.Version,
             new SortedDictionary<string, string>(library.Files.All.ToDictionary(kv => kv.Key, kv => LibraryFiles.Hash(kv.Value)), StringComparer.Ordinal));
 
-    /// <summary>The artifact type a reference names, in this lock's version; <paramref name="read"/> gives a file's text by its hash. Null when the lock has none.</summary>
+    /// <summary>
+    /// The artifact type a reference names, in this lock's version; <paramref name="read"/> gives a file's text by its
+    /// hash. Null when the lock has none.
+    /// </summary>
     public async Task<ArtifactTypeItem?> ArtifactTypeAsync(string declared, Func<string, Task<string>> read)
     {
         if (LibraryReference.TryParse(declared) is not { Type: "artifact_types" } reference

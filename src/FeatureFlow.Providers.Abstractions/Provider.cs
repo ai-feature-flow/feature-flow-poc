@@ -2,7 +2,7 @@ using FeatureFlow.Model;
 
 namespace FeatureFlow.Providers.Abstractions;
 
-/// <summary>The error classes of docs/06 section 1.1.</summary>
+/// <summary>Whose failure a provider error is: the infrastructure's, or the work's.</summary>
 public enum ProviderErrorClass
 {
     Infrastructure,
@@ -10,9 +10,9 @@ public enum ProviderErrorClass
 }
 
 /// <summary>
-/// An expected failure: a reason from docs/06 section 1.1 and a message. Exceptions are programming errors.
-/// <paramref name="Hint"/> is what the failing provider tells a person to check when the error is a configuration
-/// fault (LOG 451); without one, <see cref="DefaultHint"/> is used.
+/// An expected failure: a reason and a message. Exceptions are programming errors. <paramref name="Hint"/> is what the
+/// failing provider tells a person to check when the error is a configuration fault; without one,
+/// <see cref="DefaultHint"/> is used.
 /// </summary>
 public sealed record ProviderError(string Reason, string Message, TimeSpan? RetryAfter = null, string? Hint = null)
 {
@@ -25,9 +25,10 @@ public sealed record ProviderError(string Reason, string Message, TimeSpan? Retr
     public ProviderErrorClass Class => InfrastructureReasons.Contains(Reason) ? ProviderErrorClass.Infrastructure : ProviderErrorClass.Work;
 
     /// <summary>
-    /// docs/06 section 1.1: <c>unauthenticated</c> and <c>forbidden</c> are almost always a configuration fault (a revoked
-    /// App, a missing permission, a wrong key), which retrying for ever would hide. A provider retries once, after
-    /// <see cref="FreshCredentialDelay"/>, with a freshly issued credential; what still reaches the engine stops for a person (LOG 147).
+    /// <c>unauthenticated</c> and <c>forbidden</c> are almost always a configuration fault (a revoked App, a missing
+    /// permission, a wrong key), which retrying for ever would hide. A provider retries once, after
+    /// <see cref="FreshCredentialDelay"/>, with a freshly issued credential; what still reaches the engine stops for a
+    /// person.
     /// </summary>
     public bool IsConfigurationFault => Reason is "unauthenticated" or "forbidden";
 
@@ -39,8 +40,8 @@ public sealed record ProviderError(string Reason, string Message, TimeSpan? Retr
         $"a configuration fault ({Reason}: {Message}). {Hint ?? DefaultHint}. Retry once it is fixed";
 
     /// <summary>
-    /// What this error means for the step that met it (docs/06 section 1.1): how the step ends, and the reason a person reads.
-    /// A configuration fault stops for a person; any other infrastructure error ends nothing (null) and is retried; any
+    /// What this error means for the step that met it: how the step ends, and the reason a person reads. A
+    /// configuration fault stops for a person; any other infrastructure error ends nothing (null) and is retried; any
     /// other error is a work failure, unless the provider says it cannot answer.
     /// </summary>
     public (string? Kind, string Reason) ForStep() =>
@@ -54,7 +55,7 @@ public sealed record ProviderError(string Reason, string Message, TimeSpan? Retr
 
 public readonly record struct Unit;
 
-/// <summary>A provider method's result: a value, or a classified error (docs/06 section 1).</summary>
+/// <summary>A provider method's result: a value, or a classified error.</summary>
 public sealed record ProviderResult<T>(T? Value, ProviderError? Error)
 {
     public bool Ok => Error is null;
@@ -75,7 +76,7 @@ public sealed class ProviderException(ProviderError error) : Exception($"{error.
     public ProviderError Error { get; } = error;
 }
 
-/// <summary>What a provider says about itself (docs/06 section 1): its type, name and version.</summary>
+/// <summary>What a provider says about itself: its type, name and version.</summary>
 public sealed record ProviderDescription(string Type, string Name, string Version);
 
 /// <summary>The base interface of every provider (docs/06 section 1).</summary>
@@ -103,24 +104,26 @@ public sealed record ProviderContext(ProviderInstanceConfig Instance, string Bas
     {
         null or Model.Yaml.YScalar { IsNull: true } => [],
         Model.Yaml.YSeq items => items.Items.Select((item, i) => item is Model.Yaml.YScalar { IsNull: false } s ? s.Text
-            : throw new InvalidOperationException($"providers.{Instance.Type}.instances.{Instance.Name}.{key}[{i}] must be a string, not {item.Describe()}")).ToList(),
-        var other => throw new InvalidOperationException($"providers.{Instance.Type}.instances.{Instance.Name}.{key} must be a list of strings, not {other.Describe()}"),
+            : throw new InvalidOperationException(
+                $"providers.{Instance.Type}.instances.{Instance.Name}.{key}[{i}] must be a string, not {item.Describe()}")).ToList(),
+        var other => throw new InvalidOperationException(
+            $"providers.{Instance.Type}.instances.{Instance.Name}.{key} must be a list of strings, not {other.Describe()}"),
     };
 
     /// <summary>A path setting, relative to the configuration file's folder.</summary>
     public string? PathSetting(string key) => Setting(key) is { } p ? Path.GetFullPath(Path.Combine(BaseDirectory, p)) : null;
 
     /// <summary>
-    /// The engine's URLs a sandbox must reach: the agent worker's <c>urls</c> and its <c>model_base_url</c> (docs/07 section 2).
-    /// A sandbox provider allows these whatever its <see cref="NetworkAccessModes"/>, and nothing else on the worker's host
-    /// or network.
+    /// The engine's URLs a sandbox must reach: the agent worker's <c>urls</c> and its <c>model_base_url</c>. A sandbox
+    /// provider allows these whatever its <see cref="NetworkAccessModes"/>, and nothing else on the worker's host or
+    /// network.
     /// </summary>
     public IReadOnlyList<Uri> SandboxReach { get; init; } = [];
 }
 
 /// <summary>
-/// Creates one kind of provider for one type, by the kind name configuration uses (docs/06 section 4). A
-/// development-only factory (a test double) is refused at composition unless the installation sets <c>development: true</c>.
+/// Creates one kind of provider for one type, by the kind name configuration uses. A development-only factory (a test
+/// double) is refused at composition unless the installation sets <c>development: true</c>.
 /// </summary>
 public sealed record ProviderFactory(string Type, string Kind, IReadOnlyList<string> Settings, Func<ProviderContext, IProvider> Create,
     bool DevelopmentOnly = false)

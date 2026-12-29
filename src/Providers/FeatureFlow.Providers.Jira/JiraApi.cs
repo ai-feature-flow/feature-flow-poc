@@ -27,9 +27,8 @@ public sealed record JiraResponse(int Code, string Text)
 /// The Jira Cloud REST client (v3). The credential is a secret reference resolved by the secrets provider, holding
 /// <c>&lt;account email&gt;:&lt;API token&gt;</c> for basic authentication; it is cached, and resolved again for the one
 /// retry a configuration fault (401, 403) gets after <see cref="FreshCredentialDelay"/>. An error status is thrown as
-/// its reason (docs/06 section 1.1), for the tracker's public method to return; each tracker method maps the success
-/// statuses Jira documents and treats any other
-/// as <c>unexpected_response</c>. The credential is never put in a message.
+/// its reason, for the tracker's public method to return; each tracker method maps the success statuses Jira documents
+/// and treats any other as <c>unexpected_response</c>. The credential is never put in a message.
 /// </summary>
 public sealed class JiraApi(Func<CancellationToken, Task<ProviderResult<string>>> credential, string baseUrl, HttpMessageHandler? handler = null)
 {
@@ -40,14 +39,15 @@ public sealed class JiraApi(Func<CancellationToken, Task<ProviderResult<string>>
 
     public string BaseUrl { get; } = baseUrl.TrimEnd('/');
 
-    /// <summary>What a person is told to check when Jira refuses the credential (docs/06 section 1.1, LOG 451).</summary>
+    /// <summary>What a person is told to check when Jira refuses the credential.</summary>
     public const string FaultHint = "Check the Jira instance's secret (<account email>:<API token>) and that account's permissions in the project";
 
     /// <summary>The wait before the fresh-credential retry. Tests shorten it.</summary>
     public TimeSpan FreshCredentialDelay { get; init; } = ProviderError.FreshCredentialDelay;
 
     public Task<JiraResponse> SendAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken) =>
-        ProviderCall.WithFreshCredentialAsync(fresh => SendOnceAsync(method, path, body, fresh, cancellationToken), FreshCredentialDelay, FaultHint, cancellationToken);
+        ProviderCall.WithFreshCredentialAsync(fresh => SendOnceAsync(method, path, body, fresh, cancellationToken), FreshCredentialDelay, FaultHint,
+            cancellationToken);
 
     async Task<string> AuthorizationAsync(bool fresh, CancellationToken cancellationToken)
     {
@@ -83,7 +83,10 @@ public sealed class JiraApi(Func<CancellationToken, Task<ProviderResult<string>>
         }, unreachable: "Jira cannot be reached: ", timeout: $"Jira did not answer {method} {Strip(path)} in time", cancellationToken);
     }
 
-    /// <summary>docs/06 section 1.1. Jira's error messages are kept (they name the fault, never a credential); the request body is not quoted.</summary>
+    /// <summary>
+    /// An error status as its provider error reason. Jira's error messages are kept (they name the fault, never a
+    /// credential); the request body is not quoted.
+    /// </summary>
     static ProviderError Classify(HttpResponseMessage response, string text, HttpMethod method, string path)
     {
         var messages = new List<string>();

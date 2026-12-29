@@ -5,12 +5,12 @@ using Microsoft.Extensions.Logging;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// The change notifications <c>GET /events</c> streams (docs/02 section 7, LOG 397, 398): one feed per API process
-/// polls the record store's changes (<see cref="Queries.Changes"/>) and fans each out to every subscriber. It reads the
-/// store, never memory shared with the workers, since the API may run apart from them. Each subscriber has a bounded
-/// channel; one that is full is closed rather than waited for, and its client reconnects. The feed keeps no past changes: a
-/// client reads everything again whenever it connects. A heartbeat goes to every subscriber at its interval. Polling and the
-/// heartbeat run on <see cref="ApiServices.Time"/>, so tests drive both (<see cref="PollAsync"/>, a fake clock).
+/// The change notifications <c>GET /events</c> streams: one feed per API process polls the record store's changes
+/// (<see cref="Queries.Changes"/>) and fans each out to every subscriber. It reads the store, never memory shared with
+/// the workers, since the API may run apart from them. Each subscriber has a bounded channel; one that is full is
+/// closed rather than waited for, and its client reconnects. The feed keeps no past changes: a client reads everything
+/// again whenever it connects. A heartbeat goes to every subscriber at its interval. Polling and the heartbeat run on
+/// <see cref="ApiServices.Time"/>, so tests drive both (<see cref="PollAsync"/>, a fake clock).
 /// </summary>
 public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger) : IAsyncDisposable
 {
@@ -114,7 +114,8 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
             while (true)
             {
                 var page = (await services.Records.QueryAsync<ChangeRecord>(Queries.Changes,
-                    new Dictionary<string, string> { ["after"] = last.ToString(System.Globalization.CultureInfo.InvariantCulture), ["limit"] = PageSize.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                    new Dictionary<string, string> { ["after"] = last.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["limit"] = PageSize.ToString(System.Globalization.CultureInfo.InvariantCulture) },
                     ct)).Unwrap();
                 lock (gate)
                     foreach (var change in page)
@@ -140,7 +141,7 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
             Send(null);
     }
 
-    /// <summary>Gives a frame to every subscriber; one whose channel is full is closed and dropped (LOG 398).</summary>
+    /// <summary>Gives a frame to every subscriber; one whose channel is full is closed and dropped.</summary>
     void Send(ChangeRecord? frame)
     {
         for (var i = subscribers.Count - 1; i >= 0; i--)
@@ -182,7 +183,8 @@ public sealed class ChangeFeed(ApiServices services, ILogger<ChangeFeed> logger)
     {
         if (repositories.Get(runId) is { } known)
             return known;
-        var run = (await services.Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap().FirstOrDefault();
+        var run = (await services.Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = runId }, ct))
+            .Unwrap().FirstOrDefault();
         if (run is null)
             return null;
         repositories.Add(runId, run.Repositories);

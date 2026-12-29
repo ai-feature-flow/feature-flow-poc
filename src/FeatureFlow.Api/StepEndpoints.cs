@@ -10,8 +10,9 @@ using static FeatureFlow.Api.ApiHttp;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// A step of a run: its detail (A3), which is its executions, waits, findings, events, staged patch and pending instructions in one
-/// read; and an agent step's live activity, its sessions as turns, from the activity recorded while they run or their stored transcripts.
+/// A step of a run: its detail, which is its executions, waits, findings, events, staged patch and pending instructions
+/// in one read; and an agent step's live activity, its sessions as turns, from the activity recorded while they run or
+/// their stored transcripts.
 /// </summary>
 sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading plans, WaitReading waitReading)
 {
@@ -25,14 +26,14 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
     }
 
     /// <summary>
-    /// One step of a run (A3), for a viewer of the run. Its executions, oldest first, from the timeline (each <c>started</c>
-    /// entry, numbered as it says) and the artifact index, each with its artifacts, agent sessions, report calls
-    /// and questions (by step key <c>&lt;run&gt;/&lt;step&gt;/&lt;n&gt;</c>); its waits, open first; its findings and finding
-    /// steps (<see cref="FindingStepsOf"/>); its events merged oldest first from the timeline, its agent events, the overrides
-    /// on it, the answers to its waits and the finding events of its finding steps; the patch its agent has staged while the
-    /// latest execution runs; and the <c>instruct</c> overrides the run applied that its next prompt still reads
-    /// (<see cref="StepExecutions.ExecutionsOver"/>). A step the run
-    /// has neither recorded nor planned is 404.
+    /// One step of a run, for a viewer of the run. Its executions, oldest first, from the timeline (each <c>started</c>
+    /// entry, numbered as it says) and the artifact index, each with its artifacts, agent sessions, report calls and
+    /// questions (by step key <c>&lt;run&gt;/&lt;step&gt;/&lt;n&gt;</c>); its waits, open first; its findings and
+    /// finding steps (<see cref="FindingStepsOf"/>); its events merged oldest first from the timeline, its agent
+    /// events, the overrides on it, the answers to its waits and the finding events of its finding steps; the patch its
+    /// agent has staged while the latest execution runs; and the <c>instruct</c> overrides the run applied that its
+    /// next prompt still reads (<see cref="StepExecutions.ExecutionsOver"/>). A step the run has neither recorded nor
+    /// planned is 404.
     /// </summary>
     public async Task<IResult> StepDetailAsync(HttpContext context, Caller caller, string id, string step)
     {
@@ -40,13 +41,15 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
         if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
             return Error(404, $"no run {id}");
         var p = new Dictionary<string, string> { ["run_id"] = id };
-        var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
+        var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline,
+            new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
         var plan = (await plans.LoadPlanAsync(run, null, null, ct)).Plan?.Plan;
         var planned = plan?.StepById(step);
         if (planned is null && timeline.All(t => t.StepId != step))
             return Error(404, $"no step {step} in run {id}");
 
-        var artifacts = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap().Where(a => a.RunId == id && a.StepId == step).ToList();
+        var artifacts = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap()
+            .Where(a => a.RunId == id && a.StepId == step).ToList();
         var runs = StepExecutions.RunsOf(timeline, step);
         var numbers = runs.Select(r => r.Number).Concat(artifacts.Select(a => a.Execution)).Distinct().Order().ToList();
         var agentEvents = new Dictionary<int, IReadOnlyList<AgentEventRecord>>();
@@ -58,12 +61,14 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
             var reports = (await services.Records.QueryAsync<ReportRecord>(Queries.Reports, key, ct)).Unwrap();
             var questions = (await services.Records.QueryAsync<QuestionRecord>(Queries.Questions, key, ct)).Unwrap();
             var ofExecution = artifacts.Where(a => a.Execution == n).ToList();
-            var sessions = ofExecution.Select(a => SessionOf(a, ArtifactNames.PromptType) ?? SessionOf(a, ArtifactNames.TranscriptType)).OfType<int>().Distinct().Order()
+            var sessions = ofExecution.Select(a => SessionOf(a, ArtifactNames.PromptType) ?? SessionOf(a, ArtifactNames.TranscriptType))
+                .OfType<int>().Distinct().Order()
                 .Select(s => new AgentSessionView(s, ofExecution.LastOrDefault(a => SessionOf(a, ArtifactNames.PromptType) == s)?.Ref,
                     ofExecution.LastOrDefault(a => SessionOf(a, ArtifactNames.TranscriptType) == s)?.Ref))
                 .ToList();
             var r = runs.LastOrDefault(x => x.Number == n);
-            executions.Add(new StepExecutionView(n, r?.StartedAt, r?.EndedAt, r?.Outcome, r?.Then, ofExecution.Select(RecordViews.ArtifactViewOf).ToList(), sessions,
+            executions.Add(new StepExecutionView(n, r?.StartedAt, r?.EndedAt, r?.Outcome, r?.Then,
+                ofExecution.Select(RecordViews.ArtifactViewOf).ToList(), sessions,
                 reports.Select(x => new StepReportView(x.Sequence, x.Accepted, x.Report?.Outcome, x.Report?.Summary, x.Errors, x.At)).ToList(),
                 questions.Select(q => new StepQuestionView(q.QuestionId, q.Text, q.Options, q.Status, q.Answer, q.At)).ToList()));
         }
@@ -121,8 +126,8 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
     }
 
     /// <summary>
-    /// The step and its finding steps (plan s1.7): the action steps in its innermost group that consume an artifact it
-    /// produces, since the engine's actions, not agents, write the ledger (<c>assess</c> → <c>record</c>, <c>triage</c> →
+    /// The step and its finding steps: the action steps in its innermost group that consume an artifact it produces,
+    /// since the engine's actions, not agents, write the ledger (<c>assess</c> → <c>record</c>, <c>triage</c> →
     /// <c>apply_triage</c>). Only the step itself when the plan cannot be read or does not hold it.
     /// </summary>
     static HashSet<string> FindingStepsOf(Plan? plan, string step)
@@ -167,7 +172,8 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
             return Results.Json(new StepActivity(0, [], []), Json);
         var shown = execution ?? executions[^1];
 
-        var p = new Dictionary<string, string> { ["run_id"] = id, ["step_id"] = step, ["execution"] = shown.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+        var p = new Dictionary<string, string> { ["run_id"] = id, ["step_id"] = step,
+            ["execution"] = shown.ToString(System.Globalization.CultureInfo.InvariantCulture) };
         var records = (await services.Records.QueryAsync<ActivityRecord>(Queries.Activity, p, ct)).Unwrap().Where(a => a.Execution == shown).ToList();
         var ofExecution = artifacts.Where(a => a.Execution == shown).ToList();
         var sessions = ofExecution.Select(a => SessionOf(a, ArtifactNames.PromptType) ?? SessionOf(a, ArtifactNames.TranscriptType)).OfType<int>()
@@ -188,7 +194,8 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
 
     /// <summary>Whether the run has a timeline entry for the step, or its plan has the step.</summary>
     async Task<bool> KnownStepAsync(RunRecord run, string step, CancellationToken ct) =>
-        (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string> { ["run_id"] = run.RunId, ["after"] = "0" }, ct)).Unwrap()
+        (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline,
+            new Dictionary<string, string> { ["run_id"] = run.RunId, ["after"] = "0" }, ct)).Unwrap()
         .Any(t => t.StepId == step)
         || (await plans.LoadPlanAsync(run, null, null, ct)).Plan?.Plan.AllSteps.Any(s => s.Id == step) == true;
 
@@ -204,7 +211,10 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
         return ArtifactDocuments.TextOf(bytes.ToArray()) is { } text ? Transcripts.Read(text, services.TranscriptReaders) : null;
     }
 
-    /// <summary>The session an agent session's artifact of <paramref name="type"/> (<c>prompt:&lt;n&gt;</c> or <c>transcript:&lt;n&gt;</c>) belongs to, else null.</summary>
+    /// <summary>
+    /// The session an agent session's artifact of <paramref name="type"/> (<c>prompt:&lt;n&gt;</c> or
+    /// <c>transcript:&lt;n&gt;</c>) belongs to, else null.
+    /// </summary>
     static int? SessionOf(ArtifactRecord a, string type) =>
         a.Name.StartsWith(type + ":", StringComparison.Ordinal)
         && int.TryParse(a.Name.AsSpan(type.Length + 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)

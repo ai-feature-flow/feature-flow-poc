@@ -7,9 +7,9 @@ using Npgsql;
 namespace FeatureFlow.Providers.Postgres;
 
 /// <summary>
-/// The record store on Postgres (docs/06 section 3.12; the small-company profile, docs/07 section 6): a
-/// <see cref="SqlRecordStore"/> with Postgres's dialect. The connection string is a secret, resolved when the store is first
-/// used; the schema is created or migrated then (<see cref="Schema"/>).
+/// The record store on Postgres (the small-company profile): a <see cref="SqlRecordStore"/> with Postgres's dialect. The
+/// connection string is a secret, resolved when the store is first used; the schema is created or migrated then
+/// (<see cref="Schema"/>).
 /// </summary>
 public sealed class PostgresRecordStore(Func<CancellationToken, Task<ProviderResult<string>>> connectionString) : SqlRecordStore(Dialect), IAsyncDisposable
 {
@@ -73,9 +73,9 @@ public sealed class PostgresRecordStore(Func<CancellationToken, Task<ProviderRes
     }
 
     /// <summary>
-    /// docs/06 section 1.1: a database that cannot be reached is <c>unreachable</c> and one that refuses the statement
-    /// <c>server_error</c>, both infrastructure, so the engine retries without using an attempt. A missing or wrong
-    /// connection secret is the secrets provider's error, passed on.
+    /// A database that cannot be reached is <c>unreachable</c> and one that refuses the statement <c>server_error</c>,
+    /// both infrastructure, so the engine retries without using an attempt. A missing or wrong connection secret is the
+    /// secrets provider's error, passed on.
     /// </summary>
     protected override ProviderException? Expected(DbException error) => error switch
     {
@@ -87,8 +87,8 @@ public sealed class PostgresRecordStore(Func<CancellationToken, Task<ProviderRes
 
     /// <summary>
     /// A record's JSON for a <c>jsonb</c> column, which refuses the NUL character (SQLSTATE 22P05): an escaped NUL becomes
-    /// U+FFFD, so text from outside (an agent's report, a reviewer's finding) never leaves a record unwritable (LOG 290).
-    /// A literal backslash before <c>u0000</c> is left alone.
+    /// U+FFFD, so text from outside (an agent's report, a reviewer's finding) never leaves a record unwritable. A literal
+    /// backslash before <c>u0000</c> is left alone.
     /// </summary>
     static string WithoutNul(string json) => EscapedNul.Replace(json, @"$1\uFFFD");
 

@@ -7,16 +7,15 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Validation;
 
 /// <summary>
-/// The readable form of a plan (docs/09 section 4.4): one line per step with its sequence, id, form, role
-/// or action, effective write access, status and non-default routes; defaults stated once at the foot.
-/// Generated from the plan, never maintained by hand.
+/// The readable form of a plan: one line per step with its sequence, id, form, role or action, effective write access,
+/// status and non-default routes; defaults stated once at the foot. Generated from the plan, never maintained by hand.
 /// </summary>
 public static partial class ReadableForm
 {
     [GeneratedRegex(@"^params\.([a-z][a-z0-9_]*)$")]
     private static partial Regex ParamPath();
 
-    /// <summary>The readable form; with <paramref name="effective"/>, the effective policy view at its foot (docs/05 section 7).</summary>
+    /// <summary>The readable form; with <paramref name="effective"/>, the effective policy view at its foot.</summary>
     public static string Render(Plan plan, IReadOnlyDictionary<string, string>? statuses = null, IReadOnlyList<PolicyRow>? effective = null)
     {
         var steps = plan.AllSteps.ToList();
@@ -70,7 +69,8 @@ public static partial class ReadableForm
         lines.Add("");
 
         var protectedIds = plan.Instances.Where(i => i.Protected).Select(i => i.Id + ".*")
-            .Concat(steps.Where(s => s.Protected && !plan.Instances.Any(i => i.Protected && s.Id.StartsWith(i.Id + ".", StringComparison.Ordinal))).Select(s => s.Id))
+            .Concat(steps.Where(s => s.Protected && !plan.Instances.Any(i => i.Protected && s.Id.StartsWith(i.Id + ".", StringComparison.Ordinal)))
+            .Select(s => s.Id))
             .ToList();
         if (protectedIds.Count > 0)
             lines.Add("Protected: " + string.Join(", ", protectedIds));
@@ -165,7 +165,8 @@ public static partial class ReadableForm
         ResolvedEscalate e => "escalate(" + string.Join(", ", new[] { e.DecisionType, e.Prompt?.Text }.OfType<string>()) + ")",
         ResolvedBranchEnd => "join",
         ResolvedExit x => $"exit({x.Exit})",
-        ResolvedGuarded g => "[" + string.Join("; ", g.Entries.Select(x => x.When is null ? $"else {Show(x.Target)}" : $"if {x.When.Text}: {Show(x.Target)}")) + "]",
+        ResolvedGuarded g => "[" + string.Join("; ", g.Entries.Select(x => x.When is null ? $"else {Show(x.Target)}" : $"if {x.When.Text}: {Show(x.Target)}"))
+            + "]",
         _ => "?",
     };
 

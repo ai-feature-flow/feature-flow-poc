@@ -7,8 +7,8 @@ public sealed record CachedLibrary(LibrarySourceConfig Source, Library.Library? 
 
 /// <summary>
 /// The organisation's libraries for <c>GET /templates</c>, read at most once a minute per process so a read does not clone
-/// each <c>git</c> library per request (LOG 395). A library that could not be read is kept as such for the same minute.
-/// Nothing about a run uses it: a run has the libraries it is locked to.
+/// each <c>git</c> library per request. A library that could not be read is kept as such for the same minute. Nothing
+/// about a run uses it: a run has the libraries it is locked to.
 /// </summary>
 public sealed class LibraryCache(TimeProvider clock)
 {
