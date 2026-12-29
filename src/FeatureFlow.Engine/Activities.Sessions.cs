@@ -52,24 +52,9 @@ public sealed partial class RunActivities
             var vcs = services.Providers.ForRun("vcs", open.DryRun) as IVcsProvider
                       ?? throw ActionStop.CannotAnswer("a session needs a VCS provider to make its branch, and none is configured");
             var repo = new RepoRef(open.Repository);
-            var reference = "refs/heads/" + open.Branch;
-            string? baseRevision = null;
-            for (var tries = 0; baseRevision is null; tries++)
-            {
-                if (EngineActions.Must(await vcs.ResolveAsync(repo, reference, ct), "read the session branch") is { } existing)
-                {
-                    baseRevision = existing;
-                    break;
-                }
-
-                var start = EngineActions.Must(await vcs.ResolveAsync(repo, "refs/heads/" + open.WorkBranch, ct), "read the work branch")
-                            ?? await ParentHeadAsync(repo, open.ParentBranch, vcs, open.DryRun, ct);
-                var pushed = await vcs.PushAsync(repo, reference, start, null, null, ct);
-                if (pushed is { Ok: false, Error.Reason: "base_moved" } && tries < 3)
-                    continue;
-                EngineActions.Must(pushed, "make the session branch");
-                baseRevision = start;
-            }
+            var baseRevision = EngineActions.Must(await vcs.EnsureBranchAsync(repo, open.Branch, async () =>
+                EngineActions.Must(await vcs.ResolveAsync(repo, "refs/heads/" + open.WorkBranch, ct), "read the work branch")
+                ?? await ParentHeadAsync(repo, open.ParentBranch, vcs, open.DryRun, ct), ct), "make the session branch").Head;
 
             var store = services.ArtifactStore;
             var instructions = SessionHandOff.Instructions(open);
