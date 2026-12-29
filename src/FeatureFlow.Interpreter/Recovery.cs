@@ -53,18 +53,6 @@ public sealed partial class RunCore
     }
 
     /// <summary>
-    /// The protected steps a move to <paramref name="target"/> leaves unrun: a skip of each, which needs <c>skip_protected</c>.
-    /// <paramref name="stopped"/> are the positions the run leaves: the answered wait's step at an intervention, every position
-    /// for a go to on a live run.
-    /// </summary>
-    IEnumerable<string> Bypassed(IReadOnlyCollection<string> stopped, string target)
-    {
-        var before = Positions();
-        var after = before.Where(id => !stopped.Contains(id)).Append(target).ToList();
-        return StillToRun(Plan, before).Except(StillToRun(Plan, after));
-    }
-
-    /// <summary>
     /// Why an action that would leave protected steps unrun or cancel work is refused, or null: the person has not confirmed
     /// all of its <paramref name="impact"/>, or gave no reason. The impact is worked out now, so if the run has moved on since
     /// the person was asked, they are asked again rather than the action doing more than they confirmed.
@@ -79,18 +67,6 @@ public sealed partial class RunCore
         if (impact.Skips.Except(confirmed?.Skips ?? []).Any() || impact.Cancels.Except(confirmed?.Cancels ?? []).Any())
             return new Refused($"{does}: confirm it with {Both($"skips={skips} (needs {Model.Overrides.SkipProtected})", $"cancels={cancels}")}", impact);
         return string.IsNullOrWhiteSpace(reason) ? new Refused($"{does}: it needs a reason", impact) : null;
-    }
-
-    /// <summary>
-    /// Notes on the timeline each protected step a move leaves unrun, as the person confirmed, and returns them. A move that
-    /// needed no confirming (a restart at the first step) skips none.
-    /// </summary>
-    List<string> PassOver(IReadOnlyCollection<string> stopped, string target, IReadOnlyList<string>? confirmed)
-    {
-        var skipped = Bypassed(stopped, target).Intersect(confirmed ?? []).ToList();
-        foreach (var id in skipped)
-            Trace("passed_over", id, $"the run went on to {target}");
-        return skipped;
     }
 
     ApplyResult Recover(InterventionAnswered i)

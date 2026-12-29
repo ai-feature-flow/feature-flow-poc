@@ -395,10 +395,6 @@ public sealed partial class RunCore
     /// <summary>The outcomes a person may skip a step with: its own, but not running out of attempts, which only the engine finds.</summary>
     static List<string> SkipOutcomes(Step step) => step.Outcomes().Where(o => o.Name != Actions.AttemptsExhausted).Select(o => o.Name).ToList();
 
-    /// <summary>The protected steps inside a parallel or chain that skipping it leaves unrun: all but those a person skipped already.</summary>
-    List<string> ProtectedInside(Step step) =>
-        Plan.AllSteps.Where(x => x.Protected && !State.Skips.ContainsKey(x.Id) && ContainersOf(x).Contains(step.Id)).Select(x => x.Id).ToList();
-
     Refused? SkipError(StepSkipped s)
     {
         if (StepById(s.StepId) is not { } step)
