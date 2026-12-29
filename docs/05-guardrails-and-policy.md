@@ -305,6 +305,7 @@ One setting covers both, by the level of the run whose plan it is:
 | Rule | Detail |
 |---|---|
 | A plan a person wrote | Once a person has submitted an interactive session in a run, every agent patch to that run's plan waits, whatever the level. The approval of what they submitted waits too; the approval of an agent's own later plan, such as a project's list of epics, follows the setting |
+| An approval that takes more than a choice | Waits, whatever the level: a plan approval with an interactive session of its own, or one that produces an artifact on the outcome that ratifies |
 | Work that does not depend on it | Carries on. A patch travels with its step's report, so only that step's branch waits. A child's patch to its parent holds nothing: the parent carries on, and the change waits until a person answers or the parent's run ends |
 | Who sets it | The organisation only: no template, repository file, patch or tool can (P8). There is no team setting |
 | Whoever starts a run | May make it stricter, never looser: `approve_plans: true` on the run request (`docs/07` section 5), `--approve-plans`, or the console's start form. It covers the run and the runs it starts |

@@ -41,8 +41,10 @@ public static partial class ApiApp
             {
                 IReadOnlyList<DecisionTypeItem> declared = [.. loaded.Libraries.DecisionTypes];
                 var level = plan.Document.Level ?? "run";
+                // What a person writes in an interactive session, a person approves (docs/05 section 6.1).
+                var written = plan.AllSteps.SelectMany(s => s.Decision?.Session?.Files ?? []).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
                 var types = plan.AllSteps
-                    .Select(s => (Step: s.Id, PlanApproval: s.Ratifies.Count > 0, Type: s.Form == Model.Plans.StepForm.Decision ? s.Decision?.Type ?? $"{level}.decision" : s.Descriptor?.GateType(level)))
+                    .Select(s => (Step: s.Id, PlanApproval: s.Ratifies.Count > 0, Unattended: s.UnattendedApproval is { } outcome && !written.Overlaps(s.Ratifies[outcome]), Type: s.Form == Model.Plans.StepForm.Decision ? s.Decision?.Type ?? $"{level}.decision" : s.Descriptor?.GateType(level)))
                     .Where(x => x.Type is not null).GroupBy(x => x.Type!, StringComparer.Ordinal);
                 foreach (var type in types)
                 {
@@ -50,7 +52,7 @@ public static partial class ApiApp
                     decisions.Add(new DecisionPolicyView(type.Key, type.Select(x => x.Step).ToList(),
                         PeopleRoles.WithAdmin(approval.Rule.Roles, policy),
                         (int)Math.Max(1, approval.Rule.MinCount),
-                        type.Any(x => x.PlanApproval) ? policy.AutonomousLevels.Contains(level) : approval.Rule.Auto.Value, SourceOf(approval)));
+                        type.All(x => x.PlanApproval ? x.Unattended && policy.AutonomousLevels.Contains(level) : approval.Rule.Auto.Value), SourceOf(approval)));
                 }
             }
 

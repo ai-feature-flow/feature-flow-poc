@@ -76,6 +76,18 @@ public class EffectivePolicyTests
     }
 
     [Fact]
+    public void A_plan_approval_that_takes_an_artifact_from_the_person_is_shown_as_a_persons_at_an_autonomous_level()
+    {
+        const string ratifies = "    ratifies: { approved: [requirements, delivery_plan] }\n";
+        var plan = Ticket(new Std.Edit("templates/ticket_delivery.yaml", ratifies, ratifies + "    produces: { approved: [{ name: notes, type: std:artifact_types/requirements }] }\n"));
+        var policy = Policy() with { AutonomousLevels = ["ticket"] };
+
+        var row = Row(EffectivePolicy.For(plan, policy, t => Approval.For(t, policy, null, Declared)), "approve_spec", "plan approval");
+
+        Assert.Equal(("a person answers", "the step, which takes a session or an artifact from the person"), (row.Result, row.From));
+    }
+
+    [Fact]
     public void A_team_rule_raises_min_count_for_a_run_in_the_teams_scope()
     {
         var policy = Policy(new ApprovalRule("*", ["approver"], 1, true, new Cap<bool>(true, false)));

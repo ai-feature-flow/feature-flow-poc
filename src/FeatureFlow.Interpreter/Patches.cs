@@ -357,12 +357,12 @@ public sealed partial class RunCore
         : null;
 
     /// <summary>
-    /// The outcome a plan approval takes without a person, or null when a person answers it: the one it ratifies on, at an
+    /// The outcome a plan approval takes without a person, or null when a person answers it: <see cref="Step.UnattendedApproval"/>, at an
     /// autonomous level, unless it ratifies an artifact a person submitted in an interactive session of this run.
     /// </summary>
     string? ApprovedUnattended(Step gate) =>
-        gate.Ratifies.Count == 1 && Autonomous && gate.Ratifies.Single() is var (outcome, names)
-        && !Submitted().Any(s => s.Decision!.Session!.Files.Any(f => names.Contains(f.Name)))
+        gate.UnattendedApproval is { } outcome && Autonomous
+        && !Submitted().Any(s => s.Decision!.Session!.Files.Any(f => gate.Ratifies[outcome].Contains(f.Name)))
             ? outcome
             : null;
 

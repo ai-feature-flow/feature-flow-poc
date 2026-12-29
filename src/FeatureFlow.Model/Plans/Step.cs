@@ -174,6 +174,16 @@ public sealed class Step
     public List<ArtifactIn> Consumes { get; } = [];
     public Dictionary<string, Verdict> Verdicts { get; } = [];
     public Dictionary<string, IReadOnlyList<string>> Ratifies { get; } = [];
+
+    /// <summary>
+    /// The outcome this step, a plan approval, may take without a person (docs/05 section 6.1): the one it ratifies on. Null when it
+    /// approves no plan, or takes from the person more than the choice: an interactive session, or an artifact on that outcome.
+    /// </summary>
+    public string? UnattendedApproval =>
+        Ratifies.Count == 1 && Ratifies.Keys.Single() is var outcome && Decision is { Session: null } && !Produces.Any(p => p.Outcome is null || p.Outcome == outcome)
+            ? outcome
+            : null;
+
     public List<OutputDecl> Outputs { get; } = [];
     public Limits? Limits { get; set; }
     public YNode? Repository { get; set; }

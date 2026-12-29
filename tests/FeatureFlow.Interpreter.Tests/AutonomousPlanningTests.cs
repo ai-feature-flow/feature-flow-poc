@@ -83,7 +83,22 @@ public class AutonomousPlanningTests
             routes: { imported: { end: completed } }
         """;
 
-    static readonly Probe Lib = new("autonomous-planning", ("project", Project), ("planned", Planned));
+    static string PlannedWithGate(string name, string gate) => Planned.ReplaceLineEndings("\n").Replace("name: planned,", $"name: {name},", StringComparison.Ordinal)
+        .Replace("    decision: { type: epic.ticket_plan_approval }\n", gate.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+
+    static readonly Probe Lib = new("autonomous-planning", ("project", Project), ("planned", Planned),
+        ("rewritten", PlannedWithGate("rewritten", """
+                decision:
+                  type: epic.ticket_plan_approval
+                  session: { repository: acme/api, folder: epics/x, files: [{ path: list.yaml, name: work_list, type: std:artifact_types/work_list }] }
+                produces: { approved: [{ name: work_list, type: std:artifact_types/work_list }] }
+
+            """)),
+        ("annotated", PlannedWithGate("annotated", """
+                decision: { type: epic.ticket_plan_approval }
+                produces: { approved: [{ name: final_list, type: std:artifact_types/work_list }] }
+
+            """)));
 
     static readonly Dictionary<string, string> WorkList = new() { ["work_list"] = "artifact:list" };
 
@@ -144,6 +159,40 @@ public class AutonomousPlanningTests
         Assert.Empty(core.State.Waits);
         Assert.Contains(core.State.Trace, t => t is { Kind: "patch_applied", StepId: "plan", Detail: "revision 2, by agent, without a person (policy.planning.levels.epic is autonomous): the list grew" });
         Assert.Contains(core.State.Trace, t => t is { Kind: "auto_resolved", StepId: "approve", Detail: "approved by policy, without a person (policy.planning.levels.epic is autonomous)" });
+    }
+
+    /// <summary>An approval only a person can give, one with a session of its own or whose approval produces an artifact, waits at an autonomous level too.</summary>
+    [Theory]
+    [InlineData("rewritten")]
+    [InlineData("annotated")]
+    public void An_approval_that_takes_something_from_a_person_waits_at_an_autonomous_level(string template)
+    {
+        var core = Start(template, "epic");
+        Assert.True(core.Apply(new StepCompleted("plan", "planned", Artifacts: WorkList)).Accepted);
+
+        core.Advance();
+
+        Assert.Equal("approve", Assert.Single(core.State.Waits).StepId);
+        Assert.DoesNotContain(core.State.Trace, t => t.Kind == "auto_resolved");
+    }
+
+    /// <summary>What a person wrote stays a person's to change when the run that ended is restarted.</summary>
+    [Fact]
+    public void A_restarted_run_still_knows_a_person_wrote_its_plan()
+    {
+        var ended = Start("project", "project");
+        Answer(ended, "define", "submitted", new() { ["requirements"] = "artifact:requirements" });
+        Answer(ended, "approve", "approved");
+        ended.Apply(new RunAborted("wrong"));
+
+        var (core, error) = RunCore.Restart(Lib.Libraries, Probe.Ref("project"), RunCore.ReadState(RunCore.WriteState(ended.Snapshot())), "run-2",
+            new RestartPoint("run-1", "ref", "plan", "ann", null), new RunOptions { AutonomousLevels = ["project"] });
+        Assert.True(core is not null, error);
+        core!.Advance();
+
+        var result = core.Apply(new StepCompleted("plan", "planned", Artifacts: WorkList, Patch: Patch(Harmless, "approve_list")));
+        Assert.Equal(PatchStatus.Pending, result.Patch!.Status);
+        Assert.Equal("a person wrote this plan in an interactive session (define)", Assert.Single(core.State.Waits).Reason);
     }
 
     /// <summary>

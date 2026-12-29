@@ -64,6 +64,9 @@ public static class EffectivePolicy
     static PolicyRow PlanApproval(Step step, string level, PolicyConfig policy, bool approvePlans)
     {
         var autonomous = policy.AutonomousLevels.Contains(level);
+        if (step.UnattendedApproval is null)
+            return new PolicyRow(step.Id, "plan approval", approvePlans ? "approve_plans" : "none", $"{level}: {(autonomous ? "autonomous" : "approve")}",
+                "a person answers", "the step, which takes a session or an artifact from the person");
         return new PolicyRow(step.Id, "plan approval", approvePlans ? "approve_plans" : "none", $"{level}: {(autonomous ? "autonomous" : "approve")}",
             autonomous && !approvePlans ? "approved without a person, unless a person submitted it in an interactive session" : "a person answers",
             autonomous && approvePlans ? "whoever started the run" : "policy.planning.levels");
