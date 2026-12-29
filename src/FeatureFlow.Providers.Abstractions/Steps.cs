@@ -51,7 +51,14 @@ public sealed record StepReport(
 }
 
 /// <summary>Who the step is: enough for a provider to find its work and for a fake to find its script.</summary>
-public sealed record StepIdentity(string RunId, string Template, string StepId, int Execution, string IdempotencyKey);
+public sealed record StepIdentity(string RunId, string Template, string StepId, int Execution, string IdempotencyKey)
+{
+    /// <summary>
+    /// The run whose id names the work that outlives a run, its pull requests and its agents' kept commits: the first of a line
+    /// of restarted runs. Null for a run that restarts none (<see cref="RunId"/>).
+    /// </summary>
+    public string? WorkRunId { get; init; }
+}
 
 /// <summary>
 /// An agent step's settings, as the workflow resolved them from the plan (docs/04 section 3): the role's write

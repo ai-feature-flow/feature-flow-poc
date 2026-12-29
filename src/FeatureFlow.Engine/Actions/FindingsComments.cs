@@ -74,7 +74,7 @@ static class FindingsComments
 
         var runId = run.Call.Step.RunId;
         var ledger = (await FindingsActions.LedgerAsync(run)).Findings.Where(f => f.RunId == runId).ToList();
-        var key = $"review/{runId}/{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+        var key = $"review/{run.WorkRunId}/{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(string.Join("\n", reports.Select(r => r.Ref).Order(StringComparer.Ordinal)))))[..16]}";
         var comment = ActionRun.Must(await run.CodeHost.AddCommentAsync(pr, ReviewSummaryBody(runId, read, ledger), key, run.Ct), "post the review summary on the pull request");
         run.Events.Add($"the review summary of {reports.Count} report(s) is posted on {ActionRun.Format(pr)} ({comment.Id})");
