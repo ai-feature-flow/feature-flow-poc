@@ -955,12 +955,12 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
 
         async Task StopEverythingAsync()
         {
-            // The step is cancelled already, so nothing here may use its token: the sandbox would be left behind.
-            var (session, number, _) = await LatestSessionAsync(CancellationToken.None);
-            if (session is not null && (await runtime.AttachAsync(sandbox, task with { Session = Math.Max(number, 1) }, CancellationToken.None)) is { Ok: true } running)
-                await runtime.StopAsync(running.Value!, CancellationToken.None);
+            // The step is cancelled already, so nothing here uses its token; and whatever fails, the sandbox is removed.
             try
             {
+                var (session, number, _) = await LatestSessionAsync(CancellationToken.None);
+                if (session is not null && (await runtime.AttachAsync(sandbox, task with { Session = Math.Max(number, 1) }, CancellationToken.None)) is { Ok: true } running)
+                    await runtime.StopAsync(running.Value!, CancellationToken.None);
                 var head = await vcs.GetRevisionAsync(copy, CancellationToken.None);
                 if (Writes && head.Ok && head.Value != lastPushed)
                 {
@@ -971,8 +971,11 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             }
             finally
             {
-                await sandboxes.DisposeAsync(sandbox, CancellationToken.None);
-                await EventAsync("cancelled", "the step was cancelled; its sandbox was removed");
+                var removed = await sandboxes.DisposeAsync(sandbox, CancellationToken.None);
+                if (!removed.Ok)
+                    context.Logger.LogWarning("Could not remove the sandbox {Sandbox} of the cancelled step {Step}: {Reason}: {Message}",
+                        sandbox.Id, key, removed.Error!.Reason, removed.Error.Message);
+                await EventAsync("cancelled", removed.Ok ? "the step was cancelled; its sandbox was removed" : "the step was cancelled; its sandbox could not be removed");
             }
         }
 
