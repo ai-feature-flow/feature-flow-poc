@@ -48,11 +48,12 @@ mkdir -p "$(dirname "$KUBECONFIG")"
 chmod 600 "$KUBECONFIG"
 
 # The three hosts' images and the sandbox image (src/Providers/FeatureFlow.Providers.Docker/sandbox.Dockerfile), tagged dev.
+# The hosts are development images: they hold the test doubles, which the smoke installation's scripted agent needs.
 sandbox=$root/src/Providers/FeatureFlow.Providers.Docker
 if [ "${FF_SKIP_BUILD:-}" != 1 ]; then
   for image in api:Api orchestration-worker:OrchestrationWorker agent-worker:AgentWorker; do
     echo "Building feature-flow-${image%%:*}:dev"
-    docker build -q -f "$root/deploy/images/host.Dockerfile" --build-arg "HOST=${image#*:}" -t "feature-flow-${image%%:*}:dev" "$root" >/dev/null
+    docker build -q -f "$root/deploy/images/host.Dockerfile" --build-arg "HOST=${image#*:}" --build-arg TEST_DOUBLES=true -t "feature-flow-${image%%:*}:dev" "$root" >/dev/null
   done
   echo "Building feature-flow-sandbox:dev"
   docker build -q -f "$sandbox/sandbox.Dockerfile" -t feature-flow-sandbox:dev "$sandbox" >/dev/null

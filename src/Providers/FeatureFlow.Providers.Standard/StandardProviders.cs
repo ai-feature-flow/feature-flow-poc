@@ -15,8 +15,8 @@ using FeatureFlow.Providers.StdValidators;
 namespace FeatureFlow.Providers.Standard;
 
 /// <summary>
-/// Every standard provider package's factories in one list (docs/06 section 4). The engine's hosts compose these with the
-/// test doubles (<c>TestingProviders</c>); a distribution composes these with its own, so adding a provider needs no fork.
+/// Every standard provider package's factories in one list (docs/06 section 4). The engine's hosts compose these; a
+/// distribution composes these with its own, so adding a provider needs no fork.
 /// </summary>
 public static class StandardProviders
 {
