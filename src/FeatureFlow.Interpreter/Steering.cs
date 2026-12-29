@@ -49,7 +49,7 @@ public sealed partial class RunCore
                 Overrides.GoTo => TargetError(step.Id, replan: false),
                 Overrides.Replan => TargetError(step.Id, replan: true),
                 Overrides.Amend => step.Protected && !variants.Contains(Overrides.AmendProtected) ? NeedsAmendProtected(TouchesProtected("set", step)) : null,
-                Overrides.ChangeRole => RoleStepError(step) ?? BusyError("replace", step.Id, null),
+                Overrides.ChangeRole => RoleStepError(step) ?? position.BusyError("replace", step.Id, null),
                 Overrides.Instruct => InstructError(new(step.Id, given, "", variants.Contains(Overrides.InstructProtected))),
                 _ => throw new InvalidOperationException($"{key} is not used on a step"),
             };
@@ -180,7 +180,7 @@ public sealed partial class RunCore
             : proposer.Agent?.Planning is null ? $"{p.StepId} has no planning authority, so it may not propose a library override"
             : p.Content is null ? "a library override proposal needs with, the new content"
             : LibraryItemError(p.Item),
-        RunMoved m => MoveError(m, Stopping()),
+        RunMoved m => MoveError(m, position.Stopping()),
         StepInstructed s => InstructError(s),
         _ => null,
     };
@@ -251,7 +251,7 @@ public sealed partial class RunCore
         var how = m.Replan ? "re-plan" : "go to";
         if (m.CleanUp && run.StepById(target)!.Form == StepForm.Decision)
             return $"{how}: {target} is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it";
-        return Unconfirmed(m.Replan ? $"re-plan from {target}" : $"go to {target}", new([.. Bypassed(Positions(), target)], stopping), m.Confirmed, m.Reason);
+        return Unconfirmed(m.Replan ? $"re-plan from {target}" : $"go to {target}", new([.. Bypassed(position.Positions(), target)], stopping), m.Confirmed, m.Reason);
     }
 
     /// <summary>Why the run cannot be moved to a step now, whatever the person confirms, or null: <see cref="MoveError"/>'s checks of the target alone.</summary>
@@ -278,11 +278,11 @@ public sealed partial class RunCore
     (List<string> Skipped, List<string> Stopped) Move(RunMoved m)
     {
         var target = run.FindIn(m.StepId)!;
-        var skipped = PassOver(Positions(), target, m.Confirmed?.Skips);
+        var skipped = PassOver(position.Positions(), target, m.Confirmed?.Skips);
         if (run.StepById(target) is { Form: StepForm.Agent })
             run.AddContext(ContextKinds.RetryCause, target, run.Executions(target),
                 $"{(m.Replan ? "re-plan" : "go to")} by {m.Actor} sent the run here{(string.IsNullOrWhiteSpace(m.Reason) ? "" : ": " + m.Reason.Trim())}");
-        return (skipped, MoveTo(target, m.CleanUp));
+        return (skipped, position.MoveTo(target, m.CleanUp));
     }
 
     // ---- A person's instructions for a step's next prompt ---------------------------------------------
@@ -334,7 +334,7 @@ public sealed partial class RunCore
             return $"{s.StepId} has started its branches; skip the branches, or wait for its join";
         if (run.State.Waits.Any(w => w.StepId == s.StepId && w.Kind == WaitKind.PatchApproval && !w.FromChild && w.LibraryItem is null))
             return $"{s.StepId} has a patch awaiting approval; answer it first";
-        return Unconfirmed($"skip {s.StepId}", new(inside, Running().Contains(s.StepId) ? [s.StepId] : []), s.Confirmed, s.Reason);
+        return Unconfirmed($"skip {s.StepId}", new(inside, position.Running().Contains(s.StepId) ? [s.StepId] : []), s.Confirmed, s.Reason);
     }
 
     /// <summary>
@@ -345,9 +345,9 @@ public sealed partial class RunCore
     {
         run.Trace(new TraceEntry("skip_set", s.StepId, $"{s.Outcome} {RunData.By(s.Actor, s.Reason)}") { Outcome = s.Outcome });
         run.State.Skips[s.StepId] = s.Outcome;
-        var running = Running().Contains(s.StepId);
+        var running = position.Running().Contains(s.StepId);
         if (running)
-            Stop(s.StepId);
+            position.Stop(s.StepId);
         var closing = run.State.Waits.Where(w => w.StepId == s.StepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint or WaitKind.Intervention).ToList();
         if (closing.Count == 0 && !running)
             return;

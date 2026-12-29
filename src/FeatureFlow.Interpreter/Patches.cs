@@ -182,7 +182,7 @@ public sealed partial class RunCore
             if (op.Op is "add_branch" or "remove_branch" && run.State.Containers.TryGetValue(op.Target, out var container) && container.Active)
                 d.Add(Checks.PatchLoadChecks, $"{op.Op}: {op.Target} has started; branches change only before it starts (docs/03 section 10.2)", op.Location, op.Target);
             // The proposing step is ending as its patch is applied, so it does not count as running.
-            if (op.Op is "remove" or "replace" && BusyError(op.Op, op.Target, proposer?.Id) is { } busy)
+            if (op.Op is "remove" or "replace" && position.BusyError(op.Op, op.Target, proposer?.Id) is { } busy)
                 d.Add(Checks.PatchLoadChecks, busy, op.Location, op.Target);
         }
     }
@@ -319,9 +319,9 @@ public sealed partial class RunCore
         foreach (var added in next.AllSteps.Where(s => run.StepById(s.Id) is null && InsideProtected(next, s)))
             yield return $"adds {added.Id} inside protected content (F3)";
 
-        var before = Positions().Concat(proposerId is null ? [] : [proposerId]).ToList();
+        var before = position.Positions().Concat(proposerId is null ? [] : [proposerId]).ToList();
         // The proposer stays a way on: its routes are how the run leaves it whenever it runs again.
-        var after = Positions().Where(id => id != proposerId).Concat(proposerId is null ? [] : [proposerId]).ToList();
+        var after = position.Positions().Where(id => id != proposerId).Concat(proposerId is null ? [] : [proposerId]).ToList();
         if (patch.ResumeAt is { } at && RunData.FindIn(next, next.AllSteps.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First()), at) is { } resume)
             after.Add(resume);
         foreach (var left in StillToRun(run.Plan, before).Except(StillToRun(next, after)))

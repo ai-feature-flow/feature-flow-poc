@@ -108,7 +108,7 @@ public sealed partial class RunCore
                 s.ResolvedRoutes.FirstOrDefault(r => r.Outcome == o.Name) is { } route ? ReadableForm.Show(route.Target) : null)).ToList(),
             s.Protected, statuses.GetValueOrDefault(s.Id) ?? "pending", s.Source is { } written ? string.Join('\n', Lines(written)) : null)).ToList();
         return new AgentPlanView(AgentPlanView.Ok, null, null, run.Info.Id, run.Plan.Document.Level ?? "run", run.State.Revision, self, authority,
-            ReadableForm.Render(run.Plan, statuses), Positions(), steps);
+            ReadableForm.Render(run.Plan, statuses), position.Positions(), steps);
     }
 
     /// <summary>

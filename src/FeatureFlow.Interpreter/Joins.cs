@@ -137,7 +137,7 @@ public sealed partial class RunCore
         for (var i = 0; i < state.Branches.Count; i++)
             if (state.Branches[i] is BranchStatus.Waiting or BranchStatus.Running)
                 state.Branches[i] = BranchStatus.Cancelled;
-        CancelWithin(container.Id);
+        position.CancelWithin(container.Id);
         Finish(container, run.Record(container.Id), outcome);
     }
 

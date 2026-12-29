@@ -85,7 +85,7 @@ public sealed partial class RunCore
     /// </summary>
     IEnumerable<string> Bypassed(IReadOnlyCollection<string> stopped, string target)
     {
-        var before = Positions();
+        var before = position.Positions();
         var after = before.Where(id => !stopped.Contains(id)).Append(target).ToList();
         return StillToRun(run.Plan, before).Except(StillToRun(run.Plan, after));
     }

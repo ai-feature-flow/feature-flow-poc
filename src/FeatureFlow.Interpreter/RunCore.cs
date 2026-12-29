@@ -18,12 +18,14 @@ public sealed partial class RunCore
 {
     readonly RunData run;
     readonly Waits waits;
+    readonly RunPosition position;
     readonly Evaluator evaluator;
 
     RunCore(Plan plan, RunInfo info, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
     {
         run = new RunData(info, options, libraries, template, findings);
         waits = new Waits(run);
+        position = new RunPosition(run, waits);
         evaluator = new Evaluator(run, WorkBranch);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
@@ -37,6 +39,8 @@ public sealed partial class RunCore
     public int Executions(string stepId) => run.Executions(stepId);
     public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
     public long Allowance(Step step) => run.Allowance(step);
+    public bool IsCurrent(string stepId, int execution) => position.IsCurrent(stepId, execution);
+    public bool IsBusy(string stepId) => position.IsBusy(stepId);
     public IReadOnlyList<Command> Timers() => waits.Timers();
     public string? ActionDecisionTypeOf(string stepId) => waits.ActionDecisionTypeOf(stepId);
     public string? ActionDecisionState(string stepId) => waits.ActionDecisionState(stepId);
@@ -132,7 +136,7 @@ public sealed partial class RunCore
     void Begin()
     {
         if (run.Plan.Steps.Count == 0)
-            End(RunStatus.Incomplete, "", "the plan has no steps");
+            position.End(RunStatus.Incomplete, "", "the plan has no steps");
         else
             run.State.Pending.Add(new Entry(run.Plan.Steps[0].Id, false));
     }
@@ -155,7 +159,7 @@ public sealed partial class RunCore
         }
 
         if (run.State.Status == RunStatus.Running && run.State.Pending.Count == 0 && run.State.InFlight.Count == 0 && run.State.Waits.Count == 0)
-            End(RunStatus.Incomplete, "", "nothing is ready, running or waiting, and no end route was reached");
+            position.End(RunStatus.Incomplete, "", "nothing is ready, running or waiting, and no end route was reached");
 
         var commands = run.Outbox.ToList();
         run.Outbox.Clear();
@@ -422,7 +426,7 @@ public sealed partial class RunCore
             var toParent = c.Patch with { ProposedBy = new Proposer("agent", step.Id) };
             c = c with { Patch = null, PatchToParent = false };
             var recordParent = run.Record(step.Id);
-            LeaveInFlight(step.Id);
+            position.LeaveInFlight(step.Id);
             Summarise(step, recordParent, c);
             foreach (var (name, value) in outputs)
                 recordParent.Current!.Outputs[name] = value;
@@ -449,7 +453,7 @@ public sealed partial class RunCore
         }
 
         var record = run.Record(step.Id);
-        LeaveInFlight(step.Id);
+        position.LeaveInFlight(step.Id);
         Summarise(step, record, c);
         CloseActionDecision(step.Id, c.Outcome);
         foreach (var (name, value) in outputs)
@@ -507,7 +511,7 @@ public sealed partial class RunCore
             return ApplyResult.Ok;
         }
 
-        LeaveInFlight(step.Id);
+        position.LeaveInFlight(step.Id);
         CloseActionDecision(step.Id, null);
         if (CountsRaces(step))
             record.AttemptsUsed++;
@@ -522,7 +526,7 @@ public sealed partial class RunCore
     {
         if (run.StepById(i.StepId) is null || !run.State.InFlight.Contains(i.StepId))
             return ApplyResult.Refused($"{i.StepId} is not running");
-        LeaveInFlight(i.StepId);
+        position.LeaveInFlight(i.StepId);
         run.State.Pending.Insert(0, new Entry(i.StepId, false, Resumes: true));
         run.Trace("interrupted", i.StepId, i.Reason);
         return ApplyResult.Ok;
@@ -619,7 +623,7 @@ public sealed partial class RunCore
                 run.State.Pending.Add(new Entry(to.StepId, to.CleanUp, From: from.Id));
                 break;
             case ResolvedEnd end:
-                End(RunStatuses.Parse(end.Status) ?? RunStatus.Failed, from.Id, $"{outcome} -> end {end.Status}");
+                position.End(RunStatuses.Parse(end.Status) ?? RunStatus.Failed, from.Id, $"{outcome} -> end {end.Status}");
                 break;
             case ResolvedEscalate:
                 var reason = outcome == Actions.AttemptsExhausted ? "attempts exhausted" : $"{outcome} escalates";
@@ -731,7 +735,7 @@ public sealed partial class RunCore
     {
         string result;
         var close = false;
-        var running = o.StepId is not null && Running().Contains(o.StepId);
+        var running = o.StepId is not null && position.Running().Contains(o.StepId);
         if (stored is not null)
             result = stored;
         else
@@ -808,7 +812,7 @@ public sealed partial class RunCore
                 run.State.Pending.Add(new Entry(run.FindIn(action.StepId!)!, action.CleanUp));
                 break;
             case RecoveryKind.End:
-                End(action.Status!.Value, wait.StepId, "ended by a person at an intervention");
+                position.End(action.Status!.Value, wait.StepId, "ended by a person at an intervention");
                 break;
         }
 
@@ -817,7 +821,7 @@ public sealed partial class RunCore
 
     ApplyResult Abort(RunAborted a)
     {
-        End(RunStatus.Aborted, "", "aborted: " + a.Reason);
+        position.End(RunStatus.Aborted, "", "aborted: " + a.Reason);
         return ApplyResult.Ok;
     }
 
@@ -825,7 +829,7 @@ public sealed partial class RunCore
     {
         if (run.StepById(s.StepId) is null || !run.State.InFlight.Contains(s.StepId))
             return ApplyResult.Refused($"{s.StepId} is not running");
-        LeaveInFlight(s.StepId);
+        position.LeaveInFlight(s.StepId);
         CloseActionDecision(s.StepId, null);
         Intervene(s.StepId, null, s.Reason);
         return ApplyResult.Ok;
@@ -844,7 +848,7 @@ public sealed partial class RunCore
             return ApplyResult.Refused($"{step.Id} already has a decision open ({open.Id})");
         run.Record(step.Id).Current!.ActionAnswer = null;
         var wait = waits.AddWait(new OpenWait(waits.NewWaitId("gate"), WaitKind.Gate, step.Id, null, r.Reason) { Options = r.Choices });
-        LeaveInFlight(step.Id);
+        position.LeaveInFlight(step.Id);
         run.State.Pending.Insert(0, new Entry(step.Id, false, Resumes: true));
         run.Trace("decision_opened", step.Id, $"{wait.Id} ({waits.ActionDecisionTypeOf(step.Id)}): {r.Reason}");
         Progressed();
@@ -862,7 +866,7 @@ public sealed partial class RunCore
             return ApplyResult.Refused(error);
         waits.RemoveWait(wait, WaitEnds.Answered);
         var record = run.Record(step.Id);
-        var running = LeaveInFlight(step.Id);
+        var running = position.LeaveInFlight(step.Id);
         run.State.Pending.RemoveAll(e => e.StepId == step.Id && e.Resumes);
         if (running)
             run.Outbox.Add(new CancelStep(step.Id));
@@ -996,7 +1000,7 @@ public sealed partial class RunCore
             return ApplyResult.Refused($"{e.WorkflowId} is not a running child of this run");
         var child = run.State.Children[at];
         run.State.Children.RemoveAt(at);
-        if (!IsCurrent(child.StepId, child.Execution))
+        if (!position.IsCurrent(child.StepId, child.Execution))
             return ApplyResult.Ok;
         if (Apply(new StepCompleted(child.StepId, ChildOutcome(e.Status), Artifacts: e.Artifacts)) is { Accepted: false } refused)
             Apply(new StepCannotAnswer(child.StepId, "the child's end could not be applied: " + string.Join("; ", refused.Errors)));

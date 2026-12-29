@@ -7,19 +7,19 @@ namespace FeatureFlow.Interpreter;
 /// Where the run is (docs/01 section 1.2): the steps entered and not started, the steps running, the open waits and the parallels and
 /// chains that have started; and stopping any of it, up to the whole run. It enters nothing but the target of a move.
 /// </summary>
-public sealed partial class RunCore
+internal sealed class RunPosition(RunData run, Waits waits)
 {
     /// <summary>Where the run is: steps entered and not started, steps running, steps waiting for a person, and parallels that have started.</summary>
-    List<string> Positions() =>
+    public List<string> Positions() =>
         run.State.Pending.Select(e => e.StepId).Concat(run.State.InFlight)
             .Concat(run.State.Waits.Where(w => w.Kind != WaitKind.PatchApproval).Select(w => w.StepId))
             .Concat(run.State.Containers.Where(c => c.Value.Active).Select(c => c.Key)).Distinct().ToList();
 
     /// <summary>The steps running now, and those interrupted and waiting to resume.</summary>
-    IEnumerable<string> Running() => run.State.InFlight.Concat(run.State.Pending.Where(e => e.Resumes).Select(e => e.StepId)).Distinct();
+    public IEnumerable<string> Running() => run.State.InFlight.Concat(run.State.Pending.Where(e => e.Resumes).Select(e => e.StepId)).Distinct();
 
     /// <summary>What a move would cancel, as <see cref="MoveTo"/> does: the running steps, active parallels and chains, and the steps (else the wait itself) with an open wait.</summary>
-    List<string> Stopping() =>
+    public List<string> Stopping() =>
         Running().Concat(run.State.Containers.Where(c => c.Value.Active).Select(c => c.Key))
             .Concat(run.State.Waits.Select(w => w.StepId.Length > 0 ? w.StepId : w.Id)).Distinct().ToList();
 
@@ -40,14 +40,14 @@ public sealed partial class RunCore
                ?? (run.State.Containers.TryGetValue(target, out var c) && c.Active ? target : null);
     }
 
-    string? BusyError(string op, string target, string? except) =>
+    public string? BusyError(string op, string target, string? except) =>
         Busy(target, except) is { } busy ? $"{op}: {busy} is running or waiting{(busy == target ? "" : $" inside {target}")}" : null;
 
     /// <summary>
     /// A step stops running, however it ended (completed, failed, cannot answer, interrupted, cancelled, or waiting at its
     /// action's gate): its questions close, since no agent is left to read the answer (LOG 361). Returns whether it was running.
     /// </summary>
-    bool LeaveInFlight(string stepId)
+    public bool LeaveInFlight(string stepId)
     {
         foreach (var question in run.State.Waits.Where(w => w.Kind == WaitKind.Question && w.StepId == stepId).ToList())
             waits.RemoveWait(question, WaitEnds.StepEnded);
@@ -55,7 +55,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>Cancels a running step, or one interrupted and waiting to resume, and notes it on the timeline.</summary>
-    void Stop(string stepId)
+    public void Stop(string stepId)
     {
         LeaveInFlight(stepId);
         run.State.Pending.RemoveAll(e => e.StepId == stepId && e.Resumes);
@@ -78,7 +78,7 @@ public sealed partial class RunCore
     /// Cancels what is still running or queued in a container's branches, once its join has decided. A child's change to this
     /// plan stays with the person asked: it is about the plan, not the branch.
     /// </summary>
-    void CancelWithin(string containerId)
+    public void CancelWithin(string containerId)
     {
         foreach (var id in run.State.InFlight.Where(id => run.InContainer(id, containerId)).ToList())
             Stop(id);
@@ -93,7 +93,7 @@ public sealed partial class RunCore
     /// step in flight and its child run are cancelled, every open wait withdrawn, every active parallel or chain's branches
     /// cancelled without deciding its join, and nothing else entered. Returns the steps and waits it stopped, in that order.
     /// </summary>
-    List<string> MoveTo(string target, bool cleanUp)
+    public List<string> MoveTo(string target, bool cleanUp)
     {
         var stopped = new List<string>();
         foreach (var id in Running().ToList())
@@ -122,7 +122,7 @@ public sealed partial class RunCore
         return stopped;
     }
 
-    void End(RunStatus status, string stepId, string detail)
+    public void End(RunStatus status, string stepId, string detail)
     {
         run.State.Status = status;
         run.State.StoppedAt.AddRange(Positions().Concat(run.State.Waits.Select(w => w.StepId)).Append(stepId).Where(id => id.Length > 0).Distinct());
