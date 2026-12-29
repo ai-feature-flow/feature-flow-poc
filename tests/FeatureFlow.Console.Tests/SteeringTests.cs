@@ -92,6 +92,8 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         var s = await Engine.ProjectTreeAsync();
         await Engine.TraceAsync(s.Tickets[0], "started", "implement", "execution 1");
         await OpenAsync($"#/runs/{s.Root}/steps/{s.Tickets[0]}/implement");
+        // Else the page goes to verify.tests once it starts below, and Steer is that step's.
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Follow current" }).ClickAsync();
 
         await Steer.ClickAsync();
         await Item("Go to a step…").ClickAsync();
@@ -116,6 +118,25 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         await Expect(Dialog).ToHaveCountAsync(0, new() { Timeout = 5_000 });
         var o = Engine.Overrides[^1];
         Assert.Equal(("skip", "implement", "done by hand", "implement"), (o.Key, o.StepId, o.Reason, o.Change["cancels"]));
+    }
+
+    [Fact]
+    public async Task A_step_the_runs_answer_does_not_hold_yet_offers_nothing()
+    {
+        await OpenStepAsync(s => s.Tickets[0], "implement");
+        // As when a patch has just added the step, and the page read the plan after the actions.
+        await Page.RouteAsync("**/runs/*/actions", async route =>
+        {
+            var response = await route.FetchAsync();
+            var actions = System.Text.Json.Nodes.JsonNode.Parse(await response.TextAsync())!;
+            actions["steps"]!.AsArray().RemoveAll(x => x!["step_id"]!.ToString() == "implement");
+            await route.FulfillAsync(new() { Response = response, Body = actions.ToJsonString() });
+        });
+        await Page.ReloadAsync();
+
+        await Steer.ClickAsync();
+        await Expect(Item("Skip")).ToBeDisabledAsync();
+        await Expect(Item("Skip")).ToContainTextAsync("the run has not yet said what it takes at implement");
     }
 
     [Fact]

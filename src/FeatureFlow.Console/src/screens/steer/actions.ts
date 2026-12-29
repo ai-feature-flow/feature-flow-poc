@@ -20,6 +20,12 @@ export const useActions = (runId: string) =>
 /** A step's own part of the run's actions, if the run knows the step. */
 export const stepActions = (actions: Actions, stepId: string) => actions.steps.find(s => s.step_id === stepId);
 
-/** Why an action at a step is refused now, in the API's words, or undefined when it is not. */
-export const refusal = (actions: Actions | undefined, key: ActionKey, stepId: string): string | undefined =>
-  actions && (actions.refused[key] ?? stepActions(actions, stepId)?.refused[key]);
+/**
+ * Why an action at a step is refused now, in the API's words, or undefined when it is not. A step the answer does not hold,
+ * as one a patch has just added, waits for the next answer.
+ */
+export function refusal(actions: Actions | undefined, key: ActionKey, stepId: string): string | undefined {
+  if (!actions) return undefined;
+  const step = stepActions(actions, stepId);
+  return actions.refused[key] ?? (step ? step.refused[key] : `the run has not yet said what it takes at ${stepId}`);
+}
