@@ -10,13 +10,14 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Cli;
 
 /// <summary>
-/// <c>ff run</c>: the CLI over the API (docs/02 section 1; M3). The API's address comes from <c>--api</c> or
-/// <c>FF_API_URL</c>; the token, where the API needs one, from <c>--token-file</c> or <c>FF_API_TOKEN</c>, never from an argument.
+/// <c>ff run</c>: the CLI over the API. The API's address comes from <c>--api</c> or <c>FF_API_URL</c>; the token,
+/// where the API needs one, from <c>--token-file</c> or <c>FF_API_TOKEN</c>, never from an argument.
 /// </summary>
 public static class RunCommands
 {
     public const string Usage = """
-               ff run start <template> [--param <name>=<value>]... [--repo <owner/name>]... [--parent-branch <branch>] [--tracker-issue <key>] [--dry-run] [--accept-unprotected] [--approve-plans] [--continue-as-new-events <n>]
+               ff run start <template> [--param <name>=<value>]... [--repo <owner/name>]... [--parent-branch <branch>]
+                       [--tracker-issue <key>] [--dry-run] [--accept-unprotected] [--approve-plans] [--continue-as-new-events <n>]
                  (--accept-unprotected: start although a repository's default branch has no branch protection; the run records that you accepted it)
                  (--approve-plans: a person approves every plan and plan change of the run and its children, also where the organisation lets agents plan alone)
                ff run show <run id> [--timeline]
@@ -25,7 +26,8 @@ public static class RunCommands
                ff run findings <run id>
                ff run plan <run id>
                ff run artifact <run id> <reference>
-               ff run recover <run id> <wait id> retry | go_to <step> [--clean-up] [--skips <step>,...] | replan <step> [--skips <step>,...] | grant_attempts <n> | end <status> [--reason <text>]
+               ff run recover <run id> <wait id> retry | go_to <step> [--clean-up] [--skips <step>,...]
+                       | replan <step> [--skips <step>,...] | grant_attempts <n> | end <status> [--reason <text>]
                ff run abort <run id> --reason <text> [--close-pull-requests]
                ff run override <run id> <key> [--reason <text>] [--step <step id>] [--change <name>=<value> | <name>=@<file>]...
                  (key: breakpoint, skip, go_to, replan, instruct, amend, change_role, grant_attempts, override_library or raise_work_items; the run applies a
@@ -71,7 +73,8 @@ public static class RunCommands
                 case ["show", var id]:
                     return await client.ShowAsync(id, flags.Contains("--timeline"));
                 case ["wait", var id]:
-                    return await client.WaitAsync(id, Option("--for") ?? "end", TimeSpan.FromSeconds(double.Parse(Option("--timeout") ?? "300", System.Globalization.CultureInfo.InvariantCulture)));
+                    return await client.WaitAsync(id, Option("--for") ?? "end",
+                        TimeSpan.FromSeconds(double.Parse(Option("--timeout") ?? "300", System.Globalization.CultureInfo.InvariantCulture)));
                 case ["answer", var id, var wait, var outcome]:
                     return await client.AnswerAsync(id, Answer(wait, outcome, Option("--reason"), options.GetValueOrDefault("--artifact") ?? []));
                 case ["findings", var id]:
@@ -83,7 +86,8 @@ public static class RunCommands
                 case ["recover", var id, var wait, "retry"]:
                     return await client.AnswerAsync(id, new AnswerRequest(wait, Action: "retry", Reason: Option("--reason")));
                 case ["recover", var id, var wait, var action, var step] when action is "go_to" or "replan":
-                    return await client.AnswerAsync(id, new AnswerRequest(wait, Action: action, StepId: step, CleanUp: flags.Contains("--clean-up"), Reason: Option("--reason"),
+                    return await client.AnswerAsync(id, new AnswerRequest(wait, Action: action, StepId: step, CleanUp: flags.Contains("--clean-up"),
+                        Reason: Option("--reason"),
                         Skips: Option("--skips")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)));
                 case ["recover", var id, var wait, "grant_attempts", var n] when long.TryParse(n, out var attempts):
                     return await client.AnswerAsync(id, new AnswerRequest(wait, Action: "grant_attempts", Attempts: attempts, Reason: Option("--reason")));
@@ -112,15 +116,19 @@ public static class RunCommands
         return 2;
     }
 
-    /// <summary>A decision's answer with the person's reason, if any; each <c>--artifact name=file</c> gives what the person produced, such as a triage (LOG 248).</summary>
+    /// <summary>
+    /// A decision's answer with the person's reason, if any; each <c>--artifact name=file</c> gives what the person
+    /// produced, such as a triage.
+    /// </summary>
     static AnswerRequest Answer(string wait, string outcome, string? reason, List<string> artifacts)
     {
         var given = artifacts.Select(a => a.Split('=', 2)).ToDictionary(
-            p => p[0], p => File.ReadAllText(p.Length == 2 ? p[1] : throw new ArgumentException($"--artifact takes <name>=<file>, not {p[0]}")), StringComparer.Ordinal);
+            p => p[0], p => File.ReadAllText(p.Length == 2 ? p[1] : throw new ArgumentException($"--artifact takes <name>=<file>, not {p[0]}")),
+            StringComparer.Ordinal);
         return new AnswerRequest(wait, outcome, Reason: reason, Artifacts: given.Count == 0 ? null : given);
     }
 
-    /// <summary>The API's calls, with the API's records as bodies and replies (docs/02 section 7).</summary>
+    /// <summary>The API's calls, with the API's records as bodies and replies.</summary>
     sealed class Client(HttpClient http, TextWriter output, TextWriter error)
     {
         /// <summary>A GET's reply as it came, for a document such as the findings ledger.</summary>
@@ -147,7 +155,8 @@ public static class RunCommands
             return 0;
         }
 
-        public async Task<int> StartAsync(string template, List<string> parameters, List<string> repositories, bool dryRun, string? handOver, string? parentBranch = null,
+        public async Task<int> StartAsync(string template, List<string> parameters, List<string> repositories, bool dryRun, string? handOver,
+            string? parentBranch = null,
             string? trackerIssue = null, bool acceptUnprotected = false, bool approvePlans = false)
         {
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -184,7 +193,8 @@ public static class RunCommands
             if (run.Detail is { } detail)
                 output.WriteLine($"  {detail}");
             foreach (var wait in view.Waits.Where(w => w.Open))
-                output.WriteLine($"wait {wait.WaitId} {KindName(wait.Kind)} at {wait.StepId} ({wait.DecisionType}): {wait.Prompt}; answer {string.Join(" | ", wait.Choices)}");
+                output.WriteLine($"wait {wait.WaitId} {KindName(wait.Kind)} at {wait.StepId} ({wait.DecisionType}): {wait.Prompt}; answer " +
+                    $"{string.Join(" | ", wait.Choices)}");
             foreach (var child in view.Children)
                 output.WriteLine($"child {child.RunId} {child.Status} {child.Template}");
             if (timeline)
@@ -225,7 +235,7 @@ public static class RunCommands
 
         public async Task<int> AnswerAsync(string id, AnswerRequest body) => await SendAsync($"runs/{id}/answers", body);
 
-        /// <summary>A run-time override (docs/05 section 5): its key, reason, step and its arguments by name, each given as <c>name=value</c>.</summary>
+        /// <summary>A run-time override: its key, reason, step and its arguments by name, each given as <c>name=value</c>.</summary>
         public async Task<int> OverrideAsync(string id, string key, string? reason, string? step, List<string> changes)
         {
             var change = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -248,7 +258,7 @@ public static class RunCommands
             return 0;
         }
 
-        /// <summary>Gives a person a role on the run, or withdraws it (docs/05 section 3.4).</summary>
+        /// <summary>Gives a person a role on the run, or withdraws it.</summary>
         public async Task<int> GrantAsync(string id, GrantRequest body)
         {
             var reply = await PostAsync<GrantRequest, OverrideResponse>($"runs/{id}/grants", body);
@@ -260,7 +270,7 @@ public static class RunCommands
 
         /// <summary>
         /// An override argument's value: <c>@file</c> is the file's text, such as an <c>amend</c> patch or an
-        /// <c>override_library</c> replacement, and <c>@@</c> a value that starts with a literal <c>@</c> (LOG 406).
+        /// <c>override_library</c> replacement, and <c>@@</c> a value that starts with a literal <c>@</c>.
         /// </summary>
         static string ChangeValue(string name, string value)
         {
@@ -272,7 +282,7 @@ public static class RunCommands
             return File.Exists(file) ? File.ReadAllText(file) : throw new ArgumentException($"--change {name}=@{file}: there is no file {file}");
         }
 
-        /// <summary>The run's current plan revision: its number and its readable form; none yet is said so (204, LOG 493).</summary>
+        /// <summary>The run's current plan revision: its number and its readable form; none yet is said so (204).</summary>
         public async Task<int> PlanAsync(string id)
         {
             using var response = await http.GetAsync($"runs/{id}/plan");
@@ -301,7 +311,8 @@ public static class RunCommands
 
         async Task<TResponse?> PostAsync<TRequest, TResponse>(string path, TRequest body) where TResponse : class
         {
-            using var response = await http.PostAsync(path, new StringContent(JsonSerializer.Serialize(body, ApiJson.Options), Encoding.UTF8, "application/json"));
+            using var response = await http.PostAsync(path, new StringContent(JsonSerializer.Serialize(body, ApiJson.Options), Encoding.UTF8,
+                "application/json"));
             return await ReadAsync<TResponse>(response, quiet: false);
         }
 
@@ -324,7 +335,10 @@ public static class RunCommands
         }
     }
 
-    /// <summary>Sends the token of <paramref name="file"/>, else of <c>FF_API_TOKEN</c>, with every request; without one the API decides whether it needs one.</summary>
+    /// <summary>
+    /// Sends the token of <paramref name="file"/>, else of <c>FF_API_TOKEN</c>, with every request; without one the API
+    /// decides whether it needs one.
+    /// </summary>
     internal static void SendToken(HttpClient http, string? file)
     {
         var token = file is null ? Environment.GetEnvironmentVariable("FF_API_TOKEN") : File.ReadAllText(file).Trim();
