@@ -5,6 +5,7 @@ import * as links from "../../../app/links";
 import { ErrorBox } from "../../../ui/ErrorBox";
 import { Marker } from "../../../ui/Marker";
 import { reasonLabel, reasonOf } from "../../../ui/Reason";
+import { refusal, useActions } from "../../steer/actions";
 import { ancestors, isActive, lively, type Navigator, navigable, type Node, runOf, type RunNode, spent, type StepNode } from "./model";
 import "./Tree.css";
 
@@ -32,21 +33,13 @@ const pills: readonly { kind: Navigator; label: string; icon: string }[] = [
 ];
 
 /**
- * Whether the core takes a breakpoint change on the step now (Steering.cs, BreakpointError): cleared at any time, set only
- * on a step neither running nor waiting (a pending patch approval aside), and only while its run runs.
- */
-function breakpointable(node: StepNode, run: RunNode): boolean {
-  if (!isActive(run.run)) return false;
-  const s = node.step.status;
-  return node.step.breakpoint || !(s === "running" || s === "retrying" || s === "interrupted" || (s.startsWith("waiting(") && s !== "waiting(patch_approval)"));
-}
-
-/**
  * The margin's breakpoint, asked in a small popover beside it: what it does and an optional reason, as
- * Steer ▾'s Pause before asks. Escape or Cancel closes it; the engine's refusal shows in it.
+ * Steer ▾'s Pause before asks. Escape or Cancel closes it. It shows why the run takes no breakpoint change here now, or why
+ * it refused the one sent.
  */
 function BreakpointAsk({ step, refused, onSend, onCancel }: { step: StepNode; refused?: Error; onSend: (reason: string | null) => void; onCancel: () => void }) {
   const [reason, setReason] = useState("");
+  const why = refusal(useActions(step.runId).data, "breakpoint", step.step.id);
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     input.current?.focus();
@@ -69,9 +62,9 @@ function BreakpointAsk({ step, refused, onSend, onCancel }: { step: StepNode; re
     >
       <p>{step.step.breakpoint ? `The run no longer pauses before ${id}.` : `The run pauses before ${id} starts, and waits for you.`}</p>
       <textarea ref={input} rows={2} aria-label={reasonLabel(false)} placeholder={reasonLabel(false)} value={reason} onInput={e => setReason(e.currentTarget.value)} />
-      {refused && <ErrorBox error={refused} />}
+      {refused ? <ErrorBox error={refused} /> : why && <p role="note">{why}</p>}
       <p>
-        <button type="submit" class="ff-btn ff-btn-primary">
+        <button type="submit" class="ff-btn ff-btn-primary" disabled={why !== undefined}>
           {step.step.breakpoint ? "Clear" : "Pause before"}
         </button>{" "}
         <button type="button" class="ff-btn ff-btn-ghost" onClick={onCancel}>
@@ -189,7 +182,7 @@ export function Tree({ root, rows, selected, onSelect, follow, onFollow }: TreeP
         <span class="ff-margin">
           {marker ? (
             <Marker kind={marker} />
-          ) : step && breakpointable(step, run) ? (
+          ) : step && isActive(run.run) ? (
             <button
               type="button"
               class={step.step.breakpoint ? "ff-bp ff-bp-set" : "ff-bp"}

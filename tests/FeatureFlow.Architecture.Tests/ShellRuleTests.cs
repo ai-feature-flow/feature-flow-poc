@@ -58,6 +58,7 @@ public class ShellRuleTests
         ["AgentPlan"] = "the plan as an agent may see it, answered to the agent_plan query; pure",
         ["PreviewPatch"] = "the core's own checks of an agent's patch, answered to the patch_preview query; pure",
         ["PreviewChildPatch"] = "the core's own checks of a child's patch, answered to the child_patch_preview query; pure",
+        ["Steering"] = "the core's own answer to which overrides it would refuse now, answered to the steering query; pure",
         ["PlanUnavailable"] = "the agent_plan answer before the core exists",
         ["PreviewUnavailable"] = "the preview answer before the core exists",
         ["Timers"] = "the timers and reminders to arm again after a hand-over, carried out as the core's commands",

@@ -377,6 +377,10 @@ public sealed partial class FakeEngine : IClientInterceptor
             return new WorkflowHandle<TWorkflow, TResult>(engine.Client, input.Options.Id!);
         }
 
+        public override async Task<TResult> QueryWorkflowAsync<TResult>(QueryWorkflowInput input) => input.Query == RunWorkflowNames.Steering
+            ? (TResult)(object)await engine.SteeringAsync(input.Id, (IReadOnlyList<string>)input.Args.Single()!)
+            : throw new InvalidOperationException($"FakeEngine does not answer the {input.Query} query");
+
         public override async Task<WorkflowUpdateHandle<TResult>> StartWorkflowUpdateAsync<TResult>(StartWorkflowUpdateInput input)
         {
             var handle = new WorkflowUpdateHandle<TResult>(engine.Client, input.Options.Id ?? "update", input.Id, input.RunId);

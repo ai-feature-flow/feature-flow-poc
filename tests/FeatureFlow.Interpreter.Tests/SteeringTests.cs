@@ -124,7 +124,35 @@ public class SteeringTests
             routes: { passed: { end: completed }, failed: { end: failed }, baseline_failed: { end: failed } }
         """;
 
-    static readonly Probe Lib = new("steering", ("line", Line), ("fan", Fan), ("chain", Chain), ("planned", Planned), ("live", Live), ("kid", Kid));
+    /// <summary>A parallel with a protected check inside a nested chain, and a protected parallel, ahead of the last step.</summary>
+    const string Guarded = """
+        api_version: feature-flow/v1
+        kind: template
+        metadata: { name: guarded, level: epic }
+        steps:
+          - id: fan
+            parallel:
+              branches:
+                - { id: a, action: test.run }
+                - id: inner
+                  parallel:
+                    branches:
+                      - { id: check, protected: true, action: artifact.validate }
+                      - { id: b, action: test.run }
+            routes: { completed: gates, any_failed: { escalate: true } }
+          - id: gates
+            protected: true
+            parallel:
+              branches:
+                - { id: c, action: test.run }
+                - { id: d, action: test.run }
+            routes: { completed: ship, any_failed: { escalate: true } }
+          - id: ship
+            action: artifact.import
+            routes: { imported: { end: completed } }
+        """;
+
+    static readonly Probe Lib = new("steering", ("line", Line), ("guarded", Guarded), ("fan", Fan), ("chain", Chain), ("planned", Planned), ("live", Live), ("kid", Kid));
 
     static ApplyResult PlannerPatch(RunCore core, string changes, string resumeAt = "build") =>
         core.Apply(new StepCompleted("plan", "planned", Patch: new PatchDocument("run-1", new Proposer("agent", "plan"), "test", 1, resumeAt,
@@ -353,6 +381,35 @@ public class SteeringTests
         Assert.Contains("not an outcome", core.Check(new StepSkipped("review", "nope", "ann", "r", MayTouchProtected: true)));
         Assert.Contains("not an outcome", core.Check(new StepSkipped("review", "attempts_exhausted", "ann", "r", MayTouchProtected: true)));
         Assert.Null(core.Check(new StepSkipped("review", "accepted", "ann", "r", MayTouchProtected: true)));
+    }
+
+    [Fact]
+    public void A_skip_of_a_parallel_lists_the_protected_steps_inside_it_and_records_them_once_confirmed()
+    {
+        var core = Lib.Start("guarded");
+
+        Assert.Equal("fan has protected steps inside it (check): skipping it needs skip_protected",
+            core.Check(new StepSkipped("fan", "completed", "ann", "r", MayTouchProtected: false)));
+        var skip = Args(core, Model.Overrides.Skip, "fan", ("outcome", "completed")) with { Variants = [Model.Overrides.SkipProtected] };
+        var asked = Assert.IsType<Refused>(core.RouteOverride(skip)).Confirm!;
+        Assert.Equal<string>(["check"], asked.Skips);
+        Assert.Equal<string>([], asked.Cancels);
+
+        var confirmed = skip with { Change = new Dictionary<string, string> { ["outcome"] = "completed", ["skips"] = "check" } };
+        Assert.Equal("applied: skipped when the run reaches it (protected: check)", core.Override(confirmed).Result);
+
+        core.Advance();
+        Assert.Contains(core.State.Trace, t => t is { Kind: "passed_over", StepId: "check", Detail: "fan was skipped" });
+        Assert.False(core.State.Steps.ContainsKey("check"));
+    }
+
+    [Fact]
+    public void A_step_inside_a_protected_parallel_is_skipped_only_with_skip_protected()
+    {
+        var core = Lib.Start("guarded");
+
+        Assert.Equal("c is protected: skipping it needs skip_protected", core.Check(new StepSkipped("c", "passed", "ann", "r", MayTouchProtected: false)));
+        Assert.Null(core.Check(new StepSkipped("c", "passed", "ann", "r", MayTouchProtected: true)));
     }
 
     [Fact]
@@ -759,6 +816,85 @@ public class SteeringTests
         Assert.Equal(RunStatus.Completed, core.State.Status);
         Assert.Equal(2, core.State.Steps["c"].Executions);
         Assert.Contains(core.State.Trace, t => t is { Kind: "reopened", StepId: "fan" });
+    }
+
+    // ---- What a person may do now --------------------------------------------------------------------
+
+    static readonly string[] EveryVariant = [.. Model.Overrides.Variants.Values.SelectMany(v => v)];
+
+    /// <summary>An override of each key that is acceptable in itself, so only the run's state and the variants held decide.</summary>
+    static Wire.OverrideArgs Acceptable(RunCore core, string key, Step step, IReadOnlyList<string> variants) => Args(core, key, step.Id, key switch
+    {
+        Model.Overrides.Breakpoint => [("set", core.State.Breakpoints.Contains(step.Id) ? "false" : "true")],
+        Model.Overrides.Skip => [("outcome", step.Outcomes()[0].Name)],
+        Model.Overrides.GrantAttempts => [("attempts", "1")],
+        Model.Overrides.ChangeRole => [("role", "std:roles/designer")],
+        Model.Overrides.Instruct => [("text", "keep the API")],
+        Model.Overrides.Amend => [("patch", $"{{ api_version: feature-flow/v1, kind: patch, base_revision: {core.State.Revision}, changes: [{{ op: set, target: {step.Id}, field: limits, value: {{ attempts: 1 }} }}] }}")],
+        _ => [],
+    }) with { Variants = variants };
+
+    /// <summary>
+    /// The answer is the engine's own: each key it says it refuses at a step is refused, in the same words, when it is sent, and
+    /// each other is applied or has only to be confirmed. A fresh core takes each, since one that is applied changes the run.
+    /// </summary>
+    [Theory]
+    [InlineData("line", false)]
+    [InlineData("line", true)]
+    [InlineData("planned", false)]
+    [InlineData("guarded", false)]
+    [InlineData("guarded", true)]
+    public void What_the_run_says_it_refuses_is_what_it_refuses(string template, bool every)
+    {
+        string[] variants = every ? EveryVariant : [];
+        RunCore At()
+        {
+            var core = Lib.Start(template, new RunOptions { HardStepCeiling = 2 });
+            core.Advance();
+            return core;
+        }
+
+        var steering = At().Steering(variants);
+
+        Assert.Null(steering.Refused);
+        Assert.Equal(At().Plan.AllSteps.Select(s => s.Id), steering.Steps.Select(s => s.StepId));
+        foreach (var said in steering.Steps)
+            foreach (var key in RunCore.StepKeys)
+            {
+                var core = At();
+                var step = core.StepById(said.StepId)!;
+                // A decision or join takes no limits, which is this patch's own fault and not the step's state.
+                if (key == Model.Overrides.Amend && !step.ConsumesAttempts)
+                    continue;
+                var o = Acceptable(core, key, step, variants);
+                var asks = core.RouteOverride(o) is Refused { Confirm: not null };
+                var error = asks ? null : core.Override(o).Error;
+                if (said.Refused.TryGetValue(key, out var why))
+                    Assert.True(error?.EndsWith(why, StringComparison.Ordinal) == true, $"{key} at {step.Id}: said '{why}', refused with '{error}'");
+                else
+                    Assert.True(error is null, $"{key} at {step.Id}: said nothing, refused with '{error}'");
+            }
+    }
+
+    [Fact]
+    public void What_the_run_refuses_follows_it_as_it_moves_on_and_ends()
+    {
+        var core = Lib.Start("guarded");
+        IReadOnlyDictionary<string, string> At(string step) => core.Steering([]).Steps.Single(s => s.StepId == step).Refused;
+        Assert.DoesNotContain(Model.Overrides.Breakpoint, At("a").Keys);
+        Assert.Equal("fan has protected steps inside it (check): skipping it needs skip_protected", At("fan")[Model.Overrides.Skip]);
+        Assert.DoesNotContain("attempts_exhausted", core.Steering([]).Steps.Single(s => s.StepId == "a").SkipOutcomes);
+
+        core.Advance();
+        Assert.Equal("a is running or waiting; a breakpoint is set on a step before it starts", At("a")[Model.Overrides.Breakpoint]);
+        Assert.Equal("go to: a is in a branch of fan, which is running its branches or has not started them; go to fan to run them all", At("a")[Model.Overrides.GoTo]);
+        // Skipping a running step has only to be confirmed.
+        Assert.DoesNotContain(Model.Overrides.Skip, At("a").Keys);
+
+        Ok(core.Apply(new RunAborted("stop")));
+        var ended = core.Steering(EveryVariant);
+        Assert.Equal("the run has ended (aborted)", ended.Refused);
+        Assert.Empty(ended.Steps);
     }
 
     // ---- Carried across a hand-over ------------------------------------------------------------------

@@ -227,7 +227,7 @@ public sealed partial class RunCore
 
         if (human && !mayTouchProtected && next is not null && ProtectedReasons(patch, next, null).ToList() is { Count: > 0 } guarded)
             foreach (var reason in guarded)
-                d.Add(Checks.PatchProtected, $"{reason}: a person's patch to protected content needs {Model.Overrides.AmendProtected}", patch.Location);
+                d.Add(Checks.PatchProtected, NeedsAmendProtected(reason), patch.Location);
 
         if (d.HasErrors)
             return (d, next, []);
@@ -290,10 +290,13 @@ public sealed partial class RunCore
             if (op.Op is "add_branch" or "remove_branch" && State.Containers.TryGetValue(op.Target, out var container) && container.Active)
                 d.Add(Checks.PatchLoadChecks, $"{op.Op}: {op.Target} has started; branches change only before it starts (docs/03 section 10.2)", op.Location, op.Target);
             // The proposing step is ending as its patch is applied, so it does not count as running.
-            if (op.Op is "remove" or "replace" && Busy(op.Target, proposer?.Id) is { } busy)
-                d.Add(Checks.PatchLoadChecks, $"{op.Op}: {busy} is running or waiting{(busy == op.Target ? "" : $" inside {op.Target}")}", op.Location, op.Target);
+            if (op.Op is "remove" or "replace" && BusyError(op.Op, op.Target, proposer?.Id) is { } busy)
+                d.Add(Checks.PatchLoadChecks, busy, op.Location, op.Target);
         }
     }
+
+    string? BusyError(string op, string target, string? except) =>
+        Busy(target, except) is { } busy ? $"{op}: {busy} is running or waiting{(busy == target ? "" : $" inside {target}")}" : null;
 
     /// <summary>Whether a step, or one inside it, is running, waiting for a person or about to start.</summary>
     public bool IsBusy(string stepId) => Busy(stepId, null) is not null;
@@ -435,7 +438,7 @@ public sealed partial class RunCore
     {
         foreach (var op in patch.Changes)
             if (StepById(op.Target) is { Protected: true } target && (op.Op != "insert" || op.Position == "after"))
-                yield return $"{op.Op} touches protected step {target.Id} (F3)";
+                yield return TouchesProtected(op.Op, target);
         // A step added inside protected content (a protected fragment, parallel or chain) changes it, whatever the operation.
         foreach (var added in next.AllSteps.Where(s => StepById(s.Id) is null && InsideProtected(next, s)))
             yield return $"adds {added.Id} inside protected content (F3)";
@@ -449,18 +452,23 @@ public sealed partial class RunCore
             yield return $"leaves protected step {left} unrun (F3)";
     }
 
+    static string TouchesProtected(string op, Step target) => $"{op} touches protected step {target.Id} (F3)";
+
+    static string NeedsAmendProtected(string reason) => $"{reason}: a person's patch to protected content needs {Model.Overrides.AmendProtected}";
+
     /// <summary>
     /// Whether a step is protected content: protected itself (the loader marks a step in a protected fragment so), or inside a
     /// protected parallel or chain.
     /// </summary>
-    static bool InsideProtected(Plan plan, Step step)
+    static bool InsideProtected(Plan plan, Step step) =>
+        step.Protected || ContainersOf(step).Any(id => plan.AllSteps.FirstOrDefault(s => s.Id == id) is { Protected: true });
+
+    /// <summary>The parallels and chains a step is inside, innermost first.</summary>
+    static IEnumerable<string> ContainersOf(Step step)
     {
-        if (step.Protected)
-            return true;
         for (var scope = step.Scope; scope is not null; scope = scope.Parent)
-            if (scope.ContainerId is { } id && plan.AllSteps.FirstOrDefault(s => s.Id == id) is { Protected: true })
-                return true;
-        return false;
+            if (scope.ContainerId is { } id)
+                yield return id;
     }
 
     /// <summary>Where the run is: steps entered and not started, steps running, steps waiting for a person, and parallels that have started.</summary>

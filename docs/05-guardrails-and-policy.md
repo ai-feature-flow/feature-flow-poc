@@ -246,7 +246,7 @@ none is recorded or invented.
 | Re-plan | `replan` | As `go_to`, to an agent step with `planning` (LOG 572) | `steerer` |
 | Instructions for a step's next attempt | `instruct` | `change.text`, at most 4,096 bytes, added to an agent step's next prompt with who gave it, until the step next succeeds (`docs/04` section 3.5). Replacing the prompt text is not offered: it would let a person drop the reporting instructions (LOG 573) | `steerer`; `admin` for a step in protected content (`instruct_protected`) |
 | Set or clear a breakpoint | `breakpoint` | Pause before a step | `steerer` |
-| Skip a step | `skip` | Mark it as having ended with a chosen outcome, without running it. The record shows it was skipped. A running step is cancelled first, with its child run, once that is confirmed (below). A parallel or chain running its branches is not skipped: skip the branches, or go to a later step | `steerer`; `admin` for a protected step |
+| Skip a step | `skip` | Mark it as having ended with a chosen outcome, without running it. The record shows it was skipped. A running step is cancelled first, with its child run, once that is confirmed (below). A parallel or chain running its branches is not skipped: skip the branches, or go to a later step. One not running is skipped whole, once the protected steps inside it are confirmed (below) | `steerer`; `admin` for a step in protected content, and for a parallel or chain with a protected step inside (`skip_protected`) |
 | Amend the plan | `amend` | Apply a patch (`docs/03` section 10). Not bound by F3 | `steerer`; `admin` for protected content |
 | Change a step's role | `change_role` | Only by a person, never by an agent's patch | `admin` |
 | Grant attempts | `grant_attempts` | Up to the hard ceiling (F4); beyond it, for one run, with a reason, its audit trail (LOG 502) | `steerer`; `admin` beyond the hard ceiling (`grant_attempts_beyond`) |
@@ -259,8 +259,8 @@ none is recorded or invented.
 
 **Confirming what an action skips or cancels.** Going to a step, re-planning,
 the same two as recovery actions, and a restart may leave protected steps unrun;
-a go to, a re-plan and the skip of a running step may cancel work. One rule
-covers them all:
+so may the skip of a parallel or chain; a go to, a re-plan and the skip of a
+running step may cancel work. One rule covers them all:
 
 | Topic | Rule |
 |---|---|
@@ -294,6 +294,11 @@ succeeds with its first result and the same id with another key is refused as a
 conflict; then the key's arguments, the protected-content variants and the run's
 own checks decide whether it applies. The update's validator and handler route
 it with the same function, so they refuse the same overrides (LOG 383).
+
+`GET /runs/{id}/actions` says beforehand which overrides on a step the caller
+would be refused now, and why. The API answers for the caller's roles and asks
+the run for the rest, which answers with those same checks, so no client holds a
+copy of them. What has only to be confirmed is not listed as refused.
 
 A patch names the revision it applies to (`base_revision`). Each accepted
 revision is recorded as a `plan_revision` artifact (LOG 404), and

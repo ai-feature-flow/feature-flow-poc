@@ -41,6 +41,9 @@ public sealed class FakeTemporal : IClientInterceptor
 
     public string Reply { get; set; } = "recorded";
 
+    /// <summary>The run's answer to the <c>steering</c> query, given the variants it was asked with; a test may throw as the client does.</summary>
+    public Func<IReadOnlyList<string>, RunSteering> Steering { get; set; } = _ => throw new InvalidOperationException("the run was not to be asked");
+
     /// <summary>Awaited as each update is delivered, before it is answered, so a test can act while the API waits.</summary>
     public Func<Task>? Delivering { get; set; }
 
@@ -62,6 +65,12 @@ public sealed class FakeTemporal : IClientInterceptor
             }
 
             return new WorkflowHandle<TWorkflow, TResult>(fake.Client, input.Options.Id!);
+        }
+
+        public override Task<TResult> QueryWorkflowAsync<TResult>(QueryWorkflowInput input)
+        {
+            Assert.Equal(RunWorkflowNames.Steering, input.Query);
+            return Task.FromResult((TResult)(object)fake.Steering((IReadOnlyList<string>)input.Args.Single()!));
         }
 
         public override async Task<WorkflowUpdateHandle<TResult>> StartWorkflowUpdateAsync<TResult>(StartWorkflowUpdateInput input)

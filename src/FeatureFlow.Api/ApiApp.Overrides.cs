@@ -1,9 +1,12 @@
 using FeatureFlow.Api.Contracts;
+using FeatureFlow.Interpreter;
 using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Temporalio.Client;
+using Temporalio.Exceptions;
 
 namespace FeatureFlow.Api;
 
@@ -19,6 +22,8 @@ public static partial class ApiApp
     {
         app.MapPost("/runs/{id}/overrides", (HttpContext c, string id) => api.Guard(c, caller => api.OverrideAsync(c, caller, id)))
             .Taking<OverrideRequest>().Described<OverrideResponse>("applyOverride", 200, 400, 403, 404, 409, 503);
+        app.MapGet("/runs/{id}/actions", (HttpContext c, string id) => api.Guard(c, caller => api.ActionsAsync(c, caller, id)))
+            .Described<RunActionsView>("getRunActions", 200, 404);
     }
 
     /// <summary>The keys that have their own route: answers (and recovery at an intervention), aborts and restarts.</summary>
@@ -68,8 +73,8 @@ public static partial class ApiApp
             if (await VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
             var scope = ScopeOf(run);
-            if (Refuse(caller, scope, RolesForKey(key), $"use the {key} override") is { } refused)
-                return refused;
+            if (WhyNotUse(caller, scope, key) is { } refused)
+                return Error(403, refused);
             if (RefuseSkips(caller, scope, Impact.Of(change).Skips) is { } refusedSkips)
                 return refusedSkips;
             // The limit is the whole tree's, so it is raised, and authorised, on the root.
@@ -82,6 +87,47 @@ public static partial class ApiApp
             return await DeliverAndRecordAsync(id, RunWorkflowNames.Override, args,
                 (state, result) => new RecordBatch(Overrides: [new OverrideRecord(id, args.OverrideId, key, caller.Actor, reason, args.StepId, change, result, DateTimeOffset.UtcNow, state)]),
                 result => new OverrideResponse(args.OverrideId, result), ct);
+        }
+
+        /// <summary>How long a run has to say what it takes: enough for a worker to read a long run's history again.</summary>
+        static readonly TimeSpan SteeringTimeout = TimeSpan.FromSeconds(5);
+
+        /// <summary>
+        /// What the caller may do at each step of the run now, for a viewer of it. The caller's roles are the API's to say; the
+        /// rest is the run's own answer, asked of it now (<see cref="RunCore.Steering"/>), since the records do not hold all it
+        /// decides from. A run that has ended is not asked, nor is one whose caller may use none of the keys.
+        /// </summary>
+        public async Task<IResult> ActionsAsync(HttpContext context, Caller caller, string id)
+        {
+            var ct = context.RequestAborted;
+            if (await VisibleRunAsync(caller, id, ct) is not { } run)
+                return Error(404, $"no run {id}");
+            var scope = ScopeOf(run);
+            var refused = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var key in RunCore.StepKeys)
+                if (WhyNotUse(caller, scope, key) is { } why)
+                    refused[key] = why;
+            var steering = !Active(run) ? new RunSteering($"the run has ended ({run.Status})", [])
+                : refused.Count == RunCore.StepKeys.Count ? new RunSteering(null, [])
+                : await SteeringAsync(id, Overrides.Variants.Keys.SelectMany(key => VariantsHeld(caller, scope, key)).ToList(), ct);
+            if (steering.Refused is { } none)
+                foreach (var key in RunCore.StepKeys)
+                    refused.TryAdd(key, none);
+            return Results.Json(new RunActionsView(refused, steering.Steps.Select(s => new StepActionsView(s.StepId, s.Refused, s.SkipOutcomes)).ToList()), Json);
+        }
+
+        /// <summary>The run's own answer; where it gives none, as when no worker runs it, that is why it takes nothing: an override would not reach it either.</summary>
+        async Task<RunSteering> SteeringAsync(string id, IReadOnlyList<string> variants, CancellationToken ct)
+        {
+            try
+            {
+                return await services.Client.GetWorkflowHandle(id).QueryAsync<RunSteering>(RunWorkflowNames.Steering, [variants],
+                    new WorkflowQueryOptions { Rpc = new RpcOptions { Timeout = SteeringTimeout, Retry = false, CancellationToken = ct } });
+            }
+            catch (Exception e) when (e is RpcException or WorkflowQueryFailedException && !ct.IsCancellationRequested)
+            {
+                return new RunSteering($"the run does not answer; its worker may be down ({e.Message})", []);
+            }
         }
     }
 }

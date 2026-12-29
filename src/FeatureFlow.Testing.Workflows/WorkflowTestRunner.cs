@@ -99,12 +99,16 @@ public static class WorkflowTestRunner
         // A person's overrides, made as an administrator would: protected content and beyond the hard ceiling included.
         foreach (var o in test.Overrides)
         {
-            var applied = core.Apply(o.Key switch
+            RunInput input = o.Key switch
             {
                 "breakpoint" => new BreakpointSet(o.StepId, true, "test"),
                 "skip" => new StepSkipped(o.StepId, o.Outcome!, "test", "the test file", MayTouchProtected: true),
                 _ => new AttemptsGranted(o.StepId, o.Attempts, BeyondHardCeiling: true, "test", "the test file"),
-            });
+            };
+            // The test names the step to skip, so it confirms the protected steps inside it.
+            if (input is StepSkipped skip && core.SteeringCheck(skip) is { Confirm: { } impact })
+                input = skip with { Confirmed = impact };
+            var applied = core.Apply(input);
             if (!applied.Accepted)
                 failures.Add($"the override {o.Key} {o.StepId} was refused: {string.Join("; ", applied.Errors)}");
         }
