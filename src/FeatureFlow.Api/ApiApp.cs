@@ -99,7 +99,7 @@ public static partial class ApiApp
         new RunEndpoints(services, logger, access, plans, decisions, waitReading).Map(app);
         new ArtifactEndpoints(services, access, plans).Map(app);
         new StepEndpoints(services, access, plans, waitReading).Map(app);
-        api.MapReview(app);
+        new ReviewEndpoints(services, access, plans).Map(app);
         api.MapPolicy(app);
         api.MapTrees(app);
         api.MapDecisions(app);
