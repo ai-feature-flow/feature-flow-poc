@@ -20,6 +20,7 @@ public sealed partial class RunCore
     readonly Waits waits;
     readonly RunPosition position;
     readonly ProtectedSteps protectedSteps;
+    readonly Joins joins;
     readonly Evaluator evaluator;
 
     RunCore(Plan plan, RunInfo info, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
@@ -28,6 +29,7 @@ public sealed partial class RunCore
         waits = new Waits(run);
         position = new RunPosition(run, waits);
         protectedSteps = new ProtectedSteps(run, position);
+        joins = new Joins(run, position);
         evaluator = new Evaluator(run, WorkBranch);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
@@ -221,7 +223,7 @@ public sealed partial class RunCore
             return;
         }
 
-        Reopen(step);
+        joins.Reopen(step);
         if (run.State.Skips.Remove(step.Id, out var skipped))
         {
             EndSkipped(step, skipped);
@@ -234,7 +236,7 @@ public sealed partial class RunCore
                 return;
             // A clean_up aimed at a container is the clean_up of the first step it starts: the step that touches the
             // repository and records where it started (re-check R3).
-            FinishJoin(step, EnterContainer(step, entry.CleanUp));
+            FinishJoin(step, joins.EnterContainer(step, entry.CleanUp));
             return;
         }
 
@@ -644,7 +646,7 @@ public sealed partial class RunCore
                 break;
             case ResolvedBranchEnd branchEnd:
                 if (run.StepById(branchEnd.ContainerId) is { } container && run.BranchOf(from, branchEnd.ContainerId) is { } index)
-                    FinishJoin(container, BranchEnded(container, index, branchEnd.Class ?? cls));
+                    FinishJoin(container, joins.BranchEnded(container, index, branchEnd.Class ?? cls));
                 break;
             case ResolvedExit exit:
                 throw new EvaluationException($"exit '{exit.Exit}' leaves a fragment run on its own; only templates run");
@@ -975,7 +977,7 @@ public sealed partial class RunCore
         if (patch.ResumeAt is { } at && run.FindIn(at) is { } step)
         {
             if (ReExpanded(patch, step) is { } container)
-                FinishJoin(container, ResumeUnfinished(container, "expanded again"));
+                FinishJoin(container, joins.ResumeUnfinished(container, "expanded again"));
             else
                 run.State.Pending.Add(new Entry(step, false));
         }

@@ -93,7 +93,7 @@ public sealed partial class RunCore
         if (!unfinished)
             return;
         run.State.Pending.Clear();
-        Reopen(target);
-        FinishJoin(target, ResumeUnfinished(target, "restarted"));
+        joins.Reopen(target);
+        FinishJoin(target, joins.ResumeUnfinished(target, "restarted"));
     }
 }

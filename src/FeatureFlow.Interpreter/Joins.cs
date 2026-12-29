@@ -7,10 +7,10 @@ namespace FeatureFlow.Interpreter;
 /// Parallels and chains (docs/03 section 8): which branches start, what a branch's end means for the join, and running a branch of a
 /// decided join again.
 /// </summary>
-public sealed partial class RunCore
+internal sealed class Joins(RunData run, RunPosition position)
 {
     /// <summary>Enters a parallel or chain and starts its first branches. Returns the join's outcome when it decided at once, else null.</summary>
-    string? EnterContainer(Step step, bool cleanUp = false)
+    public string? EnterContainer(Step step, bool cleanUp = false)
     {
         var container = step.Container!;
         var record = run.Record(step.Id);
@@ -60,7 +60,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>A branch ended with a class: the join decides, or the branches that may start now do. Returns the join's outcome once decided, else null.</summary>
-    string? BranchEnded(Step container, int index, OutcomeClass cls)
+    public string? BranchEnded(Step container, int index, OutcomeClass cls)
     {
         if (!run.State.Containers.TryGetValue(container.Id, out var state) || !state.Active || index < 0)
             return null;
@@ -138,7 +138,7 @@ public sealed partial class RunCore
     /// rather than ending incomplete (m6-results follow-up 3). What its failure held back waits again: a chain's later items,
     /// and the branches of a <c>parallel</c> that depend on it.
     /// </summary>
-    void Reopen(Step step)
+    public void Reopen(Step step)
     {
         for (var lane = step.Lane; lane.Length > 0;)
         {
@@ -174,7 +174,7 @@ public sealed partial class RunCore
     /// succeeded branch keeps its outcome for the join, which decides again. A parallel still running goes on: its join
     /// decides as it would have.
     /// </summary>
-    string? ResumeUnfinished(Step container, string why)
+    public string? ResumeUnfinished(Step container, string why)
     {
         var before = run.State.Containers[container.Id];
         if (before.Active)
