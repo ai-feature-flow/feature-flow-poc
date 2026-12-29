@@ -12,13 +12,12 @@ using Temporalio.Extensions.OpenTelemetry;
 namespace FeatureFlow.Hosting;
 
 /// <summary>
-/// The engine's provider decorator (docs/02 section 8, docs/06 section 1): every provider instance composition creates is
-/// wrapped, keeping every interface it implements, so each call that returns a <see cref="ProviderResult{T}"/> gets a span
-/// (<c>&lt;type&gt;.&lt;method&gt;</c>, tagged with the instance and, on failure, the error's reason and class), its type's
-/// default timeout (docs/06 section 1.2) and error classification: a call past its timeout is <c>timeout</c>
-/// (infrastructure), and a <see cref="ProviderException"/> becomes its own error. Any other exception is recorded on the span
-/// and re-thrown, so the caller decides as before: an action stops for a person on a provider's bug (LOG 303). A
-/// cancellation the caller asked for still throws. Providers add attributes only.
+/// The engine's provider decorator: every provider instance composition creates is wrapped, keeping every interface it
+/// implements, so each call that returns a <see cref="ProviderResult{T}"/> gets a span (<c>&lt;type&gt;.&lt;method&gt;</c>,
+/// tagged with the instance and, on failure, the error's reason and class), its type's default timeout and error
+/// classification: a call past its timeout is <c>timeout</c> (infrastructure), and a <see cref="ProviderException"/> becomes
+/// its own error. Any other exception is recorded on the span and re-thrown, so the caller decides as before: an action stops
+/// for a person on a provider's bug. A cancellation the caller asked for still throws. Providers add attributes only.
 /// </summary>
 public static class ProviderCalls
 {
@@ -27,9 +26,9 @@ public static class ProviderCalls
     public static readonly ActivitySource Source = new(SourceName, "0.1.0");
 
     /// <summary>
-    /// docs/06 section 1.2, by provider type: metadata reads and writes 30 s; the VCS (fetches and pushes), CI (result files)
-    /// and artifact store (large payloads) 5 minutes. A sandbox, an agent runtime and a validator have
-    /// none here: their calls are bounded by the step or by heartbeats.
+    /// The default timeout by provider type: metadata reads and writes 30 s; the VCS (fetches and pushes), CI (result files)
+    /// and artifact store (large payloads) 5 minutes. A sandbox, an agent runtime and a validator have none here: their calls
+    /// are bounded by the step or by heartbeats.
     /// </summary>
     public static TimeSpan? TimeoutFor(string type) => type switch
     {
@@ -125,8 +124,8 @@ public static class ProviderCalls
             }
             catch (Exception e)
             {
-                // Not reclassified (LOG 303): the caller decides, as it did before the decorator. An action stops for a
-                // person on a provider's bug and retries only network faults (docs/06 section 1).
+                // Not reclassified: the caller decides, as it did before the decorator. An action stops for a person on
+                // a provider's bug and retries only network faults.
                 activity?.SetTag("error.type", e.GetType().FullName);
                 activity?.AddException(e);
                 activity?.SetStatus(ActivityStatusCode.Error, $"{what} threw {e.GetType().Name}: {e.Message}");
@@ -150,9 +149,9 @@ public static class ProviderCalls
 }
 
 /// <summary>
-/// Tracing (docs/02 section 8): one trace per run, from the API's start through the workflow, its activities and child
-/// runs (Temporal's tracing interceptor, on every client), with a span per provider call (<see cref="ProviderCalls"/>).
-/// Exported with OTLP to the installation's <c>observability.otlp_endpoint</c>; without one nothing is exported.
+/// Tracing: one trace per run, from the API's start through the workflow, its activities and child runs (Temporal's
+/// tracing interceptor, on every client), with a span per provider call (<see cref="ProviderCalls"/>). Exported with
+/// OTLP to the installation's <c>observability.otlp_endpoint</c>; without one nothing is exported.
 /// </summary>
 public static class Tracing
 {

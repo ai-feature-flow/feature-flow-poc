@@ -7,9 +7,9 @@ using Temporalio.Client;
 namespace FeatureFlow.Hosting;
 
 /// <summary>
-/// The Temporal client every host uses: the installation's address and namespace, and its payload codec (docs/07 section
-/// 2), whose key is resolved from the secrets provider at startup. Workers take the client's data converter, so the
-/// orchestration worker, the agent worker and the API all encrypt and decrypt alike.
+/// The Temporal client every host uses: the installation's address and namespace, and its payload codec, whose key is
+/// resolved from the secrets provider at startup. Workers take the client's data converter, so the orchestration worker,
+/// the agent worker and the API all encrypt and decrypt alike.
 /// </summary>
 public static class TemporalConnection
 {
@@ -28,7 +28,7 @@ public static class TemporalConnection
         {
             Namespace = installation.TemporalNamespace,
             LoggerFactory = Logs,
-            // A run is one trace (docs/02 section 8, LOG 305), whatever else the client carries.
+            // A run is one trace, whatever else the client carries.
             Interceptors = [Tracing.Interceptor()],
         };
         if (installation.PayloadCodec is { } codec)
