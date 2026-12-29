@@ -92,6 +92,9 @@ public enum FilterOp
 
     /// <summary>The field is true when the parameter is <c>true</c>.</summary>
     TrueWhenGiven,
+
+    /// <summary>The field, a text, is one of the parameter's (<see cref="Queries.Many"/>), which is required.</summary>
+    OneOf,
 }
 
 /// <summary>A filter of a query: its parameter, the column or (with <see cref="BodyField"/>) body field it compares, and how.</summary>
@@ -132,7 +135,7 @@ public sealed record RecordQuery(string Name, RecordKind Kind, IReadOnlyList<Que
         var given = parameters.TryGetValue(filter.Parameter, out var text);
         switch (filter.Op)
         {
-            case FilterOp.Equal when !given:
+            case FilterOp.Equal or FilterOp.OneOf when !given:
                 throw new ArgumentException($"query {Name} needs {filter.Parameter}");
             case FilterOp.EqualWhenGiven when !given:
             case FilterOp.TrueWhenGiven when text != "true":
@@ -245,17 +248,21 @@ public static class RecordKinds
 /// <summary>Every named query (<see cref="Queries"/>) but the store-native ones, declared over its kind.</summary>
 public static class RecordQueries
 {
-    /// <summary>The queries the store writes itself: a join of waits to runs, the ledger read with its history, and the store's own change table.</summary>
-    public static IReadOnlyList<string> StoreNative { get; } = [Queries.OpenWaits, Queries.Ledger, Queries.Changes, Queries.LatestChange];
+    /// <summary>The queries the store writes itself: the pages of run trees, a join of waits to runs, the ledger read with its history, and the store's own change table.</summary>
+    public static IReadOnlyList<string> StoreNative { get; } = [Queries.ActiveTrees, Queries.FinishedTrees, Queries.OpenWaits, Queries.Ledger, Queries.Changes, Queries.LatestChange];
 
     static QueryFilter F(string parameter, string? field = null, FilterOp op = FilterOp.Equal) => new(parameter, field ?? parameter, Op: op);
 
     static QueryVariant V(QueryFilter[] filters, params string[] orderBy) => new([], filters, orderBy);
 
+    /// <summary>The form of a query for several runs' records, by <c>run_ids</c>.</summary>
+    static QueryVariant ManyRuns(QueryFilter[] others, params string[] orderBy) => new(["run_ids"], [F("run_ids", "run_id", FilterOp.OneOf), .. others], orderBy);
+
     static RecordQuery Q(string name, RecordKind kind, params QueryVariant[] variants) => new(name, kind, variants);
 
     static readonly QueryFilter RunId = F("run_id");
     static readonly QueryFilter StepKey = F("step_key");
+    static readonly QueryFilter Open = F("open", op: FilterOp.TrueWhenGiven);
     const string Insertion = QueryVariant.Insertion;
 
     public static IReadOnlyDictionary<string, RecordQuery> All { get; } = new[]
@@ -264,11 +271,11 @@ public static class RecordQueries
         Q(Queries.Runs, RecordKinds.Runs,
             new QueryVariant(["parent_run_id"], [F("parent_run_id")], ["run_id"]),
             new QueryVariant([], [], ["updated_at"], Descending: true, Limit: 200)),
-        Q(Queries.Waits, RecordKinds.Waits, V([RunId, F("open", op: FilterOp.TrueWhenGiven)], "wait_id")),
-        Q(Queries.Timeline, RecordKinds.Timeline, V([RunId, F("after", "sequence", FilterOp.After)], "sequence")),
-        Q(Queries.Answers, RecordKinds.Answers, V([RunId], Insertion)),
+        Q(Queries.Waits, RecordKinds.Waits, ManyRuns([Open], "run_id", "wait_id"), V([RunId, Open], "wait_id")),
+        Q(Queries.Timeline, RecordKinds.Timeline, ManyRuns([], "run_id", "sequence"), V([RunId, F("after", "sequence", FilterOp.After)], "sequence")),
+        Q(Queries.Answers, RecordKinds.Answers, ManyRuns([], Insertion), V([RunId], Insertion)),
         Q(Queries.RecentAnswers, RecordKinds.Answers, new QueryVariant([], [new("actor", "actor", BodyField: true)], [Insertion], Descending: true, LimitParameter: true)),
-        Q(Queries.Lock, RecordKinds.Locks, V([RunId])),
+        Q(Queries.Lock, RecordKinds.Locks, ManyRuns([], "run_id"), V([RunId])),
         Q(Queries.AgentStep, RecordKinds.AgentSteps, V([F("step_key", "key")])),
         Q(Queries.Question, RecordKinds.Questions, V([F("question_id", "key")])),
         Q(Queries.Questions, RecordKinds.Questions, V([StepKey], "key")),
@@ -276,7 +283,7 @@ public static class RecordQueries
         Q(Queries.AgentEvents, RecordKinds.AgentEvents, V([StepKey], Insertion)),
         Q(Queries.Overrides, RecordKinds.Overrides, V([RunId], Insertion)),
         Q(Queries.OverridesByKey, RecordKinds.Overrides, V([new("key", "key", BodyField: true)], Insertion)),
-        Q(Queries.Artifacts, RecordKinds.Artifacts, new QueryVariant([], [RunId], [Insertion], RunTree: true)),
+        Q(Queries.Artifacts, RecordKinds.Artifacts, ManyRuns([], Insertion), new QueryVariant([], [RunId], [Insertion], RunTree: true)),
         Q(Queries.Notification, RecordKinds.Notifications, V([F("key")])),
         Q(Queries.Notifications, RecordKinds.Notifications, V([RunId], Insertion)),
         Q(Queries.Session, RecordKinds.Sessions, V([F("session_id")])),
@@ -287,7 +294,7 @@ public static class RecordQueries
             new QueryVariant(["finding_id"], [RunId, F("finding_id")], [Insertion]),
             V([RunId], Insertion)),
         Q(Queries.StepStates, RecordKinds.StepStates, V([RunId], "step_id")),
-        Q(Queries.PullRequests, RecordKinds.PullRequests, V([RunId], "repository", "number")),
+        Q(Queries.PullRequests, RecordKinds.PullRequests, ManyRuns([], "run_id", "repository", "number"), V([RunId], "repository", "number")),
         Q(Queries.Repositories, RecordKinds.Repositories, V([], "name")),
         Q(Queries.Activity, RecordKinds.Activity, V([RunId, F("step_id"), F("execution", op: FilterOp.EqualWhenGiven)], "execution", "session", "sequence")),
     }.ToDictionary(q => q.Name, StringComparer.Ordinal);

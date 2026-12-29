@@ -42,6 +42,9 @@ public sealed record SqlDialect
     /// <summary>A field of a body (the first argument), as text. An index on a field is on this same expression.</summary>
     public required Func<string, string, string> Field { get; init; }
 
+    /// <summary>A query for the texts of a JSON array of text (the argument, a parameter's name), a row each.</summary>
+    public required Func<string, string> Texts { get; init; }
+
     /// <summary>A condition that a boolean column is true. The index of the open waits is on this same expression.</summary>
     public Func<string, string> IsTrue { get; init; } = column => column;
 
@@ -107,6 +110,9 @@ public abstract class SqlRecordStore(SqlDialect dialect) : IRecordStoreProvider
         var (sql, args) = queryName switch
         {
             Queries.Changes or Queries.LatestChange => Native<T, ChangeRecord>(queryName, Changes(queryName, parameters)),
+            Queries.ActiveTrees => Native<T, RunRecord>(queryName, (RunTrees("IN"), [])),
+            Queries.FinishedTrees => Native<T, RunRecord>(queryName, (RunTrees("NOT IN", " LIMIT @l OFFSET @s"),
+                [("@l", QueryVariant.Page(parameters)), ("@s", long.Parse(parameters.GetValueOrDefault("offset", "0"), CultureInfo.InvariantCulture))])),
             Queries.OpenWaits => Native<T, OpenWaitRecord>(queryName, (OpenWaits(), [])),
             Queries.Ledger => Native<T, LedgerRecord>(queryName, (Ledger(), [("@r", parameters["run_id"])])),
             _ => Select(RecordQueries.For<T>(queryName), parameters),
@@ -204,13 +210,18 @@ public abstract class SqlRecordStore(SqlDialect dialect) : IRecordStoreProvider
             args.Add(($"@f{i}", value));
             if (variant.RunTree && filter.Field == "run_id")
             {
-                tree = Tree($"@f{i}");
+                tree = Tree(Named($"@f{i}"));
                 where.Add("run_id IN (SELECT id FROM tree)");
                 continue;
             }
 
             var field = filter.BodyField ? dialect.Field("body", filter.Field) : filter.Field;
-            where.Add($"{field} {(filter.Op == FilterOp.After ? ">" : "=")} @f{i}");
+            where.Add(filter.Op switch
+            {
+                FilterOp.After => $"{field} > @f{i}",
+                FilterOp.OneOf => $"{field} IN ({dialect.Texts($"@f{i}")})",
+                _ => $"{field} = @f{i}",
+            });
         }
 
         string Order(string column) =>
@@ -221,9 +232,23 @@ public abstract class SqlRecordStore(SqlDialect dialect) : IRecordStoreProvider
         return ($"{tree}SELECT body FROM {query.Kind.Table} WHERE {string.Join(" AND ", where)}{order}{limit}", [.. args]);
     }
 
-    /// <summary>The run a parameter names and its descendants, by parent links.</summary>
-    static string Tree(string run) =>
-        $"WITH RECURSIVE tree(id) AS (SELECT CAST({run} AS text) UNION SELECT runs.run_id FROM runs JOIN tree ON runs.parent_run_id = tree.id WHERE runs.org_id = @o) ";
+    /// <summary>The run a parameter names, as the root of a <see cref="Tree"/>.</summary>
+    static string Named(string run) => $"SELECT CAST({run} AS text)";
+
+    /// <summary>The runs whose ids <paramref name="roots"/> selects and their descendants, by parent links.</summary>
+    static string Tree(string roots) =>
+        $"WITH RECURSIVE tree(id) AS ({roots} UNION SELECT runs.run_id FROM runs JOIN tree ON runs.parent_run_id = tree.id WHERE runs.org_id = @o) ";
+
+    /// <summary>
+    /// Every run of the trees whose root's status <paramref name="isActive"/> (<c>IN</c> or <c>NOT IN</c>) those of a run still
+    /// going (<see cref="Queries.ActiveTrees"/>, <see cref="Queries.FinishedTrees"/>); <paramref name="page"/> limits the roots.
+    /// </summary>
+    string RunTrees(string isActive, string page = "")
+    {
+        var order = $"ORDER BY updated_at DESC, run_id{dialect.Ordinal}";
+        var roots = $"SELECT run_id FROM runs WHERE org_id = @o AND parent_run_id IS NULL AND {dialect.Field("body", "status")} {isActive} ('starting', 'running') {order}{page}";
+        return $"{Tree($"SELECT run_id FROM ({roots}) AS roots")}SELECT body FROM runs WHERE org_id = @o AND run_id IN (SELECT id FROM tree) {order}";
+    }
 
     /// <summary>A run's ledger and its history (<see cref="Queries.Ledger"/>), in one statement so that both are of one moment.</summary>
     string Ledger()
@@ -231,7 +256,7 @@ public abstract class SqlRecordStore(SqlDialect dialect) : IRecordStoreProvider
         string Bodies(string table, string order) =>
             $"(SELECT coalesce({dialect.JsonArray}({dialect.Json("body")} ORDER BY {order}), '[]') FROM {table} WHERE org_id = @o AND run_id IN (SELECT id FROM tree))";
         return $"""
-            {Tree("@r")}SELECT {dialect.JsonObject}(
+            {Tree(Named("@r"))}SELECT {dialect.JsonObject}(
                 'findings', {dialect.Json(Bodies("findings", $"run_id{dialect.Ordinal}, finding_id{dialect.Ordinal}"))},
                 'events', {dialect.Json(Bodies("finding_events", "id"))})
             """;

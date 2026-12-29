@@ -36,11 +36,12 @@ public sealed class ReadsWorld : IAsyncDisposable
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "secrets.json"), """{ "api_token": "right" }""");
         Records = new SqliteRecordStore(Path.Combine(folder, "records.db"));
+        Counting = new CountingRecords(Records);
         Artifacts = new FileSystemArtifactStore(Path.Combine(folder, "artifacts"));
         var providers = new ProviderSet(
             new Dictionary<string, IReadOnlyDictionary<string, IProvider>>
             {
-                ["record_store"] = new Dictionary<string, IProvider> { ["sqlite"] = Records },
+                ["record_store"] = new Dictionary<string, IProvider> { ["sqlite"] = Counting },
                 ["artifact_store"] = new Dictionary<string, IProvider> { ["fs"] = Artifacts },
                 ["secrets"] = new Dictionary<string, IProvider> { ["file"] = new FileSecrets(Path.Combine(folder, "secrets.json")) },
             },
@@ -58,6 +59,9 @@ public sealed class ReadsWorld : IAsyncDisposable
     }
 
     public SqliteRecordStore Records { get; }
+
+    /// <summary>The store as the API reads it.</summary>
+    public CountingRecords Counting { get; }
 
     public FileSystemArtifactStore Artifacts { get; }
 

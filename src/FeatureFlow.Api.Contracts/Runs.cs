@@ -27,8 +27,13 @@ public sealed record StartRunResponse(string RunId);
 /// </summary>
 public sealed record RestartRunRequest(string? StepId = null, string? Reason = null, bool AcceptUnprotected = false, IReadOnlyList<string>? Skips = null);
 
-/// <summary><c>GET /runs</c>: the runs the caller views, most recently updated first.</summary>
-public sealed record RunList(IReadOnlyList<RunSummary> Runs);
+/// <summary>
+/// <c>GET /runs?page=</c>: the runs the caller views, in whole run trees. The first page (the default) has every tree whose
+/// root is <c>starting</c> or <c>running</c>, then the 50 finished trees whose roots were updated last; each later page has the
+/// 50 before those. Each of the two parts is in order of update, latest first. A page is shorter where the caller does not
+/// view some of its runs. <see cref="More"/> says whether another page follows.
+/// </summary>
+public sealed record RunList(IReadOnlyList<RunSummary> Runs, bool More);
 
 /// <summary>
 /// A run in a list: what a row shows. Its plan's level, the parent's step that started it, its tracker issue and title
