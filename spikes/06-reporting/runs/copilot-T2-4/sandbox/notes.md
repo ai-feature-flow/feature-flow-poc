@@ -1,3 +1,0 @@
-- Accepts two numeric arguments, `a` and `b`.
-- Returns their arithmetic sum (`a + b`).
-- Has no side effects: it does not modify its inputs or any external state.
