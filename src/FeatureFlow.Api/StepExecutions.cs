@@ -46,7 +46,7 @@ static class StepExecutions
     }
 
     /// <summary>
-    /// The step's executions as the engine numbers them, for its pending instructions (<c>RunCore.CausesOf</c>): the number of
+    /// The step's executions as the engine numbers them, for its pending instructions (<c>StepSpecs.CausesOf</c>): the number of
     /// its last execution that ended with a success-class outcome (any outcome when the plan does not hold the step), and the
     /// execution current at a moment, from the last <c>started</c> (or <c>skipped</c> or <c>entered</c>, which also begin
     /// one) at or before it, 0 before the first. The engine records an instruction at the execution current when it is

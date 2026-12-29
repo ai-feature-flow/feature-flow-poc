@@ -3,7 +3,6 @@ using FeatureFlow.Library;
 using FeatureFlow.Model;
 using FeatureFlow.Model.Plans;
 using FeatureFlow.Model.Yaml;
-using FeatureFlow.Validation;
 
 namespace FeatureFlow.Interpreter;
 
@@ -37,29 +36,6 @@ public sealed record PlanSource(
         }
 
         var run = new RunInfo("", Repositories, Parameters.ToDictionary(kv => kv.Key, kv => YamlWriter.Read(kv.Value, $"params.{kv.Key}")));
-        return RunCore.Load(libraries, template, run, Patches.Select(PatchReader.ReadWritten).ToList(), diagnostics);
-    }
-}
-
-public sealed partial class RunCore
-{
-    int revisionsTaken;
-
-    /// <summary>
-    /// The plan revisions accepted since the last take, revision 1 first, drained for the artifact index (LOG 404). The
-    /// count taken is carried (<see cref="CarriedCore.RevisionsTaken"/>), so a hand-over takes only revisions not yet taken:
-    /// each revision holds every patch before it, and taking them all again would grow the history with each hand-over (LOG 430).
-    /// </summary>
-    public IReadOnlyList<PlanSource> TakeRevisions()
-    {
-        if (template is null)
-            return [];
-        var run = CarriedRunInfo.From(Run);
-        var patches = State.Patches.Select(PatchReader.Write).ToList();
-        var revisions = Enumerable.Range(revisionsTaken + 1, State.Revision - revisionsTaken)
-            .Select(n => new PlanSource(Run.Id, template.ToString(), n, run.Repositories, run.Parameters, patches.Take(n - 1).ToList()))
-            .ToList();
-        revisionsTaken = State.Revision;
-        return revisions;
+        return RunData.Load(libraries, template, run, Patches.Select(PatchReader.ReadWritten).ToList(), diagnostics);
     }
 }

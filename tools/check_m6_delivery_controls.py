@@ -31,7 +31,7 @@ CONFIGURATION = "src/FeatureFlow.Model/Configuration.cs"
 LOADER = "src/FeatureFlow.Library/PlanLoader.cs"
 WORKSPACE = "src/FeatureFlow.Engine.Agent/StepWorkspace.cs"
 PREPARE = "src/FeatureFlow.Engine/Activities.cs"
-PATCHES = "src/FeatureFlow.Interpreter/Patches.cs"
+EXPANSION = "src/FeatureFlow.Interpreter/PlanExpansion.cs"
 API = "src/FeatureFlow.Api/ApiApp.cs"
 
 ENGINE = ("tests/FeatureFlow.Engine.Tests", None)
@@ -138,7 +138,7 @@ CONTROLS = [
     },
     {
         "name": "open question 2: an optional plan.expand path the item lacks is an error",
-        "edits": [(PATCHES, "&& Substitute(optional, item).Error is not null)", "&& optional.Text.Length < 0)")],
+        "edits": [(EXPANSION, "&& Substitute(optional, item).Error is not null)", "&& optional.Text.Length < 0)")],
         "tests": [ENGINE],
         "expect": ["Std_epics_children_get_a_work_list_items_tracker_issue_when_it_names_one"],
     },

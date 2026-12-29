@@ -4,4 +4,8 @@
     <ProjectReference Include="..\FeatureFlow.Validation\FeatureFlow.Validation.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="FeatureFlow.Interpreter.Tests" />
+  </ItemGroup>
+
 </Project>

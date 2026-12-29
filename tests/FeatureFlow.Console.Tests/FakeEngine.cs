@@ -48,7 +48,7 @@ public sealed partial class FakeEngine : IClientInterceptor
     /// <summary>The protected steps a go to, re-plan or restart at a step leaves unrun, by that step: set by a test, since the fake does not search the plan.</summary>
     public Dictionary<string, string[]> LeavesUnrun { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Refuses, as the core does (<c>Recovery.cs</c>, <c>Unconfirmed</c>), an action whose impact the person has not confirmed.</summary>
+    /// <summary>Refuses, as the core does (<c>RunOverrides.cs</c>, <c>Unconfirmed</c>), an action whose impact the person has not confirmed.</summary>
     static void Confirmed(string action, Impact impact, Impact confirmed)
     {
         if (impact.Skips.Except(confirmed.Skips).Any() || impact.Cancels.Except(confirmed.Cancels).Any())
@@ -243,7 +243,7 @@ public sealed partial class FakeEngine : IClientInterceptor
     }
 
     // Answer: the wait closed and the answer on the timeline. A recovery at an intervention or breakpoint is traced as the
-    // core traces it (Recovery.cs, Recover; Waits.cs, Answer): recovered, then answered, then the run moves on.
+    // core traces it (RunCore.cs, Recover and Answer): recovered, then answered, then the run moves on.
 
     async Task<string?> AnswerAsync(Update update)
     {
@@ -298,7 +298,7 @@ public sealed partial class FakeEngine : IClientInterceptor
 
     /// <summary>
     /// The run reaches <paramref name="stepId"/>, as the core enters a step (<c>RunCore.Enter</c>): with a breakpoint set on it,
-    /// it pauses before it (a breakpoint wait, traced <c>paused</c>; <c>Steering.cs</c>, <c>Paused</c>) and returns the wait's
+    /// it pauses before it (a breakpoint wait, traced <c>paused</c>; <c>RunCore.cs</c>, <c>Paused</c>) and returns the wait's
     /// id; otherwise the step starts and this returns null.
     /// </summary>
     public async Task<string?> ReachAsync(string runId, string stepId)

@@ -10,7 +10,7 @@ namespace FeatureFlow.Console.Tests;
 /// <summary>
 /// The overrides (<c>POST /runs/{id}/overrides</c>): <c>breakpoint</c>, <c>skip</c>, <c>grant_attempts</c>, <c>amend</c>,
 /// <c>go_to</c>, <c>replan</c> and <c>instruct</c>, refused where the core refuses them and otherwise traced as the core traces
-/// them (<c>Steering.cs</c>, <c>Patches.cs</c>; build-console-b2 plan s1.2, s1.3), so the plan (<c>GET /runs/{id}/plan</c>)
+/// them (<c>RunOverrides.cs</c>, <c>PlanPatches.cs</c>; build-console-b2 plan s1.2, s1.3), so the plan (<c>GET /runs/{id}/plan</c>)
 /// shows the change. A breakpoint pauses the run only when it reaches the step (<see cref="ReachAsync"/>). A go to or re-plan
 /// cancels every running step and withdraws every open wait, then the run reaches the target; child runs and containers'
 /// branches are not modelled. An instruction changes only the timeline: the core keeps it as context for the step's next prompt.

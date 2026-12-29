@@ -286,13 +286,13 @@ CONTROLS = [
     },
     {
         "name": "F3: the core applies counts read at an older version",
-        "edits": [("src/FeatureFlow.Interpreter/RunCore.cs", "if (f.Version < State.FindingsVersion)", "if (f.Version < 0)")],
+        "edits": [("src/FeatureFlow.Interpreter/RunCore.cs", "if (f.Version < run.State.FindingsVersion)", "if (f.Version < 0)")],
         "tests": [CORE],
         "expect": ["Counts_read_at_an_older_ledger_version_do_not_replace_newer_ones_even_after_a_hand_over"],
     },
     {
         "name": "F3: the version is lost at the hand-over",
-        "edits": [(CARRY, "s.FindingsVersion = carried.FindingsVersion;", "_ = carried.FindingsVersion;")],
+        "edits": [(CARRY, "s.FindingsVersion = FindingsVersion;", "_ = FindingsVersion;")],
         "tests": [CORE],
         "expect": ["Counts_read_at_an_older_ledger_version_do_not_replace_newer_ones_even_after_a_hand_over"],
     },

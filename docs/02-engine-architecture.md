@@ -80,21 +80,30 @@ its `run.child` steps started and that have not ended; and the artifacts steps
 produced since the last record. What a step's activity is given (its inputs,
 contract, timeout, an agent step's settings and the artifacts it consumes), what
 an engine action knows of the run, what a child starts with and what a session
-opens with are functions of the core too. The Temporal workflow (`RunWorkflow`)
-is the loop around it: it carries out the core's commands (start a step's
-activity, start or cancel a child workflow, arm a timer, open a session), awaits
-the first thing to happen, gives it back to the core, and records what changed.
-It holds only what is Temporal's (section 3). It reads the core only through a
-listed set of the core's members and never touches the core's state: what it
-saw happen outside the core (an activity's warning, a session's or a tracker's
-result, a hand-over) it gives the core as a timeline note. A person's answers and
-overrides are both routed by the core, each by one function that the update's
-validator and handler call (`docs/04` section 4, `docs/05` section 5). An
-architecture test (`ShellRuleTests`) fails if the shell uses a core
-member not on the list, touches the core's state, names an action, recovery or
-wait kind, spells out a wait id's prefix or reads a wait id's spelling, or gains
-a field no one has said the core cannot hold. It checks names, so it does not
-prove the shell holds no routing decision (LOG 382).
+opens with are functions of the core too.
+
+Inside the core, `RunCore` coordinates: it enters ready steps, applies what
+happened and follows the routes. The rest is one class for each part (joins, open
+waits, answers, overrides, plan patches, artifact lookup, what a step is given,
+what is recorded and a few smaller ones). They share the run's plan and state
+(`RunData`) and never call `RunCore` back: a part that decides something returns
+it, as a join returns its outcome, and `RunCore` routes it.
+
+The Temporal workflow (`RunWorkflow`) is the loop around it: it carries out the
+core's commands (start a step's activity, start or cancel a child workflow, arm
+a timer, open a session), awaits the first thing to happen, gives it back to
+the core, and records what changed. It holds only what is Temporal's (section
+3). It reads the core only through a listed set of the core's members and never
+touches the core's state: what it saw happen outside the core (an activity's
+warning, a session's or a tracker's result, a hand-over) it gives the core as a
+timeline note. A person's answers and overrides are both routed by the core,
+each by one function that the update's validator and handler call (`docs/04`
+section 4, `docs/05` section 5). An architecture test (`ShellRuleTests`) fails
+if the shell uses a core member not on the list, touches the core's state,
+names an action, recovery or wait kind, spells out a wait id's prefix or reads
+a wait id's spelling, or gains a field no one has said the core cannot hold. It
+checks names, so it does not prove the shell holds no routing decision (LOG
+382).
 
 | Rule | Detail |
 |---|---|

@@ -1,5 +1,3 @@
-using FeatureFlow.Library;
-using FeatureFlow.Model;
 using FeatureFlow.Model.Plans;
 using FeatureFlow.Model.Yaml;
 
@@ -133,27 +131,18 @@ public sealed record CarriedCore(
 
     /// <summary><see cref="RunState.StoppedAt"/>. Null when empty.</summary>
     public IReadOnlyList<string>? StoppedAt { get; init; }
-}
 
-public sealed partial class RunCore
-{
-    /// <summary>
-    /// The state to carry. Commands not yet taken would be lost, so the shell takes them first
-    /// (<see cref="Flush"/>); a snapshot of a running run with commands outstanding is refused. An ended run's are only
-    /// cancellations, which its state does not need (<see cref="Restart"/>).
-    /// </summary>
-    public CarriedCore Snapshot()
+    /// <summary>The state of a run as it is carried.</summary>
+    internal static CarriedCore From(RunData run, int revisionsTaken)
     {
-        if (outbox.Count > 0 && State.Status == RunStatus.Running)
-            throw new InvalidOperationException("take the outstanding commands before taking a snapshot");
         static CarriedExecution? Exec(Execution? e) => e is null
             ? null
             : new CarriedExecution(e.Number, e.Outcome,
                 new SortedDictionary<string, string>(e.Outputs.ToDictionary(kv => kv.Key, kv => YamlWriter.WritePlain(kv.Value)), StringComparer.Ordinal),
                 new SortedDictionary<string, string>(e.Artifacts, StringComparer.Ordinal)) { Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, AnsweredBy = e.AnsweredBy, ArtifactsAt = e.ArtifactsAt };
-        var s = State;
+        var s = run.State;
         return new CarriedCore(
-            CarriedRunInfo.From(Run),
+            CarriedRunInfo.From(run.Info),
             s.Status.Name(),
             s.Patches.Select(PatchReader.Write).ToList(),
             s.IdHistory.ToList(),
@@ -200,27 +189,15 @@ public sealed partial class RunCore
         };
     }
 
-    /// <summary>
-    /// Rebuilds a core from carried state: the template is loaded with the carried patches, and the state is
-    /// restored as it was. Nothing is entered; the shell calls <see cref="Advance"/>.
-    /// </summary>
-    public static RunCore Resume(LibrarySet libraries, LibraryReference template, CarriedCore carried, RunOptions? options = null, IFindingsSource? findings = null)
+    /// <summary>Puts the carried state into <paramref name="s"/>, the state of a run whose plan was loaded with the carried <paramref name="patches"/>.</summary>
+    internal void RestoreTo(RunState s, IReadOnlyList<Model.Plans.PatchDocument> patches)
     {
-        var run = carried.Run.ToRunInfo();
-        var patches = carried.Patches.Select(PatchReader.ReadWritten).ToList();
-        var diagnostics = new DiagnosticBag();
-        var plan = Load(libraries, template, run, patches, diagnostics);
-        if (plan is null || diagnostics.HasErrors)
-            throw new InvalidOperationException("the carried plan does not load: " + string.Join("; ", diagnostics.Where(d => d.Blocks).Take(5)));
-
-        var core = new RunCore(plan, run, options ?? new RunOptions(), libraries, template, findings);
-        var s = core.State;
-        s.Status = RunStatuses.Parse(carried.Status) ?? throw new InvalidOperationException($"unknown carried status {carried.Status}");
+        s.Status = RunStatuses.Parse(Status) ?? throw new InvalidOperationException($"unknown carried status {Status}");
         s.Patches.AddRange(patches);
         s.IdHistory.Clear();
-        foreach (var id in carried.IdHistory)
+        foreach (var id in IdHistory)
             s.IdHistory.Add(id);
-        foreach (var (id, step) in carried.Steps)
+        foreach (var (id, step) in Steps)
         {
             var record = new StepRecord
             {
@@ -238,16 +215,16 @@ public sealed partial class RunCore
                 record.EarlierArtifactsAt[name] = at;
             s.Steps[id] = record;
         }
-        foreach (var (id, container) in carried.Containers)
+        foreach (var (id, container) in Containers)
             s.Containers[id] = new ContainerRecord
             {
                 BranchIndexes = container.BranchIndexes.ToList(),
                 Branches = container.Branches.Select(Enum.Parse<BranchStatus>).ToList(),
                 Active = container.Active,
             };
-        s.Pending.AddRange(carried.Pending.Select(e => new Entry(e.StepId, e.CleanUp, e.Resumes, e.PastBreakpoint, e.From)));
-        s.InFlight.AddRange(carried.InFlight);
-        s.Waits.AddRange(carried.Waits.Select(w => new OpenWait(w.Id, Enum.Parse<WaitKind>(w.Kind), w.StepId, w.Outcome, w.Reason,
+        s.Pending.AddRange(Pending.Select(e => new Entry(e.StepId, e.CleanUp, e.Resumes, e.PastBreakpoint, e.From)));
+        s.InFlight.AddRange(InFlight);
+        s.Waits.AddRange(Waits.Select(w => new OpenWait(w.Id, Enum.Parse<WaitKind>(w.Kind), w.StepId, w.Outcome, w.Reason,
             w.Patch is null ? null : PatchReader.ReadWritten(w.Patch), w.FromChild)
         {
             CleanUp = w.CleanUp,
@@ -260,26 +237,24 @@ public sealed partial class RunCore
             NeedsApproval = w.NeedsApproval,
             Reminders = w.Reminders,
         }));
-        s.RunAttempts = carried.RunAttempts;
-        s.RunCeilingGranted = carried.RunCeilingGranted;
-        foreach (var (name, count) in carried.Findings)
+        s.RunAttempts = RunAttempts;
+        s.RunCeilingGranted = RunCeilingGranted;
+        foreach (var (name, count) in Findings)
             s.Findings[name] = count;
-        s.FindingsVersion = carried.FindingsVersion;
-        s.Trace.AddRange(carried.Trace);
-        s.NextWaitNumber = carried.NextWaitNumber;
-        foreach (var id in carried.Breakpoints ?? [])
+        s.FindingsVersion = FindingsVersion;
+        s.Trace.AddRange(Trace);
+        s.NextWaitNumber = NextWaitNumber;
+        foreach (var id in Breakpoints ?? [])
             s.Breakpoints.Add(id);
-        foreach (var (id, outcome) in carried.Skips ?? new Dictionary<string, string>())
+        foreach (var (id, outcome) in Skips ?? new Dictionary<string, string>())
             s.Skips[id] = outcome;
-        s.Overrides.AddRange(carried.Overrides ?? []);
-        s.LibraryOverrides.AddRange(carried.LibraryOverrides ?? []);
-        s.Closed.AddRange(carried.Closed ?? []);
-        s.Children.AddRange(carried.Children ?? []);
-        s.Context.AddRange(carried.Context ?? []);
-        core.revisionsTaken = carried.RevisionsTaken;
-        s.ArtifactsProduced = carried.ArtifactsProduced;
-        s.StoppedAt.AddRange(carried.StoppedAt ?? []);
-        return core;
+        s.Overrides.AddRange(Overrides ?? []);
+        s.LibraryOverrides.AddRange(LibraryOverrides ?? []);
+        s.Closed.AddRange(Closed ?? []);
+        s.Children.AddRange(Children ?? []);
+        s.Context.AddRange(Context ?? []);
+        s.ArtifactsProduced = ArtifactsProduced;
+        s.StoppedAt.AddRange(StoppedAt ?? []);
 
         static Execution? Exec(CarriedExecution? e)
         {

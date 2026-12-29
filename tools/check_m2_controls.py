@@ -14,6 +14,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = "src/FeatureFlow.Interpreter/RunCore.cs"
+JOINS = "src/FeatureFlow.Interpreter/Joins.cs"
 VALUES = "src/FeatureFlow.Interpreter/Values.cs"
 REDRIVE = "src/FeatureFlow.Testing.Workflows/FeatureFlow.Testing.Workflows.csproj"
 
@@ -55,23 +56,23 @@ CONTROLS = [
     },
     {
         "name": "a chain goes on after an item fails",
-        "edits": [(CORE, "            if (cls != OutcomeClass.Success)\n                Join(container, state, \"any_failed\");\n            else if (open == 0)",
-                   "            if (cls == (OutcomeClass)99)\n                Join(container, state, \"any_failed\");\n            else if (open == 0)"),
-                  (CORE, "if (step.Form == StepForm.Chain && state.Branches.Take(i).Any(b => b != BranchStatus.Succeeded))",
+        "edits": [(JOINS, "            if (cls != OutcomeClass.Success)\n                return Join(container, state, \"any_failed\");",
+                   "            if (cls == (OutcomeClass)99)\n                return Join(container, state, \"any_failed\");"),
+                  (JOINS, "if (step.Form == StepForm.Chain && state.Branches.Take(i).Any(b => b != BranchStatus.Succeeded))",
                    "if (false && state.Branches.Take(i).Any(b => b != BranchStatus.Succeeded))")],
         "tests": ["tests/FeatureFlow.Testing.Workflows.Tests", "tests/FeatureFlow.Interpreter.Tests"],
         "expect": ['Std_workflow_test_passes(name: "project_partial_delivery")'],
     },
     {
         "name": "join all ignores a failed branch",
-        "edits": [(CORE, "Join(container, state, succeeded == state.Branches.Count ? \"completed\" : \"any_failed\");",
-                   "Join(container, state, \"completed\");")],
+        "edits": [(JOINS, "Join(container, state, succeeded == state.Branches.Count ? \"completed\" : \"any_failed\")",
+                   "Join(container, state, \"completed\")")],
         "tests": ["tests/FeatureFlow.Testing.Workflows.Tests"],
         "expect": ['Std_workflow_test_passes(name: "epic_child_failed")'],
     },
     {
         "name": "no CleanUp command emitted",
-        "edits": [(CORE, "        outbox.Add(new CleanUp(step.Id));\n", "")],
+        "edits": [(CORE, "        run.Outbox.Add(new CleanUp(step.Id));\n", "")],
         "tests": ["tests/FeatureFlow.Testing.Workflows.Tests"],
         "expect": ['Std_workflow_test_passes(name: "ticket_spec_rejected")'],
     },

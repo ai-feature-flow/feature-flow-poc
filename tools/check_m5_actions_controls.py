@@ -30,8 +30,8 @@ API = "src/FeatureFlow.Api/ApiApp.cs"
 WORKSPACE = "src/FeatureFlow.Engine.Agent/StepWorkspace.cs"
 PUBLISHING = "src/FeatureFlow.Engine.Agent/StepPublishing.cs"
 AGENT_STEP = "src/FeatureFlow.Engine.Agent/AgentStep.cs"
-CORE = "src/FeatureFlow.Interpreter/RunCore.cs"
-RECOVERY = "src/FeatureFlow.Interpreter/Recovery.cs"
+JOINS = "src/FeatureFlow.Interpreter/Joins.cs"
+ANSWERS = "src/FeatureFlow.Interpreter/Answers.cs"
 VALIDATOR = "src/FeatureFlow.Validation/PlanValidator.cs"
 GITHUB_API = "src/Providers/FeatureFlow.Providers.GitHub/GitHubApi.cs"
 GITHUB_CI = "src/Providers/FeatureFlow.Providers.GitHub/GitHubActionsCi.cs"
@@ -351,7 +351,7 @@ CONTROLS = [
     },
     {
         "name": "re-check R3: a clean_up aimed at a container is lost",
-        "edits": [(CORE, "State.Pending.Add(new Entry(branch.Steps[0].Id, cleanUpFirst));", "State.Pending.Add(new Entry(branch.Steps[0].Id, false));")],
+        "edits": [(JOINS, "run.State.Pending.Add(new Entry(branch.Steps[0].Id, cleanUpFirst));", "run.State.Pending.Add(new Entry(branch.Steps[0].Id, false));")],
         "tests": [(CORE_TESTS, None)],
         "expect": ["A_clean_up_aimed_at_a_container_is_the_clean_up_of_its_first_step"],
     },
@@ -363,7 +363,7 @@ CONTROLS = [
     },
     {
         "name": "re-check R3: a person may go to a decision with clean_up",
-        "edits": [(RECOVERY, "return action.CleanUp && StepById(target)?.Form == StepForm.Decision", 'return action.CleanUp && StepById(target)?.Id == "never a step"')],
+        "edits": [(ANSWERS, "return action.CleanUp && run.StepById(target)?.Form == StepForm.Decision", 'return action.CleanUp && run.StepById(target)?.Id == "never a step"')],
         "tests": [(CORE_TESTS, None)],
         "expect": ["A_person_may_not_go_to_a_decision_with_clean_up"],
     },

@@ -116,7 +116,7 @@ public static class Values
 }
 
 /// <summary>Evaluates a plan's expressions against a run's state.</summary>
-internal sealed class Evaluator(RunCore core)
+internal sealed class Evaluator(RunData run, Func<string> workBranch)
 {
     readonly Dictionary<string, ExpressionCheck> checks = new(StringComparer.Ordinal);
 
@@ -176,19 +176,19 @@ internal sealed class Evaluator(RunCore core)
 
     Dictionary<string, object?> RunValues()
     {
-        var run = core.Run;
-        var level = core.Plan.Document.Level ?? "run";
+        var info = run.Info;
+        var level = run.Plan.Document.Level ?? "run";
         return new Dictionary<string, object?>
         {
-            ["id"] = run.Id,
+            ["id"] = info.Id,
             ["level"] = level,
-            ["repositories"] = run.Repositories.Cast<object?>().ToList(),
-            ["branch"] = run.Repositories.ToDictionary(r => r, r => (object?)core.WorkBranch()),
+            ["repositories"] = info.Repositories.Cast<object?>().ToList(),
+            ["branch"] = info.Repositories.ToDictionary(r => r, r => (object?)workBranch()),
             // A named parent branch (a child's, or a start's, LOG 137); otherwise the default branch run start read from the
             // code host. Only a run with no code host shows main.
-            ["parent_branch"] = run.Repositories.ToDictionary(r => r, r => (object?)(run.ParentBranch ?? run.DefaultBranches?.GetValueOrDefault(r) ?? "main")),
-            ["tracker_issue"] = run.TrackerIssue ?? "",
-            ["parent_id"] = run.ParentId ?? "",
+            ["parent_branch"] = info.Repositories.ToDictionary(r => r, r => (object?)(info.ParentBranch ?? info.DefaultBranches?.GetValueOrDefault(r) ?? "main")),
+            ["tracker_issue"] = info.TrackerIssue ?? "",
+            ["parent_id"] = info.ParentId ?? "",
         };
     }
 
@@ -209,7 +209,7 @@ internal sealed class Evaluator(RunCore core)
         var decl = scope.Document.Parameter(name) ?? throw new EvaluationException($"params.{name} is not declared");
         YNode? node = null;
         var evaluateIn = scope;
-        if (scope.Kind == ScopeKind.Template && core.Run.Parameters.TryGetValue(name, out var given))
+        if (scope.Kind == ScopeKind.Template && run.Info.Parameters.TryGetValue(name, out var given))
             node = given;
         else if (scope.Kind == ScopeKind.Fragment && scope.Bindings.TryGetValue(name, out var bound))
         {
@@ -243,9 +243,9 @@ internal sealed class Evaluator(RunCore core)
     /// </summary>
     void StepValue(IReadOnlyList<string> path, Scope scope, Dictionary<string, object?> variables, Dictionary<string, string> typed)
     {
-        if (core.Plan.LongestStepPrefix(path, scope) is not ({ } step, var at))
+        if (run.Plan.LongestStepPrefix(path, scope) is not ({ } step, var at))
             throw new EvaluationException($"steps.{string.Join(".", path.Skip(1))} names no step");
-        var record = core.State.Steps.GetValueOrDefault(step.Id);
+        var record = run.State.Steps.GetValueOrDefault(step.Id);
         var stepPath = string.Join(".", path.Take(at));
         if (at >= path.Count)
         {
@@ -274,7 +274,7 @@ internal sealed class Evaluator(RunCore core)
                 if (outputs is null || !outputs.TryGetValue(name, out var value))
                     throw new EvaluationException($"{prefix}.{name}: {step.Id} has not reported output '{name}'");
                 variables[$"{prefix}.{name}"] = value;
-                if (RunCore.OutputType(step, name) is { } type and not "dyn")
+                if (StepContracts.OutputType(step, name) is { } type and not "dyn")
                     typed[$"{prefix}.{name}"] = type;
                 break;
             }

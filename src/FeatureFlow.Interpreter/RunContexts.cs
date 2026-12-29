@@ -135,33 +135,3 @@ public static class RunContexts
         return text[..length] + cut;
     }
 }
-
-public sealed partial class RunCore
-{
-    /// <summary>The run context the next agent reads, rendered now, with the parent's first; null when empty.</summary>
-    public string? RunContext() => RunContexts.Render(State.Context.Where(e => e.Kind != ContextKinds.Instruction).ToList(), Run.ParentContext);
-
-    /// <summary>
-    /// The retry causes addressed to a step's current execution, rendered (LOG 513), then a person's instructions for it
-    /// (<see cref="RunContexts.RenderInstructions"/>): those added since its last execution that ended with a success-class
-    /// outcome, so each outlasts a failed attempt until the step succeeds. An instruction given while an execution runs is
-    /// for the next, which is the first to read it. They are the step's own, so a step with <c>context: none</c> reads them too.
-    /// </summary>
-    string? CausesOf(string stepId)
-    {
-        var since = State.Steps.GetValueOrDefault(stepId)?.LastSuccess ?? 0;
-        List<ContextEntry> Since(string kind) => State.Context.Where(e => e.Kind == kind && e.StepId == stepId && e.Execution >= since).ToList();
-        var parts = new[] { RunContexts.RenderCauses(Since(ContextKinds.RetryCause)), RunContexts.RenderInstructions(Since(ContextKinds.Instruction)) }
-            .OfType<string>().ToList();
-        return parts.Count == 0 ? null : string.Join("\n", parts);
-    }
-
-    void AddContext(string kind, string stepId, int execution, string text) => AddContext(new ContextEntry(kind, stepId, execution, text));
-
-    void AddContext(ContextEntry entry)
-    {
-        State.Context.Add(entry with { Text = RunContexts.Bounded(entry.Text, RunContexts.MaxEntryBytes - Encoding.UTF8.GetByteCount(entry.Lead)) });
-        if (State.Context.Count > RunContexts.MaxEntries)
-            State.Context.RemoveRange(0, State.Context.Count - RunContexts.MaxEntries);
-    }
-}
