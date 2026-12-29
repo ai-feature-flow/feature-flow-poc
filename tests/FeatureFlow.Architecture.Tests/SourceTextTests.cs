@@ -10,13 +10,6 @@ public partial class SourceTextTests
 {
     const int MaxLineLength = 160;
 
-    /// <summary>The projects whose text has not been rewritten yet. Take a project off when its last line is; never add one.</summary>
-    static readonly IReadOnlySet<string> NotDoneYet = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "FeatureFlow.Engine",
-        "FeatureFlow.Engine.Agent",
-    };
-
     [GeneratedRegex(@"\bLOG \d")]
     private static partial Regex LogCitation();
 
@@ -26,7 +19,7 @@ public partial class SourceTextTests
         var src = Path.Combine(Repository.Root, "src");
         var files = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories)
             .Select(path => (Path: path, Parts: Path.GetRelativePath(src, path).Split(Path.DirectorySeparatorChar)))
-            .Where(f => !f.Parts.Any(part => part is "bin" or "obj" or "node_modules") && !NotDoneYet.Contains(f.Parts[0]))
+            .Where(f => !f.Parts.Any(part => part is "bin" or "obj" or "node_modules"))
             .ToList();
 
         var violations = files.SelectMany(f => Violations("src/" + string.Join('/', f.Parts), File.ReadAllLines(f.Path))).ToList();

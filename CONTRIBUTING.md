@@ -76,7 +76,7 @@ For the C# in `src/`:
 - **No line is over 160 characters** (`.editorconfig`).
 
 `SourceTextTests` in `tests/FeatureFlow.Architecture.Tests` fails on a line that
-is too long or cites the log, and lists the projects not yet rewritten.
+is too long or cites the log.
 
 ## The review cycle
 
