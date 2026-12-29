@@ -13,14 +13,8 @@ public partial class SourceTextTests
     /// <summary>The projects whose text has not been rewritten yet. Take a project off when its last line is; never add one.</summary>
     static readonly IReadOnlySet<string> NotDoneYet = new HashSet<string>(StringComparer.Ordinal)
     {
-        "FeatureFlow.Api",
-        "FeatureFlow.Api.Contracts",
         "FeatureFlow.Engine",
         "FeatureFlow.Engine.Agent",
-        "FeatureFlow.Interpreter",
-        "FeatureFlow.Model",
-        "FeatureFlow.Providers.Abstractions",
-        "FeatureFlow.Providers.Contracts",
     };
 
     [GeneratedRegex(@"\bLOG \d")]
