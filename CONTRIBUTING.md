@@ -113,8 +113,10 @@ This is the convention that has caught the most mistakes.
   temporary copy, expects its tests to fail, and lists at the end every control
   that does not hold. `python3 tools/controls.py` checks in seconds, without
   building, that every control still matches the source and that its tests
-  exist; CI runs it on every pull request. When you move a rule, move its
-  control; delete a control only with its rule, or when another covers it.
+  exist; CI runs it on every pull request. The Controls workflow runs every
+  control in full once a week, or when started by hand. When you move a rule,
+  move its control; delete a control only with its rule, or when another covers
+  it.
 
 ## Spikes
 

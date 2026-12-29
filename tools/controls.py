@@ -28,12 +28,15 @@ import importlib
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EVERY = "every"
+# A broken rule can leave a test waiting for ever. The longest test project takes a few minutes.
+LIMIT_MINUTES = 10
 # Tests a provider's test class inherits.
 CONTRACTS = "src/FeatureFlow.Providers.Contracts"
 
@@ -138,18 +141,39 @@ def copy_tree(target):
             os.remove(os.path.join(target, path))
 
 
+def run_limited(command, root, env):
+    """The command's exit status, None when it was stopped at the time limit, and its output."""
+    # A file, not a pipe: a compiler server the command leaves behind would hold a pipe open.
+    with tempfile.TemporaryFile() as out:
+        process = subprocess.Popen(command, cwd=root, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            code = process.wait(LIMIT_MINUTES * 60)
+        except subprocess.TimeoutExpired:
+            code = None
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+            else:
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+        out.seek(0)
+        return code, out.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
+
+
 def failing_tests(tests, root):
     failing = set()
     # A build node that outlives the run would hold the copy's files open.
     env = {**os.environ, "MSBUILDDISABLENODEREUSE": "1"}
     for project, test_filter in map(project_and_filter, tests):
         command = ["dotnet", "test", project] + (["--filter", test_filter] if test_filter else [])
-        run = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
-        failed = re.findall(r"^\s+Failed [\w.]+\.(\w+(?:\(.*\))?) \[", run.stdout, re.M)
+        code, output = run_limited(command, root, env)
+        failed = re.findall(r"^\s+Failed [\w.]+\.(\w+(?:\(.*\))?) \[", output, re.M)
         failing.update(failed)
-        if run.returncode != 0 and not failed:
+        if code is None:
+            failing.add(f"({project} did not finish in {LIMIT_MINUTES} minutes)")
+        elif code != 0 and not failed:
             failing.add(f"(build or run of {project} failed)")
-            print(run.stdout[-3000:] + run.stderr[-1000:], flush=True)
+        if code is None or code != 0 and not failed:
+            print(output[-3000:], flush=True)
     return failing
 
 
@@ -185,6 +209,8 @@ def holds(control, root):
 
 
 def main(controls):
+    # Test output holds characters a Windows console's encoding lacks.
+    sys.stdout.reconfigure(errors="replace")
     wanted = sys.argv[1:]
     chosen = [c for c in controls if not wanted or any(w in c["name"] for w in wanted)]
     if not chosen:
