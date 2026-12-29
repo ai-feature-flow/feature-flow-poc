@@ -21,7 +21,7 @@ public sealed class AnswerCheckTests
     static async Task<string> WaitingAsync(DecisionWorld world)
     {
         var run = await world.StartAsync();
-        await world.AppendAsync(new RecordBatch(Waits: [new WaitRecord(run.RunId, "w1", "gate", "person_triage", "findings.triage", "# Triage", ["triaged", "escalate"], true, T0)]));
+        await world.AppendAsync(new RecordBatch([run with { Repositories = ["acme/api"] }], Waits: [new WaitRecord(run.RunId, "w1", "gate", "person_triage", "findings.triage", "# Triage", ["triaged", "escalate"], true, T0)]));
         return run.RunId;
     }
 
@@ -67,13 +67,16 @@ public sealed class AnswerCheckTests
     public async Task A_triage_that_fits_its_type_and_passes_its_validator_is_delivered()
     {
         await using var world = new DecisionWorld(validators: true);
-        world.Validators.Add(new ValidatorDescriptor("document_rules", "rules", [], new Dictionary<string, string>(), []), _ => ValidationResult.Of([]));
+        IReadOnlyList<string>? repositories = null;
+        world.Validators.Add(new ValidatorDescriptor("document_rules", "rules", [], new Dictionary<string, string>(), []),
+            r => { repositories = r.RunRepositories; return ValidationResult.Of([]); });
         var runId = await WaitingAsync(world);
 
         var (status, body) = await SendAsync(world, runId, Good);
 
         Assert.True(status == HttpStatusCode.OK, body);
         Assert.Equal(["person_triage"], Delivered(world)!.Keys);
+        Assert.Equal(["acme/api"], repositories);
     }
 
     [Fact]

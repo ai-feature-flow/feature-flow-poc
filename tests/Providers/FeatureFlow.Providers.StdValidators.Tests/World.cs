@@ -78,7 +78,7 @@ public sealed class World : IDisposable
 
     public static ValidationRequest Request(string validator, IReadOnlyList<ValidationSubject> subjects, IReadOnlyDictionary<string, string>? frozen = null,
         IReadOnlyList<ArtifactRecord>? artifacts = null, IReadOnlyList<FindingRecord>? findings = null, IReadOnlyDictionary<string, string>? options = null) =>
-        new(validator, subjects, options ?? new Dictionary<string, string>(), frozen ?? new Dictionary<string, string>(), artifacts ?? [], findings ?? []);
+        new(validator, subjects, options ?? new Dictionary<string, string>(), frozen ?? new Dictionary<string, string>(), artifacts ?? [], findings ?? [], [Repo]);
 
     public static IReadOnlyDictionary<string, string> Frozen(string revision) => new Dictionary<string, string> { [Repo] = revision };
 

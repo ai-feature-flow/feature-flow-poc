@@ -3,9 +3,9 @@ using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.StdValidators;
 
-public sealed record WorkListItem(string? Name, IReadOnlyList<string>? DependsOn = null);
+public sealed record WorkListItem(string? Name, IReadOnlyList<string>? DependsOn = null, IReadOnlyList<string>? Repositories = null);
 
-/// <summary>A <c>work_list</c> document, read for its names and dependencies.</summary>
+/// <summary>A <c>work_list</c> document, read for its names, dependencies and repositories.</summary>
 public sealed record WorkListDocument(IReadOnlyList<WorkListItem>? Items);
 
 public sealed record TriageItem(string? Finding);
@@ -70,12 +70,16 @@ static class DocumentRules
         && string.Equals(RepositoryNames.As(repository.Trim(), [ledger.Repository]), ledger.Repository, StringComparison.OrdinalIgnoreCase)
         && string.Equals(file.Trim(), ledger.File, StringComparison.Ordinal);
 
-    /// <summary>Item names are unique; <c>depends_on</c> names an item of the list; the dependencies form no cycle.</summary>
+    /// <summary>Item names are unique; <c>depends_on</c> names an item of the list; the dependencies form no cycle; each repository is the run's.</summary>
     static void WorkList(Check c, string subject, IReadOnlyList<WorkListItem> items)
     {
         var names = items.Where(i => !string.IsNullOrEmpty(i.Name)).Select(i => i.Name!).ToList();
         foreach (var duplicate in names.GroupBy(n => n).Where(g => g.Count() > 1))
             c.Error("duplicate_id", $"item name {duplicate.Key} is used {duplicate.Count()} times", subject, duplicate.Key);
+        foreach (var item in items)
+            foreach (var repository in item.Repositories ?? [])
+                if (RepositoryNames.Refusal(repository, c.Request.RunRepositories) is { } foreign)
+                    c.Error("foreign_repository", $"{item.Name} {foreign}", subject, item.Name);
         var known = names.ToHashSet(StringComparer.Ordinal);
         foreach (var item in items.Where(i => i.Name is not null))
             foreach (var dependency in item.DependsOn ?? [])

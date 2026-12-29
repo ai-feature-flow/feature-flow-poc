@@ -280,6 +280,7 @@ public sealed class ValidationActionTests : IAsyncDisposable
             request.Subjects.Take(2).Select(s => (s.Name, s.From, s.Type!, s.Artifact!.Id)));
         Assert.True(request.Subjects[2].Absent);
         Assert.Equal(["acme/api", "acme/web"], request.Repositories.Keys.Order());
+        Assert.Equal(["acme/api", "acme/web"], request.RunRepositories.Order());
         // This run's artifacts as the workflow holds them, and the child's from the index; not the parent's.
         Assert.Equal([(RunId, "delivery_plan"), ("run-child", "implementation_claims")], request.Artifacts.Select(a => (a.RunId, a.Name)));
         Assert.Equal("F-1", Assert.Single(request.Findings).FindingId);

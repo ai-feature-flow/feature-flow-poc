@@ -69,6 +69,7 @@ public static class Checks
     public const int FailureRouteArtifact = 37;
     public const int OneRepository = 38;
     public const int BranchDependencies = 39;
+    public const int ChildRepositories = 40;
 
     static readonly Dictionary<int, string> Titles = new()
     {
@@ -109,6 +110,7 @@ public static class Checks
         [37] = "a failure route enters a step without an artifact it consumes",
         [38] = "one repository",
         [39] = "branch dependencies",
+        [40] = "a child's repositories are among its parent's",
     };
 
     public static string Title(int check) => Titles.TryGetValue(check, out var title) ? title : "check";

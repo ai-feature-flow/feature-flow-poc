@@ -19,9 +19,10 @@ owns. You change no code. The work list you write becomes the epic runs.
    repository, since an epic delivers only one: split an outcome that spans
    several into an epic for each. Give each a short stable `name` (snake_case:
    it becomes the epic's id and branch), a `title`, its `repositories` (the
-   one), a concrete `boundary`, and in `depends_on` the names of the epics whose
-   merged work it needs. It starts only when they have merged, and not at all if
-   one fails; the others run side by side, so name only real dependencies.
+   one, which must be one of the project's), a concrete `boundary`, and in
+   `depends_on` the names of the epics whose merged work it needs. It starts only
+   when they have merged, and not at all if one fails; the others run side by
+   side, so name only real dependencies.
 3. Write `child_requirements.yaml` (a requirements document) with
    `scope: { kind: project, id: <the project's scope id> }`. For every project
    requirement write one or more epic-level requirements supporting it. Give

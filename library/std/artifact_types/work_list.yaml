@@ -42,3 +42,4 @@ schema:
 # What document_rules checks here beyond the schema:
 # - Item names are unique
 # - depends_on names an item in the list, and the dependencies form no cycle
+# - Each item's repository is one of the run's own (docs/03 section 9.1)

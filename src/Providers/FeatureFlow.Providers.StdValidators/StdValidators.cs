@@ -57,8 +57,8 @@ public sealed class StdValidators(Func<IArtifactStoreProvider?> store, Func<ICod
             Evidence.TestsAddedAsync),
         (new ValidatorDescriptor(Names.DocumentRules,
                 "The rules std's artifact types state that a schema cannot, one document at a time: ids unique (methods within their criterion), " +
-                "a work list's names unique, its dependencies known and acyclic, a triage naming each finding once, and a findings report's same_as " +
-                "naming a finding in the run's ledger",
+                "a work list's names unique, its dependencies known and acyclic and its repositories the run's, a triage naming each finding " +
+                "once, and a findings report's same_as naming a finding in the run's ledger",
                 [Types.Requirements, Types.DeliveryPlan, Types.WorkList, Types.Triage, Types.FindingsReport], None, []),
             DocumentRules.CheckAsync),
     ];

@@ -59,7 +59,7 @@ public class ShellToCoreTests
         """;
 
     static readonly Probe Lib = new("shell-to-core", ("artifacts", Artifacts), ("child", Child), ("parent", Parent), ("pulls", Pulls),
-        ("bad_child", BadChild), ("bad_expand", BadExpand), ("revising", Revising));
+        ("bad_child", BadChild), ("bad_expand", BadExpand), ("revising", Revising), ("elsewhere", ElsewhereParent));
 
     /// <summary>A planner that revises its own last plan (<c>from: previous</c>) when the step after it is blocked.</summary>
     const string Revising = """
@@ -184,6 +184,22 @@ public class ShellToCoreTests
             routes: { completed: { end: completed } }
         """;
 
+    const string ElsewhereParent = """
+        api_version: feature-flow/v1
+        kind: template
+        metadata: { name: elsewhere, level: project }
+        parameters:
+          where: { type: array, required: true }
+        defaults:
+          routes:
+            by_class: { failure: { escalate: true }, blocked: { escalate: true } }
+        steps:
+          - id: kid
+            action: run.child
+            with: { template: probe:templates/child, repositories: { expr: "params.where" } }
+            routes: { completed: { end: completed } }
+        """;
+
     const string BadExpand = """
         api_version: feature-flow/v1
         kind: template
@@ -238,6 +254,43 @@ public class ShellToCoreTests
         Assert.Contains("check 31", error, StringComparison.Ordinal);
         Assert.Contains("run.child input 'tracker_issue' must be a string, not a list", error, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Every child start passes here, whatever wrote its step: a template, a patch or an expanded list. The run merges only its own
+    /// repositories, so a child's work in another would be lost.
+    /// </summary>
+    [Theory]
+    [InlineData("[acme/web]", "acme/web", "acme/api")]
+    [InlineData("[acme/api, acme/web]", "acme/web", "acme/api", "acme/client")]
+    [InlineData("[api]", "api", "acme/api", "other/api")]
+    public void A_child_in_a_repository_that_is_not_the_run_s_cannot_start(string given, string named, params string[] repositories)
+    {
+        var core = Elsewhere(given, repositories);
+        Assert.Equal([new StartChild("kid", 1)], core.Advance());
+
+        var (spec, error) = core.ChildSpec("kid", 1);
+
+        Assert.Null(spec);
+        Assert.Contains($"the child names repository {named}, which is not one of this run's ({string.Join(", ", repositories)})", error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("[API, Acme/Client]", "acme/api", "acme/client")]
+    [InlineData("[acme/client]", "acme/client")]
+    public void A_child_names_the_run_s_repositories_in_any_case_or_by_their_last_part(string given, params string[] expected)
+    {
+        var core = Elsewhere(given, "acme/api", "acme/client");
+        core.Advance();
+
+        var (spec, error) = core.ChildSpec("kid", 1);
+
+        Assert.Null(error);
+        Assert.Equal(expected, spec!.Repositories);
+    }
+
+    /// <summary>A run over <paramref name="repositories"/> whose child is given <paramref name="child"/>, a list known only when it starts.</summary>
+    static RunCore Elsewhere(string child, params string[] repositories) =>
+        Lib.Start("elsewhere", run: Probe.Run(repositories) with { Parameters = new Dictionary<string, YNode> { ["where"] = YamlWriter.Read(child) } });
 
     [Fact]
     public void A_plan_expand_step_whose_inputs_evaluate_outside_its_contract_cannot_start()

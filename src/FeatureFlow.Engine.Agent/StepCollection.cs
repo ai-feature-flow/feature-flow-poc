@@ -96,7 +96,7 @@ internal sealed class StepCollection(AgentStep step, SandboxHandle sandbox)
                     findings ??= Must(await step.Records.QueryAsync<FindingRecord>(Queries.Findings,
                         new Dictionary<string, string> { ["run_id"] = call.Step.RunId }, ct));
                 errors.AddRange(await ArtifactTypeCheck.CheckAsync(type, name, declared, path, await step.TextAsync(reference), reference,
-                    step.Providers, findings ?? [], ct));
+                    step.Providers, call.Agent!.Branches.Keys.ToList(), findings ?? [], ct));
             }
             catch (ArtifactCheckException e) when (e.Infrastructure)
             {
