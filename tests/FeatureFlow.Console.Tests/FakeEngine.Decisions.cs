@@ -51,6 +51,23 @@ public sealed partial class FakeEngine
         return new DecisionScenario(tree, "F-E9EA33EE28", "F-E42DA136D6", "F-2F213E91CB", tree.SpecApproval, tree.PatchApproval);
     }
 
+    /// <summary>Locks the run to the libraries as they were before a decision type could name a view.</summary>
+    public async Task LockWithoutViewsAsync(string runId) => await AppendAsync(new RecordBatch(Locks: [new LockRecord(runId,
+        await LockAsync(text => string.Join('\n', text.Split('\n').Where(l => !l.TrimStart().StartsWith("view:", StringComparison.Ordinal)))), Now())]));
+
+    /// <summary>A run on <c>acme:templates/own_decisions</c>, whose decision types are an organisation's own, with the wait of <paramref name="stepId"/> open.</summary>
+    public async Task<ScenarioWait> OwnDecisionAsync(string stepId, string decisionType, IReadOnlyList<string> choices)
+    {
+        const string run = "own";
+        await RunAsync(run, "acme:templates/own_decisions", repositories: [ScenarioRepository]);
+        await AppendAsync(new RecordBatch(Locks: [new LockRecord(run, await LockAsync(), Now())]));
+        await PlanAsync(run, "acme:templates/own_decisions", [ScenarioRepository], []);
+        var wait = NewWaitId(run, "gate");
+        await AppendAsync(new RecordBatch(Waits: [new WaitRecord(run, wait, "gate", stepId, decisionType, "# Decide\n\nWhat the organisation asks here.", choices, true, Now(),
+            ReasonRequired: ["too_big", "held", "refused"])]));
+        return new ScenarioWait(run, wait, stepId);
+    }
+
     /// <summary>A finding in the run's ledger, raised by review, then each event (kind, state, actor, reason) in order; its state the last event's.</summary>
     public async Task FindingAsync(string runId, string id, string rule, string title, string severity, bool blocking,
         params (string Kind, string State, string Actor, string Reason)[] events)

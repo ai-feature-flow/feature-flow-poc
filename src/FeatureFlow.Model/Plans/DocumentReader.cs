@@ -70,9 +70,9 @@ public static class DocumentReader
 
         var exits = new List<Outcome>();
         SourceLocation? exitsLocation = null;
-        var exitsNode = r.Node("exits");
         if (kind == "fragment")
         {
+            var exitsNode = r.Node("exits");
             exitsLocation = exitsNode?.Location;
             if (MapReader.Of(exitsNode, d, "exits") is { } ex)
                 foreach (var (key, value) in ex.Map.Entries)
@@ -87,8 +87,8 @@ public static class DocumentReader
             else if (exitsNode is null)
                 r.Error("a fragment needs exits (LOG 62)", r.Map.Location);
         }
-        else if (exitsNode is not null)
-            r.Error("only a fragment declares exits", exitsNode.Location);
+        else
+            r.Refuse("exits", "only a fragment declares exits");
 
         var defaults = MapReader.Of(r.Node("defaults"), d, "defaults");
 
@@ -138,7 +138,7 @@ public static class DocumentReader
                     var cls = OutcomeClasses.Parse(key.Text);
                     if (cls is null or OutcomeClass.None)
                     {
-                        bc.Error($"by_class key must be success, failure or blocked, not '{key.Text}'", key.Location);
+                        bc.Error($"by_class: '{key.Text}' is not a class with a default route; the classes are success, failure, blocked", key.Location);
                         continue;
                     }
 

@@ -40,11 +40,10 @@ static class Validating
             var result = await provider.ValidateAsync(new ValidationRequest(entry.Validator, subjects, entry.Options, frozen, index, findings), run.Ct);
             if (!result.Ok)
             {
-                var error = result.Error!;
-                if (error.Class == ProviderErrorClass.Infrastructure && !error.IsConfigurationFault)
-                    throw new ActionInfrastructureException($"validator {entry.Validator}: {error.Reason}: {error.Message}");
-                throw ActionStop.CannotAnswer($"validator {entry.Validator} ({name}) could not check its subjects: " +
-                                              (error.IsConfigurationFault ? error.DescribeFault() : $"{error.Reason}: {error.Message}"));
+                var (kind, reason) = result.Error!.ForStep();
+                throw kind is null
+                    ? new ActionInfrastructureException($"validator {entry.Validator}: {reason}")
+                    : ActionStop.CannotAnswer($"validator {entry.Validator} ({name}) could not check its subjects: {reason}");
             }
 
             var value = result.Value!;

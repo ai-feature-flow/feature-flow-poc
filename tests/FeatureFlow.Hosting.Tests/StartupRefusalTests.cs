@@ -93,15 +93,35 @@ public sealed class StartupRefusalTests : IDisposable
         Assert.StartsWith("api.auth.mode is none, so the API must listen only on loopback", line, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The hosts as they ship hold no test doubles, so <c>development: true</c> alone does not allow one: only a host built
+    /// with <c>-p:TestDoubles=true</c>, as deploy/k3d/up.sh builds them, has the package.
+    /// </summary>
+    [Theory]
+    [InlineData("FeatureFlow.Host.Api")]
+    [InlineData("FeatureFlow.Host.OrchestrationWorker")]
+    [InlineData("FeatureFlow.Host.AgentWorker")]
+    public async Task A_host_as_built_by_default_has_no_test_doubles(string host)
+    {
+        var (exit, output, error) = await ProcessAsync(host, Arguments("""
+            api_version: feature-flow/v1
+            kind: installation
+            development: true
+            temporal: { address: "127.0.0.1:1" }
+            providers:
+              agent_runtime: { instances: { scripted: {} } }
+            """));
+
+        Assert.True(exit == 2, $"exit {exit}\n{output}\n{error}");
+        Assert.Contains("no agent_runtime provider of kind 'scripted' is in this host", error, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(HostDll(host))!, "FeatureFlow.Providers.Testing.dll")));
+    }
+
     /// <summary>Runs a built host (referenced, unused, by this project so that it is built first) to its exit.</summary>
     static async Task<(int Exit, string Output, string Error)> ProcessAsync(string host, string[] args, params (string Name, string Value)[] environment)
     {
-        // The test's own output folder ends bin/<configuration>/<framework>; the host's is built alike.
-        var output = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
-        var dll = Path.Combine(Repository.Root, "hosts", host, "bin", output.Parent!.Name, output.Name, host + ".dll");
-        Assert.True(File.Exists(dll), $"{dll} is not built");
         var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
-        start.ArgumentList.Add(dll);
+        start.ArgumentList.Add(HostDll(host));
         foreach (var arg in args)
             start.ArgumentList.Add(arg);
         start.Environment.Remove("FF_INSTALLATION");
@@ -112,5 +132,14 @@ public sealed class StartupRefusalTests : IDisposable
         var (stdout, stderr) = (process.StandardOutput.ReadToEndAsync(Ct), process.StandardError.ReadToEndAsync(Ct));
         await process.WaitForExitAsync(Ct);
         return (process.ExitCode, await stdout, (await stderr).ReplaceLineEndings("\n"));
+    }
+
+    static string HostDll(string host)
+    {
+        // The test's own output folder ends bin/<configuration>/<framework>; the host's is built alike.
+        var output = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
+        var dll = Path.Combine(Repository.Root, "hosts", host, "bin", output.Parent!.Name, output.Name, host + ".dll");
+        Assert.True(File.Exists(dll), $"{dll} is not built");
+        return dll;
     }
 }

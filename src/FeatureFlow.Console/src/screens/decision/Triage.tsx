@@ -4,6 +4,7 @@ import { runKey, useLive } from "../../api/live";
 import { ErrorBox } from "../../ui/ErrorBox";
 import { Fold } from "../../ui/Fold";
 import { type Answer, AnswerBar, clock, ReasonForm } from "./AnswerBar";
+import { effectOf, producedOn } from "./Gate";
 import type { DecisionProps } from "./kinds";
 
 type Finding = Schema<"FindingView">;
@@ -12,9 +13,6 @@ interface Decision {
   state?: State;
   reason: string;
 }
-
-/** The name of the artifact a person's triage is sent as: std's fix_loop `person_triage` produces it on `triaged`. */
-const artifactName = "person_triage";
 
 const choices: { state: State; label: string }[] = [
   { state: "open", label: "Fix it" },
@@ -180,7 +178,7 @@ function Table({ label, findings }: { label: string; findings: readonly Finding[
  * A person's triage of findings (design-v2 s4.5, mock-up 03; Q13, Q14): Send triage, with a warning while a finding that
  * needs the person has no state or no reason; Escalate instead…; the tally and "next undecided ↓". One card per finding
  * needing the person (A6 `needs_person`); those a person already decided, unchanged, read only and folded; the rest of the
- * ledger folded. Sent as the step's `person_triage` artifact, YAML built from the form's fields only and shown under "what
+ * ledger folded. Sent as the artifact the step's plan says it produces, YAML built from the form's fields only and shown under "what
  * will be sent"; a triage the API refuses (A10) shows its errors in place.
  */
 export function Triage({ runId, wait, plan, context }: DecisionProps) {
@@ -193,9 +191,9 @@ export function Triage({ runId, wait, plan, context }: DecisionProps) {
   const count = needing.filter(f => decided(decisions.get(f.ledger_id))).length;
   const undecided = needing.length - count;
   const yaml = triageYaml(needing, decisions);
-  // Send is the outcome on which the decision produces the person's triage, as its step declares (std's fix loop: triaged).
-  const produces = plan?.steps.find(s => s.id === wait.step_id)?.outcomes.find(o => o.produces?.includes(artifactName))?.name;
-  const send = produces ?? wait.choices.find(c => c !== "escalate") ?? "triaged";
+  // Send is the outcome on which the decision produces the person's triage, under the name its step declares.
+  const send = wait.choices.find(c => producedOn(plan, wait.step_id, c).length > 0);
+  const artifactName = send === undefined ? undefined : producedOn(plan, wait.step_id, send)[0];
   const escalated = needing.filter(f => f.state === "escalated").length;
   const declinedBlocking = needing.length - escalated;
 
@@ -207,23 +205,26 @@ export function Triage({ runId, wait, plan, context }: DecisionProps) {
     {
       label: "Send triage",
       tone: "primary",
-      disabled: ledger.data === undefined ? "Reading the findings" : null,
-      body: { outcome: send, artifacts: { [artifactName]: yaml } },
+      disabled: ledger.data === undefined ? "Reading the findings" : artifactName === undefined ? "The plan names no artifact to send the triage as" : null,
+      body: artifactName === undefined ? undefined : { outcome: send, artifacts: { [artifactName]: yaml } },
     },
   ];
-  if (wait.choices.includes("escalate"))
+  for (const choice of wait.choices.filter(c => c !== send)) {
+    const verb = choice.charAt(0).toUpperCase() + choice.slice(1).replaceAll("_", " ");
     answers.push({
-      label: "Escalate instead…",
+      label: `${verb} instead…`,
       form: (s, busy) => (
         <ReasonForm
-          does="Leave the fix loop without triaging; the run goes to whoever handles its escalations."
-          verb="Escalate"
-          required={wait.reason_required.includes("escalate")}
+          key={choice}
+          does={`No triage is sent. ${effectOf(plan, wait.step_id, choice)}`}
+          verb={verb}
+          required={wait.reason_required.includes(choice)}
           busy={busy}
-          onSend={reason => s({ outcome: "escalate", reason })}
+          onSend={reason => s({ outcome: choice, reason })}
         />
       ),
     });
+  }
 
   return (
     <AnswerBar
@@ -307,7 +308,7 @@ export function Triage({ runId, wait, plan, context }: DecisionProps) {
           </tbody>
         </table>
       </Fold>
-      <Fold summary={`Show what will be sent (${artifactName}, YAML)`}>
+      <Fold summary={`Show what will be sent (${artifactName ?? "triage"}, YAML)`}>
         <pre class="ff-dec-yaml" aria-label="What will be sent">
           {yaml}
         </pre>

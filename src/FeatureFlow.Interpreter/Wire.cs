@@ -162,11 +162,9 @@ public sealed record RunPolicy(
 public sealed record ParentPatchSignal(string ChildWorkflowId, string ProposerStepId, string Patch, bool ReviewRequired = false);
 
 /// <summary>
-/// A hand-over: the run's state when it continued-as-new, after draining (SP1's record): how many waits it interrupted to
-/// hand over (LOG 139), and what arrived or started while it drained (LOG 365).
+/// A hand-over: the run's state when it continued-as-new, after draining (SP1's record).
 /// </summary>
-public sealed record HandOver(int Run, long HistoryEvents, int InFlightActivities, int RunningChildren, int OpenWaits, int PendingChildEnds, int InterruptedWaits,
-    int ActivitiesStartedWhileDraining, int ChildEndsWhileDraining, int AnswersWhileDraining);
+public sealed record HandOver(int Run, long HistoryEvents, int InFlightActivities, int RunningChildren, int OpenWaits, int PendingChildEnds);
 
 /// <summary>
 /// The shell's carried state: the core's, which holds every wait open and closed and every child running, and what the

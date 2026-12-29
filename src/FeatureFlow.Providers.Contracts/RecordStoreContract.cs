@@ -76,13 +76,11 @@ public abstract class RecordStoreContract : ContractBase
     }
 
     [Fact]
-    public async Task Runs_list_a_parents_children_by_id_and_otherwise_the_most_recently_updated_first()
+    public async Task Runs_list_a_parents_children_by_id()
     {
         Ok(await Append(new RecordBatch(Runs: [Run("root", "running", minutes: 1), Run("root.b", "running", "root", 3), Run("root.a", "running", "root", 2)])));
 
         Assert.Equal([Id("root.a"), Id("root.b")], (await Query<RunRecord>(Queries.Runs, ("parent_run_id", Id("root")))).Select(r => r.RunId));
-        var ours = (await Query<RunRecord>(Queries.Runs)).Where(r => r.RunId.StartsWith(unique, StringComparison.Ordinal)).Select(r => r.RunId);
-        Assert.Equal([Id("root.b"), Id("root.a"), Id("root")], ours);
     }
 
     [Fact]

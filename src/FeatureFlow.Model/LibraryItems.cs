@@ -36,6 +36,14 @@ public sealed record ArtifactTypeItem(string Name, string Format, bool Evidence,
     public IReadOnlyList<string> Validators { get; init; } = [];
 }
 
+/// <summary>The console screens a library's decision type may choose with <c>view</c> (docs/05 section 4); without one, the general screen.</summary>
+public enum DecisionView
+{
+    Triage,
+    Spec,
+    Merge,
+}
+
 public sealed record DecisionTypeItem(string Name, string? Description, SourceLocation Location)
 {
     /// <summary>
@@ -49,6 +57,9 @@ public sealed record DecisionTypeItem(string Name, string? Description, SourceLo
     /// <c>from_chat</c> and <c>auto</c>, applied when no organisation rule matches. Null where the library gives none.
     /// </summary>
     public ApprovalRule? DefaultApproval { get; init; }
+
+    /// <summary><c>view</c>: the screen the console shows a decision of the type on; null for the general one.</summary>
+    public DecisionView? View { get; init; }
 
     /// <summary>A declared name may be a pattern with <c>*</c> standing for one or more characters (docs/05 section 4).</summary>
     public bool Matches(string type)
@@ -226,6 +237,8 @@ public static class LibraryItemReader
         };
     }
 
+    static readonly IReadOnlyList<string> DecisionViews = [.. Enum.GetNames<DecisionView>().Select(n => n.ToLowerInvariant())];
+
     public static IReadOnlyList<DecisionTypeItem> ReadDecisionTypes(YNode root, DiagnosticBag d)
     {
         var list = new List<DecisionTypeItem>();
@@ -242,6 +255,7 @@ public static class LibraryItemReader
             {
                 var name = dt.String("name", required: true);
                 var description = dt.String("description");
+                DecisionView? view = dt.Enum("view", DecisionViews) is { } v ? Enum.Parse<DecisionView>(v, ignoreCase: true) : null;
                 IReadOnlyList<string> roles = [];
                 ApprovalRule? approval = null;
                 if (MapReader.Of(dt.Node("default_approval"), d, "default_approval") is { } a)
@@ -256,7 +270,7 @@ public static class LibraryItemReader
 
                 dt.Finish();
                 if (name is not null)
-                    list.Add(new DecisionTypeItem(name, description, item.Location) { DefaultRoles = roles, DefaultApproval = approval });
+                    list.Add(new DecisionTypeItem(name, description, item.Location) { DefaultRoles = roles, DefaultApproval = approval, View = view });
             }
 
         r.Finish();

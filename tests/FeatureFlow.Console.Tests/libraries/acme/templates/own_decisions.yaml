@@ -1,0 +1,33 @@
+api_version: feature-flow/v1
+kind: template
+metadata:
+  name: own_decisions
+  level: ticket
+  description: One decision of each of the organisation's own types
+artifact_types:
+  - std:artifact_types/triage
+  - acme:artifact_types/release_note
+defaults:
+  routes:
+    by_class: { failure: { escalate: true }, blocked: { escalate: true } }
+steps:
+  - id: sort
+    decision: { type: acme.sort_findings, prompt: acme:prompts/decide }
+    produces:
+      sorted: [{ name: sorted_findings, type: std:artifact_types/triage }]
+    outcomes: { sorted: success, set_aside: blocked }
+  - id: scope
+    decision: { type: acme.scope_check, prompt: acme:prompts/decide }
+    outcomes: { approved: success, too_big: failure }
+    routes: { too_big: sort }
+  - id: ship
+    decision: { type: acme.ship, prompt: acme:prompts/decide }
+    outcomes: { shipped: success, held: failure }
+    routes: { held: scope }
+  - id: note
+    decision: { type: acme.release_note, prompt: acme:prompts/decide }
+    produces: [{ name: release_note, type: acme:artifact_types/release_note }]
+    outcomes: { written: success, refused: failure }
+    routes:
+      written: { end: completed }
+      refused: ship

@@ -201,15 +201,10 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
     {
         if (result.Ok)
             return result.Value;
-        if (result.Error!.IsConfigurationFault)
-        {
-            d.Add(check, $"{what} cannot be read: {result.Error.DescribeFault()}");
-            return default;
-        }
-
-        if (result.Error!.Class == ProviderErrorClass.Infrastructure)
-            throw new ApplicationFailureException($"{what}: {result.Error.Reason}: {result.Error.Message}", errorType: "infrastructure");
-        d.Add(check, $"{what} cannot be read: {result.Error.Reason}: {result.Error.Message}");
+        var (kind, reason) = result.Error!.ForStep();
+        if (kind is null)
+            throw new ApplicationFailureException($"{what}: {reason}", errorType: "infrastructure");
+        d.Add(check, $"{what} cannot be read: {reason}");
         return default;
     }
 

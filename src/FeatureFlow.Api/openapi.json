@@ -2657,6 +2657,14 @@
           }
         }
       },
+      "DecisionView": {
+        "enum": [
+          "triage",
+          "spec",
+          "merge",
+          null
+        ]
+      },
       "ErrorResponse": {
         "required": [
           "error"
@@ -5658,6 +5666,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "view": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DecisionView"
+              }
             ]
           }
         }

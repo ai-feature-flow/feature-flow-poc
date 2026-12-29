@@ -15,8 +15,8 @@ export interface DecisionProps {
   context: string;
 }
 
-/** Which popup a wait opens (design-v2 s4.5; plan s5.4), by its kind and decision type. */
-export type DecisionKind = "intervention" | "triage" | "spec" | "merge" | "patch" | "breakpoint" | "question" | "session" | "gate";
+/** Which popup a wait opens (design-v2 s4.5; plan s5.4), by its kind, and for a gate the view its decision type chose in its library. */
+export type DecisionKind = NonNullable<Wait["view"]> | "intervention" | "patch" | "breakpoint" | "question" | "session" | "gate";
 
 export function kindOf(wait: Wait): DecisionKind {
   switch (wait.kind) {
@@ -30,14 +30,8 @@ export function kindOf(wait: Wait): DecisionKind {
       return "question";
   }
   if (wait.session_id) return "session";
-  if (wait.decision_type === "findings.triage") return "triage";
-  if (wait.decision_type.endsWith(".spec_approval")) return "spec";
-  if (wait.decision_type.endsWith(".merge_action")) return "merge";
-  return "gate";
+  return wait.view ?? "gate";
 }
 
 /** The popup's title: the API's (a wait's title, design-v2 s4.5's table; `WaitTitleOf` always sets it), else its prompt. */
 export const titleOf = (wait: Wait): string => wait.title ?? wait.prompt;
-
-/** Whether the popup is the wide one: those with tables of evidence. */
-export const wideOf = (wait: Wait): boolean => ["triage", "spec", "merge", "patch", "intervention"].includes(kindOf(wait));

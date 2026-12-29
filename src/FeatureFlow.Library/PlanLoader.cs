@@ -158,9 +158,7 @@ public sealed partial class PlanLoader
         if (idOverride is not null)
         {
             id = idOverride;
-            if (map.Has("id"))
-                r.Error("a for_each step takes its id from the for_each; remove this id", map["id"]!.Location);
-            r.Node("id");
+            r.Refuse("id", "a for_each step takes its id from the for_each; remove this id");
         }
         else
         {
@@ -428,9 +426,7 @@ public sealed partial class PlanLoader
     void ExpandBranchUse(YMap map, string branchId, Scope branchScope, List<Step> lane, string laneId)
     {
         var r = new MapReader(map, d, "a for_each step", branchScope.Parent!.Prefix + branchId);
-        if (map.Has("id"))
-            r.Error("a for_each step takes its id from the for_each; remove this id", map["id"]!.Location);
-        r.Node("id");
+        r.Refuse("id", "a for_each step takes its id from the for_each; remove this id");
         var flatScope = new Scope
         {
             Id = branchScope.Id,

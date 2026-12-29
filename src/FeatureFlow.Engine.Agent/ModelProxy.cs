@@ -58,19 +58,9 @@ public sealed partial class ModelProxy(ModelProxyOptions options, HttpMessageHan
 
     static readonly HashSet<string> GitHubRequests = new(AnthropicRequests, StringComparer.Ordinal) { "GET meta", "GET models", "POST chat/completions" };
 
-    /// <summary>The upstream URL for a request, or null when the request is not allowed or would leave the upstream.</summary>
+    /// <summary>The upstream URL for a request, or null when the request is not allowed. An allowed path is relative, so it stays on the upstream.</summary>
     public static Uri? Target(Uri upstream, string auth, string method, string path, string query) =>
-        Allowed(auth).Contains($"{method} {path}") ? Within(upstream, path + (query.StartsWith('?') && !query.Contains('#') ? query : "")) : null;
-
-    /// <summary>
-    /// <paramref name="relative"/> resolved against the upstream, or null when it would leave the upstream's scheme, host or
-    /// port. Today's allowed requests are relative literals, which cannot; this guards a future entry that is not one.
-    /// </summary>
-    public static Uri? Within(Uri upstream, string relative)
-    {
-        var target = new Uri(upstream, relative);
-        return target.Scheme == upstream.Scheme && target.Host == upstream.Host && target.Port == upstream.Port ? target : null;
-    }
+        Allowed(auth).Contains($"{method} {path}") ? new Uri(upstream, path + (query.StartsWith('?') && !query.Contains('#') ? query : "")) : null;
 
     /// <summary>Forwards one request whose step token the endpoint has checked. Returns the usage seen, for the step's record, and why the model could not be reached when it could not.</summary>
     public async Task<(int Status, long InputTokens, long OutputTokens, string? Model, string? Unreachable)> ForwardAsync(HttpContext context, string path, CancellationToken cancellationToken)

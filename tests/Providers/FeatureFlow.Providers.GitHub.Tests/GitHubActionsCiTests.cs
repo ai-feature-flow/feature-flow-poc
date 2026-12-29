@@ -33,29 +33,14 @@ public sealed class GitHubActionsCiTests : IDisposable
 
     static readonly CiJobRef Unit = new("unit.yml", new Dictionary<string, string> { ["tier"] = "unit" });
 
-    const string UnitWorkflow = """
-        name: unit
-        on:
-          workflow_dispatch:
-            inputs:
-              commit_sha: { required: true, type: string }
-          push:
-            branches: [ main, "ff/**" ]
-        jobs: {}
-        """;
-
-    static string File64(string text) =>
-        new JsonObject { ["type"] = "file", ["encoding"] = "base64", ["size"] = text.Length, ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(text)) }.ToJsonString();
-
     static string Runs(params (long Id, string Sha)[] runs) =>
         new JsonObject { ["workflow_runs"] = new JsonArray(runs.Select(r => (JsonNode)new JsonObject { ["id"] = r.Id, ["head_sha"] = r.Sha, ["html_url"] = $"https://x/{r.Id}" }).ToArray()) }
             .ToJsonString();
 
-    /// <summary>The workflow on the default branch, the dispatch, and the repository (last: routes match by prefix, first first).</summary>
-    FakeGitHub Dispatchable(string workflow = UnitWorkflow, int dispatchStatus = 200) =>
-        github.On(Get, "~/contents/.github/workflows/unit.yml?ref=main", 200, File64(workflow))
-            .On(Post, "~/actions/workflows/unit.yml/dispatches", dispatchStatus,
-                dispatchStatus == 200 ? """{"workflow_run_id":43,"html_url":"https://x/43"}""" : """{"message":"No ref found for: main"}""")
+    /// <summary>The dispatch, and the repository (last: routes match by prefix, first first).</summary>
+    FakeGitHub Dispatchable(int dispatchStatus = 200, string refusal = "No ref found for: main") =>
+        github.On(Post, "~/actions/workflows/unit.yml/dispatches", dispatchStatus,
+                dispatchStatus == 200 ? """{"workflow_run_id":43,"html_url":"https://x/43"}""" : new JsonObject { ["message"] = refusal }.ToJsonString())
             .On(Get, "~", 200, """{"default_branch":"main"}""");
 
     [Fact]
@@ -78,20 +63,14 @@ public sealed class GitHubActionsCiTests : IDisposable
     }
 
     [Fact]
-    public async Task A_workflow_without_a_commit_sha_input_is_refused_before_anything_is_dispatched()
+    public async Task A_dispatch_GitHub_refuses_for_an_undeclared_commit_sha_is_its_error()
     {
-        Dispatchable("on: workflow_dispatch\njobs: {}\n");
+        Dispatchable(422, "Unexpected inputs provided: [\"commit_sha\"]");
 
-        Assert.Equal("validation_failed", (await ci.TriggerAsync(Repo, Unit, Sha, Ct)).Error?.Reason);
-        Assert.Empty(github.Called(Post, "~/"));
-    }
+        var error = (await ci.TriggerAsync(Repo, Unit, Sha, Ct)).Error;
 
-    [Fact]
-    public async Task A_refused_dispatch_is_its_error()
-    {
-        Dispatchable(dispatchStatus: 422);
-
-        Assert.Equal("validation_failed", (await ci.TriggerAsync(Repo, Unit, Sha, Ct)).Error?.Reason);
+        Assert.Equal("validation_failed", error?.Reason);
+        Assert.Contains("Unexpected inputs provided: [\"commit_sha\"]", error!.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -341,14 +320,5 @@ public sealed class GitHubActionsCiTests : IDisposable
     {
         github.On(Get, $"~/contents/.github/workflows?ref={Sha}", 404, """{"message":"Not Found"}""");
         Assert.False((await ci.HasCiAsync(Repo, Sha, Ct)).Unwrap());
-    }
-
-    [Theory]
-    [InlineData("on: { workflow_dispatch: { inputs: { commit_sha: { type: string }, tier: {} } } }\njobs: {}\n", "commit_sha,tier")]
-    [InlineData("on: [push, workflow_dispatch]\njobs: {}\n", "")]
-    [InlineData("on: [push\n", "")]
-    public void Dispatch_inputs_are_read_from_the_workflow(string text, string inputs)
-    {
-        Assert.Equal(inputs, string.Join(",", GitHubActionsCi.DispatchInputs(text).Order(StringComparer.Ordinal)));
     }
 }
