@@ -8,7 +8,7 @@ using Temporalio.Exceptions;
 namespace FeatureFlow.Engine;
 
 /// <summary>
-/// A session to open (docs/04 section 4.4), as the workflow resolved it from the plan: the decision's run, step,
+/// A session to open, as the workflow resolved it from the plan: the decision's run, step,
 /// execution and wait, the session's repository and branch, the run's work branch and any parent branch (where the
 /// session's branch starts), and what goes into its workspace document. A dry run's session opens on its dry-run providers.
 /// </summary>
@@ -37,11 +37,11 @@ public sealed record SessionOpened(string BaseRevision, string Instructions);
 public sealed partial class RunActivities
 {
     /// <summary>
-    /// Opens a session (docs/04 section 4.4): makes its branch in the named repository, at the run's work branch if the
+    /// Opens a session: makes its branch in the named repository, at the run's work branch if the
     /// run has one there, else at the parent branch; stores the workspace document the person fetches, with the
     /// instructions for reaching it (<see cref="SessionHandOff"/>); and records the session as prepared. Every part
     /// is idempotent, so a retry, or a run that opened it before a hand-over, finds the same branch and instructions. The person
-    /// is not known yet: whoever may answer the decision may take it, and the submitter is recorded on submission (LOG 236).
+    /// is not known yet: whoever may answer the decision may take it, and the submitter is recorded on submission.
     /// </summary>
     [Activity]
     public async Task<SessionOpened> OpenSessionAsync(SessionOpen open)
@@ -63,7 +63,8 @@ public sealed partial class RunActivities
             var documentRef = await PutJsonAsync(store, document, ct);
             var now = DateTimeOffset.UtcNow;
             EngineActions.Must(await services.RecordStore.AppendAsync(new RecordBatch(
-                AgentEvents: [new AgentEventRecord(SessionNames.EventKey(open.SessionId), SessionNames.WorkspaceEvent, documentRef, now, new() { Reference = documentRef })],
+                AgentEvents: [new AgentEventRecord(SessionNames.EventKey(open.SessionId), SessionNames.WorkspaceEvent, documentRef, now,
+                    new() { Reference = documentRef })],
                 Sessions: [new SessionRecord(open.SessionId, open.RunId, open.WaitId, open.StepId, "", open.Repository, open.Branch, baseRevision,
                     SessionStatuses.Prepared, null, null, now)]), ct), "record the session");
             return new SessionOpened(baseRevision, instructions);
@@ -72,7 +73,7 @@ public sealed partial class RunActivities
 
     /// <summary>
     /// A session's decision was answered: records it <c>submitted</c>, with the submitter, the exact commit and the artifacts
-    /// imported, or <c>closed</c>, with whoever answered otherwise (F8: the API's authenticated actor). The rest of the
+    /// imported, or <c>closed</c>, with whoever answered otherwise (the actor the API authenticated). The rest of the
     /// record is kept as the session opened.
     /// </summary>
     [Activity]
@@ -80,10 +81,18 @@ public sealed partial class RunActivities
     {
         var ct = ActivityExecutionContext.Current.CancellationToken;
         var store = services.RecordStore;
-        var opened = (await store.QueryAsync<SessionRecord>(Queries.Session, new Dictionary<string, string> { ["session_id"] = ended.SessionId }, ct)).Unwrap().FirstOrDefault();
+        var opened = (await store.QueryAsync<SessionRecord>(Queries.Session,
+            new Dictionary<string, string> { ["session_id"] = ended.SessionId }, ct)).Unwrap().FirstOrDefault();
         var record = opened is null
             ? ended
-            : opened with { Person = ended.Person, Status = ended.Status, SubmittedRevision = ended.SubmittedRevision, Artifacts = ended.Artifacts, At = DateTimeOffset.UtcNow };
+            : opened with
+            {
+                Person = ended.Person,
+                Status = ended.Status,
+                SubmittedRevision = ended.SubmittedRevision,
+                Artifacts = ended.Artifacts,
+                At = DateTimeOffset.UtcNow,
+            };
         (await store.AppendAsync(new RecordBatch(Sessions: [record]), ct)).Unwrap();
     }
 

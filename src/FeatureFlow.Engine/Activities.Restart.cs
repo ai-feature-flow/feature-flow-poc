@@ -5,7 +5,7 @@ using Temporalio.Exceptions;
 
 namespace FeatureFlow.Engine;
 
-/// <summary>A restart of an ended run (docs/05 section 5): what the new run takes over from it, beside the state it begins from.</summary>
+/// <summary>A restart of an ended run: what the new run takes over from it, beside the state it begins from.</summary>
 public sealed partial class RunActivities
 {
     /// <summary>
@@ -29,7 +29,8 @@ public sealed partial class RunActivities
 
         var written = await services.RecordStore.AppendAsync(new RecordBatch(
             Runs: children.Select(c => c with { ParentRunId = to }).ToList(),
-            Artifacts: (await ReadAsync<ArtifactRecord>(Queries.Artifacts)).Where(a => a.RunId == from && a.StepId.Length > 0).Select(a => a with { RunId = to }).ToList(),
+            Artifacts: (await ReadAsync<ArtifactRecord>(Queries.Artifacts)).Where(a => a.RunId == from && a.StepId.Length > 0)
+                .Select(a => a with { RunId = to }).ToList(),
             Findings: (await ReadAsync<FindingRecord>(Queries.Findings)).Where(f => f.RunId == from).Select(f => f with { RunId = to }).ToList(),
             FindingEvents: (await ReadAsync<FindingEventRecord>(Queries.FindingEvents)).Select(e => e with { RunId = to }).ToList(),
             PullRequests: (await ReadAsync<PullRequestRecord>(Queries.PullRequests)).Select(p => p with { RunId = to }).ToList()), ct);
@@ -44,7 +45,8 @@ public sealed partial class RunActivities
             return false;
         try
         {
-            return (await client.GetWorkflowHandle(workflowId).DescribeAsync(new() { Rpc = new RpcOptions { CancellationToken = ct } })).Status == WorkflowExecutionStatus.Running;
+            return (await client.GetWorkflowHandle(workflowId).DescribeAsync(new() { Rpc = new RpcOptions { CancellationToken = ct } })).Status
+                   == WorkflowExecutionStatus.Running;
         }
         catch (RpcException e) when (e.Code == RpcException.StatusCode.NotFound)
         {

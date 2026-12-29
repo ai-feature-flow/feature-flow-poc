@@ -13,15 +13,15 @@ namespace FeatureFlow.Engine;
 public sealed record Notice(string Event, WaitRecord? Wait = null, TimelineRecord? Reminded = null, RunRecord? Ended = null);
 
 /// <summary>
-/// Sends a run's notifications (docs/06 section 3.10) from what the run records, never from the run's workflow: an opened
+/// Sends a run's notifications from what the run records, never from the run's workflow: an opened
 /// wait is <c>decision_needed</c> with its kind and choices, a reminder the run traced on a wait still open
 /// <c>reminder</c>, a closed one <c>resumed</c>, an ended run <c>completed</c> or <c>failed</c>. Stuck-run detection's waits
 /// are <c>stalled</c> or <c>stuck</c> (<see cref="StuckRuns"/>). Whoever wrote the records calls <see cref="StartAsync"/>,
 /// which hands their notices to the root run's <see cref="NotifyWorkflow"/> and does not wait for the chat; that workflow
 /// sends each with <see cref="SendAsync"/>, in its own activity. Organisation configuration filters which events are sent
-/// at all and routes each to a channel (<c>notifications.events</c>, <c>notifications.routing</c>, docs/07 section 3).
-/// Each message is sent once per <see cref="NotificationEvents.Key"/>, kept as a <see cref="NotificationRecord"/> (LOG
-/// 201), so a retry or a restart does not repeat it. All messages of a root run and its children in one channel go in one
+/// at all and routes each to a channel (<c>notifications.events</c>, <c>notifications.routing</c>).
+/// Each message is sent once per <see cref="NotificationEvents.Key"/>, kept as a <see cref="NotificationRecord"/>,
+/// so a retry or a restart does not repeat it. All messages of a root run and its children in one channel go in one
 /// thread, started by the first of them.
 /// </summary>
 public sealed class RunNotifier(EngineServices services)
@@ -45,7 +45,10 @@ public sealed class RunNotifier(EngineServices services)
         foreach (var run in NoticesOf(batch).GroupBy(RunOf))
         {
             var temporal = client ?? throw new InvalidOperationException("notifications need a Temporal client");
-            var options = new WorkflowOptions(NotifyWorkflow.IdOf(await RootOfAsync(run.Key, ct)), services.Installation.TaskQueue) { Rpc = new() { CancellationToken = ct } };
+            var options = new WorkflowOptions(NotifyWorkflow.IdOf(await RootOfAsync(run.Key, ct)), services.Installation.TaskQueue)
+            {
+                Rpc = new() { CancellationToken = ct },
+            };
             options.SignalWithStart((NotifyWorkflow w) => w.AddAsync(run.ToList()));
             await temporal.StartWorkflowAsync((NotifyWorkflow w) => w.RunAsync(), options);
         }
@@ -58,7 +61,9 @@ public sealed class RunNotifier(EngineServices services)
             return [];
         // Stuck-run detection's waits (StuckRuns) are the event of their kind.
         var waits = (batch.Waits ?? []).Select(w => new Notice(
-            !w.Open ? NotificationEvents.Resumed : w.Kind is NotificationEvents.Stalled or NotificationEvents.Stuck ? w.Kind : NotificationEvents.DecisionNeeded, Wait: w));
+            !w.Open ? NotificationEvents.Resumed
+            : w.Kind is NotificationEvents.Stalled or NotificationEvents.Stuck ? w.Kind
+            : NotificationEvents.DecisionNeeded, Wait: w));
         var reminders = (batch.Timeline ?? []).Where(t => t.Kind == Reminded).Select(t => new Notice(NotificationEvents.Reminder, Reminded: t));
         var ended = (batch.Runs ?? []).Where(r => r.Status is not ("starting" or "running"))
             .Select(r => new Notice(r.Status == "completed" ? NotificationEvents.Completed : NotificationEvents.Failed, Ended: r));
@@ -81,7 +86,7 @@ public sealed class RunNotifier(EngineServices services)
                 new Notification(notice.Event, run.RunId, $"Run {run.RunId} {run.Status}", about), null);
         }
 
-        // A reminder the run traced (docs/04 section 4): the decision request again, numbered, while its wait is still open.
+        // A reminder the run traced: the decision request again, numbered, while its wait is still open.
         if (notice.Reminded is { } t)
         {
             return t.Reminder is { } number && await StoredWaitAsync(t.RunId, t.StepId, ct) is { Open: true } open
@@ -104,7 +109,8 @@ public sealed class RunNotifier(EngineServices services)
         var text = opened?.Kind is NotificationEvents.Stalled or NotificationEvents.Stuck
             ? $"no longer {opened.Kind}: the run has moved or ended"
             : answer is null ? $"{what} closed without an answer from a person" : $"{what} was answered: {answer}";
-        return new Pending(key, wait.RunId, opened?.StepId, new Notification(notice.Event, wait.RunId, $"Run {wait.RunId} resumed", text, opened?.StepId), null);
+        return new Pending(key, wait.RunId, opened?.StepId,
+            new Notification(notice.Event, wait.RunId, $"Run {wait.RunId} resumed", text, opened?.StepId), null);
     }
 
     /// <summary>The timeline entry the core writes on a wait as it reminds it, with the reminder's number.</summary>
@@ -121,7 +127,9 @@ public sealed class RunNotifier(EngineServices services)
     /// </summary>
     static DecisionRequest DecisionOf(WaitRecord wait, int reminder)
     {
-        var choices = wait.Kind == "intervention" ? wait.Choices.Where(InterventionButtons.Contains).ToList() : wait.Choices.Where(c => c != ActionDecisions.MergeAnyway).ToList();
+        var choices = wait.Kind == "intervention"
+            ? wait.Choices.Where(InterventionButtons.Contains).ToList()
+            : wait.Choices.Where(c => c != ActionDecisions.MergeAnyway).ToList();
         return new DecisionRequest(wait.RunId, wait.WaitId, wait.Kind, wait.DecisionType, wait.Prompt, choices, wait.StepId, Reminder: reminder);
     }
 
@@ -148,7 +156,8 @@ public sealed class RunNotifier(EngineServices services)
         if (Provider is not { } provider || await PendingAsync(notice, ct) is not { } item)
             return;
         if (services.Organisation.Notifications.Routing.GetValueOrDefault(notice.Event)?.Channel is not { Length: > 0 } channel)
-            throw new ApplicationFailureException($"{item.Key}: {notice.Event} has no route in notifications.routing", errorType: "notification", nonRetryable: true);
+            throw new ApplicationFailureException($"{item.Key}: {notice.Event} has no route in notifications.routing", errorType: "notification",
+                nonRetryable: true);
 
         if ((await Records.QueryAsync<NotificationRecord>(Queries.Notification, new Dictionary<string, string> { ["key"] = item.Key }, ct)).Unwrap().Count > 0)
             return;
@@ -165,7 +174,8 @@ public sealed class RunNotifier(EngineServices services)
         var records = new List<NotificationRecord> { new(item.Key, item.RunId, item.StepId, notice.Event, sent.Value!, thread, now) };
         // A child's message that starts the thread starts it for the root run, so the root and its other children reply in it.
         if (thread is null && root != item.RunId)
-            records.Add(new NotificationRecord(NotificationEvents.Key(root, null, 0, $"{ThreadEvent}:{channel}"), root, null, ThreadEvent, sent.Value!, null, now));
+            records.Add(new NotificationRecord(NotificationEvents.Key(root, null, 0, $"{ThreadEvent}:{channel}"), root, null, ThreadEvent, sent.Value!,
+                null, now));
         (await Records.AppendAsync(new RecordBatch(Notifications: records), ct)).Unwrap();
     }
 

@@ -10,9 +10,8 @@ using FeatureFlow.Validation;
 namespace FeatureFlow.Engine.Actions;
 
 /// <summary>
-/// The engine actions (docs/04 sections 7 to 9 and 12), called by <c>RunActionAsync</c>. Each call runs against the
-/// providers the run uses (docs/06) and records what it did; an action that cannot produce a trustworthy outcome raises
-/// an intervention instead of guessing (docs/04 section 1).
+/// The engine actions, called by <c>RunActionAsync</c>. Each call runs against the providers the run uses and records what it
+/// did; an action that cannot produce a trustworthy outcome raises an intervention instead of guessing.
 /// </summary>
 public sealed class EngineActions(ProviderSet providers, ActionOptions? options = null)
 {
@@ -23,8 +22,8 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
     internal ActionOptions Options => options;
 
     /// <summary>
-    /// Runs one action. Its inputs were checked against the action's contract (check 31) by the core before the call was
-    /// made (<c>RunCore.StepSpec</c>; LOG 488). <paramref name="heartbeat"/> is called while the action polls. A
+    /// Runs one action. Its inputs were checked against the action's contract by the core before the call was
+    /// made (<c>RunCore.StepSpec</c>). <paramref name="heartbeat"/> is called while the action polls. A
     /// configuration fault stops the step for a person (<see cref="Must{T}"/>); every other infrastructure error is thrown for
     /// Temporal to retry.
     /// </summary>
@@ -49,21 +48,22 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
         catch (Exception e) when (e is HttpRequestException or IOException or System.Net.Sockets.SocketException or TimeoutException)
         {
             // A provider should return these as infrastructure errors; one that lets them escape is still retried, not
-            // stopped for a person (re-check R1).
+            // stopped for a person.
             throw new ActionInfrastructureException($"{call.What}: {e.GetType().Name}: {e.Message}");
         }
         catch (Exception e) when (e is not (ActionInfrastructureException or OperationCanceledException))
         {
-            // A fault the action did not expect is not retried for ever: a person looks (docs/04 section 1, "cannot answer").
+            // A fault the action did not expect is not retried for ever: a person looks.
             return ActionResult.CannotAnswer($"{call.What} failed unexpectedly: {e.GetType().Name}: {e.Message}", run.Events);
         }
     }
 
     /// <summary>
-    /// The handler of each action the engine carries out (<see cref="ActionHandling.Engine"/>), bound by the descriptor's name
-    /// (LOG 357). <c>test.integration</c> is <c>test.run</c> across repositories (LOG 120).
+    /// The handler of each action the engine carries out (<see cref="ActionHandling.Engine"/>), bound by the descriptor's name.
+    /// <c>test.integration</c> is <c>test.run</c> across repositories.
     /// </summary>
-    static readonly IReadOnlyDictionary<string, Func<ActionRun, Task<ActionResult>>> Handlers = new Dictionary<string, Func<ActionRun, Task<ActionResult>>>(StringComparer.Ordinal)
+    static readonly IReadOnlyDictionary<string, Func<ActionRun, Task<ActionResult>>> Handlers =
+        new Dictionary<string, Func<ActionRun, Task<ActionResult>>>(StringComparer.Ordinal)
     {
         ["scm.catch_up"] = SourceControl.CatchUpAsync,
         ["scm.pull_request"] = SourceControl.PullRequestAsync,
@@ -93,13 +93,14 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
 
     /// <summary>
     /// Adds an action as one entry, its descriptor and its handler together, until the scope is disposed (both are
-    /// <see cref="AsyncLocal{T}"/>s, so they do not cross into Temporal's worker threads). For tests (LOG 357).
+    /// <see cref="AsyncLocal{T}"/>s, so they do not cross into Temporal's worker threads). For tests.
     /// </summary>
     internal static IDisposable Register(ActionDescriptor descriptor, Func<ActionRun, Task<ActionResult>> handler)
     {
         var previous = Extra.Value;
         var registry = ActionRegistry.Use(ActionRegistry.Current.With(descriptor));
-        Extra.Value = new Dictionary<string, Func<ActionRun, Task<ActionResult>>>(previous ?? new Dictionary<string, Func<ActionRun, Task<ActionResult>>>(), StringComparer.Ordinal)
+        Extra.Value = new Dictionary<string, Func<ActionRun, Task<ActionResult>>>(
+            previous ?? new Dictionary<string, Func<ActionRun, Task<ActionResult>>>(), StringComparer.Ordinal)
         {
             [descriptor.Name] = handler,
         };
@@ -116,11 +117,11 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
     }
 
     /// <summary>
-    /// A <c>clean_up</c> route (docs/03 section 4.1): resets the work branch in each repository to the revision the step
-    /// started from, recorded when it last touched the repository, by an expected-revision push (M3 follow-up 5). What
+    /// A <c>clean_up</c> route: resets the work branch in each repository to the revision the step
+    /// started from, recorded when it last touched the repository, by an expected-revision push. What
     /// the reset removes is kept under <c>refs/feature-flow/superseded/...</c>, and the hidden references of the run's
     /// agent steps that build beyond that revision are moved back to it, so a re-run step does not pick up discarded
-    /// commits (LOG 96). A step that never touched a repository resets nothing. A work error (a refused push) is
+    /// commits. A step that never touched a repository resets nothing. A work error (a refused push) is
     /// returned, so the run asks a person; only infrastructure errors are thrown, to be retried. A dry run resets on its dry-run VCS.
     /// </summary>
     public async Task<CleanUpResult> CleanUpAsync(string runId, string stepId, int executions, IReadOnlyList<string> repositories, string workBranch,
@@ -196,7 +197,8 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
         for (string? id = runId; id is not null;)
         {
             line.Add(id);
-            id = Must(await providers.Required<IRecordStoreProvider>("record_store").QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct),
+            id = Must(await providers.Required<IRecordStoreProvider>("record_store")
+                    .QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct),
                 "read the run").FirstOrDefault()?.RestartedFrom;
         }
 
@@ -216,7 +218,7 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
         throw kind is null ? new ActionInfrastructureException($"{what}: {reason}") : new ActionStop(kind, $"{what}: {reason}");
     }
 
-    /// <summary>The name an action's own evidence has in the artifact index, apart from any artifact the step declares (LOG 180).</summary>
+    /// <summary>The name an action's own evidence has in the artifact index, apart from any artifact the step declares.</summary>
     public static string IndexName(string type) => "evidence:" + type;
 }
 
@@ -228,7 +230,7 @@ public sealed record ActionOptions(TimeSpan PollInterval, TimeSpan CiPollInterva
 {
     public static readonly ActionOptions Default = new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(15), TimeSpan.FromMinutes(30));
 
-    /// <summary>How long an external reviewer may stay pending before <c>findings.record</c> reports it <c>unavailable</c> (LOG 163).</summary>
+    /// <summary>How long an external reviewer may stay pending before <c>findings.record</c> reports it <c>unavailable</c>.</summary>
     public TimeSpan ReviewTimeout { get; init; } = TimeSpan.FromMinutes(30);
 }
 
@@ -276,14 +278,18 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
     // ---- Providers ----
 
     public T Provider<T>(string type) where T : class =>
-        owner.Providers.ForRun(type, call.DryRun) as T ?? throw ActionStop.CannotAnswer($"{call.What} needs a {type} provider, and none that can serve it is configured");
+        owner.Providers.ForRun(type, call.DryRun) as T
+        ?? throw ActionStop.CannotAnswer($"{call.What} needs a {type} provider, and none that can serve it is configured");
 
     public T? Optional<T>(string type) where T : class => owner.Providers.ForRun(type, call.DryRun) as T;
 
-    /// <summary>A provider instance by name, such as the findings source a step names (docs/07 section 2).</summary>
+    /// <summary>A provider instance by name, such as the findings source a step names.</summary>
     public T? Instance<T>(string type, string name) where T : class => owner.Providers.Instance(type, name) as T;
 
-    /// <summary>The run whose id names the work outside the engine, its branches, pull requests and comments: the first of a restarted run's line, else the run.</summary>
+    /// <summary>
+    /// The run whose id names the work outside the engine, its branches, pull requests and comments: the first of a restarted
+    /// run's line, else the run.
+    /// </summary>
     public string WorkRunId => call.Step.WorkRunId ?? call.Step.RunId;
 
     public IVcsProvider Vcs => Provider<IVcsProvider>("vcs");
@@ -296,7 +302,10 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
 
     public static T Must<T>(ProviderResult<T> result, string what) => EngineActions.Must(result, what);
 
-    /// <summary>The run's records of a query by <c>run_id</c>, after those of the runs it was restarted from, whose people and decisions are its own too.</summary>
+    /// <summary>
+    /// The run's records of a query by <c>run_id</c>, after those of the runs it was restarted from, whose people and
+    /// decisions are its own too.
+    /// </summary>
     public async Task<IReadOnlyList<T>> OfLineAsync<T>(string query, string what)
     {
         var all = new List<T>();
@@ -307,7 +316,7 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
 
     // ---- The repository ----
 
-    /// <summary>The repository the step names, else the run's first (docs/04: <c>repository</c> defaults to the step's).</summary>
+    /// <summary>The repository the step names, else the run's first.</summary>
     public RepoRef Repository(string? name = null) =>
         new(name ?? String("repository") ?? scope.Repository ?? scope.Repositories.FirstOrDefault()
             ?? throw ActionStop.CannotAnswer($"{call.What} names no repository and the run has none"));
@@ -316,7 +325,10 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
 
     readonly Dictionary<string, string> parentBranches = new(StringComparer.Ordinal);
 
-    /// <summary>A child run's parent branch, else the repository's default branch, read from the code host (F10; M4 follow-up 3).</summary>
+    /// <summary>
+    /// A child run's parent branch, else the repository's default branch, read from the code host, never from a file an agent
+    /// can edit.
+    /// </summary>
     public async Task<string> ParentBranchAsync(RepoRef repo)
     {
         if (scope.ParentBranch is { } given)
@@ -328,7 +340,7 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
 
     /// <summary>
     /// The work branch's revision, creating the branch from the parent branch the first time a step touches the
-    /// repository (docs/04 section 7). Records the revision the step started from, for a later <c>clean_up</c>.
+    /// repository. Records the revision the step started from, for a later <c>clean_up</c>.
     /// </summary>
     public async Task<string> WorkHeadAsync(RepoRef repo)
     {
@@ -350,7 +362,7 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
         EventAsync(StartEvent, $"{repo.FullName} {revision}", new() { Repository = repo.FullName, Revision = revision });
 
     /// <summary>
-    /// The repository manifest at a revision, read through the code host and recorded by hash (RW11). Null when the
+    /// The repository manifest at a revision, read through the code host and recorded by hash. Null when the
     /// repository has none; a manifest that does not read stops the step for a person.
     /// </summary>
     public async Task<RepositoryManifest?> ManifestAsync(RepoRef repo, string revision)
@@ -376,11 +388,15 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
     // ---- Records, evidence and reports ----
 
     public async Task EventAsync(string kind, string detail, AgentEventData? data = null) =>
-        Must(await Records.AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(Key, kind, detail, DateTimeOffset.UtcNow, data)]), ct), "record an event");
+        Must(await Records.AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(Key, kind, detail, DateTimeOffset.UtcNow, data)]), ct),
+            "record an event");
 
     public Task<IReadOnlyList<AgentEventRecord>> EventsAsync() => owner.EventsOfAsync(Key, ct);
 
-    /// <summary>Whether this execution of the step or an earlier one, those of the runs it was restarted from included, recorded <paramref name="kind"/> of <paramref name="revision"/>.</summary>
+    /// <summary>
+    /// Whether this execution of the step or an earlier one, those of the runs it was restarted from included, recorded
+    /// <paramref name="kind"/> of <paramref name="revision"/>.
+    /// </summary>
     public async Task<bool> RecordedAsync(string kind, string revision)
     {
         foreach (var id in await owner.LineAsync(call.Step.RunId, ct))
@@ -394,10 +410,11 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
     /// What this execution of the step first recorded as <paramref name="kind"/>, making and recording it now if it never did:
     /// what a polling action keeps across its retries (the head it waits on, a review it asked for).
     /// </summary>
-    public async Task<AgentEventData> RememberAsync(string kind, Func<Task<(string Detail, AgentEventData Data)>> make) => (await RememberEventAsync(kind, make)).Data!;
+    public async Task<AgentEventData> RememberAsync(string kind, Func<Task<(string Detail, AgentEventData Data)>> make) =>
+        (await RememberEventAsync(kind, make)).Data!;
 
     /// <summary>
-    /// As above, giving the whole record, so its time is known too (when a CI run was triggered, LOG 500). A record from before
+    /// As above, giving the whole record, so its time is known too (when a CI run was triggered). A record from before
     /// its data was kept counts as none, so a step then in progress makes it again.
     /// </summary>
     public async Task<AgentEventRecord> RememberEventAsync(string kind, Func<Task<(string Detail, AgentEventData Data)>> make)
@@ -427,7 +444,10 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
         return await reader.ReadToEndAsync(ct);
     }
 
-    /// <summary>The last <paramref name="maxLines"/> lines of a text artifact, each cut to <paramref name="maxLength"/>, and how many came before them.</summary>
+    /// <summary>
+    /// The last <paramref name="maxLines"/> lines of a text artifact, each cut to <paramref name="maxLength"/>, and how many
+    /// came before them.
+    /// </summary>
     public async Task<(int Omitted, IReadOnlyList<string> Lines)> ReadTailAsync(string reference, int maxLines, int maxLength)
     {
         await using var stream = Must(await Store.GetAsync(new ArtifactRef(reference), ct), $"read artifact {reference}");
@@ -448,7 +468,7 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
     /// <summary>
     /// The run's evidence of a type (by its name, such as <c>test_results</c>), read as <typeparamref name="T"/>: only
     /// artifacts of a type marked <c>evidence: true</c> that one of <paramref name="producers"/> made. An agent's
-    /// artifact, or one of an ordinary type with the same name, is never evidence (docs/04 section 10.1, F7). Unreadable
+    /// artifact, or one of an ordinary type with the same name, is never evidence. Unreadable
     /// ones are skipped.
     /// </summary>
     public async Task<List<(ArtifactEntry Entry, T Value)>> EvidenceAsync<T>(string type, params string[] producers)
@@ -478,7 +498,7 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
     /// Marks the action's evidence for the artifact index when the step declares no artifact for the outcome (an action that
     /// builds its own report calls this). It is indexed as the action's evidence type (<see cref="ActionDescriptor.Evidence"/>)
     /// under <see cref="EngineActions.IndexName"/>, so a check that reads evidence, such as <c>delivery.report</c> reading
-    /// reverts, does not depend on how the template was written, and no evidence is indexed twice (LOG 180).
+    /// reverts, does not depend on how the template was written, and no evidence is indexed twice.
     /// </summary>
     public void IndexIfUndeclared(string outcome, string? evidence) =>
         reportedEvidence = evidence is not null && !call.Contract.ArtifactsFor(outcome).Any() ? evidence : null;
@@ -486,10 +506,12 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
     /// <summary>Writes evidence the report carried but the step does not declare into the artifact index; once per execution.</summary>
     public async Task IndexEvidenceAsync()
     {
-        // A session's pre-submit check is not a step's execution: its evidence is not the run's (LOG 238).
-        if (reportedEvidence is not { } reference || Model.Actions.Get(call.What)?.Evidence is not { } type || SessionNames.IsCheckKey(call.Step.IdempotencyKey))
+        // A session's pre-submit check is not a step's execution: its evidence is not the run's.
+        if (reportedEvidence is not { } reference || Model.Actions.Get(call.What)?.Evidence is not { } type
+            || SessionNames.IsCheckKey(call.Step.IdempotencyKey))
             return;
-        var record = new ArtifactRecord(call.Step.RunId, call.Step.StepId, call.Step.Execution, EngineActions.IndexName(type), type, reference, call.What, true, DateTimeOffset.UtcNow);
+        var record = new ArtifactRecord(call.Step.RunId, call.Step.StepId, call.Step.Execution, EngineActions.IndexName(type), type, reference, call.What,
+            true, DateTimeOffset.UtcNow);
         Must(await Records.AppendAsync(new RecordBatch(Artifacts: [record]), ct), "index the evidence");
     }
 
@@ -499,7 +521,9 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
         var records = Must(await Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = call.Step.RunId }, ct),
             "read the artifact index");
         var list = new List<T>();
-        foreach (var reference in records.Where(r => r.RunId == call.Step.RunId && r.Evidence && r.Action == action && r.Name == EngineActions.IndexName(type)).Select(r => r.Ref).Distinct())
+        foreach (var reference in records
+                     .Where(r => r.RunId == call.Step.RunId && r.Evidence && r.Action == action && r.Name == EngineActions.IndexName(type))
+                     .Select(r => r.Ref).Distinct())
             try
             {
                 if (JsonSerializer.Deserialize<T>(await ReadTextAsync(reference), Json) is { } value)
@@ -531,12 +555,14 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
 
     /// <summary>
     /// A report's summary: <c>&lt;step&gt;: &lt;outcome&gt;</c>, and for an outcome that is not a success, what the action
-    /// found (its events) after it, so the agent step it routes back to is told why (LOG 513).
+    /// found (its events) after it, so the agent step it routes back to is told why.
     /// </summary>
     public string SummaryOf(string outcome)
     {
         var summary = $"{call.Step.StepId}: {outcome}";
-        return Events.Count == 0 || call.Contract.Outcomes.Any(o => o.Name == outcome && o.Class == "success") ? summary : $"{summary}: {string.Join("; ", Events)}";
+        return Events.Count == 0 || call.Contract.Outcomes.Any(o => o.Name == outcome && o.Class == "success")
+            ? summary
+            : $"{summary}: {string.Join("; ", Events)}";
     }
 
     public static JsonSerializerOptions JsonOptions => Json;

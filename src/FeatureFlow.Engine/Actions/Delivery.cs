@@ -3,12 +3,15 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Engine.Actions;
 
 /// <summary>
-/// <c>delivery.report</c>'s record (docs/04 section 12): per repository, whether a merge actually happened, and the merge
+/// <c>delivery.report</c>'s record: per repository, whether a merge actually happened, and the merge
 /// that showed it. An engine shape, kept as an artifact when the step declares one.
 /// </summary>
 public sealed record DeliveryReport(bool Complete, IReadOnlyList<DeliveredRepository> Repositories);
 
-/// <summary>One repository of a <see cref="DeliveryReport"/>: merged into <see cref="Target"/> at <see cref="Revision"/> by <see cref="MergedBy"/>, or why not.</summary>
+/// <summary>
+/// One repository of a <see cref="DeliveryReport"/>: merged into <see cref="Target"/> at <see cref="Revision"/> by
+/// <see cref="MergedBy"/>, or why not.
+/// </summary>
 public sealed record DeliveredRepository(string Repository, bool Merged, string Target, string? Revision, string? MergedBy, string? Reason);
 
 /// <summary>
@@ -17,12 +20,12 @@ public sealed record DeliveredRepository(string Repository, bool Merged, string 
 /// </summary>
 public sealed record RevertEvidence(string Repository, string PullRequest, string RevertPullRequest);
 
-/// <summary>Delivery (docs/04 section 12; RW15): which repositories merged. No deploy.</summary>
+/// <summary>Delivery: which repositories merged. No deploy.</summary>
 static class Delivery
 {
     /// <summary>
     /// <c>delivery.report</c>: for each repository, the run's merge evidence (<c>merge_record</c> made by <c>scm.merge</c>,
-    /// never an agent's artifact, F7) into the repository's parent branch, for the work branch's current head, confirmed
+    /// never an agent's artifact) into the repository's parent branch, for the work branch's current head, confirmed
     /// against the remote: the parent branch must contain the merged revision now, and no revert the run opened of that
     /// pull request (<c>revert_record</c>, made by <c>scm.revert</c>) may be merged or open. <c>complete</c> only if every
     /// repository merged, so a run redirected past a merge, with work after its merge, or whose merge was undone, cannot
@@ -34,7 +37,7 @@ static class Delivery
         if (names.Count == 0)
             throw ActionStop.CannotAnswer("delivery.report names no repositories and the run has none");
         var records = await run.EvidenceAsync<MergeEvidence>("merge_record", "scm.merge");
-        // A revert step that declares its record holds it as an artifact; one that does not, in the artifact index (LOG 180).
+        // A revert step that declares its record holds it as an artifact; one that does not, in the artifact index.
         var reverts = (await run.EvidenceAsync<RevertEvidence>("revert_record", "scm.revert")).Select(r => r.Value)
             .Concat(await run.IndexedEvidenceAsync<RevertEvidence>("revert_record", "scm.revert")).Distinct().ToList();
         var delivered = new List<DeliveredRepository>();
@@ -68,13 +71,14 @@ static class Delivery
         if (records.Count == 0)
             return Not("the run holds no merge record for it");
         // A work branch that no longer exists (deleted after a person's merge) is no later work: its merges count. One whose
-        // head has moved past every merge holds work that was never merged (LOG 180).
+        // head has moved past every merge holds work that was never merged.
         var work = ActionRun.Must(await run.Vcs.ResolveAsync(repo, run.WorkReference, run.Ct), "read the work branch");
         var current = records.Where(r => (work is null || r.Head == work) && r.Revision.Length > 0).ToList();
         if (current.Count == 0 && work is null)
             return Not("the run holds no merge record with a merged revision for it");
         if (current.Count == 0)
-            return Not($"no merge record is for the work branch's head {Revisions.Short(work!)} (merged: {string.Join(", ", records.Select(r => Revisions.Short(r.Head)))}): work came after the merge");
+            return Not($"no merge record is for the work branch's head {Revisions.Short(work!)} "
+                + $"(merged: {string.Join(", ", records.Select(r => Revisions.Short(r.Head)))}): work came after the merge");
         var head = ActionRun.Must(await run.Vcs.ResolveAsync(repo, "refs/heads/" + target, run.Ct), $"read {target}");
         if (head is null)
             return Not($"{target} does not exist");
@@ -90,7 +94,8 @@ static class Delivery
             return new DeliveredRepository(repo.FullName, true, target, record.Revision, record.MergedBy, null);
         }
 
-        return Not($"{target} at {Revisions.Short(head)} does not contain the recorded merge ({string.Join(", ", current.Select(r => Revisions.Short(r.Revision)))})");
+        return Not($"{target} at {Revisions.Short(head)} does not contain the recorded merge "
+            + $"({string.Join(", ", current.Select(r => Revisions.Short(r.Revision)))})");
     }
 
     /// <summary>Why a merge counts as undone: a revert the run opened of its pull request has merged, or is still open. Null otherwise.</summary>

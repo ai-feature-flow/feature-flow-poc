@@ -6,7 +6,7 @@ using FeatureFlow.Validation;
 namespace FeatureFlow.Engine.Actions;
 
 /// <summary>
-/// <c>artifact.validate</c> (docs/04 section 10.3): each validator over its subjects, against the run's repositories
+/// <c>artifact.validate</c>: each validator over its subjects, against the run's repositories
 /// frozen at their work branch heads, with the run tree's artifact index and findings ledger. Writes the
 /// <c>validation_report</c> and any report a validator offers as evidence; <c>valid</c> when every validator is.
 /// A subject that does not exist and is not <c>optional</c>, one that cannot be read, or a validator no provider offers,
@@ -26,7 +26,8 @@ static class Validating
         var runId = run.Call.Step.RunId;
         var frozen = await FreezeAsync(run);
         var (index, types) = await IndexAsync(run, runId);
-        var findings = ActionRun.Must(await Records(run).QueryAsync<FindingRecord>(Queries.Findings, new Dictionary<string, string> { ["run_id"] = runId }, run.Ct),
+        var findings = ActionRun.Must(
+            await Records(run).QueryAsync<FindingRecord>(Queries.Findings, new Dictionary<string, string> { ["run_id"] = runId }, run.Ct),
             "read the findings ledger");
 
         var validations = new List<ValidationEntry>();
@@ -58,7 +59,7 @@ static class Validating
         var outcome = report.Valid ? "valid" : "invalid";
 
         // A promised artifact named as an offered report's type (std's trace_report) is that report; every other is the
-        // validation report (LOG 173).
+        // validation report.
         var artifacts = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var promised in run.Call.Contract.ArtifactsFor(outcome))
             artifacts[promised] = offered.LastOrDefault(r => ValidatorDescriptor.TypeName(r.Type) == promised)?.Artifact.Id ?? reference;
@@ -70,7 +71,10 @@ static class Validating
 
     static IRecordStoreProvider Records(ActionRun run) => run.Provider<IRecordStoreProvider>("record_store");
 
-    /// <summary>The <c>validation</c> input: each entry's validator, subjects (a name, or a map with <c>name</c>, <c>from</c>, <c>optional</c>) and options.</summary>
+    /// <summary>
+    /// The <c>validation</c> input: each entry's validator, subjects (a name, or a map with <c>name</c>, <c>from</c>,
+    /// <c>optional</c>) and options.
+    /// </summary>
     static List<Entry> Entries(object? input)
     {
         if (input is not IList<object?> { Count: > 0 } list)
@@ -87,9 +91,11 @@ static class Validating
                 subjects.Add(subject switch
                 {
                     string name => new SubjectSpec(name, "current", false),
-                    IReadOnlyDictionary<string, object?> s when s.GetValueOrDefault("name") is string name && s.Keys.All(k => k is "name" or "from" or "optional") =>
+                    IReadOnlyDictionary<string, object?> s
+                        when s.GetValueOrDefault("name") is string name && s.Keys.All(k => k is "name" or "from" or "optional") =>
                         new SubjectSpec(name, From(s.GetValueOrDefault("from"), validator), s.GetValueOrDefault("optional") as bool? ?? false),
-                    _ => throw Inputs($"a subject of {validator} is an artifact name, or a map of name, from and optional, not {YamlWriter.WritePlain(subject)}"),
+                    _ => throw Inputs($"a subject of {validator} is an artifact name, or a map of name, from and optional, "
+                        + $"not {YamlWriter.WritePlain(subject)}"),
                 });
             var options = map.GetValueOrDefault("options") switch
             {
@@ -136,15 +142,19 @@ static class Validating
     {
         var records = Records(run);
         async Task<IReadOnlyList<ArtifactRecord>> Of(string id) =>
-            ActionRun.Must(await records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, run.Ct), "read the artifact index");
+            ActionRun.Must(await records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, run.Ct),
+                "read the artifact index");
 
-        var index = run.Scope.Artifacts.Select(a => new ArtifactRecord(runId, a.StepId, 0, a.Name, a.Type, a.Ref, a.Action, a.Evidence, DateTimeOffset.MinValue)).ToList();
+        var index = run.Scope.Artifacts
+            .Select(a => new ArtifactRecord(runId, a.StepId, 0, a.Name, a.Type, a.Ref, a.Action, a.Evidence, DateTimeOffset.MinValue)).ToList();
         index.AddRange((await Of(runId)).Where(a => a.RunId != runId));
 
         var root = runId;
         for (var hops = 0; hops < 32; hops++)
         {
-            var record = ActionRun.Must(await records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = root }, run.Ct), "read the run").FirstOrDefault();
+            var record = ActionRun.Must(
+                await records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = root }, run.Ct),
+                "read the run").FirstOrDefault();
             if (record?.ParentRunId is not { } parent)
                 break;
             root = parent;
@@ -158,13 +168,13 @@ static class Validating
 
     /// <summary>
     /// A subject as the validator gets it: the artifact the step consumed under the subject's name and source, with its
-    /// declared type. Absent when it does not exist and is optional (LOG 63).
+    /// declared type. Absent when it does not exist and is optional.
     /// </summary>
     static async Task<ValidationSubject> SubjectAsync(ActionRun run, SubjectSpec spec, IReadOnlyDictionary<string, ArtifactRecord> types)
     {
         var key = spec.From == "current" ? spec.Name : $"{spec.From.Replace(':', '/')}/{spec.Name}";
         // A subject from another run must be one the step consumes: "absent" is said only of a declared optional consume
-        // that resolves to nothing, never of one the plan forgot to consume (review F1).
+        // that resolves to nothing, never of one the plan forgot to consume.
         if (spec.From != "current" && run.Scope.Declared?.Contains(key) != true)
             throw ActionStop.CannotAnswer($"subject {key} is not consumed by the step; add it to the step's consumes");
         var reference = run.Scope.Consumed?.GetValueOrDefault(key) ?? (spec.From == "current" ? run.Scope.Latest(spec.Name)?.Ref : null);

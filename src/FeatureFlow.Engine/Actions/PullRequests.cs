@@ -4,7 +4,7 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Engine.Actions;
 
 /// <summary>
-/// The run's pull requests as its steps read them (A5), and the title a pull request is opened with (E1).
+/// The run's pull requests as its steps read them, and the title a pull request is opened with.
 /// </summary>
 static class PullRequests
 {
@@ -20,7 +20,8 @@ static class PullRequests
         var records = run.Providers.Required<IRecordStoreProvider>("record_store");
         var pr = state.PullRequest;
         var runId = run.Call.Step.RunId;
-        var stored = ActionRun.Must(await records.QueryAsync<PullRequestRecord>(Queries.PullRequests, new Dictionary<string, string> { ["run_id"] = runId }, run.Ct),
+        var stored = ActionRun.Must(
+                await records.QueryAsync<PullRequestRecord>(Queries.PullRequests, new Dictionary<string, string> { ["run_id"] = runId }, run.Ct),
                 "read the run's pull requests")
             .LastOrDefault(p => p.Repository == pr.Repo.FullName && p.Number == pr.Number);
         var sameHead = stored is not null && stored.State.HeadRevision == state.HeadRevision && stored.State.Base == state.Base;
@@ -39,10 +40,11 @@ static class PullRequests
     }
 
     static bool Same(PullRequestRecord a, PullRequestRecord b) =>
-        JsonSerializer.Serialize(a with { ReadAt = default }, ActionRun.JsonOptions) == JsonSerializer.Serialize(b with { ReadAt = default }, ActionRun.JsonOptions);
+        JsonSerializer.Serialize(a with { ReadAt = default }, ActionRun.JsonOptions)
+        == JsonSerializer.Serialize(b with { ReadAt = default }, ActionRun.JsonOptions);
 
     /// <summary>
-    /// The title of the run's pull request when the step gives none (E1): its tracker issue's title and key,
+    /// The title of the run's pull request when the step gives none: its tracker issue's title and key,
     /// <c>Add DELETE /widgets/{id} (#200)</c> (a GitHub key <c>owner/repo#200</c> shortened to <c>#200</c>, a Jira key as it
     /// is); with no issue, or one that does not read, <c>&lt;level&gt;: &lt;run&gt;</c>, the level from the run's record,
     /// else its template.

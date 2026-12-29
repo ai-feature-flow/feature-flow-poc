@@ -31,7 +31,7 @@ internal sealed class StepCollection(AgentStep step, SandboxHandle sandbox)
         var reports = await step.ReportsAsync();
         var rejected = reports.Count(r => !r.Accepted);
         StepReport? candidate = null;
-        // The last report counts (docs/04 section 3.3), so a report the engine rejected after accepting it is not taken.
+        // The last report counts, so a report the engine rejected after accepting it is not taken.
         if (reports.LastOrDefault() is { Accepted: true, Report: { } accepted })
             candidate = accepted;
         else if (result.Report is { } own)
@@ -61,14 +61,15 @@ internal sealed class StepCollection(AgentStep step, SandboxHandle sandbox)
         if (rejected > 0 && reports.Last() is { Accepted: false } last && continuations++ < settings.Limits.CorrectionTurns)
         {
             // The agent stopped after a rejection without correcting: give it the errors in the same session.
-            return (null, $"The engine rejected your report:\n{string.Join("\n", last.Errors.Select(e => "- " + e))}\nFix what it names and call report again.");
+            return (null, $"The engine rejected your report:\n{string.Join("\n", last.Errors.Select(e => "- " + e))}\n"
+                + "Fix what it names and call report again.");
         }
 
         throw new StepWorkException("the agent ended without reporting" + (result.Detail is { Length: > 0 } d ? $" ({result.End}: {Trim(d)})" : ""));
     }
 
     /// <summary>
-    /// Verify (docs/04 section 3.1, step 5; docs/01 section 5.4; LOG 246): copies each artifact of an accepted report out of
+    /// Copies each artifact of an accepted report out of
     /// the sandbox, once, and checks the stored bytes against the declared type: it reads in its format, fits its schema
     /// or Markdown structure, and passes the type's own validators through the validator providers. The engine reads what
     /// it stored, never what the agent says about it, so an agent cannot pass by declaring its artifact valid. The
@@ -79,7 +80,7 @@ internal sealed class StepCollection(AgentStep step, SandboxHandle sandbox)
         var stored = new Dictionary<string, string>(StringComparer.Ordinal);
         var errors = new List<string>();
         var success = call.Contract.Outcomes.Any(o => o.Name == report.Outcome && o.Class == "success");
-        IReadOnlyList<FindingRecord>? findings = null;   // the run's ledger, for a type rule that names its findings (LOG 511)
+        IReadOnlyList<FindingRecord>? findings = null;   // the run's ledger, for a type rule that names its findings
         foreach (var (name, path) in report.Artifacts.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             var reference = Must(await step.Sandboxes.CopyOutAsync(sandbox, $"{step.Paths.Output}/{path}", ct), $"copy out artifact {name}").Id;
@@ -92,8 +93,10 @@ internal sealed class StepCollection(AgentStep step, SandboxHandle sandbox)
             try
             {
                 if (type.Validators.Count > 0)
-                    findings ??= Must(await step.Records.QueryAsync<FindingRecord>(Queries.Findings, new Dictionary<string, string> { ["run_id"] = call.Step.RunId }, ct));
-                errors.AddRange(await ArtifactTypeCheck.CheckAsync(type, name, declared, path, await step.TextAsync(reference), reference, step.Providers, findings ?? [], ct));
+                    findings ??= Must(await step.Records.QueryAsync<FindingRecord>(Queries.Findings,
+                        new Dictionary<string, string> { ["run_id"] = call.Step.RunId }, ct));
+                errors.AddRange(await ArtifactTypeCheck.CheckAsync(type, name, declared, path, await step.TextAsync(reference), reference,
+                    step.Providers, findings ?? [], ct));
             }
             catch (ArtifactCheckException e) when (e.Infrastructure)
             {
@@ -110,7 +113,7 @@ internal sealed class StepCollection(AgentStep step, SandboxHandle sandbox)
         return (stored, errors);
     }
 
-    /// <summary>The artifact type a reference names, read from the run's library lock (docs/08 section 5): the run's version of it.</summary>
+    /// <summary>The artifact type a reference names, read from the run's library lock: the run's version of it.</summary>
     async Task<ArtifactTypeItem?> ArtifactTypeAsync(string declared)
     {
         if (artifactTypes.TryGetValue(declared, out var cached))

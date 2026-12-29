@@ -5,7 +5,7 @@ using Temporalio.Workflows;
 namespace FeatureFlow.Engine;
 
 /// <summary>
-/// Sends the notifications of one root run and its children (docs/06 section 3.10), beside them, so no run waits for the chat
+/// Sends the notifications of one root run and its children, beside them, so no run waits for the chat
 /// service. <see cref="RunNotifier.StartAsync"/> starts it with a signal, or signals the one running; it sends what it was
 /// given, one at a time in order, which keeps them in one thread and lets no two senders post the same message, and ends
 /// when nothing is left. Temporal bounds and retries each send. One that finally fails is logged and dropped, and the next
@@ -15,7 +15,7 @@ namespace FeatureFlow.Engine;
 public class NotifyWorkflow
 {
     /// <summary>
-    /// One attempt outlasts a provider call, given up after 30 s (docs/06 section 1.2). A failure is retried for ten minutes
+    /// One attempt outlasts a provider call, given up after 30 s. A failure is retried for ten minutes
     /// and no longer, because the messages after it wait.
     /// </summary>
     static readonly ActivityOptions Send = new()
@@ -42,8 +42,8 @@ public class NotifyWorkflow
             }
             catch (ActivityFailureException e)
             {
-                Workflow.Logger.LogWarning("{Workflow}: {Event} was not sent, and is dropped; the run is not affected: {Reason}", Workflow.Info.WorkflowId, notice.Event,
-                    (e.InnerException ?? e).Message);
+                Workflow.Logger.LogWarning("{Workflow}: {Event} was not sent, and is dropped; the run is not affected: {Reason}",
+                    Workflow.Info.WorkflowId, notice.Event, (e.InnerException ?? e).Message);
             }
         }
     }

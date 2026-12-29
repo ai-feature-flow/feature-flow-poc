@@ -17,7 +17,8 @@ namespace FeatureFlow.Engine.Agent;
 /// <param name="options">How often the session is read and its activity and commits are kept.</param>
 /// <param name="checkout">The checkout the agent works in.</param>
 /// <param name="pushCommits">Pushes the checkout's new commits to the hidden reference.</param>
-internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeProvider runtime, AgentWorkerOptions options, StepCheckout checkout, Func<Task> pushCommits)
+internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeProvider runtime, AgentWorkerOptions options, StepCheckout checkout,
+    Func<Task> pushCommits)
 {
     /// <summary>How often a running session's activity is recorded, at most: at most one <c>step_changed</c> per running step per flush.</summary>
     public static readonly TimeSpan DefaultActivityFlush = TimeSpan.FromSeconds(2);
@@ -63,7 +64,7 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
 
     /// <summary>
     /// Whether the step is out of time: past its deadline extended by the time any of its questions was open, so a
-    /// slow human never fails a step (LOG 106). The questions are read only once the deadline itself has passed.
+    /// slow human never fails a step. The questions are read only once the deadline itself has passed.
     /// </summary>
     async Task<bool> PastDeadlineAsync()
     {
@@ -94,15 +95,19 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
         return total;
     }
 
-    /// <summary>docs/04 section 1: an agent that ran out of time is a work result. Its commits are kept on the hidden reference.</summary>
+    /// <summary>An agent that ran out of time is a work result. Its commits are kept on the hidden reference.</summary>
     async Task OutOfTimeAsync(AgentSession? session)
     {
         if (session is not null)
             await runtime.StopAsync(session, CancellationToken.None);
-        throw new StepWorkException($"the step ran out of time: its limit of {(call.Timeout ?? AgentLimits.DefaultTimeout).TotalMinutes:F0} minutes from {deadline - (call.Timeout ?? AgentLimits.DefaultTimeout):O}, not counting time its questions were open, has passed");
+        throw new StepWorkException($"the step ran out of time: its limit of {(call.Timeout ?? AgentLimits.DefaultTimeout).TotalMinutes:F0} minutes "
+            + $"from {deadline - (call.Timeout ?? AgentLimits.DefaultTimeout):O}, not counting time its questions were open, has passed");
     }
 
-    /// <summary>The first prompt: the library's reporting preamble, where the step's files are, why it runs again, the run context, and the rendered task.</summary>
+    /// <summary>
+    /// The first prompt: the library's reporting preamble, where the step's files are, why it runs again, the run context, and
+    /// the rendered task.
+    /// </summary>
     async Task<string> PromptAsync(bool interrupted)
     {
         var preamble = await PreambleAsync();
@@ -126,7 +131,7 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
         return text.ToString();
     }
 
-    /// <summary>The run-context paragraph of a step with <c>planning</c> (design note s5), its parts as its grant has them.</summary>
+    /// <summary>The run-context paragraph of a step with <c>planning</c>, its parts as its grant has them.</summary>
     static string PlanningAuthority(Model.Plans.PlanningGrant planning)
     {
         var self = planning.Targets.Contains(AgentEndpoint.Self);
@@ -178,7 +183,7 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
                 message = Interrupted;
         }
         else if (session is not null && !checkout.Reattached)
-            // A new sandbox holds no session to resume: a fresh session, told the attempt was interrupted (docs/04 section 3.2).
+            // A new sandbox holds no session to resume: a fresh session, told the attempt was interrupted.
             message = Interrupted;
 
         if (message == Interrupted)
@@ -196,14 +201,14 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
             if (number == 0 || fresh)
             {
                 number++;
-                // docs/03 section 6.3 (P7): the rendered task is stored as an artifact and its hash recorded with the attempt.
+                // The rendered task is stored as an artifact and its hash recorded with the attempt, so what the agent was told can be read later.
                 var prompt = await PromptAsync(checkout.Interrupted || number > 1);
                 var stored = Must(await step.Store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(prompt)), ct), "store the prompt");
                 events.Add($"prompt of session {number}: {stored.Id}");
                 await step.EventAsync("prompt", stored.Id);
-                // Indexed as it is stored, so a person reads it like any artifact (LOG 393).
-                await step.RecordAsync(new RecordBatch(Artifacts: [new ArtifactRecord(call.Step.RunId, call.Step.StepId, call.Step.Execution, ArtifactNames.Prompt(number), ArtifactNames.PromptType,
-                    stored.Id, null, false, DateTimeOffset.UtcNow)]));
+                // Indexed as it is stored, so a person reads it like any artifact.
+                await step.RecordAsync(new RecordBatch(Artifacts: [new ArtifactRecord(call.Step.RunId, call.Step.StepId, call.Step.Execution,
+                    ArtifactNames.Prompt(number), ArtifactNames.PromptType, stored.Id, null, false, DateTimeOffset.UtcNow)]));
                 running = Must(await runtime.StartAsync(sandbox, task with { Session = number, TaskText = prompt }, limits, ct), "start the agent");
                 fresh = false;
             }
@@ -214,7 +219,7 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
             }
 
             await step.EventAsync("session", $"{number} started", new() { Session = number });
-            // docs/08 section 6.1: the record names the runtime instance and model each step ran on (LOG 267).
+            // The record names the runtime instance and model each step ran on, since roles may map to different ones.
             events.Add($"session {number} started on runtime {spec.Mapping?.AgentRuntime ?? step.Providers.Instances("agent_runtime").FirstOrDefault().Name}"
                        + $" with model {spec.Mapping?.Model ?? "of the runtime"}");
         }
@@ -224,22 +229,26 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
         if (result.End == SessionEnd.EngineUnreachable && await LastContactAsync() is { } contact
             && DateTimeOffset.UtcNow - contact < (result.QuietWindow ?? TimeSpan.FromSeconds(60)))
             // The marker is the agent's to write: the engine believes an outage only when its own records show
-            // no call from the step for as long as the client holds before it gives up (LOG 98).
+            // no call from the step for as long as the client holds before it gives up.
             result = result with
             {
                 End = SessionEnd.Failed,
                 Detail = $"the session claimed the engine was unreachable, but the engine took a call from it at {contact:O}",
             };
         if (result.End == SessionEnd.Failed && await RefusedModelRequestsAsync() is { } refused)
-            // A runtime may print a refusal as text it does not parse (LOG 499): the engine's own model records decide.
-            result = result with { End = SessionEnd.ModelRefused, Detail = refused + (result.Detail is { Length: > 0 } said ? $"; the runtime said: {Trim(said)}" : "") };
+            // A runtime may print a refusal as text it does not parse: the engine's own model records decide.
+            result = result with
+            {
+                End = SessionEnd.ModelRefused,
+                Detail = refused + (result.Detail is { Length: > 0 } said ? $"; the runtime said: {Trim(said)}" : ""),
+            };
         await step.EventAsync("session", $"{number} ended {result.End}", new() { Session = number, End = result.End });
         if (result.Transcript is { } transcript)
         {
             events.Add($"transcript of session {number}: {transcript}");
-            // Indexed before the session's end is judged, so a failed attempt's transcript is listed too (LOG 393).
-            await step.RecordAsync(new RecordBatch(Artifacts: [new ArtifactRecord(call.Step.RunId, call.Step.StepId, call.Step.Execution, ArtifactNames.Transcript(number),
-                ArtifactNames.TranscriptType, transcript, null, false, DateTimeOffset.UtcNow)]));
+            // Indexed before the session's end is judged, so a failed attempt's transcript is listed too.
+            await step.RecordAsync(new RecordBatch(Artifacts: [new ArtifactRecord(call.Step.RunId, call.Step.StepId, call.Step.Execution,
+                ArtifactNames.Transcript(number), ArtifactNames.TranscriptType, transcript, null, false, DateTimeOffset.UtcNow)]));
         }
         await pushCommits();
         if (Resumable(result.End))
@@ -260,7 +269,8 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
     public static async Task StopAsync(AgentStep step, AgentTask task, IAgentRuntimeProvider runtime, SandboxHandle sandbox)
     {
         var (session, number, _) = await LatestSessionAsync(step, CancellationToken.None);
-        if (session is not null && (await runtime.AttachAsync(sandbox, task with { Session = Math.Max(number, 1) }, CancellationToken.None)) is { Ok: true } running)
+        if (session is not null
+            && (await runtime.AttachAsync(sandbox, task with { Session = Math.Max(number, 1) }, CancellationToken.None)) is { Ok: true } running)
             await runtime.StopAsync(running.Value!, CancellationToken.None);
     }
 
@@ -274,7 +284,7 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
 
     /// <summary>
     /// The model requests the proxy recorded since the last session ended, when there is at least one and the model's
-    /// upstream answered every one 401 or 403 (LOG 499); otherwise null. The proxy's own refusals are 404, 502 and 503,
+    /// upstream answered every one 401 or 403; otherwise null. The proxy's own refusals are 404, 502 and 503,
     /// so a 401 or 403 is the upstream's. A 429 is a limit, not a configuration fault, and any accepted request means
     /// the key works.
     /// </summary>
@@ -290,14 +300,14 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
 
     const string Interrupted = "Your previous session was interrupted. Carry on with the task from where you were.";
 
-    /// <summary>At most this many resumes in a row without progress, and this many in all (LOG 98).</summary>
+    /// <summary>At most this many resumes in a row without progress, and <see cref="Resumes"/> in all.</summary>
     public const int ResumesWithoutProgress = 5;
 
     public const int Resumes = 20;
 
     /// <summary>
-    /// A resume is free only when the stopped session made progress: a tool call or a pushed commit (docs/04 section
-    /// 3.2). Past the caps the step stops for a person, rather than resuming for ever.
+    /// A resume is free only when the stopped session made progress: a tool call or a pushed commit. Past the caps the step
+    /// stops for a person, rather than resuming for ever.
     /// </summary>
     async Task CheckResumesAsync()
     {
@@ -332,8 +342,8 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
     }
 
     /// <summary>
-    /// Heartbeats, records the session's activity and pushes new commits to the hidden reference until the session ends
-    /// (docs/02 section 4.3). Activity is appended at most every <see cref="AgentWorkerOptions.ActivityFlush"/> and when
+    /// Heartbeats, records the session's activity and pushes new commits to the hidden reference until the session
+    /// ends. Activity is appended at most every <see cref="AgentWorkerOptions.ActivityFlush"/> and when
     /// the session ends; entries past <see cref="ActivityCap"/> are one <c>truncated</c> entry. A new worker reads the
     /// output again from its start, and its entries keep their numbers, so the store keeps each once.
     /// </summary>
@@ -356,7 +366,8 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
             if (appended.Ok)
                 pending.Clear();
             else
-                step.Context.Logger.LogWarning("Could not record {Count} activity entries of {Step} session {Session}; retrying at the next flush: {Reason}: {Message}",
+                step.Context.Logger.LogWarning(
+                    "Could not record {Count} activity entries of {Step} session {Session}; retrying at the next flush: {Reason}: {Message}",
                     pending.Count, key, number, appended.Error!.Reason, appended.Error.Message);
         }
 

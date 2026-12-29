@@ -6,9 +6,9 @@ using System.Text.Json.Serialization;
 namespace FeatureFlow.Engine.Agent;
 
 /// <summary>
-/// What a per-step token carries (docs/02 section 4.2): the step, its run and workflow, and the policy a replica
+/// What a per-step token carries: the step, its run and workflow, and the policy a replica
 /// applies to a hook call from the token alone: the role's write access and tool classes. It expires. <see cref="Runtime"/>
-/// is the agent runtime instance the step runs on: it reads the step's hook calls and picks its model proxy (LOG 444, 446).
+/// is the agent runtime instance the step runs on: it reads the step's hook calls and picks its model proxy.
 /// </summary>
 public sealed record StepClaims(
     [property: JsonPropertyName("k")] string StepKey,
@@ -22,7 +22,7 @@ public sealed record StepClaims(
 
 /// <summary>
 /// Signs and checks per-step tokens with HMAC-SHA256 under a key every agent worker replica shares, so any replica
-/// serves any step (RW17). A token is <c>ffs1.&lt;claims&gt;.&lt;signature&gt;</c>, both base64url. It is worthless
+/// serves any step. A token is <c>ffs1.&lt;claims&gt;.&lt;signature&gt;</c>, both base64url. It is worthless
 /// outside the engine: it authorises only this step's calls to the hook endpoint, engine tools and model proxy.
 /// </summary>
 public sealed class StepTokens(byte[] key, Func<DateTimeOffset>? clock = null)

@@ -3,8 +3,8 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Engine.Actions;
 
 /// <summary>
-/// <c>tracker.update</c> (docs/04 section 12): one tracker operation with the engine's identity. Agents have no tracker
-/// write identity (F5); this action and declarative <c>tracker</c> updates on steps are the write paths.
+/// <c>tracker.update</c>: one tracker operation with the engine's identity. Agents have no tracker
+/// write identity; this action and declarative <c>tracker</c> updates on steps are the write paths.
 /// </summary>
 static class Tracker
 {
@@ -67,7 +67,8 @@ static class Tracker
         new(run.String("title"), run.String("body"), run.Inputs.ContainsKey("labels") ? run.Strings("labels") : null,
             run.String("parent") is { } parent ? new IssueRef(parent) : null,
             run.Inputs.GetValueOrDefault("fields") is IDictionary<string, object?> fields
-                ? fields.ToDictionary(kv => kv.Key, kv => Convert.ToString(kv.Value, System.Globalization.CultureInfo.InvariantCulture) ?? "", StringComparer.Ordinal)
+                ? fields.ToDictionary(kv => kv.Key, kv => Convert.ToString(kv.Value, System.Globalization.CultureInfo.InvariantCulture) ?? "",
+                    StringComparer.Ordinal)
                 : null,
             run.String("project"));
 

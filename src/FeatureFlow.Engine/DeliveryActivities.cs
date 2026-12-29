@@ -8,17 +8,17 @@ using Temporalio.Exceptions;
 
 namespace FeatureFlow.Engine;
 
-/// <summary>A declarative tracker update to make (docs/03 section 2.5): the run's issue and the library status to move it to.</summary>
+/// <summary>A declarative tracker update to make: the run's issue and the library status to move it to.</summary>
 public sealed record TrackerCall(string Issue, string Status, string StepId, bool DryRun);
 
 /// <summary>
-/// A request against a run tree's work-item budget (F11): to create <see cref="Adding"/> descendant runs. With
+/// A request against a run tree's work-item budget: to create <see cref="Adding"/> descendant runs. With
 /// <see cref="Child"/>, the one run about to be started, recorded as the reservation if the budget allows it.
 /// </summary>
 public sealed record WorkItemRequest(WorkItemBudget Budget, int Adding, RunRecord? Child = null);
 
 /// <summary>
-/// A parent run's work branch in each repository it gives a child (LOG 196): the child's parent branch. Created from the
+/// A parent run's work branch in each repository it gives a child: the child's parent branch. Created from the
 /// parent's own parent branch, else the repository's default branch, where it does not exist yet.
 /// </summary>
 public sealed record WorkBranchesCall(IReadOnlyList<string> Repositories, string WorkBranch, string? ParentBranch, bool DryRun);
@@ -30,7 +30,7 @@ public sealed record WorkBranchesResult(IReadOnlyList<string> Events, string? Er
 public sealed partial class RunActivities
 {
     /// <summary>
-    /// Moves the run's tracker issue to a library status. A failed update never fails a step (docs/03 section 2.5): an
+    /// Moves the run's tracker issue to a library status. A failed update never fails a step: an
     /// infrastructure error is retried; a configuration fault, a status the tracker does not map or an issue it does not
     /// have comes back as a note for the run's timeline.
     /// </summary>
@@ -49,15 +49,16 @@ public sealed partial class RunActivities
     }
 
     /// <summary>
-    /// Creates the run's work branch in each repository that lacks it, as the first step to touch a repository does
-    /// (docs/04 section 2), so a child started with it as its parent branch finds it (LOG 196). An infrastructure error is
+    /// Creates the run's work branch in each repository that lacks it, as the first step to touch a repository does, so a
+    /// child started with it as its parent branch finds it. An infrastructure error is
     /// retried; a missing parent branch or a configuration fault comes back as the reason the step stops for a person.
     /// </summary>
     [Activity]
     public async Task<WorkBranchesResult> EnsureWorkBranchesAsync(WorkBranchesCall call)
     {
         var ct = ActivityExecutionContext.Current.CancellationToken;
-        if (services.Providers.ForRun("vcs", call.DryRun) is not IVcsProvider vcs || services.Providers.ForRun("code_host", call.DryRun) is not ICodeHostProvider host)
+        if (services.Providers.ForRun("vcs", call.DryRun) is not IVcsProvider vcs
+            || services.Providers.ForRun("code_host", call.DryRun) is not ICodeHostProvider host)
             return new WorkBranchesResult([], null);
         var events = new List<string>();
         try
@@ -68,7 +69,8 @@ public sealed partial class RunActivities
                 var parent = "";
                 var branch = EngineActions.Must(await vcs.EnsureBranchAsync(repo, call.WorkBranch, async () =>
                 {
-                    parent = call.ParentBranch ?? EngineActions.Must(await host.GetDefaultBranchAsync(repo, ct), $"could not read {repository}'s default branch");
+                    parent = call.ParentBranch
+                             ?? EngineActions.Must(await host.GetDefaultBranchAsync(repo, ct), $"could not read {repository}'s default branch");
                     return EngineActions.Must(await vcs.ResolveAsync(repo, "refs/heads/" + parent, ct), $"could not read {parent} in {repository}")
                            ?? throw ActionStop.CannotAnswer($"{repository} has no branch {parent} to start {call.WorkBranch} from");
                 }, ct), $"could not create {call.WorkBranch} in {repository}");
@@ -89,7 +91,7 @@ public sealed partial class RunActivities
     }
 
     /// <summary>
-    /// The work-item budget (F11): counts the root's descendant runs in the record store (every run whose parent chain
+    /// The work-item budget: counts the root's descendant runs in the record store (every run whose parent chain
     /// reaches the root, the child being asked for excepted, so a retry does not count it twice) and refuses when adding
     /// would pass the limit: the budget's, plus every <c>raise_work_items</c> override recorded on the root run.
     /// A child the budget allows is recorded at once, so the next request counts it. Returns why it is refused, or null.
