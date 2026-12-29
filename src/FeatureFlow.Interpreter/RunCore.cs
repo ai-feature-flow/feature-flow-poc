@@ -133,6 +133,37 @@ public sealed partial class RunCore
         return (core, diagnostics);
     }
 
+    /// <summary>
+    /// The state to carry. Commands not yet taken would be lost, so the shell takes them first
+    /// (<see cref="Flush"/>); a snapshot of a running run with commands outstanding is refused. An ended run's are only
+    /// cancellations, which its state does not need (<see cref="Restart"/>).
+    /// </summary>
+    public CarriedCore Snapshot()
+    {
+        if (run.Outbox.Count > 0 && run.State.Status == RunStatus.Running)
+            throw new InvalidOperationException("take the outstanding commands before taking a snapshot");
+        return CarriedCore.From(run, records.RevisionsTaken);
+    }
+
+    /// <summary>
+    /// Rebuilds a core from carried state: the template is loaded with the carried patches, and the state is
+    /// restored as it was. Nothing is entered; the shell calls <see cref="Advance"/>.
+    /// </summary>
+    public static RunCore Resume(LibrarySet libraries, LibraryReference template, CarriedCore carried, RunOptions? options = null, IFindingsSource? findings = null)
+    {
+        var info = carried.Run.ToRunInfo();
+        var patches = carried.Patches.Select(PatchReader.ReadWritten).ToList();
+        var diagnostics = new DiagnosticBag();
+        var plan = RunData.Load(libraries, template, info, patches, diagnostics);
+        if (plan is null || diagnostics.HasErrors)
+            throw new InvalidOperationException("the carried plan does not load: " + string.Join("; ", diagnostics.Where(d => d.Blocks).Take(5)));
+
+        var core = new RunCore(plan, info, options ?? new RunOptions(), libraries, template, findings);
+        carried.RestoreTo(core.State, patches);
+        core.records.RevisionsTaken = carried.RevisionsTaken;
+        return core;
+    }
+
     /// <summary>Runs an already loaded plan, valid or not, without patches. For tests of the run-time rules.</summary>
     public static RunCore FromPlan(Plan plan, RunInfo run, RunOptions? options = null, IFindingsSource? findings = null)
     {

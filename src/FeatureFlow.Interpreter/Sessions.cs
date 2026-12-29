@@ -31,7 +31,7 @@ internal sealed class Sessions(RunData run, ArtifactLookup lookup, StepSpecs spe
     /// A value a decision's <c>session</c> names (docs/03 section 2.3: its repository or folder), each <c>{ expr: }</c>
     /// evaluated now at the step. Throws <see cref="EvaluationException"/> when it cannot be evaluated.
     /// </summary>
-    public object? ResolveSessionValue(string stepId, YNode node, string where)
+    object? ResolveSessionValue(string stepId, YNode node, string where)
     {
         var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
         return specs.Resolve(node, step, where, run.ReadFindings);
