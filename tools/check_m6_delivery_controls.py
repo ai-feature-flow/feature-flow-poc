@@ -1,34 +1,26 @@
-"""Control runs for M6 delivery, artifacts and tracker ("Verify, do not assert", CONTRIBUTING.md).
-
-Each control breaks one rule in the source, runs the tests that guard it, records which fail, restores the
-source, and runs the same tests again. A control holds when its named tests fail while the rule is broken and
-every test passes after the revert. A name matches a failing test when the failing test's name starts with it, so
-a theory is named once for all its cases; (name, n) asks for at least n of its cases.
+"""Control runs for M6 delivery, artifacts and tracker
+("Verify, do not assert", CONTRIBUTING.md; tools/controls.py says what a control is).
 
 The integration controls need a Temporal dev server (FF_TEMPORAL_ADDRESS, default localhost:7233). No control
 needs Docker, a real model or GitHub: they run on the in-memory providers and the fake GitHub.
 
 Usage, from anywhere:  FF_TEMPORAL_ADDRESS=localhost:8433 python3 tools/check_m6_delivery_controls.py [name ...]
-Exit status 1 if any control does not hold.
 """
-import os
-import re
-import subprocess
-import sys
+from controls import main
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXPANDER = "src/FeatureFlow.Library/StepExpander.cs"
+RUNS = "src/FeatureFlow.Api/RunEndpoints.cs"
 DELIVERY = "src/FeatureFlow.Engine/Actions/Delivery.cs"
 ACTIONS = "src/FeatureFlow.Engine/Actions/EngineActions.cs"
 ARTIFACTS = "src/FeatureFlow.Engine/Actions/Artifacts.cs"
 TRACKER = "src/FeatureFlow.Engine/Actions/Tracker.cs"
-UPDATES = "src/FeatureFlow.Engine/TrackerUpdates.cs"
-WORK_ITEMS = "src/FeatureFlow.Engine/WorkItems.cs"
+UPDATES = "src/FeatureFlow.Interpreter/TrackerUpdates.cs"
+WORK_ITEMS = "src/FeatureFlow.Interpreter/WorkItems.cs"
 ACTIVITIES = "src/FeatureFlow.Engine/DeliveryActivities.cs"
 WORKFLOW = "src/FeatureFlow.Engine/RunWorkflow.cs"
 ISSUES = "src/Providers/FeatureFlow.Providers.GitHub/GitHubIssuesTracker.cs"
 RUN_START = "src/FeatureFlow.Validation/RunStartChecks.cs"
 CONFIGURATION = "src/FeatureFlow.Model/Configuration.cs"
-LOADER = "src/FeatureFlow.Library/PlanLoader.cs"
 WORKSPACE = "src/FeatureFlow.Engine.Agent/StepWorkspace.cs"
 PREPARE = "src/FeatureFlow.Engine/Activities.cs"
 EXPANSION = "src/FeatureFlow.Interpreter/PlanExpansion.cs"
@@ -38,7 +30,6 @@ ENGINE = ("tests/FeatureFlow.Engine.Tests", None)
 AGENT_TESTS = ("tests/FeatureFlow.Engine.Agent.Tests", "FullyQualifiedName~AgentManifestTests")
 API_TESTS = ("tests/FeatureFlow.Api.Tests", None)
 MODEL = ("tests/FeatureFlow.Model.Tests", "FullyQualifiedName~ConfigurationTests")
-REPLAY = ("tests/FeatureFlow.Replay.Tests", None)
 GITHUB = ("tests/Providers/FeatureFlow.Providers.GitHub.Tests", "Category!=Live&FullyQualifiedName~Issues")
 DELIVERY_RUNS = ("tests/FeatureFlow.Integration.Tests", "FullyQualifiedName~DeliveryRunTests")
 VALIDATION = ("tests/FeatureFlow.Validation.Tests", "FullyQualifiedName~RunStartCheckTests")
@@ -96,7 +87,8 @@ CONTROLS = [
     },
     {
         "name": "review F3: run start checks a child's own budget against the ceiling",
-        "edits": [(PREPARE, "root: start.ParentWorkflowId is null);", "root: true);")],
+        "edits": [(PREPARE, "root: start.ParentWorkflowId is null,",
+                   "root: true,")],
         "tests": [DELIVERY_RUNS],
         "expect": ["A_childs_own_budget_above_the_ceiling_is_not_checked_only_the_roots_counts"],
     },
@@ -123,18 +115,6 @@ CONTROLS = [
         "edits": [(ARTIFACTS, "text.Length is 40 or 64 && text.All(Uri.IsHexDigit);", "text.Length is 40 or 64;")],
         "tests": [ENGINE],
         "expect": ["Import_refuses_a_commit_that_is_not_a_full_commit_id"],
-    },
-    {
-        "name": "review: a deleted issue number ends the GitHub tracker's recent reads",
-        "edits": [(ISSUES, 'read.Error.Message.Contains(" 410 ", StringComparison.Ordinal)', 'read.Error.Message.Contains(" 999 ", StringComparison.Ordinal)')],
-        "tests": [GITHUB],
-        "expect": ["A_deleted_number_among_the_unlisted_ones_is_passed_over"],
-    },
-    {
-        "name": "review: a GitHub search ignores its project",
-        "edits": [(ISSUES, "query.Project is { } project && number.Repo.FullName != project)", "query.Project is { } project && number.Repo.FullName != project && project.Length < 0)")],
-        "tests": [GITHUB],
-        "expect": ["A_search_in_one_project_leaves_out_another_projects_issues"],
     },
     {
         "name": "open question 2: an optional plan.expand path the item lacks is an error",
@@ -228,8 +208,8 @@ CONTROLS = [
     },
     {
         "name": "artifact.publish opens a new pull request on each execution instead of updating the open one",
-        "edits": [(ARTIFACTS, '$"{run.Call.Step.RunId}/{branch}", run.Ct), "open the pull request")',
-                   '$"{run.Call.Step.RunId}/{branch}/{run.Call.Step.Execution}", run.Ct), "open the pull request")')],
+        "edits": [(ARTIFACTS, '$"{run.WorkRunId}/{branch}", run.Ct), "open the pull request")',
+                   '$"{run.WorkRunId}/{branch}/{run.Call.Step.Execution}", run.Ct), "open the pull request")')],
         "tests": [ENGINE],
         "expect": ["Running_the_step_again_updates_its_open_pull_request_on_the_default_branch_as_it_is_now"],
     },
@@ -255,12 +235,6 @@ CONTROLS = [
     },
     # ---- the GitHub Issues tracker ----
     {
-        "name": "the GitHub tracker trusts GitHub's lagging lists alone",
-        "edits": [(ISSUES, "for (var i = 0; i < MaxRecent; i++)", "for (var i = 0; i < 0; i++)")],
-        "tests": [GITHUB],
-        "expect": ["A_create_retried_before_GitHubs_lists_show_the_first_adopts_it", "Creating_twice_with_one_key_creates_one_issue"],
-    },
-    {
         "name": "a transition keeps the other status labels",
         "edits": [(ISSUES, "var wantLabels = labels.Where(l => !StatusLabels.Contains(l))", "var wantLabels = labels.Where(l => l.Length >= 0)")],
         "tests": [GITHUB],
@@ -268,14 +242,15 @@ CONTROLS = [
     },
     {
         "name": "an update drops the hidden marker, so a retried create makes a second issue",
-        "edits": [(ISSUES, 'patch["body"] = KeyOf(json["body"]?.GetValue<string>()) is { } key ? WithMarker(body, key) : body;', 'patch["body"] = body;')],
+        "edits": [(ISSUES, 'patch["body"] = GitHubCodeHost.KeyOf(json["body"]?.GetValue<string>()) is { } key ? GitHubCodeHost.WithMarker(body, key) : body;',
+                   'patch["body"] = body;')],
         "tests": [GITHUB],
         "expect": ["An_update_keeps_the_marker_and_the_status_label"],
     },
     {
         "name": "a pull request's number reads as an issue",
-        "edits": [(ISSUES, 'return json["pull_request"] is not null ? NotFound<JsonNode>(number.Ref) : ProviderResult<JsonNode>.Success(json);',
-                   "return ProviderResult<JsonNode>.Success(json);")],
+        "edits": [(ISSUES, 'return json["pull_request"] is not null ? throw NotFound(number.Ref) : json;',
+                   "return json;")],
         "tests": [GITHUB],
         "expect": ["A_pull_requests_number_or_a_deleted_issue_is_not_found"],
     },
@@ -288,12 +263,6 @@ CONTROLS = [
                    "Declarative_updates_move_the_runs_tracker_issue_as_steps_start_and_a_fragment_leaves"],
     },
     {
-        "name": "tracker updates run without their patch marker, so a recorded history no longer replays",
-        "edits": [(WORKFLOW, "if (!Workflow.Patched(TrackerUpdatesPatch))", "if (input.RunId.Length < 0 && !Workflow.Patched(TrackerUpdatesPatch))")],
-        "tests": [REPLAY],
-        "expect": ["A_recorded_history_replays_against_the_current_workflow(name: \"delivery_tracked\")"],
-    },
-    {
         "name": "the agent step is not given the run's ticket",
         "edits": [(WORKSPACE, "if (spec.TrackerIssue is not { } key)", "if (spec.TrackerIssue is not { } key || key.Length > 0)")],
         "tests": [AGENT_TESTS],
@@ -301,8 +270,8 @@ CONTROLS = [
     },
     {
         "name": "the API takes any text as a tracker issue",
-        "edits": [(API, "if (trackerIssue is not null && (trackerIssue.Length is 0 or > 200 || trackerIssue.Any(char.IsControl)))",
-                   "if (trackerIssue is not null && trackerIssue.Length > 200)")],
+        "edits": [(RUNS, "issue is not null && (issue.Length is 0 or > 200 || issue.Any(char.IsControl));",
+                   "issue is not null && issue.Length > 200;")],
         "tests": [API_TESTS],
         "expect": [("A_tracker_issue_that_is_not_a_key_is_refused", 2)],
     },
@@ -328,7 +297,8 @@ CONTROLS = [
     },
     {
         "name": "run.child starts a child without asking the budget",
-        "edits": [(WORKFLOW, "if (budget is not null && Workflow.Patched(WorkItemsPatch)", "if (budget is not null && budget.Limit < 0 && Workflow.Patched(WorkItemsPatch)")],
+        "edits": [(WORKFLOW, "if (budget is not null\n            && await",
+                   "if (budget is not null && budget.Limit < 0\n            && await")],
         "tests": [DELIVERY_RUNS],
         "expect": ["The_roots_budget_counts_every_descendant_and_a_childs_own_budget_does_not_count",
                    "The_organisations_ceiling_is_the_budget_of_a_tree_that_sets_none_and_refuses_a_template_asking_more",
@@ -336,8 +306,8 @@ CONTROLS = [
     },
     {
         "name": "a child gets no budget from its root, so it uses its own",
-        "edits": [(WORKFLOW, 'TrackerIssue: inputs.GetValueOrDefault("tracker_issue") as string, WorkItems: budget);',
-                   'TrackerIssue: inputs.GetValueOrDefault("tracker_issue") as string, WorkItems: null);')],
+        "edits": [(WORKFLOW, "TrackerIssue: spec.TrackerIssue, WorkItems: budget,",
+                   "TrackerIssue: spec.TrackerIssue, WorkItems: null,")],
         "tests": [DELIVERY_RUNS],
         "expect": ["The_roots_budget_counts_every_descendant_and_a_childs_own_budget_does_not_count"],
     },
@@ -354,16 +324,10 @@ CONTROLS = [
         "tests": [DELIVERY_RUNS],
         "expect": ["Children_started_together_are_counted_as_each_is_allowed"],
     },
-    {
-        "name": "the budget check runs without its patch marker, so a recorded history no longer replays",
-        "edits": [(WORKFLOW, "if (budget is not null && Workflow.Patched(WorkItemsPatch)", "if (budget is not null && budget.Limit > -1")],
-        "tests": [REPLAY],
-        "expect": ["A_recorded_history_replays_against_the_current_workflow(name: \"budget_middle\")"],
-    },
     # ---- for_each ----
     {
         "name": "a for_each over a list known only at run time starts with one representative branch",
-        "edits": [(LOADER, "if (known is null && items is not null && options.Repositories is not null)",
+        "edits": [(EXPANDER, "if (known is null && items is not null && options.Repositories is not null)",
                    "if (known is null && items is not null && options.Repositories is not null && items.Text.Length < 0)")],
         "tests": [ENGINE],
         "expect": ["A_for_each_over_a_list_known_only_at_run_time_does_not_start"],
@@ -371,59 +335,5 @@ CONTROLS = [
 ]
 
 
-def run_tests(tests):
-    failing = set()
-    for project, test_filter in tests:
-        command = ["dotnet", "test", project]
-        if test_filter:
-            command += ["--filter", test_filter]
-        run = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
-        failing.update(re.findall(r"^\s+Failed [\w.]+\.(\w+(?:\(.*\))?) \[", run.stdout, re.M))
-        if run.returncode != 0 and not failing:
-            failing.add("(build or run failed)")
-            print(run.stdout[-3000:], flush=True)
-    return failing
-
-
-def matches(expected, failing):
-    """A name, or (name, n): at least n failing cases of that theory."""
-    name, count = expected if isinstance(expected, tuple) else (expected, 1)
-    return sum(1 for f in failing if f == name or f.startswith(name + "(")) >= count
-
-
-def main():
-    wanted = sys.argv[1:]
-    ok = True
-    for control in CONTROLS:
-        if wanted and not any(w in control["name"] for w in wanted):
-            continue
-        originals = {}
-        for path, old, new in control["edits"]:
-            full = os.path.join(ROOT, path)
-            current = open(full).read()
-            originals.setdefault(full, current)
-            if current.count(old) != 1:
-                print(f"{control['name']}: the text to replace occurs {current.count(old)} times in {path}", flush=True)
-                for f, text in originals.items():
-                    open(f, "w").write(text)
-                sys.exit(1)
-            open(full, "w").write(current.replace(old, new))
-        try:
-            broken = run_tests(control["tests"])
-        finally:
-            for full, text in originals.items():
-                open(full, "w").write(text)
-        reverted = run_tests(control["tests"])
-        missing = [t for t in control["expect"] if not matches(t, broken)]
-        holds = not missing and not reverted
-        ok = ok and holds
-        print(f"{'ok' if holds else 'DOES NOT HOLD'}: {control['name']}", flush=True)
-        print(f"  failing while broken: {sorted(broken)}", flush=True)
-        if missing:
-            print(f"  expected to fail but passed: {missing}", flush=True)
-        print(f"  failing after revert: {sorted(reverted) or 'none'}", flush=True)
-    sys.exit(0 if ok else 1)
-
-
 if __name__ == "__main__":
-    main()
+    main(CONTROLS)

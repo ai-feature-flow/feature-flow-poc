@@ -108,6 +108,13 @@ This is the convention that has caught the most mistakes.
 - **Fix the method, then pre-register.** If a measurement turns out flawed, fix
   it, write down the thresholds before re-running, and keep the flawed result as
   history (Spike 3 did this for its review measurement).
+- **Break the rule and see its test fail.** The control scripts do this:
+  `python3 tools/check_<which>_controls.py [name ...]` breaks each rule in a
+  temporary copy, expects its tests to fail, and lists at the end every control
+  that does not hold. `python3 tools/controls.py` checks in seconds, without
+  building, that every control still matches the source and that its tests
+  exist; CI runs it on every pull request. When you move a rule, move its
+  control; delete a control only with its rule, or when another covers it.
 
 ## Spikes
 

@@ -1,27 +1,18 @@
-"""Control runs for the M3 checks ("Verify, do not assert", CONTRIBUTING.md).
+"""Control runs for the M3 checks ("Verify, do not assert", CONTRIBUTING.md; tools/controls.py says what a control is).
 
-Each control breaks one rule in the source, runs the tests that guard it, records which fail, restores the
-source, and runs the same tests again. A control holds when its named tests fail while the rule is broken and
-every test passes after the revert.
-
-The integration controls need a Temporal dev server; FF_TEMPORAL_ADDRESS names it (default localhost:7233).
-Run in the working tree with no clone inside it: a stray clone breaks the layout tests.
+The integration controls need a Temporal dev server (FF_TEMPORAL_ADDRESS, default localhost:7233).
 
 Usage, from anywhere:  FF_TEMPORAL_ADDRESS=localhost:7833 python3 tools/check_m3_controls.py [name ...]
-Exit status 1 if any control does not hold. Takes about half an hour; the continue-as-new controls each wait
-for the scenario's three-minute deadline.
+Takes about half an hour; the continue-as-new controls each wait for the scenario's three-minute deadline.
 """
-import os
-import re
-import subprocess
-import sys
+from controls import main
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APPROVAL = "src/FeatureFlow.Model/Approval.cs"
+ANSWERS = "src/FeatureFlow.Interpreter/Answers.cs"
 WORKFLOW = "src/FeatureFlow.Engine/RunWorkflow.cs"
 CARRY = "src/FeatureFlow.Interpreter/Carry.cs"
 CHECKS = "src/FeatureFlow.Validation/RunStartChecks.cs"
 API_PROJECT = "src/FeatureFlow.Api/FeatureFlow.Api.csproj"
-API_APP = "src/FeatureFlow.Api/ApiApp.cs"
 OVERRIDES = "src/FeatureFlow.Interpreter/RunOverrides.cs"
 
 INTEGRATION = "tests/FeatureFlow.Integration.Tests"
@@ -52,47 +43,37 @@ CONTROLS = [
     },
     {
         "name": "child ends that arrive while draining are not carried",
-        "edits": [(WORKFLOW, "var carried = new ShellState(core.Snapshot(), children.ToList(), pendingChildEnds.ToList(),",
-                   "var carried = new ShellState(core.Snapshot(), children.ToList(), new List<string>(),")],
+        "edits": [(WORKFLOW, "new ShellState(core.Snapshot(), pendingChildEnds.ToList(),",
+                   "new ShellState(core.Snapshot(), new List<string>(),")],
         "tests": [SP1],
         "expect": [SP1_TEST],
     },
     {
-        "name": "version guard removed from the hand-over record",
-        "edits": [(WORKFLOW, "if (!handOverRecorded && Workflow.Patched(RecordHandOverPatch))", "if (!handOverRecorded && true)")],
-        "tests": [("tests/FeatureFlow.Replay.Tests", None)],
-        "expect": ['A_recorded_history_replays_against_the_current_workflow(name: "epic_delivery")',
-                   'A_recorded_history_replays_against_the_current_workflow(name: "sp1_parent")'],
-    },
-    {
-        "name": "version guard removed from the hand-over threshold's floor and byte limit",
-        "edits": [(WORKFLOW, "var limits = Workflow.Patched(HandOverLimitsPatch);", "var limits = true;")],
-        "tests": [("tests/FeatureFlow.Replay.Tests", None)],
-        "expect": ['A_recorded_history_replays_against_the_current_workflow(name: "epic_delivery")'],
-    },
-    {
         "name": "a non-retryable step activity failure is not caught",
-        "edits": [(WORKFLOW, "catch (ActivityFailureException e)", "catch (ActivityFailureException e) when (e.Message.Length < 0)")],
+        "edits": [(WORKFLOW, "catch (ActivityFailureException e)\n        {\n            // A non-retryable activity failure",
+                   "catch (ActivityFailureException e) when (e.Message.Length < 0)\n        {\n            // A non-retryable activity failure")],
         "tests": [(INTEGRATION, "FullyQualifiedName~StepFailureTests")],
         "expect": ["A_non_retryable_activity_failure_fails_the_attempt_and_escalates"],
     },
     {
         "name": "attempt grants not held to the hard ceiling",
-        "edits": [(OVERRIDES, "if (!action.BeyondHardCeiling)", "if (action.Attempts < 0)")],
+        "edits": [(OVERRIDES, "        if (over is null)\n            return null;\n",
+                   "        if (over is null || !beyond)\n            return null;\n")],
         "tests": [("tests/FeatureFlow.Interpreter.Tests", None)],
         "expect": ["A_grant_above_the_hard_ceiling_needs_an_administrator(attempts: 2, administrator: False, accepted: False)",
                    "A_grant_that_raises_the_run_ceiling_above_its_hard_ceiling_needs_an_administrator"],
     },
     {
         "name": "the library's default_approval ignored",
-        "edits": [(API_APP, "is { DefaultRoles.Count: > 0 } declared)", "is { DefaultRoles.Count: > 999 } declared)")],
+        "edits": [(APPROVAL, "if (Declared(type, declared) is { } item)\n            return new(",
+                   "if (Declared(type, declared) is { DefaultRoles.Count: > 999 } item)\n            return new(")],
         "tests": [("tests/FeatureFlow.Api.Tests", None)],
         "expect": ["Who_may_answer_is_the_organisation_rule_then_the_library_default_then_the_fallback"],
     },
     {
         "name": "a repeated answer is not recognised as a duplicate",
-        "edits": [(WORKFLOW, "        if (Previous(answer) is { } previous)\n        {", "        if (false && Previous(answer) is { } previous)\n        {"),
-                  (WORKFLOW, "        if (Previous(answer) is { } previous)\n            return", "        if (false && Previous(answer) is { } previous)\n            return")],
+        "edits": [(ANSWERS, "return closed.Key == Key(a) ? new Duplicate()",
+                   'return closed.Key == "" ? new Duplicate()')],
         "tests": [(INTEGRATION, "FullyQualifiedName~A_std_ticket_runs_to_completion_driven_through_the_cli")],
         "expect": ["A_std_ticket_runs_to_completion_driven_through_the_cli"],
     },
@@ -117,53 +98,5 @@ CONTROLS = [
 ]
 
 
-def run_tests(tests):
-    failing = set()
-    for project, test_filter in tests:
-        command = ["dotnet", "test", project]
-        if test_filter:
-            command += ["--filter", test_filter]
-        run = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
-        failing.update(re.findall(r"^\s+Failed [\w.]+\.(\w+(?:\([^)]*\))?) \[", run.stdout, re.M))
-        if run.returncode != 0 and not failing:
-            failing.add("(build or run failed)")
-            print(run.stdout[-3000:], flush=True)
-    return failing
-
-
-def main():
-    wanted = sys.argv[1:]
-    ok = True
-    for control in CONTROLS:
-        if wanted and not any(w in control["name"] for w in wanted):
-            continue
-        originals = {}
-        for path, old, new in control["edits"]:
-            full = os.path.join(ROOT, path)
-            current = open(full).read()
-            originals.setdefault(full, current)
-            if current.count(old) != 1:
-                print(f"{control['name']}: the text to replace occurs {current.count(old)} times in {path}", flush=True)
-                for f, text in originals.items():
-                    open(f, "w").write(text)
-                sys.exit(1)
-            open(full, "w").write(current.replace(old, new))
-        try:
-            broken = run_tests(control["tests"])
-        finally:
-            for full, text in originals.items():
-                open(full, "w").write(text)
-        reverted = run_tests(control["tests"])
-        missing = [t for t in control["expect"] if t not in broken]
-        holds = not missing and not reverted
-        ok = ok and holds
-        print(f"{'ok' if holds else 'DOES NOT HOLD'}: {control['name']}", flush=True)
-        print(f"  failing while broken: {sorted(broken)}", flush=True)
-        if missing:
-            print(f"  expected to fail but passed: {missing}", flush=True)
-        print(f"  failing after revert: {sorted(reverted) or 'none'}", flush=True)
-    sys.exit(0 if ok else 1)
-
-
 if __name__ == "__main__":
-    main()
+    main(CONTROLS)

@@ -5,6 +5,7 @@
 # Build output
 bin/
 obj/
+__pycache__/
 
 # The local package feed a pack writes for samples/distribution, and the sample's own package cache (docs/06 section 4)
 artifacts/

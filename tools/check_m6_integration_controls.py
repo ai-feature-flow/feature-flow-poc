@@ -1,23 +1,15 @@
-"""Control runs for M6's integration (W5) ("Verify, do not assert", CONTRIBUTING.md).
+"""Control runs for M6's integration (W5) ("Verify, do not assert", CONTRIBUTING.md; tools/controls.py says what a control is).
 
-Each control breaks one rule in the source, runs the tests that guard it, records which fail, restores the source,
-and runs the same tests again. A control holds when its named tests fail while the rule is broken and every test
-passes after the revert. A name matches a failing test when the failing test's name starts with it.
+The integration controls need a Temporal dev server (FF_TEMPORAL_ADDRESS, default localhost:7233), and where git
+refuses bare repositories GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all.
 
-Integration tests need Temporal at FF_TEMPORAL_ADDRESS, and on this machine
-GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all.
-
-Usage, from anywhere:  python3 tools/check_m6_integration_controls.py [name ...]
-Exit status 1 if any control does not hold.
+Usage, from anywhere:  FF_TEMPORAL_ADDRESS=localhost:8233 python3 tools/check_m6_integration_controls.py [name ...]
 """
-import os
-import re
-import subprocess
-import sys
+from controls import main
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SPECS = "src/FeatureFlow.Interpreter/StepSpecs.cs"
+NAMES = "src/FeatureFlow.Model/RepositoryNames.cs"
 FINDINGS = "src/FeatureFlow.Engine/Actions/Findings.cs"
-FIX_LOOP = "library/std/fragments/fix_loop.yaml"
 VERIFY = "library/std/fragments/verify_and_review.yaml"
 STD_VALIDATORS = "src/Providers/FeatureFlow.Providers.StdValidators/StdValidators.cs"
 REQUIREMENTS = "src/Providers/FeatureFlow.Providers.StdValidators/Requirements.cs"
@@ -25,7 +17,6 @@ STD_TESTS = ("tests/Providers/FeatureFlow.Providers.StdValidators.Tests", None)
 FIXTURES = "Every_fixture_gets_its_verdict_and_the_verdict_agrees_with_the_issues"
 ENGINE_FINDINGS = ("tests/FeatureFlow.Engine.Tests", "FullyQualifiedName~FindingsActionTests")
 WORKFLOW = "src/FeatureFlow.Engine/RunWorkflow.cs"
-SCOPE = "src/FeatureFlow.Engine/Actions/ActionScope.cs"
 VALIDATE = "src/FeatureFlow.Engine/Actions/Validation.cs"
 ENGINE_VALIDATION = ("tests/FeatureFlow.Engine.Tests", "FullyQualifiedName~ValidationActionTests")
 FORGE = ("tests/FeatureFlow.Integration.Tests", "FullyQualifiedName~ForgeTicketTests.A_std_ticket_runs_on_the_memory_providers")
@@ -40,8 +31,8 @@ CONTROLS = [
     # ---- Review of PR 14 ----
     {
         "name": "F1: a subject from another run the step does not consume passes as absent",
-        "edits": [(VALIDATE, 'if (run.Scope.Consumed is not null && spec.From != "current" && run.Scope.Declared?.Contains(key) != true)',
-                   'if (run.Scope.Consumed is not null && spec.From != "current" && run.Scope.Declared?.Contains(key) != true && key == "")')],
+        "edits": [(VALIDATE, 'if (spec.From != "current" && run.Scope.Declared?.Contains(key) != true)',
+                   'if (spec.From != "current" && run.Scope.Declared?.Contains(key) != true && key == "")')],
         "tests": [ENGINE_VALIDATION],
         "expect": ["A_subject_from_another_run_the_step_does_not_consume_stops_the_step_rather_than_passing_as_absent"],
     },
@@ -80,13 +71,15 @@ CONTROLS = [
     },
     {
         "name": "F4: a name several repositories end with is taken as the first",
-        "edits": [(SCOPE, "return matches.Count == 1 ? matches[0] : written;", "return matches.Count >= 1 ? matches[0] : written;")],
+        "edits": [(NAMES, "return matches.Count == 1 ?",
+                   "return matches.Count >= 1 ?")],
         "tests": [ENGINE_FINDINGS],
         "expect": ["A_repository_is_named_as_the_run_names_it_only_when_exactly_one_matches"],
     },
     {
         "name": "F5: a subject of this run the step does not consume is not found",
-        "edits": [(VALIDATE, "? consumed.GetValueOrDefault(key) ?? (spec.From == \"current\" ? Latest(run, spec.Name) : null)", "? consumed.GetValueOrDefault(key)")],
+        "edits": [(VALIDATE, ' ?? (spec.From == "current" ? run.Scope.Latest(spec.Name)?.Ref : null);',
+                   ";")],
         "tests": [ENGINE_VALIDATION],
         "expect": ["A_subject_of_this_run_the_step_does_not_consume_is_its_latest_of_the_name"],
     },
@@ -98,13 +91,15 @@ CONTROLS = [
     },
     {
         "name": "inheritance refuses a copy that adds a link (LOG 191, amended)",
-        "edits": [(REQUIREMENTS, "else if (Links(item).Except(Links(copy, parent.Subject)).Any())", "else if (!Links(copy, parent.Subject).SequenceEqual(Links(item)))")],
+        "edits": [(REQUIREMENTS, "else if (Dropped(copy, item).Any())",
+                   "else if (Dropped(copy, item).Any() || (copy.Supports ?? []).Skip((item.Supports ?? []).Count()).Any())")],
         "tests": [STD_TESTS],
         "expect": [FIXTURES],
     },
     {
         "name": "inheritance lets a copy drop a parent's link (LOG 191, amended)",
-        "edits": [(REQUIREMENTS, "else if (Links(item).Except(Links(copy, parent.Subject)).Any())", "else if (Links(item).Except(Links(copy, parent.Subject)).Any() && item.Id == null)")],
+        "edits": [(REQUIREMENTS, "else if (Dropped(copy, item).Any())",
+                   "else if (Dropped(copy, item).Any() && item.Id == null)")],
         "tests": [STD_TESTS],
         "expect": [FIXTURES],
     },
@@ -116,25 +111,29 @@ CONTROLS = [
     },
     {
         "name": "run.child passes a child's repositories as written (LOG 198)",
-        "edits": [(SCOPE, "return matches.Count == 1 ? matches[0] : written;", "return written;")],
+        "edits": [(SPECS, 'RepositoryNames.As(r?.ToString() ?? "", run.Info.Repositories)',
+                   'r?.ToString() ?? ""')],
         "tests": [BRANCHING],
         "expect": ["A_child_in_a_repository_its_parent_never_touched_finds_its_parent_branch_there"],
     },
     {
         "name": "a parent starts a child without making its work branch in the child's repositories (LOG 196)",
-        "edits": [(WORKFLOW, "if (Workflow.Patched(ParentBranchesPatch))", "if (Workflow.Patched(ParentBranchesPatch) && repositories.Count < 0)")],
+        "edits": [(WORKFLOW, "new WorkBranchesCall(spec.Repositories,",
+                   "new WorkBranchesCall([],")],
         "tests": [BRANCHING],
         "expect": ["A_child_in_a_repository_its_parent_never_touched_finds_its_parent_branch_there"],
     },
     {
         "name": "the agent step's baseline is the parent branch's head (LOG 193)",
-        "edits": [(WORKSPACE, "await vcs.MergeBaseAsync(repo, branchRevision, parentHead, ct)", "await vcs.MergeBaseAsync(repo, parentHead, parentHead, ct)")],
+        "edits": [(WORKSPACE, "vcs.MergeBaseAsync(repo, branch.Head, parentHead, ct)",
+                   "vcs.MergeBaseAsync(repo, parentHead, parentHead, ct)")],
         "tests": [SIBLING],
         "expect": ["A_sibling_merging_into_the_parent_branch_is_not_part_of_the_change_the_reviewers_read"],
     },
     {
         "name": "the workflow gives an action no consumed artifacts (LOG 191)",
-        "edits": [(WORKFLOW, "Consumed: Workflow.Patched(ChildInputsPatch) ? consumed : null,", "Consumed: null,")],
+        "edits": [(WORKFLOW, "Consumed: facts.Consumed,",
+                   "Consumed: null,")],
         "tests": [CHILD_VALIDATE],
         "expect": ["A_childs_artifact_validate_reads_its_parents_requirements_and_a_parent_link_resolves"],
     },
@@ -159,20 +158,22 @@ CONTROLS = [
     },
     {
         "name": "inheritance compares a copy's parent/ links literally (LOG 191)",
-        "edits": [(REQUIREMENTS, "Links(copy, parent.Subject)", "Links(copy)")],
+        "edits": [(REQUIREMENTS, " || Target(k.Artifact, false) == Target(l.Artifact, true))",
+                   ")")],
         "tests": [STD_TESTS],
         "expect": [FIXTURES],
     },
     {
-        "name": "inheritance strips any source prefix from a copy's links (LOG 191)",
-        "edits": [(REQUIREMENTS, 'var prefix = from is null || from.From == "current" ? null : from.From.Replace(\':\', \'/\') + "/";',
-                   'var prefix = from is null || from.From == "current" ? null : "root/";')],
+        "name": "inheritance compares links by document name alone, whichever run it is from (LOG 191)",
+        "edits": [(REQUIREMENTS, "Target(k.Artifact, false) == Target(l.Artifact, true)",
+                   "(k.Artifact ?? \"\").Split('/')[^1] == (l.Artifact ?? \"\").Split('/')[^1]")],
         "tests": [STD_TESTS],
         "expect": [FIXTURES],
     },
     {
         "name": "findings.record keeps a reviewer's short repository name (LOG 190)",
-        "edits": [(SCOPE, "return matches.Count == 1 ? matches[0] : written;", "return written;")],
+        "edits": [(FINDINGS, "RepositoryNames.As(f.Location.Repository, run.Scope.Repositories)",
+                   "f.Location.Repository")],
         "tests": [ENGINE_FINDINGS],
         "expect": ["A_finding_naming_the_runs_repository_by_short_name_or_case_is_recorded_in_it_and_raised_at_its_head"],
     },
@@ -190,59 +191,6 @@ CONTROLS = [
     },
 ]
 
-def run_tests(tests):
-    failing = set()
-    for project, test_filter in tests:
-        command = ["dotnet", "test", project]
-        if test_filter:
-            command += ["--filter", test_filter]
-        run = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
-        failing.update(re.findall(r"^\s+Failed [\w.]+\.(\w+(?:\(.*\))?) \[", run.stdout, re.M))
-        if run.returncode != 0 and not failing:
-            failing.add("(build or run failed)")
-            print(run.stdout[-3000:], flush=True)
-    return failing
-
-
-def matches(expected, failing):
-    """A name, or (name, n): at least n failing cases of that theory."""
-    name, count = expected if isinstance(expected, tuple) else (expected, 1)
-    return sum(1 for f in failing if f == name or f.startswith(name + "(")) >= count
-
-
-def main():
-    wanted = sys.argv[1:]
-    ok = True
-    for control in CONTROLS:
-        if wanted and not any(w in control["name"] for w in wanted):
-            continue
-        originals = {}
-        for path, old, new in control["edits"]:
-            full = os.path.join(ROOT, path)
-            current = open(full).read()
-            originals.setdefault(full, current)
-            if current.count(old) != 1:
-                print(f"{control['name']}: the text to replace occurs {current.count(old)} times in {path}", flush=True)
-                for f, text in originals.items():
-                    open(f, "w").write(text)
-                sys.exit(1)
-            open(full, "w").write(current.replace(old, new))
-        try:
-            broken = run_tests(control["tests"])
-        finally:
-            for full, text in originals.items():
-                open(full, "w").write(text)
-        reverted = run_tests(control["tests"])
-        missing = [t for t in control["expect"] if not matches(t, broken)]
-        holds = not missing and not reverted
-        ok = ok and holds
-        print(f"{'ok' if holds else 'DOES NOT HOLD'}: {control['name']}", flush=True)
-        print(f"  failing while broken: {sorted(broken)}", flush=True)
-        if missing:
-            print(f"  expected to fail but passed: {missing}", flush=True)
-        print(f"  failing after revert: {sorted(reverted) or 'none'}", flush=True)
-    sys.exit(0 if ok else 1)
-
 
 if __name__ == "__main__":
-    main()
+    main(CONTROLS)
