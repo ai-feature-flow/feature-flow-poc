@@ -591,4 +591,21 @@ public sealed partial class RunCore
     };
 
     // ---- Re-running a branch of a decided join -----------------------------------------------------
+
+    /// <summary>
+    /// Why an action that would leave protected steps unrun or cancel work is refused, or null: the person has not confirmed
+    /// all of its <paramref name="impact"/>, or gave no reason. The impact is worked out now, so if the run has moved on since
+    /// the person was asked, they are asked again rather than the action doing more than they confirmed.
+    /// </summary>
+    static Refused? Unconfirmed(string action, Impact impact, Impact? confirmed, string? reason)
+    {
+        if (impact.Skips.Count == 0 && impact.Cancels.Count == 0)
+            return null;
+        var (skips, cancels) = (string.Join(", ", impact.Skips), string.Join(", ", impact.Cancels));
+        string Both(string skipping, string cancelling) => string.Join(" and ", new[] { skips.Length > 0 ? skipping : "", cancels.Length > 0 ? cancelling : "" }.Where(x => x.Length > 0));
+        var does = $"{action} would {Both($"leave protected step{(impact.Skips.Count > 1 ? "s" : "")} {skips} unrun", $"cancel {cancels}")}";
+        if (impact.Skips.Except(confirmed?.Skips ?? []).Any() || impact.Cancels.Except(confirmed?.Cancels ?? []).Any())
+            return new Refused($"{does}: confirm it with {Both($"skips={skips} (needs {Model.Overrides.SkipProtected})", $"cancels={cancels}")}", impact);
+        return string.IsNullOrWhiteSpace(reason) ? new Refused($"{does}: it needs a reason", impact) : null;
+    }
 }
