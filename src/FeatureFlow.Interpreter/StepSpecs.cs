@@ -30,8 +30,27 @@ public sealed record StepContractFacts(
 public sealed record StepSpec(StepActivity Activity, string What, IReadOnlyDictionary<string, object?> Inputs, StepContractFacts Contract, TimeSpan? Timeout,
     AgentStepSettings? Agent);
 
-/// <summary>Steps' specifications for the shell's activities (docs/04 sections 2 and 3). Workflow code holds the library (LOG 83), so tasks render here.</summary>
-public sealed partial class RunCore
+/// <summary>
+/// What a child run starts with (docs/03 section 9.2): its workflow id (its run id), template, parameters as JSON text, the
+/// repositories it is given, its tracker issue, this run's artifacts as they are now, as its parent's and its root's, and this
+/// run's rendered run context, which the child's agents read first (docs/04 section 3.5; LOG 19).
+/// </summary>
+public sealed record ChildSpec(
+    string WorkflowId,
+    string Template,
+    IReadOnlyDictionary<string, string> Parameters,
+    IReadOnlyList<string> Repositories,
+    string? TrackerIssue,
+    IReadOnlyDictionary<string, string> ParentArtifacts,
+    IReadOnlyDictionary<string, string>? RootArtifacts,
+    string? ParentContext = null);
+
+/// <summary>
+/// What the shell gives a step's activity, an engine action or a child run (docs/04 sections 2 and 3; docs/03 section 9.2): its
+/// inputs evaluated, its task and prompts rendered, and what it knows of the run. Workflow code holds the library (LOG 83), so
+/// tasks render here.
+/// </summary>
+internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup, PlanPatches patches, Evaluator evaluator)
 {
     /// <summary>
     /// A step's inputs at step start, evaluated, or why it cannot start: they cannot be evaluated, or an action's do not
@@ -175,7 +194,7 @@ public sealed partial class RunCore
         return result;
     }
 
-    object? Resolve(YNode node, Step step, string where, Func<string, long> findings)
+    public object? Resolve(YNode node, Step step, string where, Func<string, long> findings)
     {
         if (node.IsSingleKeyMap("expr", out var text) && text is YScalar s)
             return evaluator.Evaluate(new Expression(s.Text, ExpressionUse.Value, step.Scope, s.Location, where, step.Id), findings);

@@ -24,6 +24,7 @@ public sealed partial class RunCore
     readonly ArtifactLookup lookup;
     readonly PlanPatches patches;
     readonly Evaluator evaluator;
+    readonly StepSpecs specs;
 
     RunCore(Plan plan, RunInfo info, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
     {
@@ -34,7 +35,8 @@ public sealed partial class RunCore
         joins = new Joins(run, position);
         lookup = new ArtifactLookup(run);
         patches = new PlanPatches(run, position, protectedSteps, waits);
-        evaluator = new Evaluator(run, WorkBranch);
+        evaluator = new Evaluator(run, () => specs!.WorkBranch());
+        specs = new StepSpecs(run, waits, lookup, patches, evaluator);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
             run.State.IdHistory.Add(step.Id);
@@ -47,6 +49,17 @@ public sealed partial class RunCore
     public int Executions(string stepId) => run.Executions(stepId);
     public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
     public long Allowance(Step step) => run.Allowance(step);
+    public (StepSpec? Spec, string? Error) StepSpec(string stepId, bool atStart = true) => specs.StepSpec(stepId, atStart);
+    public (ChildSpec? Spec, string? Error) ChildSpec(string stepId, int execution) => specs.ChildSpec(stepId, execution);
+    public ScopeFacts ScopeFacts(string stepId, (string SessionStepId, IReadOnlyDictionary<string, string> Artifacts)? submitted = null) => specs.ScopeFacts(stepId, submitted);
+    public Dictionary<string, object?> ResolveInputs(string stepId) => specs.ResolveInputs(stepId);
+    public Dictionary<string, object?> ChildParameters(string template, IReadOnlyDictionary<string, object?> given) => specs.ChildParameters(template, given);
+    public string? ResolveRepository(string stepId) => specs.ResolveRepository(stepId);
+    public string? RenderPrompt(string stepId, string value) => specs.RenderPrompt(stepId, value);
+    public string WorkBranch() => specs.WorkBranch();
+    public bool WaitsBetweenReads(string stepId) => specs.WaitsBetweenReads(stepId);
+    public bool IsSuccess(string stepId, string outcome) => specs.IsSuccess(stepId, outcome);
+    public IReadOnlyList<string> StepsRun() => specs.StepsRun();
     public IReadOnlyList<ConsumedArtifact> Consumed(string stepId) => lookup.Consumed(stepId);
     public string? MissingConsumed(string stepId) => lookup.MissingConsumed(stepId);
     public (string? Name, string? Reference) ExpandList(string stepId, IReadOnlyDictionary<string, object?> inputs) => lookup.ExpandList(stepId, inputs);
@@ -585,7 +598,7 @@ public sealed partial class RunCore
     void Ended(Step step, StepRecord record, string outcome)
     {
         record.Current!.Outcome = outcome;
-        if (IsSuccess(step.Id, outcome))
+        if (specs.IsSuccess(step.Id, outcome))
             record.LastSuccess = record.Executions;
         run.Trace(new TraceEntry("completed", step.Id, outcome) { Outcome = outcome });
     }

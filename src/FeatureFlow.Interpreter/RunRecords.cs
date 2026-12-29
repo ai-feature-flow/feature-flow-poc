@@ -160,7 +160,7 @@ public sealed partial class RunCore
             return wait.Reason;
         try
         {
-            return RenderPrompt(step.Id, prompt.Text) is { Length: > 0 } text ? text : wait.Reason;
+            return specs.RenderPrompt(step.Id, prompt.Text) is { Length: > 0 } text ? text : wait.Reason;
         }
         catch (EvaluationException)
         {

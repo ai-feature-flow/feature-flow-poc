@@ -34,7 +34,7 @@ public sealed partial class RunCore
     public object? ResolveSessionValue(string stepId, YNode node, string where)
     {
         var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
-        return Resolve(node, step, where, run.ReadFindings);
+        return specs.Resolve(node, step, where, run.ReadFindings);
     }
 
     /// <summary>
@@ -75,7 +75,7 @@ public sealed partial class RunCore
         foreach (var c in consumed.Where(c => c.Reference is not null))
             context[c.Key] = c.Reference!;
         var spec = step.Decision!.Session!;
-        var prompt = step.Decision.Prompt is { Unbound: false } p ? RenderPrompt(stepId, p.Text) ?? "" : "";
+        var prompt = step.Decision.Prompt is { Unbound: false } p ? specs.RenderPrompt(stepId, p.Text) ?? "" : "";
         return new SessionFacts(repository, folder, spec.Files.Select(f => new SessionDocumentFile(f.Path, f.Name, f.Type?.Text, Seed(f.Name))).ToList(),
             prompt, context, spec.ChecksFrom, StepContracts.SubmitOutcome(step), StepContracts.AbandonOutcome(step));
     }
