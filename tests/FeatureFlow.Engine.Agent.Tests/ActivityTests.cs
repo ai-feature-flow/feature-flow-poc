@@ -141,7 +141,7 @@ public sealed class ActivityTests : IAsyncDisposable
         var activities = new AgentActivities(providers, StepTokens.FromSecret("test"),
             new AgentWorkerOptions(["http://127.0.0.1:9"], "http://127.0.0.1:9/model", TimeSpan.FromSeconds(30), client, TimeSpan.FromMilliseconds(5), flush));
         var contract = new StepContract([new OutcomeSpec("done", "success")], new Dictionary<string, string>(), [], new Dictionary<string, string>());
-        var spec = new AgentStepSpec("none", ["read", "shell"], "Implement it.", null, [], 0, 0, TimeSpan.FromHours(1), false, "commit", "ticket",
+        var spec = new AgentStepSpec("none", ["read", "shell"], "Implement it.", null, [], 0, 0, TimeSpan.FromHours(1), false, "ticket",
             new Dictionary<string, string> { [repo.FullName] = "ff/ticket/t1" }, new Dictionary<string, string>(), new Dictionary<string, string>(), "wf", "no-lock");
         var call = new StepCall(new StepIdentity("run-1", "ticket_delivery", "implement", 1, Key), "agent", "std:roles/implementer",
             new Dictionary<string, string>(), contract, false, TimeSpan.FromMinutes(5), spec);

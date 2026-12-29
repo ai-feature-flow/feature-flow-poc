@@ -47,7 +47,6 @@ public static partial class StepReader
         ReadRoutes(r, step, d);
         ReadProduces(r, step, d);
         ReadConsumes(r, step, d);
-        ReadVerdicts(r, step, d);
         ReadRatifies(r, step, d);
         ReadOutputs(r, step, d);
         step.Limits = ReadLimits(r.Node("limits"), d, step.Id);
@@ -87,7 +86,6 @@ public static partial class StepReader
         }
 
         var push = a.Bool("push") ?? true;
-        var onUncommitted = a.Enum("on_uncommitted", ["commit", "fail"]) ?? "commit";
 
         // A step may not set tools (F10). Reported as check 13, not as an unknown key.
         SourceLocation? toolsLocation = null;
@@ -95,7 +93,7 @@ public static partial class StepReader
             if (a.Has(key))
                 toolsLocation = a.Node(key)!.Location;
         a.Finish();
-        return new AgentSpec(role, task, skills, access, context, planning, push, onUncommitted, toolsLocation);
+        return new AgentSpec(role, task, skills, access, context, planning, push, toolsLocation);
     }
 
     static DecisionSpec? ReadDecision(YNode? node, Step step, DiagnosticBag d)
@@ -153,7 +151,7 @@ public static partial class StepReader
         }
     }
 
-    /// <summary>Finds <c>{ expr: }</c> and <c>{ from_artifact: }</c> values anywhere inside a value.</summary>
+    /// <summary>Finds <c>{ expr: }</c> values anywhere inside a value.</summary>
     public static void CollectExpressions(YNode node, Step step, string where)
     {
         switch (node)
@@ -161,10 +159,6 @@ public static partial class StepReader
             case YMap m when m.IsSingleKeyMap("expr", out var e):
                 if (e is YScalar s)
                     step.Expressions.Add(new Expression(s.Text, ExpressionUse.Value, step.Scope, s.Location, where, step.Id));
-                break;
-            case YMap m when m.IsSingleKeyMap("from_artifact", out var a):
-                if (a is YScalar s2)
-                    step.FromArtifacts.Add((s2.Text, s2.Location));
                 break;
             case YMap m:
                 foreach (var (key, value) in m.Entries)
@@ -393,27 +387,6 @@ public static partial class StepReader
         }
     }
 
-    static void ReadVerdicts(MapReader r, Step step, DiagnosticBag d)
-    {
-        if (step.Form is not (StepForm.Agent or StepForm.Decision))
-        {
-            r.Refuse("verdicts", "only agent steps and decisions give verdicts");
-            return;
-        }
-
-        if (MapReader.Of(r.Node("verdicts"), d, "verdicts", step.Id) is not { } m)
-            return;
-        foreach (var (key, value) in m.Map.Entries)
-        {
-            m.Node(key.Text);
-            if (MapReader.Of(value, d, $"verdicts.{key.Text}", step.Id) is not { } v)
-                continue;
-            var verdict = new Verdict(v.StringList("accept"), v.StringList("reject"));
-            v.Finish();
-            step.Verdicts[key.Text] = verdict;
-        }
-    }
-
     static void ReadRatifies(MapReader r, Step step, DiagnosticBag d)
     {
         if (step.Form is not StepForm.Decision)
@@ -463,12 +436,11 @@ public static partial class StepReader
             q.Finish();
         }
 
-        var races = l.Int("races");
         l.Finish();
-        foreach (var (name, value) in new[] { ("attempts", attempts), ("correction_turns", turns), ("races", races), ("questions.max", qMax) })
+        foreach (var (name, value) in new[] { ("attempts", attempts), ("correction_turns", turns), ("questions.max", qMax) })
             if (value is < 0)
                 l.Error($"limits.{name} must not be negative", l.Map.Location);
-        return new Limits(attempts, timeout, turns, qMax, qTimeout, races);
+        return new Limits(attempts, timeout, turns, qMax, qTimeout);
     }
 
     /// <summary>A plan limit's duration: a whole number of seconds, minutes, hours or days (<see cref="Durations.Parse"/>, without decimals or <c>ms</c>).</summary>

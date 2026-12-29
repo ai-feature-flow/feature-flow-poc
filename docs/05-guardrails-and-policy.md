@@ -76,7 +76,7 @@ limit. Validation reports where a request was capped.
 | Checks before merging | `require_checks` on `scm.merge` | `merge.require_checks`: locked true, a workflow cannot turn checks off. The step may leave `require_checks` unset or set it to a literal `true`; any other value, an expression included, is refused, since run start cannot show that an expression gives `true` (LOG 347) |
 | Tests before merging | `require_tested` on `scm.merge` | `merge.require_tested`, applied as `merge.require_checks` is (LOG 342) |
 | Attempts | `limits.attempts` | Ceilings per step form and per run (F4) |
-| Merge races | `limits.races` on `scm.merge` | None of its own: the per-step attempts ceiling (LOG 340). A `limits.races` above it is refused; a merge step that sets none, itself or in its document's `defaults.limits`, gets the installation's default held to the ceiling (LOG 348) |
+| Merge races | Nothing: the allowance is the installation's `defaults.limits.races` | None of its own: the allowance is held to the per-step attempts ceiling (LOG 348) |
 | Work items | `budget.max_work_items` on the root template | Ceiling (F11), always locked (LOG 187); an administrator may raise a running tree's limit (`raise_work_items`, section 5) |
 | How far agents plan without a person | Nothing: a template cannot ask. Whoever starts the run may ask that a person approves every plan (`approve_plans`) | `planning.levels`, per level (section 6) |
 | Agent roles | The roles a template's steps name | `planning.allowed_roles` for steps an agent adds (section 6) |

@@ -31,7 +31,7 @@ public sealed class StepRecord
     /// <summary>Attempts used against the step's allowance (docs/01 section 4).</summary>
     public int AttemptsUsed { get; set; }
 
-    /// <summary>For <c>scm.merge</c>: executions that ended <c>base_moved</c>, against <c>limits.races</c> (LOG 61).</summary>
+    /// <summary>For <c>scm.merge</c>: executions that ended <c>base_moved</c>, against <see cref="RunCore.RaceAllowance"/> (LOG 61).</summary>
     public int RacesUsed { get; set; }
 
     /// <summary>Attempts a person granted at an intervention, added to the step's allowance and race allowance.</summary>

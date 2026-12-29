@@ -416,8 +416,8 @@ public sealed partial class RunCore
     public long Allowance(Step step) =>
         step.Limits?.Attempts ?? step.Scope.DocumentScope.Document.Defaults.Limits?.Attempts ?? Options.DefaultAttempts;
 
-    /// <summary>The race allowance (<see cref="Validation.StepCaps.RaceAllowance"/>): the step's or its document's, else the engine default held to the per-step ceiling.</summary>
-    public long RaceAllowance(Step step) => Validation.StepCaps.RaceAllowance(step, Options.DefaultRaces, Options.StepCeiling);
+    /// <summary>How many races a merge may lose: the installation's default, held to the organisation's per-step ceiling (LOG 348).</summary>
+    public long RaceAllowance => Math.Min(Options.DefaultRaces, Options.StepCeiling ?? long.MaxValue);
 
     /// <summary>
     /// What sent a step back when its allowance is spent: the run context's summary of the execution of another step whose route
@@ -433,9 +433,9 @@ public sealed partial class RunCore
         var allowance = Allowance(step) + record.AttemptsGranted;
         if (record.AttemptsUsed >= allowance)
             return $"{record.AttemptsUsed} of {allowance} attempts used";
-        var races = RaceAllowance(step) + record.AttemptsGranted;
+        var races = RaceAllowance + record.AttemptsGranted;
         if (CountsRaces(step) && record.RacesUsed >= races)
-            return $"{record.RacesUsed} of {races} races lost (limits.races)";
+            return $"{record.RacesUsed} of {races} races lost (defaults.limits.races)";
         var ceiling = Options.RunCeiling + State.RunCeilingGranted;
         if (State.RunAttempts >= ceiling)
             return $"the run ceiling of {ceiling} attempts is reached";
@@ -603,7 +603,7 @@ public sealed partial class RunCore
         Hold(step, record, c.Artifacts);
         if (CountsRaces(step))
         {
-            // LOG 61: an execution that lost a race counts against limits.races, any other against attempts.
+            // LOG 61: an execution that lost a race counts against the race allowance, any other against attempts.
             if (c.Outcome == "base_moved")
                 record.RacesUsed++;
             else

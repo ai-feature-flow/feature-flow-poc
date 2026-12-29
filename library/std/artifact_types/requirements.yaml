@@ -10,7 +10,6 @@ metadata:
 
 format: yaml
 evidence: false
-compatible_with: []
 validators: [document_rules]   # its rules below, checked when the document is produced (LOG 247); cross-artifact rules are each workflow's artifact.validate step
 
 schema:
@@ -66,6 +65,6 @@ schema:
         kind: { enum: [project, epic, ticket] }
         id: { $ref: "#/$defs/id" }
 
-rules:                  # structural rules the schema cannot express; checked on production
-  - Requirement ids are unique within the document
-  - An owner appears only in a project-scope document, with kind epic, or kind project and the document's own scope id
+# What document_rules checks here beyond the schema:
+# - Requirement ids are unique within the document
+# - An owner appears only in a project-scope document, with kind epic, or kind project and the document's own scope id

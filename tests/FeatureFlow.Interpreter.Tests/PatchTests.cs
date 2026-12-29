@@ -323,20 +323,12 @@ public class PatchTests
         Assert.Equal(PatchStatus.Applied, unlocked.Patch!.Status);
     }
 
-    [Fact]
-    public void Check_22_a_patch_cannot_set_races_above_the_per_step_ceiling_and_a_merge_asking_none_is_held_to_it()
-    {
-        var ceiling = new RunOptions { StepCeiling = 5 };
-        var (_, refused) = Propose(ByPlanner, InsertMerge(", limits: { races: 6 }"), options: ceiling);
-        var (_, within) = Propose(ByPlanner, InsertMerge(", limits: { races: 5 }"), options: ceiling);
-        var (core, asksNone) = Propose(ByPlanner, InsertMerge(""), options: ceiling);
-
-        Assert.Equal([22], refused.Patch!.BlockingChecks);
-        Assert.Contains("allows 6 races, above policy.attempts.ceiling.per_step 5", refused.Patch.Diagnostics.Single().Message, StringComparison.Ordinal);
-        Assert.Equal(PatchStatus.Applied, within.Patch!.Status);
-        Assert.Equal(PatchStatus.Applied, asksNone.Patch!.Status);
-        Assert.Equal(5, core.RaceAllowance(core.StepById("land")!));
-    }
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(12, 10)]
+    [InlineData(null, 10)]
+    public void The_race_allowance_is_the_installations_default_held_to_the_per_step_ceiling(int? ceiling, long allowance) =>
+        Assert.Equal(allowance, Lib.Start("planned", options: new RunOptions { StepCeiling = ceiling }).RaceAllowance);
 
     [Fact]
     public void Check_3_a_duplicate_id_and_an_id_reused_from_the_runs_history_are_rejected()

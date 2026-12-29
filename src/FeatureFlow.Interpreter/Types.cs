@@ -62,7 +62,7 @@ public sealed record RunOptions
     /// <summary>A step's attempt allowance when neither the step nor its document's <c>defaults.limits</c> sets one.</summary>
     public long DefaultAttempts { get; init; } = 3;
 
-    /// <summary><c>limits.races</c> for <c>scm.merge</c> when unset (docs/04 section 7.3; LOG 61).</summary>
+    /// <summary>How many races a merge may lose, from the installation's <c>defaults.limits.races</c> (docs/04 section 7.3; LOG 61).</summary>
     public long DefaultRaces { get; init; } = 10;
 
     /// <summary>The run ceiling: attempts across every step of the run (F4).</summary>

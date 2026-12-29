@@ -30,7 +30,7 @@ artifact_types:
 
 # Each lost race (base_moved) runs catch-up again, and re-test and checks when the
 # branch changed. Their allowances are raised to 12, above the merge step's race
-# allowance (limits.races, default 10, LOG 61), so races are bounded by the race
+# allowance (the installation's, default 10, LOG 61), so races are bounded by the race
 # allowance and not by these steps' ordinary 3 attempts.
 steps:
   - id: open_pr
@@ -125,6 +125,6 @@ steps:
     produces: [{ name: merge_record, type: std:artifact_types/merge_record }]
     routes:
       merged: { exit: merged }
-      base_moved: catch_up      # lost a race: a sibling merged; counts against limits.races
+      base_moved: catch_up      # lost a race: a sibling merged; counts against the race allowance
       checks_failed: { exit: reverify }
       declined: { exit: declined }

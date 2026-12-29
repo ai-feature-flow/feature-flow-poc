@@ -19,23 +19,6 @@
         "description": {
           "type": "string"
         },
-        "deprecated": {
-          "type": "object",
-          "properties": {
-            "replacement": {
-              "type": "string",
-              "description": "A library reference: <library>:fragments/<name>",
-              "pattern": "^[a-z][a-z0-9_]*:fragments/[a-z][a-z0-9_]*$"
-            },
-            "reason": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "replacement"
-          ]
-        },
         "branch_pattern": {
           "type": "string",
           "description": "How the run's work branches are named, such as ff/{{ run.level }}/{{ params.ticket_id }}"
@@ -596,17 +579,6 @@
               "$ref": "#/definitions/param"
             }
           ]
-        },
-        "races": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0
-            },
-            {
-              "$ref": "#/definitions/param"
-            }
-          ]
         }
       },
       "additionalProperties": false
@@ -832,20 +804,6 @@
                       "$ref": "#/definitions/param"
                     }
                   ]
-                },
-                "on_uncommitted": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "commit",
-                        "fail"
-                      ]
-                    },
-                    {
-                      "$ref": "#/definitions/param"
-                    }
-                  ]
                 }
               },
               "additionalProperties": false,
@@ -863,7 +821,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"
@@ -1111,49 +1069,6 @@
                   "blocked",
                   null
                 ]
-              }
-            },
-            {
-              "$ref": "#/definitions/param"
-            }
-          ]
-        },
-        "verdicts": {
-          "anyOf": [
-            {
-              "type": "object",
-              "description": "What each artifact's outcomes mean",
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "accept": {
-                    "anyOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      {
-                        "$ref": "#/definitions/param"
-                      }
-                    ]
-                  },
-                  "reject": {
-                    "anyOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      {
-                        "$ref": "#/definitions/param"
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
               }
             },
             {
@@ -1311,20 +1226,6 @@
                       "$ref": "#/definitions/param"
                     }
                   ]
-                },
-                "on_uncommitted": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "commit",
-                        "fail"
-                      ]
-                    },
-                    {
-                      "$ref": "#/definitions/param"
-                    }
-                  ]
                 }
               },
               "additionalProperties": false,
@@ -1342,7 +1243,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"
@@ -1590,49 +1491,6 @@
                   "blocked",
                   null
                 ]
-              }
-            },
-            {
-              "$ref": "#/definitions/param"
-            }
-          ]
-        },
-        "verdicts": {
-          "anyOf": [
-            {
-              "type": "object",
-              "description": "What each artifact's outcomes mean",
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "accept": {
-                    "anyOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      {
-                        "$ref": "#/definitions/param"
-                      }
-                    ]
-                  },
-                  "reject": {
-                    "anyOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      {
-                        "$ref": "#/definitions/param"
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
               }
             },
             {
@@ -1837,7 +1695,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"
@@ -2085,49 +1943,6 @@
                   "blocked",
                   null
                 ]
-              }
-            },
-            {
-              "$ref": "#/definitions/param"
-            }
-          ]
-        },
-        "verdicts": {
-          "anyOf": [
-            {
-              "type": "object",
-              "description": "What each artifact's outcomes mean",
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "accept": {
-                    "anyOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      {
-                        "$ref": "#/definitions/param"
-                      }
-                    ]
-                  },
-                  "reject": {
-                    "anyOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      {
-                        "$ref": "#/definitions/param"
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
               }
             },
             {
@@ -2338,7 +2153,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"
@@ -2593,49 +2408,6 @@
             }
           ]
         },
-        "verdicts": {
-          "anyOf": [
-            {
-              "type": "object",
-              "description": "What each artifact's outcomes mean",
-              "additionalProperties": {
-                "type": "object",
-                "properties": {
-                  "accept": {
-                    "anyOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      {
-                        "$ref": "#/definitions/param"
-                      }
-                    ]
-                  },
-                  "reject": {
-                    "anyOf": [
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      {
-                        "$ref": "#/definitions/param"
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
-              }
-            },
-            {
-              "$ref": "#/definitions/param"
-            }
-          ]
-        },
         "ratifies": {
           "anyOf": [
             {
@@ -2720,7 +2492,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"
@@ -3012,7 +2784,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"
@@ -3343,7 +3115,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"
@@ -3663,7 +3435,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"
@@ -4026,7 +3798,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"
@@ -4378,7 +4150,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"
@@ -4662,7 +4434,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"
@@ -4740,7 +4512,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+              "description": "Inputs: literals, { expr: <cel> }"
             },
             {
               "$ref": "#/definitions/param"

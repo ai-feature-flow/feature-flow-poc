@@ -78,7 +78,6 @@ public sealed record AgentStepSpec(
     int QuestionsMax,
     TimeSpan QuestionsTimeout,
     bool Push,
-    string OnUncommitted,
     string Level,
     IReadOnlyDictionary<string, string> Branches,
     IReadOnlyDictionary<string, string> ParentBranches,

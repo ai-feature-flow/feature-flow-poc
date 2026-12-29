@@ -42,7 +42,6 @@ steps:
             - { name: findings_ledger }         # what is already raised, so a repeat names its ledger id (LOG 516); empty on the first pass
           produces:
             reviewed: [{ name: findings_report, type: std:artifact_types/findings_report }]
-          verdicts: { reviewed: { accept: [implementation_claims] } }
           outcomes: { reviewed: success, blocked: blocked }
           routes:
             reviewed:

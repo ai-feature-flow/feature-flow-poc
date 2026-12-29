@@ -77,10 +77,9 @@ its form (`docs/01` section 2.1). A list entry may instead be `parallel`,
 | `outcomes` | Agent, decision | Declared outcomes and their classes (section 3). Actions have fixed outcomes |
 | `routes` | All | Section 4 |
 | `produces`, `consumes` | All | Section 7. A decision produces artifacts only through an interactive session |
-| `verdicts` | Agent, decision | Section 7.4 |
 | `ratifies` | Decision | Section 7.4 |
 | `outputs` | All | Small typed values the step publishes for routing (section 5.4) |
-| `limits` | All | `attempts`, `timeout`, `correction_turns`, for agents `questions` (section 2.2), and for `scm.merge` `races` (`docs/04` section 7.3; LOG 61). Each has an engine default, overridable by `defaults.limits` and the step, within organisation ceilings |
+| `limits` | All | `attempts`, `timeout`, `correction_turns`, and for agents `questions` (section 2.2). Each has an engine default, overridable by `defaults.limits` and the step, within organisation ceilings |
 | `repository` | All | The repository the step works on, when the run has several. An expression or a name from the run's repositories. Default: the run's first repository |
 | `protected` | All | `docs/01` section 2.3 |
 | `tracker` | All | Declarative tracker updates when the step starts or ends with an outcome (section 2.5) |
@@ -96,7 +95,8 @@ its form (`docs/01` section 2.1). A list entry may instead be `parallel`,
     write_access: branch          # optional; may only tighten the role's value
     context: full                 # full | none: whether earlier steps' summaries are shown
   with:
-    plan_path: { from_artifact: plan }
+    ticket_id: { expr: "params.ticket_id" }
+  consumes: [{ name: plan }]       # staged as a file (section 7.2)
   outcomes: { done: success, blocked: blocked, needs_replan: blocked }
   limits:
     attempts: 3
@@ -112,8 +112,7 @@ its form (`docs/01` section 2.1). A list entry may instead be `parallel`,
 | `write_access` | `none`, `branch` or `repository`. Tightens only |
 | `context` | `full` (default): the agent is given the run's step summaries. `none`: it is not, so a reviewer judges independently (from FF); it still reads why it runs again, which is addressed to it (`docs/04` section 3.5, LOG 513) |
 | `planning` | `targets` (`self`, `parent`), `templates`: the step may propose patches to its own run's plan, or to its parent's, through the `inspect_plan` and `propose_patch` tools (`docs/04` section 6.1), by the rules of `docs/05` section 6. A recovery's re-plan names a step that has it (`docs/01` section 7.2); std's planners, designer and implementer have it (LOG 509, 524) |
-| `push` | Default `true`. `false`: the agent's commits are not pushed (scratch work) |
-| `on_uncommitted` | `commit` (default) or `fail`: what to do with changes left uncommitted at the end |
+| `push` | Default `true`. `false`: the agent's commits are not pushed (scratch work). Changes left uncommitted at the end are committed first either way |
 
 ### 2.3 Decisions
 
@@ -349,12 +348,10 @@ run start, so a placeholder never reaches an agent as literal text.
 ### 6.3 Rendering tasks and prompts
 
 A task or prompt is Markdown. `{{ <cel> }}` marks an expression; the binding
-context is the step's `with` plus `params`, `run` and `steps`. A `with` value
-written as `{ from_artifact: <name> }` copies that consumed artifact into the
-sandbox and renders as its **path**, so the agent can open it. A value that is
-an artifact reference, or a list of them, is staged the same way and renders as
-the path or paths (LOG 63). The rendered text
-is stored as an artifact and its hash recorded with the attempt (P7).
+context is the step's `with` plus `params`, `run` and `steps`. An artifact
+reference renders as the reference, which an agent cannot open: a step gets an
+artifact's file by consuming it (section 7.2). The rendered text is stored as
+an artifact and its hash recorded with the attempt (P7).
 
 ---
 
@@ -414,15 +411,14 @@ For each consumed artifact produced in the same run, the producer must declare
 the same type, or a type that declares `compatible_with` the consumer's. This is
 checked at load.
 
-### 7.4 Verdicts and ratification
+### 7.4 Ratification
 
 ```yaml
-verdicts: { accepted: { accept: [implementation_claims] }, rejected: { reject: [implementation_claims] } }
 ratifies: { approved: [spec] }
 ```
 
-Both name consumed artifacts and record, per outcome, against their exact
-revisions (`docs/01` section 5.3). `ratifies` is allowed on decisions only, and
+`ratifies` names consumed artifacts and the outcome that approves them, at their
+exact revisions (`docs/01` section 5.3). It is allowed on decisions only, and
 names one outcome. A decision that ratifies is a **plan approval**: at a level
 where agents plan alone it takes that outcome without a person (`docs/05`
 section 6.1).
@@ -715,7 +711,7 @@ steps:
 
   - id: implement
     agent: { role: std:roles/implementer, task: std:tasks/implement_ticket }
-    with: { plan_path: { from_artifact: plan } }
+    with: { ticket_id: { expr: "params.ticket_id" } }
     consumes: [{ name: plan }]
     produces: [{ name: implementation_claims, type: std:artifact_types/evidence_claims }]
     outcomes: { done: success, blocked: blocked }

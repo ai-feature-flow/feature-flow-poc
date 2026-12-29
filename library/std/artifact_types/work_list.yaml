@@ -9,7 +9,6 @@ metadata:
 
 format: yaml
 evidence: false
-compatible_with: []
 validators: [document_rules]   # its rules below, checked when the document is produced (LOG 247)
 
 schema:
@@ -40,6 +39,6 @@ schema:
           tracker_issue: { type: string }
           parameters: { type: object, description: "Passed to the child run's parameters" }
 
-rules:
-  - Item names are unique
-  - depends_on names an item in the list, and the dependencies form no cycle
+# What document_rules checks here beyond the schema:
+# - Item names are unique
+# - depends_on names an item in the list, and the dependencies form no cycle

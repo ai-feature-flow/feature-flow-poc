@@ -10,7 +10,6 @@ metadata:
 
 format: yaml
 evidence: false
-compatible_with: []
 validators: [document_rules]   # each finding triaged once, checked when the triage is produced (LOG 247)
 
 schema:

@@ -156,7 +156,7 @@ public sealed class ArtifactCheckTests : IAsyncDisposable
             new AgentWorkerOptions(["http://127.0.0.1:9"], "http://127.0.0.1:9/model", TimeSpan.FromSeconds(30), client, TimeSpan.FromMilliseconds(20)));
         var contract = new StepContract([new OutcomeSpec("planned", "success"), new OutcomeSpec("blocked", "blocked")], new Dictionary<string, string>(),
             [new ArtifactSpec("planned", "requirements") { Type = type }], new Dictionary<string, string>());
-        var spec = new AgentStepSpec("none", ["read", "search"], "Plan the project.", "std", [], 2, 0, TimeSpan.FromHours(1), false, "commit", "project",
+        var spec = new AgentStepSpec("none", ["read", "search"], "Plan the project.", "std", [], 2, 0, TimeSpan.FromHours(1), false, "project",
             new Dictionary<string, string> { [repo.FullName] = Branch }, new Dictionary<string, string>(), new Dictionary<string, string>(), "wf", await LockAsync());
         var call = new StepCall(new StepIdentity("run-1", "project_delivery", "plan", 1, "run-1/plan/1"), "agent", "std:roles/planner",
             new Dictionary<string, string>(), contract, false, TimeSpan.FromMinutes(5), spec);

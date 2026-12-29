@@ -15,7 +15,7 @@ public class CheckInputsTests
     static StepCall Call(string key = "run-1/review/1", string task = "Review the spec.", string role = "std:roles/reviewer", IReadOnlyList<string>? tools = null,
         string spec = "sha256:aaa") => new(
         new StepIdentity("run-1", "t", "review", 1, key), "agent", role, new Dictionary<string, string> { ["focus"] = "\"api\"" }, Contract, false, null,
-        new AgentStepSpec("none", tools ?? ["read", "search"], task, "std", [], 2, 0, TimeSpan.FromMinutes(5), false, "fail", "project",
+        new AgentStepSpec("none", tools ?? ["read", "search"], task, "std", [], 2, 0, TimeSpan.FromMinutes(5), false, "project",
             new Dictionary<string, string> { ["acme/api"] = "ff/project/x" }, new Dictionary<string, string>(), new Dictionary<string, string> { ["spec"] = spec },
             "wf", "lock"));
 

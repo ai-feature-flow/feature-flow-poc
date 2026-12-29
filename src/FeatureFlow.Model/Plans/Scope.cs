@@ -103,7 +103,6 @@ public sealed class DocumentInfo
     public IReadOnlyList<Outcome> Exits { get; init; } = [];
     public SourceLocation? ExitsLocation { get; init; }
     public long? MaxWorkItems { get; init; }
-    public ItemRef? DeprecatedBy { get; init; }
 
     public ParameterDecl? Parameter(string name) => Parameters.FirstOrDefault(p => p.Name == name);
 }
