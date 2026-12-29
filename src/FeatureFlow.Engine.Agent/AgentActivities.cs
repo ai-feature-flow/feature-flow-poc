@@ -530,8 +530,8 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             return library?.Files.TryGetValue("prompts/reporting_preamble.md", out var hash) == true ? await TextAsync(hash) : null;
         }
 
-        async Task<IReadOnlyList<AgentEventRecord>> EventsAsync() =>
-            Must(await owner.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = key }, ct));
+        async Task<IReadOnlyList<AgentEventRecord>> EventsAsync(CancellationToken? cancellationToken = null) =>
+            Must(await owner.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = key }, cancellationToken ?? ct));
 
         async Task<IReadOnlyList<ReportRecord>> ReportsAsync() =>
             Must(await owner.Records.QueryAsync<ReportRecord>(Queries.Reports, new Dictionary<string, string> { ["step_key"] = key }, ct));
@@ -746,9 +746,9 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         static string Trim(string text) => text.Length > 300 ? text[..300] + "..." : text;
 
         /// <summary>The current session from the record store: its number, and the message to continue it with when it ended resumably.</summary>
-        async Task<(string? Session, int Number, string? Message)> LatestSessionAsync()
+        async Task<(string? Session, int Number, string? Message)> LatestSessionAsync(CancellationToken? cancellationToken = null)
         {
-            var sessions = (await EventsAsync()).Where(e => e.Kind == "session").Select(e => e.Detail.Split(' ')).ToList();
+            var sessions = (await EventsAsync(cancellationToken)).Where(e => e.Kind == "session").Select(e => e.Detail.Split(' ')).ToList();
             if (sessions.Count == 0)
                 return (null, 0, null);
             var last = sessions.Last();
@@ -955,7 +955,8 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
 
         async Task StopEverythingAsync()
         {
-            var (session, number, _) = await LatestSessionAsync();
+            // The step is cancelled already, so nothing here may use its token: the sandbox would be left behind.
+            var (session, number, _) = await LatestSessionAsync(CancellationToken.None);
             if (session is not null && (await runtime.AttachAsync(sandbox, task with { Session = Math.Max(number, 1) }, CancellationToken.None)) is { Ok: true } running)
                 await runtime.StopAsync(running.Value!, CancellationToken.None);
             try
