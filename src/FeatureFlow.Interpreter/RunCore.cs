@@ -901,6 +901,12 @@ public sealed partial class RunCore
     }
 
     // ---- The decision an action raises while it runs (docs/04 section 4.5) ------------------------------
+    //
+    // It is a decision-kind wait on the action step, not a step of its own, so approval rules on its type apply as on any
+    // decision. The step goes on watching the code host while it is open: an approval restarts the same execution so the engine
+    // merges, a rejection ends the step declined, and a step that ends first (a merge on the code host, LOG 341) closes it as
+    // answered there. An approval that did not merge (the code host refused, or the branch moved) is followed by another
+    // decision in the same execution, saying why.
 
     /// <summary>
     /// Opens the action's decision. The step's activity has ended, so the same execution is started again at once and goes
@@ -1044,6 +1050,9 @@ public sealed partial class RunCore
     }
 
     // ---- Child runs (docs/03 section 9) -----------------------------------------------------------
+    //
+    // The core decides when a run.child step starts its child (StartChild) and when one is no longer needed (CancelChild), and holds
+    // the children that run (RunState.Children), so they are carried with the rest of its state over a hand-over.
 
     /// <summary>Every child run this run started, running or ended: one per execution of each <c>run.child</c> step (LOG 215).</summary>
     public IReadOnlyList<string> ChildrenStarted() =>

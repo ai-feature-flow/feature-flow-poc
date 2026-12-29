@@ -6,7 +6,7 @@ import type { Body } from "./answer";
 import { StepPicker } from "./StepPicker";
 
 /**
- * The statuses a person may end a run with: a copy of RunCore.EndableStatuses (Interpreter/Recovery.cs), kept by hand
+ * The statuses a person may end a run with: a copy of Answers.EndableStatuses (Interpreter/Answers.cs), kept by hand
  * because the API does not send it. The run refuses any other, so a drift shows as a refusal, not a wrong end.
  */
 const endable = ["failed", "rejected", "partial", "aborted"];

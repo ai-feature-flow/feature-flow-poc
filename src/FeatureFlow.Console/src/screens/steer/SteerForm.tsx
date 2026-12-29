@@ -264,7 +264,7 @@ function MoveForm({ runId, plan: opened, step, kind, actions: before }: {
           <p>
             {kind === "go_to" ? `The run continues at ${target || "…"}` : `The run goes back to ${target || "…"} to plan again`}
             {cleanUp ? ", after the branch is reset to where that step started" : ""}.
-            {/* Steering.cs gives the reason as a retry cause only to an agent step. */}
+            {/* RunOverrides.cs gives the reason as a retry cause only to an agent step. */}
             {chosen?.form === "agent" ? " Your reason is given to it as why it runs." : ""} This run only.
           </p>
           <p>What it cancels, and any protected step it leaves unrun, is listed for you to confirm before it is done.</p>
