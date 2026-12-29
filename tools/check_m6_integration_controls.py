@@ -111,8 +111,8 @@ CONTROLS = [
     },
     {
         "name": "run.child passes a child's repositories as written (LOG 198)",
-        "edits": [(SPECS, 'RepositoryNames.As(r?.ToString() ?? "", run.Info.Repositories)',
-                   'r?.ToString() ?? ""')],
+        "edits": [(SPECS, 'RepositoryNames.As(r, run.Info.Repositories)',
+                   'r')],
         "tests": [BRANCHING],
         "expect": ["A_child_in_a_repository_its_parent_never_touched_finds_its_parent_branch_there"],
     },
