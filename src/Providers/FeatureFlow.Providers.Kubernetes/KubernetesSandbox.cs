@@ -8,20 +8,21 @@ using k8s.Models;
 namespace FeatureFlow.Providers.Kubernetes;
 
 /// <summary>
-/// The Kubernetes pod sandbox (docs/06 section 3.1; the team profile). One pod per sandbox, named from the step's key, so a
-/// new worker finds it again (docs/02 section 4.3); commands and copies are <see cref="ShellSandbox"/>'s, over the API's exec.
+/// The Kubernetes pod sandbox (the team profile). One pod per sandbox, named from the step's key, so a new worker finds it
+/// again; commands and copies are <see cref="ShellSandbox"/>'s, over the API's exec.
 /// <para>
-/// The pod has CPU and memory limits, the default seccomp profile, no privilege escalation, no service account token and no service environment variables, so it holds no
-/// credential to the cluster and no list of its services (F6). Its <c>/ff</c> folder is an <c>emptyDir</c>, so a restarted
-/// container keeps the step's work and its commands read as lost, as a restarted Docker container's do. Its network is the
-/// <see cref="NetworkPolicyName"/> policy's, which selects every sandbox pod by <see cref="AppLabel"/>: DNS and the agent
-/// worker, nothing else in the cluster or on its nodes. Policies add up, so for <c>internet</c> and <c>allowlist</c> a second
-/// policy, <c>feature-flow-sandbox-&lt;mode&gt;</c>, opens more to the pods whose <see cref="NetworkAccessLabel"/> names it.
-/// <see cref="CheckAsync"/> refuses to start without the mode's policies, so a sandbox is never created with an open network.
+/// The pod has CPU and memory limits, the default seccomp profile, no privilege escalation, no service account token and no
+/// service environment variables, so it holds no credential to the cluster and no list of its services. Its <c>/ff</c> folder
+/// is an <c>emptyDir</c>, so a restarted container keeps the step's work and its commands read as lost, as a restarted Docker
+/// container's do. Its network is the <see cref="NetworkPolicyName"/> policy's, which selects every sandbox pod by
+/// <see cref="AppLabel"/>: DNS and the agent worker, nothing else in the cluster or on its nodes. Policies add up, so for
+/// <c>internet</c> and <c>allowlist</c> a second policy, <c>feature-flow-sandbox-&lt;mode&gt;</c>, opens more to the pods
+/// whose <see cref="NetworkAccessLabel"/> names it. <see cref="CheckAsync"/> refuses to start without the mode's policies, so
+/// a sandbox is never created with an open network.
 /// </para>
 /// <para>
 /// The pod's image is <paramref name="image"/>, or the repository's when the spec names one that
-/// <paramref name="allowedImages"/> allows (<see cref="SandboxImages"/>, LOG 440, 441).
+/// <paramref name="allowedImages"/> allows (<see cref="SandboxImages"/>).
 /// </para>
 /// </summary>
 public sealed class KubernetesSandbox(IKubernetes client, string @namespace, string image, string user, string cpu, string memory,
@@ -49,7 +50,8 @@ public sealed class KubernetesSandbox(IKubernetes client, string @namespace, str
                 catch (ProviderException e) when (e.Error.Reason == "not_found")
                 {
                     throw ProviderCall.Failure("not_found",
-                        $"the network policy {name} is not in namespace {@namespace}: apply sandbox-network-policy.yaml, and for network_access: allowlist a policy "
+                        $"the network policy {name} is not in namespace {@namespace}: apply sandbox-network-policy.yaml, and for network_access: allowlist a " +
+                        "policy "
                         + "with your addresses (deploy/README.md), before any sandbox is created");
                 }
             }
@@ -100,15 +102,16 @@ public sealed class KubernetesSandbox(IKubernetes client, string @namespace, str
                     Image = podImage,
                     ImagePullPolicy = "IfNotPresent",
                     Command = ["tini", "--", "sleep", "infinity"],
-                    Env = spec.Environment.Select(kv => new V1EnvVar { Name = kv.Key, Value = kv.Value }).Prepend(new V1EnvVar { Name = "HOME", Value = spec.Home }).ToList(),
+                    Env = spec.Environment.Select(kv => new V1EnvVar { Name = kv.Key, Value = kv.Value })
+                        .Prepend(new V1EnvVar { Name = "HOME", Value = spec.Home }).ToList(),
                     Resources = new V1ResourceRequirements
                     {
                         Limits = new Dictionary<string, ResourceQuantity> { ["cpu"] = new(cpu), ["memory"] = new(memory) },
-                        // Review R2, F5: a request below the limit, so a pod left behind reserves little (no sweeper yet).
+                        // A request below the limit, so a pod left behind reserves little (no sweeper yet).
                         Requests = new Dictionary<string, ResourceQuantity> { ["cpu"] = new("100m"), ["memory"] = new("256Mi") },
                     },
                     VolumeMounts = [new V1VolumeMount { Name = "ff", MountPath = "/ff" }],
-                    // Review R2, F4: the runtime's default seccomp profile, and no process gains privileges it was not started with.
+                    // The runtime's default seccomp profile, and no process gains privileges it was not started with.
                     SecurityContext = new V1SecurityContext
                     {
                         SeccompProfile = new V1SeccompProfile { Type = "RuntimeDefault" },
@@ -177,7 +180,8 @@ public sealed class KubernetesSandbox(IKubernetes client, string @namespace, str
     {
         var output = new MemoryStream();
         var error = new MemoryStream();
-        var exit = await Call(() => client.NamespacedPodExecAsync(sandbox.Id, @namespace, Container, ["sh", "-c", script], false, async (stdIn, stdOut, stdErr) =>
+        var exit = await Call(() => client.NamespacedPodExecAsync(sandbox.Id, @namespace, Container, ["sh", "-c", script], false,
+            async (stdIn, stdOut, stdErr) =>
         {
             if (input is not null)
             {
@@ -190,7 +194,7 @@ public sealed class KubernetesSandbox(IKubernetes client, string @namespace, str
         return new ShellRun(exit, output.ToArray(), Encoding.UTF8.GetString(error.ToArray()));
     }
 
-    /// <summary>Calls the API, classifying its failures (docs/06 section 1.1).</summary>
+    /// <summary>Calls the API, classifying its failures.</summary>
     static async Task<T> Call<T>(Func<Task<T>> call)
     {
         try
@@ -199,7 +203,8 @@ public sealed class KubernetesSandbox(IKubernetes client, string @namespace, str
         }
         catch (HttpOperationException e)
         {
-            throw ProviderCall.Failure(ProviderHttp.ReasonOf(e.Response.StatusCode), $"the Kubernetes API answered {(int)e.Response.StatusCode}: {e.Response.Content}");
+            throw ProviderCall.Failure(ProviderHttp.ReasonOf(e.Response.StatusCode),
+                $"the Kubernetes API answered {(int)e.Response.StatusCode}: {e.Response.Content}");
         }
         catch (HttpRequestException e)
         {
@@ -216,7 +221,7 @@ public sealed class KubernetesSandbox(IKubernetes client, string @namespace, str
     }
 }
 
-/// <summary>The factories of this package, by type and kind, for a host to register (docs/06 section 4).</summary>
+/// <summary>The factories of this package, by type and kind, for a host to register.</summary>
 public static class KubernetesProviders
 {
     public static IReadOnlyList<ProviderFactory> Factories { get; } =
@@ -230,7 +235,8 @@ public static class KubernetesProviders
             c.Setting("user") ?? "node",
             c.Setting("cpu") ?? "2",
             c.Setting("memory") ?? "4Gi",
-            () => c.Provider("artifact_store") as IArtifactStoreProvider ?? throw new InvalidOperationException("the Kubernetes sandbox needs an artifact store"),
+            () => c.Provider("artifact_store") as IArtifactStoreProvider
+                ?? throw new InvalidOperationException("the Kubernetes sandbox needs an artifact store"),
             c.SettingList("allowed_images"),
             NetworkAccessModes.Read(c))),
     ];
