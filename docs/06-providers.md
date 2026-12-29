@@ -403,7 +403,7 @@ the manifest's `ci.job`) on the repository's **default branch**, so the workflow
 repository's secrets are reviewed code, never a file the agent edited. A workflow used as a CI job must:
 
 - be triggered by `workflow_dispatch` and declare an input `commit_sha`; the provider sets it to the revision under
-  test and refuses a workflow without it;
+  test, and GitHub refuses to dispatch a workflow that does not declare it;
 - check that revision out (`actions/checkout` with `ref: ${{ inputs.commit_sha }}`) and build and test only it,
   because the run's own `head_sha` is the default branch's and its results are filed under `commit_sha`;
 - upload its result files (`.trx`, JUnit `.xml`, `.sarif`) as artifacts under 100 MB, the provider's one cap on
@@ -500,8 +500,7 @@ interface IToolsetProvider : IProvider {
 - A role names toolsets and, optionally, a tool allow-list within each. Version 1
   connects no external toolsets: the engine refuses at load a `toolset`
   provider type, a role's `toolsets` and a library item's
-  `requires.toolsets`, each naming its key, as it does `policy.toolsets`
-  (LOG 273, LOG 339). This section describes the design for when
+  `requires.toolsets`, each naming its key (LOG 339). This section describes the design for when
   toolsets are built (section 5).
 - Each call is recorded on the timeline with the step and the tool. A tool that
   writes (creating a ticket) is marked as writing in its descriptor, so a role

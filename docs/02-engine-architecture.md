@@ -151,9 +151,7 @@ What is carried has one path: the core's snapshot, which holds everything that
 routes (the plan's patches, positions, step records, waits open and closed,
 children running, steering), and what is Temporal's: child-ended and
 parent-patch signals not yet given to the core, the parent's cancellation, the
-timeline's record number, and the hand-over records. Each hand-over record
-counts what the drain interrupted, and what started or arrived while it drained
-(LOG 365); none of it is carried as state.
+timeline's record number, and the hand-over records.
 
 Spiked in SP1 (`docs/spikes/sp1-results.md`): in 39 hand-overs, 24 with
 children running and decisions open, no child's end, answer or activity was
@@ -183,7 +181,7 @@ The runtime calls back to the engine:
 
 | Channel | Used for |
 |---|---|
-| Hooks (session start, before and after each tool call, stop) | Policy on each tool call (deny writes for a read-only role, deny `git push`, deny edits to `.git/config`); events for the timeline; token and cost accounting; liveness |
+| Hooks (session start, before and after each tool call, stop) | Policy on each tool call (deny writes for a read-only role, deny edits to the `.git` folder; a push needs no rule, as the agent has no remote and no credential, F5); events for the timeline; token and cost accounting; liveness |
 | The engine MCP server | The agent reporting contract (`docs/04` section 3.3) |
 
 Nothing essential depends on hooks. A runtime without them gets sandbox-enforced

@@ -16,9 +16,9 @@ public sealed record HookDecision(string Decision, string? Reason = null, HookRe
 
 /// <summary>
 /// Policy on each tool call (docs/02 section 4.1), from the step's token alone: deny writes for a role with no
-/// write access, deny <c>git push</c> (the engine pushes, F5), deny edits to the repository's <c>.git</c> folder,
-/// and deny a tool outside the role's tool classes. Write access is also enforced by the sandbox (a read-only
-/// checkout), so a runtime without hooks keeps the control (docs/04 section 3.7).
+/// write access, deny edits to the repository's <c>.git</c> folder, and deny a tool outside the role's tool classes.
+/// A push needs no rule: the checkout has no remote and the agent no credential (F5). Write access is also enforced by
+/// the sandbox (a read-only checkout), so a runtime without hooks keeps the control (docs/04 section 3.7).
 /// <para>
 /// The policy sees tool classes only: the step's runtime reads its CLI's hook input as a <see cref="ToolCall"/>
 /// (<see cref="IAgentHooks"/>; LOG 65, 444). A tool the runtime does not map has no class and is denied.
@@ -26,10 +26,6 @@ public sealed record HookDecision(string Decision, string? Reason = null, HookRe
 /// </summary>
 public static partial class HookPolicy
 {
-    // The command by name, wherever it lives (/usr/bin/git), with any options before the subcommand.
-    [GeneratedRegex(@"(^|[\s;&|(`])(\S*/)?git(\s+-\S+(\s+\S+)?)*\s+push\b")]
-    private static partial Regex GitPush();
-
     [GeneratedRegex(@"(^|/)\.git(/|$)")]
     private static partial Regex GitFolder();
 
@@ -43,13 +39,9 @@ public static partial class HookPolicy
             return HookDecision.Deny("this role cannot change files: its checkout is read-only");
         if (call.Class == ToolClass.Edit && call.Path is { } path && GitFolder().IsMatch(path))
             return HookDecision.Deny("the repository's .git folder is the engine's; do not edit it");
-        if (call.Class == ToolClass.Shell && call.Command is { } command)
-        {
-            if (GitPush().IsMatch(command))
-                return HookDecision.Deny("never push: commit your work and the engine pushes it");
-            if (command.Contains(".git/config", StringComparison.Ordinal) || command.Contains(".git/hooks", StringComparison.Ordinal))
-                return HookDecision.Deny("the repository's .git folder is the engine's; do not edit it");
-        }
+        if (call.Class == ToolClass.Shell && call.Command is { } command
+            && (command.Contains(".git/config", StringComparison.Ordinal) || command.Contains(".git/hooks", StringComparison.Ordinal)))
+            return HookDecision.Deny("the repository's .git folder is the engine's; do not edit it");
 
         return HookDecision.Allow;
     }

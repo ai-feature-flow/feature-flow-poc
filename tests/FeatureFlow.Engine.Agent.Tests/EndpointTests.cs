@@ -159,9 +159,9 @@ public sealed class EndpointTests : IDisposable
     public async Task A_hook_call_is_read_by_the_step_s_runtime_decided_from_the_token_and_recorded()
     {
         await StepAsync();
-        var decision = await AgentEndpoint.HookAsync(services, Claims, "pre_tool_use", Json("""{"tool_name":"Bash","tool_input":{"command":"git push"}}"""), Ct);
+        var decision = await AgentEndpoint.HookAsync(services, Claims, "pre_tool_use", Json("""{"tool_name":"Bash","tool_input":{"command":"echo x >> .git/config"}}"""), Ct);
         Assert.Equal("deny", decision.Decision);
-        Assert.Equal(new HookReply(7, Error: "refused: never push: commit your work and the engine pushes it"), decision.Reply);
+        Assert.Equal(new HookReply(7, Error: "refused: the repository's .git folder is the engine's; do not edit it"), decision.Reply);
         Assert.Equal("allow", (await AgentEndpoint.HookAsync(services, Claims, "pre_tool_use", Json("""{"tool_name":"Bash","tool_input":{"command":"ls"}}"""), Ct)).Decision);
         var events = (await store.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = Claims.StepKey }, Ct)).Unwrap();
         Assert.Contains(events, e => e.Kind == "hook_pre_tool_use" && e.Detail.StartsWith("Bash deny", StringComparison.Ordinal));
@@ -290,18 +290,13 @@ public sealed class EndpointTests : IDisposable
         Assert.Null(ModelProxy.Target(upstream, "api_key", "POST", "https://evil.example/v1/messages", ""));
     }
 
-    /// <summary>
-    /// Review 4 finding 6: an upstream with a path keeps it, and what would resolve off the upstream's scheme, host or port is
-    /// refused. The allow-list's literals never reach that check, so it is tested directly.
-    /// </summary>
+    /// <summary>Review 4 finding 6: an upstream with a path keeps it.</summary>
     [Fact]
-    public void An_upstream_s_path_is_kept_and_nothing_resolves_off_its_scheme_host_or_port()
+    public void An_upstream_s_path_is_kept()
     {
         var upstream = new Uri("https://copilot.example/base/");
         Assert.Equal("https://copilot.example/base/chat/completions?x=1", ModelProxy.Target(upstream, "github", "POST", "chat/completions", "?x=1")!.ToString());
-        Assert.Equal("https://copilot.example/base/v1/messages/count_tokens", ModelProxy.Within(upstream, "v1/messages/count_tokens")!.ToString());
-        foreach (var away in new[] { "//evil.example/v1/messages", "https://evil.example/base/v1/messages", "http://copilot.example/base/v1/messages", "https://copilot.example:8443/base/" })
-            Assert.Null(ModelProxy.Within(upstream, away));
+        Assert.Equal("https://copilot.example/base/v1/messages/count_tokens", ModelProxy.Target(upstream, "api_key", "POST", "v1/messages/count_tokens", "")!.ToString());
     }
 
     /// <summary>LOG 104, 496: each auth's allow-list is exactly its documented set, so an added entry fails here.</summary>

@@ -355,13 +355,6 @@ public static class ConfigurationReader
             aw.Finish();
         }
 
-        // Replica counts are the deployment's; pools by sandbox capability are not in version 1 (LOG 318).
-        if (r.Has("workers"))
-        {
-            r.Node("workers");
-            r.Error("workers is not supported in version 1; remove it", r.Map["workers"]!.Location);
-        }
-
         string? otlpEndpoint = null;
         if (MapReader.Of(r.Node("observability"), d, "observability") is { } o)
         {
@@ -501,9 +494,6 @@ public static class ConfigurationReader
                 budgets.Finish();
             }
 
-            // Its only key, allowed, is not in version 1 (LOG 270).
-            NotInVersion1(p, "toolsets", "policy.toolsets");
-
             var overrides = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             if (MapReader.Of(p.Node("overrides"), d, "policy.overrides") is { } o)
                 foreach (var (key, _) in o.Map.Entries)
@@ -580,8 +570,6 @@ public static class ConfigurationReader
             }
 
         var libraryOverrides = ReadLibraryOverrides(r.Node("library_overrides"), d);
-        foreach (var key in new[] { "library_inputs", "timeouts" })
-            NotInVersion1(r, key, key);
         r.Finish();
         return new OrganisationConfig(name, libraries, policy, file)
         {
@@ -738,7 +726,7 @@ public static class ConfigurationReader
         return new TeamConfig(name, repositories, approval, roles);
     }
 
-    /// <summary>A key the design once had that version 1 leaves out (LOG 268 to 270): refused, its content unread.</summary>
+    /// <summary>A key that once loaded and did nothing (LOG 339, 487): refused by name, its content unread. A key that never loaded is an unknown key.</summary>
     internal static void NotInVersion1(MapReader r, string key, string name)
     {
         if (!r.Has(key))

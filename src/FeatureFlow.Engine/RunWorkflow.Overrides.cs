@@ -45,8 +45,6 @@ public partial class RunWorkflow
     public async Task<AnswerReply> OverrideAsync(OverrideArgs o)
     {
         await Workflow.WaitConditionAsync(() => core is not null);
-        if (draining)
-            answersWhileDraining++;
         var stored = core!.RouteOverride(o) is StoresLibrary library
             ? await OverrideLibraryAsync(library.Item, library.Content, null, o.Actor, o.Reason)
             : null;
