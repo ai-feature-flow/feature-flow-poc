@@ -120,8 +120,8 @@ public sealed partial class FakeEngine
             TriageYaml((ids["tests"], "declined", personReason)), "std:artifact_types/triage");
         var answer = JsonSerializer.Serialize(new Interpreter.Wire.AnswerArgs(triageWait, requester, "triaged",
             Artifacts: new Dictionary<string, string> { ["person_triage"] = personTriage }, Reason: personReason), new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        await AppendAsync(new RecordBatch(Answers: [new AnswerRecord(runId, triageWait, requester, answer, "sent", Now(), personReason)]));
-        await AppendAsync(new RecordBatch(Answers: [new AnswerRecord(runId, triageWait, requester, answer, "recorded", Now(), personReason)]));
+        await AppendAsync(new RecordBatch(Answers: [new AnswerRecord(runId, triageWait, requester, answer, "sent", Now(), personReason, State: DeliveryStates.Sent)]));
+        await AppendAsync(new RecordBatch(Answers: [new AnswerRecord(runId, triageWait, requester, answer, "recorded", Now(), personReason, State: DeliveryStates.Delivered)]));
         await CloseWaitAsync(runId, triageWait);
         await TraceAsync(runId, "answered", triageWait, $"triaged by {requester}: {personReason}");
         await TraceAsync(runId, "completed", "verify.fix.person_triage", "triaged");
@@ -251,8 +251,8 @@ public sealed partial class FakeEngine
     /// a hook call (<c>hook_pre_tool_use</c>, detail <c>Edit allow</c>), model use (<c>model</c>), a plan patch staged, refused or
     /// withdrawn (<c>patch_*</c>), and the like.
     /// </summary>
-    public Task AgentEventAsync(string runId, string stepId, int execution, string kind, string detail) =>
-        AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord($"{runId}/{stepId}/{execution}", kind, detail, Now())]));
+    public Task AgentEventAsync(string runId, string stepId, int execution, string kind, string detail, AgentEventData? data = null) =>
+        AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord($"{runId}/{stepId}/{execution}", kind, detail, Now(), data)]));
 
     /// <summary>
     /// A plan patch the step's agent stages (<c>propose_patch</c>, <c>AgentEndpoint.Planning.cs</c>): the <c>patch_staged</c>
@@ -289,8 +289,7 @@ public sealed partial class FakeEngine
                 },
             },
         });
-        var detail = JsonSerializer.Serialize(new Dictionary<string, object> { ["target"] = target, ["patch"] = patch, ["revision"] = revision });
-        await AgentEventAsync(runId, stepId, execution, "patch_staged", detail);
+        await AgentEventAsync(runId, stepId, execution, "patch_staged", $"for {target}, against revision {revision}", new() { Patch = new StagedPatch(target, patch, revision) });
         return patch;
     }
 

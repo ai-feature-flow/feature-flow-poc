@@ -38,7 +38,7 @@ public static class AgentScripts
     /// <summary>The step's sandbox was created once, and every later attempt re-attached to that same sandbox.</summary>
     public static async Task AssertOneSandboxAsync(AgentHarness h, string stepKey)
     {
-        var sandboxes = (await h.RecordsAsync<AgentEventRecord>(Queries.AgentEvents, stepKey)).Where(e => e.Kind == "sandbox").Select(e => e.Detail.Split(' ')).ToList();
+        var sandboxes = (await h.RecordsAsync<AgentEventRecord>(Queries.AgentEvents, stepKey)).Where(e => e.Kind is "sandbox" or "sandbox_attached").Select(e => e.Detail.Split(' ')).ToList();
         Assert.Single(sandboxes, s => s[0] == "created");
         Assert.Contains(sandboxes, s => s[0] == "re-attached");
         Assert.Single(sandboxes.Select(s => s[1]).Distinct());

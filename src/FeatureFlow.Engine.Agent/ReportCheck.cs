@@ -40,6 +40,7 @@ public static class ReportCheck
             errors.Add($"summary is {Encoding.UTF8.GetByteCount(summary)} bytes; at most {SummaryLimit}");
 
         var outputs = new Dictionary<string, string>(StringComparer.Ordinal);
+        var refused = new HashSet<string>(StringComparer.Ordinal);
         if (report.TryGetProperty("outputs", out var givenOutputs) && givenOutputs.ValueKind == JsonValueKind.Object)
         {
             foreach (var property in givenOutputs.EnumerateObject())
@@ -54,7 +55,10 @@ public static class ReportCheck
                 var type = contract.OutputTypes.GetValueOrDefault(property.Name, "dyn");
                 var (value, error) = Values.Convert(Plain(property.Value), type == "dyn" ? null : type);
                 if (error is not null)
+                {
+                    refused.Add(property.Name);
                     errors.Add($"output '{property.Name}': {error}");
+                }
                 else
                     outputs[property.Name] = YamlWriter.WritePlain(value);
             }
@@ -63,7 +67,7 @@ public static class ReportCheck
             errors.Add("outputs must be an object of name to value");
 
         if (declared is { Class: "success" })
-            foreach (var name in contract.Reported.Where(n => !outputs.ContainsKey(n) && !errors.Any(e => e.StartsWith($"output '{n}'", StringComparison.Ordinal))))
+            foreach (var name in contract.Reported.Where(n => !outputs.ContainsKey(n) && !refused.Contains(n)))
                 errors.Add($"output '{name}' is required for outcome '{outcome}' ({contract.OutputTypes.GetValueOrDefault(name, "any")})");
 
         var artifacts = Artifacts(report, errors);

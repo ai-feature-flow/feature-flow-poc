@@ -963,7 +963,7 @@ public sealed class FindingsActionTests : IAsyncDisposable
         var given = world.Artifacts[at] = world.Artifacts[at] with { AnsweredBy = actor };
         var args = new FeatureFlow.Interpreter.Wire.AnswerArgs("w-1", actor, "triaged", Artifacts: new Dictionary<string, string> { [name] = given.Ref });
         var text = System.Text.Json.JsonSerializer.Serialize(args, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
-        (await world.Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(world.RunId, "w-1", actor, text, "recorded", DateTimeOffset.UtcNow)]), Ct)).Unwrap();
+        (await world.Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(world.RunId, "w-1", actor, text, "recorded", DateTimeOffset.UtcNow, State: DeliveryStates.Delivered)]), Ct)).Unwrap();
     }
 
     async Task PersonTriaged(string stepId, params TriageEntry[] entries) => await Produced(stepId, "person_triage", ArtifactShapes.WriteLibrary(new Triage(1, entries)));

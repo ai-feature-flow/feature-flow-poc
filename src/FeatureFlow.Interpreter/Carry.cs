@@ -73,6 +73,7 @@ public sealed record CarriedWait(string Id, string Kind, string StepId, string? 
     public IReadOnlyList<string>? Options { get; init; }
     public DateTimeOffset? Deadline { get; init; }
     public bool Session { get; init; }
+    public IReadOnlyList<string>? NeedsApproval { get; init; }
     public int Reminders { get; init; }
 }
 
@@ -81,8 +82,6 @@ public sealed record CarriedEntry(string StepId, bool CleanUp, bool Resumes = fa
     public bool PastBreakpoint { get; init; }
     public string? From { get; init; }
 }
-
-public sealed record CarriedTrace(string Kind, string StepId, string? Detail);
 
 /// <summary>
 /// The core's state as plain serialisable data, carried across continue-as-new (docs/02 section 3; M2
@@ -102,7 +101,7 @@ public sealed record CarriedCore(
     long RunAttempts,
     long RunCeilingGranted,
     IReadOnlyDictionary<string, long> Findings,
-    IReadOnlyList<CarriedTrace> Trace,
+    IReadOnlyList<TraceEntry> Trace,
     int NextWaitNumber)
 {
     /// <summary>The ledger version the <see cref="Findings"/> counts were read at (review F3).</summary>
@@ -178,12 +177,13 @@ public sealed partial class RunCore
                 Options = w.Options?.ToList(),
                 Deadline = w.Deadline,
                 Session = w.Session,
+                NeedsApproval = w.NeedsApproval?.ToList(),
                 Reminders = w.Reminders,
             }).ToList(),
             s.RunAttempts,
             s.RunCeilingGranted,
             new SortedDictionary<string, long>(s.Findings, StringComparer.Ordinal),
-            s.Trace.Select(t => new CarriedTrace(t.Kind, t.StepId, t.Detail)).ToList(),
+            s.Trace.ToList(),
             s.NextWaitNumber)
         {
             FindingsVersion = s.FindingsVersion,
@@ -257,6 +257,7 @@ public sealed partial class RunCore
             Options = w.Options,
             Deadline = w.Deadline,
             Session = w.Session,
+            NeedsApproval = w.NeedsApproval,
             Reminders = w.Reminders,
         }));
         s.RunAttempts = carried.RunAttempts;
@@ -264,7 +265,7 @@ public sealed partial class RunCore
         foreach (var (name, count) in carried.Findings)
             s.Findings[name] = count;
         s.FindingsVersion = carried.FindingsVersion;
-        s.Trace.AddRange(carried.Trace.Select(t => new TraceEntry(t.Kind, t.StepId, t.Detail)));
+        s.Trace.AddRange(carried.Trace);
         s.NextWaitNumber = carried.NextWaitNumber;
         foreach (var id in carried.Breakpoints ?? [])
             s.Breakpoints.Add(id);

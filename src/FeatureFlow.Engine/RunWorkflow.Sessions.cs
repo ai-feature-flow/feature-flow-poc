@@ -243,17 +243,18 @@ public partial class RunWorkflow
         }
     }
 
-    Task RecordCheckAsync(SessionCheckArgs check, string target, string digest, string status, string? result)
+    Task RecordCheckAsync(SessionCheckArgs check, string target, string digest, string status, string? result, string? detail = null)
     {
-        var batch = new RecordBatch(SessionChecks: [new SessionCheckRecord(check.SessionId, check.CheckId, target, check.Revision, digest, status, result, Workflow.UtcNow)]);
+        var batch = new RecordBatch(SessionChecks: [new SessionCheckRecord(check.SessionId, check.CheckId, target, check.Revision, digest, status, result, Workflow.UtcNow, detail)]);
         return Workflow.ExecuteActivityAsync((RunActivities a) => a.RecordAsync(batch, null, null), Light);
     }
 
     async Task EndCheckAsync(SessionCheckArgs check, string target, string digest, string status, string? result, string detail)
     {
-        // The detail (the step's outcome, or why the check could not run) goes on the run's timeline, which the API shows with the check.
-        core!.Note("session_check", target, $"{check.SessionId} {check.CheckId} at {Revisions.Short(check.Revision)} by {check.Actor}: {status}: {detail}");
+        // The detail (the step's outcome, or why the check could not run) goes on the run's timeline and on the check, which the API shows.
+        var said = $"{check.SessionId} {check.CheckId} at {Revisions.Short(check.Revision)} by {check.Actor}: {status}: {detail}";
+        core!.Note("session_check", target, said);
         dirty = true;
-        await RecordCheckAsync(check, target, digest, status, result);
+        await RecordCheckAsync(check, target, digest, status, result, said);
     }
 }

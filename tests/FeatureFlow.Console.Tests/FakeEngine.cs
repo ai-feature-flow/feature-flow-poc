@@ -170,7 +170,9 @@ public sealed partial class FakeEngine : IClientInterceptor
 
     /// <summary>Appends a timeline entry, numbered in the run's order.</summary>
     public Task TraceAsync(string runId, string kind, string stepId, string? detail = null) =>
-        AppendAsync(new RecordBatch(Timeline: [new TimelineRecord(runId, NextTimeline(runId), kind, stepId, detail, Now())]));
+        AppendAsync(new RecordBatch(Timeline: [new TimelineRecord(runId, NextTimeline(runId), kind, stepId, detail, Now(),
+            Execution: kind == "started" && detail?.Split(' ') is ["execution", var n] ? int.Parse(n, System.Globalization.CultureInfo.InvariantCulture) : null,
+            Outcome: kind is "completed" or "skipped" ? detail : kind == "skip_set" ? detail!.Split(' ')[0] : null)]));
 
     /// <summary>Stores <paramref name="content"/> and indexes it as the run's artifact; returns its reference.</summary>
     public async Task<string> ProduceAsync(string runId, string stepId, string name, string content, string? type = null, int execution = 1,

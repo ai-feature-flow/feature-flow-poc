@@ -948,7 +948,8 @@ public partial class RunWorkflow
         while (NextTrackerUpdate() is { } update)
             await TrackAsync(update);
         var now = Workflow.UtcNow;
-        var timeline = core!.TakeTimeline().Select(t => new TimelineRecord(input.RunId, ++timelineSequence, t.Kind, t.StepId, t.Detail, now)).ToList();
+        var timeline = core!.TakeTimeline().Select(t => new TimelineRecord(input.RunId, ++timelineSequence, t.Kind, t.StepId, t.Detail, now,
+            t.Execution, t.Outcome, t.WaitId, t.Actor, t.Reminder)).ToList();
         trackedThrough = 0;
 
         var (shown, closedQuestions) = core.TakeWaitChanges();

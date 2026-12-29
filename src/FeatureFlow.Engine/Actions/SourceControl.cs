@@ -80,7 +80,7 @@ static class SourceControl
         var vcs = run.Vcs;
         var head = ActionRun.Must(await vcs.ResolveAsync(repo, run.WorkReference, run.Ct), "read the work branch")
                    ?? throw ActionStop.CannotAnswer($"{repo.FullName} has no work branch {run.Scope.WorkBranch} to merge");
-        await run.EventAsync(ActionRun.StartEvent, $"{repo.FullName} {head}");
+        await run.StartedAtAsync(repo, head);
         var pr = run.PullRequest(repo);
         var method = run.Bool("squash", false) ? MergeMethods.Squash : MergeMethods.Merge;
         var decision = run.Scope.Decision;
@@ -96,13 +96,13 @@ static class SourceControl
             NoteDecisionBypassed(run, pr, merged);
             return await RecordAsync(run, repo, target, method, merged.HeadRevision, null, merged.MergeRevision ?? "",
                 merged.MergedBy ?? "unknown", ApproverOf(merged.HeadRevision), alreadyMerged: true, pr,
-                anyway && asked?.Detail == merged.HeadRevision ? await MissingEvidenceAsync(run, repo, merged.HeadRevision) : []);
+                anyway && asked?.Data?.Revision == merged.HeadRevision ? await MissingEvidenceAsync(run, repo, merged.HeadRevision) : []);
         }
 
         var unasked = decision is null && await MayMergeUnaskedAsync(run, repo, target);
         var missing = await MissingEvidenceAsync(run, repo, head);
         // Only a decision about this very commit lets it past without evidence. A branch that moved after the question is new work to check.
-        var askable = decision is null ? !unasked : asked?.Detail == head && (anyway || decision.State == StepDecision.Open);
+        var askable = decision is null ? !unasked : asked?.Data?.Revision == head && (anyway || decision.State == StepDecision.Open);
         if (missing.Count > 0 && !askable)
         {
             foreach (var m in missing)
@@ -113,10 +113,10 @@ static class SourceControl
         // The engine closes the pull request itself after a squash, so one found closed once it began merging is not a person's no.
         var closed = state is { State: PullRequestStates.Closed } && asked?.Kind != MergingEvent;
         string? why = null;
-        if (unasked || approved && !closed && asked?.Detail == head)
+        if (unasked || approved && !closed && asked?.Data?.Revision == head)
         {
             if (approved)
-                await run.EventAsync(MergingEvent, head);
+                await run.EventAsync(MergingEvent, head, new() { Revision = head });
             var targetRevision = ActionRun.Must(await vcs.ResolveAsync(repo, "refs/heads/" + target, run.Ct), "read the target branch")
                                  ?? throw ActionStop.CannotAnswer($"{repo.FullName} has no branch {target} to merge into");
             var message = $"Merge {run.Scope.WorkBranch} into {target}\n\nMerged by Feature Flow for run {run.Call.Step.RunId}" +
@@ -146,13 +146,13 @@ static class SourceControl
             run.Events.Add(why);
             why += pr is null ? "; " : $"; merge {ActionRun.Format(pr)} there, or answer here: ";
         }
-        else if (approved && asked is not null && asked.Detail != head)
-            why = $"the approval was for commit {Revisions.Short(asked.Detail)}, and {run.Scope.WorkBranch} has moved since; ";
+        else if (approved && asked?.Data?.Revision is { } approvedAt && approvedAt != head)
+            why = $"the approval was for commit {Revisions.Short(approvedAt)}, and {run.Scope.WorkBranch} has moved since; ";
 
         return await AskAsync(run, target, head, pr, closed, why, missing);
 
         // Who approved merging this commit through the step's decision, if anyone did.
-        string? ApproverOf(string revision) => approved && asked?.Detail == revision ? decision!.Actor : null;
+        string? ApproverOf(string revision) => approved && asked?.Data?.Revision == revision ? decision!.Actor : null;
     }
 
     /// <summary>The identity the engine merges as, as the merge record names it.</summary>
@@ -238,7 +238,7 @@ static class SourceControl
         if (run.Scope.Decision is { State: StepDecision.Open } open)
             return ActionResult.Waiting($"waiting for {open.Type} on merging {ActionRun.Format(pr)} into {target}, or for a merge on the code host",
                 run.Options.PollInterval, run.Events);
-        await run.EventAsync(AskedEvent, head);
+        await run.EventAsync(AskedEvent, head, new() { Revision = head });
         if (missing.Count > 0)
             return ActionResult.Decide($"{why}may {ActionRun.Format(pr)} be merged into {target} at commit {Revisions.Short(head)} without the evidence it needs? " +
                                        $"Missing: {string.Join("; ", missing)}. " +

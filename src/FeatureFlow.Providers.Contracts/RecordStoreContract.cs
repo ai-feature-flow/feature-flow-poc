@@ -148,7 +148,7 @@ public abstract class RecordStoreContract : ContractBase
     {
         AnswerRecord A(string result) => new(Id("run"), "gate-1", "a-person", "approved", result, At);
         Ok(await Append(new RecordBatch(Answers: [A("sent")], Locks: [new LockRecord(Id("run"), "sha256:1", At)])));
-        Ok(await Append(new RecordBatch(Answers: [A("recorded"), new AnswerRecord(Id("other"), "w", "x", "y", "sent", At)],
+        Ok(await Append(new RecordBatch(Answers: [A("recorded"), new AnswerRecord(Id("other"), "w", "x", "y", "sent", At, State: DeliveryStates.Sent)],
             Locks: [new LockRecord(Id("run"), "sha256:2", At.AddMinutes(1))])));
 
         Assert.Equal(["sent", "recorded"], (await Query<AnswerRecord>(Queries.Answers, ("run_id", Id("run")))).Select(a => a.Result));
@@ -231,7 +231,7 @@ public abstract class RecordStoreContract : ContractBase
             Runs: [Run("a", "running"), Run("b", "running")],
             Waits: [Wait("a", "gate-1", open: true)],
             Timeline: [new TimelineRecord(Id("a"), 1, "step_started", "s", null, At), new TimelineRecord(Id("b"), 1, "step_started", "s", null, At)],
-            Answers: [new AnswerRecord(Id("a"), "gate-1", "a-person", "{}", "sent", At)])));
+            Answers: [new AnswerRecord(Id("a"), "gate-1", "a-person", "{}", "sent", At, State: DeliveryStates.Sent)])));
         Ok(await Append(new RecordBatch(Waits: [Wait("a", "gate-1", open: false)])));
         Ok(await Append(new RecordBatch(Locks: [new LockRecord(Id("a"), "sha256:x", At)])));
 

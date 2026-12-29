@@ -136,7 +136,7 @@ public static partial class ApiApp
             }
             catch (WorkflowAlreadyStartedException) when (restart is not null)
             {
-                (await Records.AppendAsync(new RecordBatch(Overrides: [restart with { Result = "refused: already restarted" }]), CancellationToken.None)).Unwrap();
+                (await Records.AppendAsync(new RecordBatch(Overrides: [restart with { Result = "refused: already restarted", State = DeliveryStates.Refused }]), CancellationToken.None)).Unwrap();
                 return AlreadyRestarted(restart.RunId, runId);
             }
             catch (Exception e)
@@ -388,10 +388,6 @@ public static partial class ApiApp
 
     /// <summary>What an answer chose: its outcome, else its action (an intervention's recovery, a patch approval's).</summary>
     static string ChoiceOf(AnswerArgs args) => args.Outcome ?? args.Action ?? "";
-
-    /// <summary>Whether a recorded result is the run's reply to a delivered answer, not <c>sent</c>, <c>pending: ...</c> or <c>refused: ...</c>.</summary>
-    static bool Delivered(string result) =>
-        result != "sent" && !result.StartsWith(Pending, StringComparison.Ordinal) && !result.StartsWith("refused: ", StringComparison.Ordinal);
 
     /// <summary>An answer record as history shows it; an abort's text is its reason.</summary>
     static AnswerView AnswerViewOf(AnswerRecord a) =>
