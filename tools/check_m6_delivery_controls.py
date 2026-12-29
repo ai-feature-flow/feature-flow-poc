@@ -29,7 +29,7 @@ ISSUES = "src/Providers/FeatureFlow.Providers.GitHub/GitHubIssuesTracker.cs"
 RUN_START = "src/FeatureFlow.Validation/RunStartChecks.cs"
 CONFIGURATION = "src/FeatureFlow.Model/Configuration.cs"
 LOADER = "src/FeatureFlow.Library/PlanLoader.cs"
-AGENT = "src/FeatureFlow.Engine.Agent/AgentActivities.cs"
+WORKSPACE = "src/FeatureFlow.Engine.Agent/StepWorkspace.cs"
 PREPARE = "src/FeatureFlow.Engine/Activities.cs"
 PATCHES = "src/FeatureFlow.Interpreter/Patches.cs"
 API = "src/FeatureFlow.Api/ApiApp.cs"
@@ -295,7 +295,7 @@ CONTROLS = [
     },
     {
         "name": "the agent step is not given the run's ticket",
-        "edits": [(AGENT, "if (spec.TrackerIssue is not { } key)", "if (spec.TrackerIssue is not { } key || key.Length > 0)")],
+        "edits": [(WORKSPACE, "if (spec.TrackerIssue is not { } key)", "if (spec.TrackerIssue is not { } key || key.Length > 0)")],
         "tests": [AGENT_TESTS],
         "expect": ["The_runs_ticket_is_read_from_the_tracker_and_staged_for_the_agent", "A_ticket_the_tracker_does_not_have_stops_the_step_for_a_person"],
     },

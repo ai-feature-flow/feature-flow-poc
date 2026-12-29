@@ -14,7 +14,7 @@ namespace FeatureFlow.Engine.Agent.Tests;
 /// <summary>
 /// An agent step records its session's activity while the session runs (live activity): the real runtime reads the CLI's
 /// output from a memory sandbox as it grows, and the agent activity appends the entries at most every flush and when the
-/// session ends, at most <see cref="AgentActivities.ActivityCap"/> of them, then one <c>truncated</c> entry. Both runtimes.
+/// session ends, at most <see cref="StepSession.ActivityCap"/> of them, then one <c>truncated</c> entry. Both runtimes.
 /// </summary>
 public sealed class ActivityTests : IAsyncDisposable
 {
@@ -261,13 +261,13 @@ public sealed class ActivityTests : IAsyncDisposable
     [MemberData(nameof(Runtimes))]
     public async Task A_sessions_activity_is_capped_then_marked_truncated(string runtime)
     {
-        var output = Output(runtime, messages: AgentActivities.ActivityCap + 100);
+        var output = Output(runtime, messages: StepSession.ActivityCap + 100);
 
         await RunAsync(runtime, [string.Concat(output.Take(300)), string.Concat(output.Skip(300))], TimeSpan.Zero);
 
         var activity = await ActivityAsync();
-        Assert.Equal(AgentActivities.ActivityCap + 1, activity.Count);
-        Assert.Equal(Enumerable.Range(1, AgentActivities.ActivityCap), activity.Take(AgentActivities.ActivityCap).Select(a => a.Sequence));
+        Assert.Equal(StepSession.ActivityCap + 1, activity.Count);
+        Assert.Equal(Enumerable.Range(1, StepSession.ActivityCap), activity.Take(StepSession.ActivityCap).Select(a => a.Sequence));
         Assert.Equal((int.MaxValue, ActivityKinds.Truncated), (activity[^1].Sequence, activity[^1].Kind));
     }
 }

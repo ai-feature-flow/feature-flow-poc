@@ -13,4 +13,8 @@
     <PackageReference Include="Temporalio" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="FeatureFlow.Engine.Agent.Tests" />
+  </ItemGroup>
+
 </Project>

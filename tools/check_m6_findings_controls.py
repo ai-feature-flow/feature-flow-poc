@@ -24,7 +24,7 @@ LEDGER = "src/FeatureFlow.Providers.Abstractions/FindingsLedger.cs"
 SCOPE = "src/FeatureFlow.Engine/Actions/ActionScope.cs"
 WORKFLOW = "src/FeatureFlow.Engine/RunWorkflow.cs"
 CARRY = "src/FeatureFlow.Interpreter/Carry.cs"
-AGENT_ACTIVITY = "src/FeatureFlow.Engine.Agent/AgentActivities.cs"
+WORKSPACE = "src/FeatureFlow.Engine.Agent/StepWorkspace.cs"
 LOADER = "src/FeatureFlow.Library/PlanLoader.cs"
 FIX_LOOP = "library/std/fragments/fix_loop.yaml"
 COPILOT = "src/Providers/FeatureFlow.Providers.GitHub/CopilotReviewSource.cs"
@@ -158,7 +158,7 @@ CONTROLS = [
     },
     {
         "name": "ledger view: the agent worker does not stage it",
-        "edits": [(AGENT_ACTIVITY, "var reference = name == FindingsLedger.ViewName ? await LedgerViewAsync()",
+        "edits": [(WORKSPACE, "var reference = name == FindingsLedger.ViewName ? await LedgerViewAsync()",
                    "var reference = name == FindingsLedger.ViewName && name.Length < 0 ? await LedgerViewAsync()")],
         "tests": [LOOP],
         "expect": ["A_blocking_finding_goes_through_std_s_fix_loop_on_the_real_ledger_and_the_ticket_then_merges"],
