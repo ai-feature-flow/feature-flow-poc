@@ -344,26 +344,6 @@ public sealed partial class RunCore
         _ => StepActivity.Engine,
     };
 
-    /// <summary>Cancels a running step, or one interrupted and waiting to resume, and notes it on the timeline.</summary>
-    void Stop(string stepId)
-    {
-        LeaveInFlight(stepId);
-        State.Pending.RemoveAll(e => e.StepId == stepId && e.Resumes);
-        Trace("cancelled", stepId);
-        Cancel(stepId);
-    }
-
-    /// <summary>Stops a running step: its activity, and the child run a <c>run.child</c> step started.</summary>
-    void Cancel(string stepId)
-    {
-        outbox.Add(new CancelStep(stepId));
-        if (State.Children.FindLastIndex(c => c.StepId == stepId) is var at and >= 0)
-        {
-            outbox.Add(new CancelChild(stepId, State.Children[at].WorkflowId));
-            State.Children.RemoveAt(at);
-        }
-    }
-
     /// <summary>
     /// Starts an interrupted execution again (LOG 139). It is the same execution, not a new one, so the allowance is not
     /// checked and no attempt is counted (F4 counts executions); the shell gives it the same identity and records.
@@ -918,77 +898,11 @@ public sealed partial class RunCore
         Finish(container, Record(container.Id), outcome);
     }
 
-    /// <summary>
-    /// Cancels what is still running or queued in a container's branches, once its join has decided. A child's change to this
-    /// plan stays with the person asked: it is about the plan, not the branch.
-    /// </summary>
-    void CancelWithin(string containerId)
-    {
-        foreach (var id in State.InFlight.Where(id => InContainer(id, containerId)).ToList())
-            Stop(id);
-
-        State.Pending.RemoveAll(e => InContainer(e.StepId, containerId));
-        foreach (var wait in State.Waits.Where(w => !w.FromChild && InContainer(w.StepId, containerId)).ToList())
-            CloseWaitFor(wait, WaitEnds.Withdrawn);
-    }
-
     void Intervene(string stepId, string? outcome, string reason)
     {
         var wait = AddWait(new OpenWait(NewWaitId("intervention"), WaitKind.Intervention, stepId, outcome, reason));
         Trace("escalated", stepId, reason);
         outbox.Add(new RaiseIntervention(wait.Id, stepId, outcome, reason));
         Progressed();
-    }
-
-    void End(RunStatus status, string stepId, string detail)
-    {
-        State.Status = status;
-        State.StoppedAt.AddRange(Positions().Concat(State.Waits.Select(w => w.StepId)).Append(stepId).Where(id => id.Length > 0).Distinct());
-        foreach (var id in State.InFlight.ToList())
-        {
-            Trace("cancelled", id);
-            Cancel(id);
-            LeaveInFlight(id);
-        }
-
-        State.Pending.Clear();
-        foreach (var wait in State.Waits.ToList())
-            CloseWaitFor(wait, WaitEnds.Withdrawn);
-        Trace("ended", stepId, $"{status.Name()} ({detail})");
-        outbox.Add(new EndRun(status));
-    }
-
-    /// <summary>
-    /// Stops what the run is doing and enters <paramref name="target"/>, as <see cref="End"/> stops it without ending: every
-    /// step in flight and its child run are cancelled, every open wait withdrawn, every active parallel or chain's branches
-    /// cancelled without deciding its join, and nothing else entered. Returns the steps and waits it stopped, in that order.
-    /// </summary>
-    List<string> MoveTo(string target, bool cleanUp)
-    {
-        var stopped = new List<string>();
-        foreach (var id in Running().ToList())
-        {
-            Stop(id);
-            stopped.Add(id);
-        }
-
-        foreach (var (id, container) in State.Containers.Where(c => c.Value.Active))
-        {
-            container.Active = false;
-            for (var i = 0; i < container.Branches.Count; i++)
-                if (container.Branches[i] is BranchStatus.Waiting or BranchStatus.Running)
-                    container.Branches[i] = BranchStatus.Cancelled;
-            Trace("cancelled", id, "its branches stop; the join does not decide");
-        }
-
-        State.Pending.Clear();
-        foreach (var wait in State.Waits.ToList())
-        {
-            CloseWaitFor(wait, WaitEnds.Withdrawn);
-            stopped.Add(wait.Id);
-        }
-
-        State.Pending.Add(new Entry(target, cleanUp));
-        return stopped;
     }
 }

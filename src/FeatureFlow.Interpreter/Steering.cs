@@ -337,14 +337,6 @@ public sealed partial class RunCore
         return null;
     }
 
-    /// <summary>The steps running now, and those interrupted and waiting to resume.</summary>
-    IEnumerable<string> Running() => State.InFlight.Concat(State.Pending.Where(e => e.Resumes).Select(e => e.StepId)).Distinct();
-
-    /// <summary>What a move would cancel, as <see cref="MoveTo"/> does: the running steps, active parallels and chains, and the steps (else the wait itself) with an open wait.</summary>
-    List<string> Stopping() =>
-        Running().Concat(State.Containers.Where(c => c.Value.Active).Select(c => c.Key))
-            .Concat(State.Waits.Select(w => w.StepId.Length > 0 ? w.StepId : w.Id)).Distinct().ToList();
-
     /// <summary>Moves the run (<see cref="MoveTo"/>); an agent target is told who sent it there and why, as a retry cause (LOG 513). Returns what it skipped and stopped.</summary>
     (List<string> Skipped, List<string> Stopped) Move(RunMoved m)
     {

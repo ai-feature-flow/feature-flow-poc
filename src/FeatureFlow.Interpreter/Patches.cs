@@ -289,22 +289,6 @@ public sealed partial class RunCore
         }
     }
 
-    string? BusyError(string op, string target, string? except) =>
-        Busy(target, except) is { } busy ? $"{op}: {busy} is running or waiting{(busy == target ? "" : $" inside {target}")}" : null;
-
-    /// <summary>Whether a step, or one inside it, is running, waiting for a person or about to start.</summary>
-    public bool IsBusy(string stepId) => Busy(stepId, null) is not null;
-
-    /// <summary>A step at or inside the target that is running or waiting for a person, or an entered container.</summary>
-    string? Busy(string target, string? except)
-    {
-        bool At(string id) => id != except && (id == target || InContainer(id, target));
-        return State.InFlight.FirstOrDefault(At)
-               ?? State.Waits.Select(w => w.StepId).FirstOrDefault(At)
-               ?? State.Pending.Select(e => e.StepId).FirstOrDefault(At)
-               ?? (State.Containers.TryGetValue(target, out var c) && c.Active ? target : null);
-    }
-
     /// <summary>
     /// Check 22 on a patch: the steps it adds or changes are held to the organisation's caps by the same function as at run
     /// start (<see cref="StepCaps"/>; LOG 78, F1). A breach a step already had is not the patch's: run start refused it.
@@ -464,12 +448,6 @@ public sealed partial class RunCore
             if (scope.ContainerId is { } id)
                 yield return id;
     }
-
-    /// <summary>Where the run is: steps entered and not started, steps running, steps waiting for a person, and parallels that have started.</summary>
-    List<string> Positions() =>
-        State.Pending.Select(e => e.StepId).Concat(State.InFlight)
-            .Concat(State.Waits.Where(w => w.Kind != WaitKind.PatchApproval).Select(w => w.StepId))
-            .Concat(State.Containers.Where(c => c.Value.Active).Select(c => c.Key)).Distinct().ToList();
 
     /// <summary>The protected steps a plan still runs from <paramref name="starts"/>: one it is at, or one on every path to <c>end: completed</c>. A step a person skipped does not count.</summary>
     List<string> StillToRun(Plan plan, IReadOnlyCollection<string> starts) =>

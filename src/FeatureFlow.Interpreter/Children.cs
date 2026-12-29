@@ -80,8 +80,4 @@ public sealed partial class RunCore
             Apply(new StepCannotAnswer(child.StepId, "the child's end could not be applied: " + string.Join("; ", refused.Errors)));
         return ApplyResult.Ok;
     }
-
-    /// <summary>Whether a step's result still belongs to the run: the run goes on and the step runs the execution that started it.</summary>
-    public bool IsCurrent(string stepId, int execution) =>
-        State.Status == RunStatus.Running && State.InFlight.Contains(stepId) && State.Steps.GetValueOrDefault(stepId)?.Executions == execution;
 }

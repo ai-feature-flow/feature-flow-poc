@@ -234,17 +234,6 @@ public sealed partial class RunCore
     }
 
     /// <summary>
-    /// A step stops running, however it ended (completed, failed, cannot answer, interrupted, cancelled, or waiting at its
-    /// action's gate): its questions close, since no agent is left to read the answer (LOG 361). Returns whether it was running.
-    /// </summary>
-    bool LeaveInFlight(string stepId)
-    {
-        foreach (var question in State.Waits.Where(w => w.Kind == WaitKind.Question && w.StepId == stepId).ToList())
-            RemoveWait(question, WaitEnds.StepEnded);
-        return State.InFlight.Remove(stepId);
-    }
-
-    /// <summary>
     /// The timers and reminders the open waits need, for a shell starting again after a hand-over: each deadline, and each
     /// wait's next reminder a whole interval from now, so it may come up to one interval late (LOG 402).
     /// </summary>
