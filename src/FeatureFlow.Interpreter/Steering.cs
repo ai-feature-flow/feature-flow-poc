@@ -251,7 +251,7 @@ public sealed partial class RunCore
         var how = m.Replan ? "re-plan" : "go to";
         if (m.CleanUp && run.StepById(target)!.Form == StepForm.Decision)
             return $"{how}: {target} is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it";
-        return Unconfirmed(m.Replan ? $"re-plan from {target}" : $"go to {target}", new([.. Bypassed(position.Positions(), target)], stopping), m.Confirmed, m.Reason);
+        return Unconfirmed(m.Replan ? $"re-plan from {target}" : $"go to {target}", new([.. protectedSteps.Bypassed(position.Positions(), target)], stopping), m.Confirmed, m.Reason);
     }
 
     /// <summary>Why the run cannot be moved to a step now, whatever the person confirms, or null: <see cref="MoveError"/>'s checks of the target alone.</summary>
@@ -278,7 +278,7 @@ public sealed partial class RunCore
     (List<string> Skipped, List<string> Stopped) Move(RunMoved m)
     {
         var target = run.FindIn(m.StepId)!;
-        var skipped = PassOver(position.Positions(), target, m.Confirmed?.Skips);
+        var skipped = protectedSteps.PassOver(position.Positions(), target, m.Confirmed?.Skips);
         if (run.StepById(target) is { Form: StepForm.Agent })
             run.AddContext(ContextKinds.RetryCause, target, run.Executions(target),
                 $"{(m.Replan ? "re-plan" : "go to")} by {m.Actor} sent the run here{(string.IsNullOrWhiteSpace(m.Reason) ? "" : ": " + m.Reason.Trim())}");
@@ -295,7 +295,7 @@ public sealed partial class RunCore
             return $"{s.StepId} is not an agent step; instructions go into an agent's next prompt";
         if (string.IsNullOrWhiteSpace(s.Text))
             return "instruct needs change.text";
-        return InsideProtected(run.Plan, step) && !s.MayTouchProtected
+        return ProtectedSteps.InsideProtected(run.Plan, step) && !s.MayTouchProtected
             ? $"{s.StepId} is protected: instructing it needs {Model.Overrides.InstructProtected}"
             : null;
     }
@@ -325,9 +325,9 @@ public sealed partial class RunCore
         var outcomes = SkipOutcomes(step);
         if (!outcomes.Contains(s.Outcome))
             return $"{s.StepId}: '{s.Outcome}' is not an outcome of the step ({string.Join(", ", outcomes)})";
-        if (InsideProtected(run.Plan, step) && !s.MayTouchProtected)
+        if (ProtectedSteps.InsideProtected(run.Plan, step) && !s.MayTouchProtected)
             return $"{s.StepId} is protected: skipping it needs {Model.Overrides.SkipProtected}";
-        var inside = ProtectedInside(step);
+        var inside = protectedSteps.ProtectedInside(step);
         if (inside.Count > 0 && !s.MayTouchProtected)
             return $"{s.StepId} has protected steps inside it ({string.Join(", ", inside)}): skipping it needs {Model.Overrides.SkipProtected}";
         if (run.State.Containers.TryGetValue(s.StepId, out var container) && container.Active)
@@ -500,8 +500,8 @@ public sealed partial class RunCore
     /// </summary>
     IReadOnlyList<string> ProtectedTouched(OverrideArgs o) => o.Key switch
     {
-        Overrides.Skip or Overrides.ChangeRole or Overrides.Instruct when o.StepId is not null && run.StepById(o.StepId) is { } step && InsideProtected(run.Plan, step) => [o.StepId],
-        Overrides.Skip when o.StepId is not null && run.StepById(o.StepId) is { } step => ProtectedInside(step),
+        Overrides.Skip or Overrides.ChangeRole or Overrides.Instruct when o.StepId is not null && run.StepById(o.StepId) is { } step && ProtectedSteps.InsideProtected(run.Plan, step) => [o.StepId],
+        Overrides.Skip when o.StepId is not null && run.StepById(o.StepId) is { } step => protectedSteps.ProtectedInside(step),
         Overrides.OverrideLibrary when o.Change.GetValueOrDefault("item") is { } item => ProtectedResolving(item)
             .Concat(run.Plan.AllSteps.Any(x => x.Descriptor?.Handling is ActionHandling.ChildRun or ActionHandling.Expand) ? ["its child runs"] : []).ToList(),
         _ => [],

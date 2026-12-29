@@ -19,6 +19,7 @@ public sealed partial class RunCore
     readonly RunData run;
     readonly Waits waits;
     readonly RunPosition position;
+    readonly ProtectedSteps protectedSteps;
     readonly Evaluator evaluator;
 
     RunCore(Plan plan, RunInfo info, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
@@ -26,6 +27,7 @@ public sealed partial class RunCore
         run = new RunData(info, options, libraries, template, findings);
         waits = new Waits(run);
         position = new RunPosition(run, waits);
+        protectedSteps = new ProtectedSteps(run, position);
         evaluator = new Evaluator(run, WorkBranch);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
@@ -672,7 +674,7 @@ public sealed partial class RunCore
         record.Executions++;
         record.Current = new Execution { Number = record.Executions, Skipped = true };
         run.Trace(new TraceEntry("skipped", step.Id, outcome) { Outcome = outcome });
-        foreach (var id in ProtectedInside(step))
+        foreach (var id in protectedSteps.ProtectedInside(step))
             run.Trace("passed_over", id, $"{step.Id} was skipped");
         Progressed();
         Finish(step, record, outcome);
@@ -787,7 +789,7 @@ public sealed partial class RunCore
             return ApplyResult.Refused(error.Error);
         var action = i.Action;
         if (action.Kind is RecoveryKind.GoTo or RecoveryKind.Replan)
-            PassOver([wait!.StepId], run.FindIn(action.StepId!)!, action.Skips);
+            protectedSteps.PassOver([wait!.StepId], run.FindIn(action.StepId!)!, action.Skips);
         waits.RemoveWait(wait!, WaitEnds.Answered);
         run.Trace("recovered", wait!.StepId, action.Kind switch
         {

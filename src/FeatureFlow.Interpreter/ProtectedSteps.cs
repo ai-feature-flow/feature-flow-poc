@@ -6,13 +6,13 @@ namespace FeatureFlow.Interpreter;
 /// <summary>
 /// Which steps are protected content, and which of them a move, a skip or a patch would leave unrun (F3; docs/03 section 10.3).
 /// </summary>
-public sealed partial class RunCore
+internal sealed class ProtectedSteps(RunData run, RunPosition position)
 {
     /// <summary>
     /// Whether a step is protected content: protected itself (the loader marks a step in a protected fragment so), or inside a
     /// protected parallel or chain.
     /// </summary>
-    static bool InsideProtected(Plan plan, Step step) =>
+    public static bool InsideProtected(Plan plan, Step step) =>
         step.Protected || ContainersOf(step).Any(id => plan.AllSteps.FirstOrDefault(s => s.Id == id) is { Protected: true });
 
     /// <summary>The parallels and chains a step is inside, innermost first.</summary>
@@ -24,11 +24,11 @@ public sealed partial class RunCore
     }
 
     /// <summary>The protected steps inside a parallel or chain that skipping it leaves unrun: all but those a person skipped already.</summary>
-    List<string> ProtectedInside(Step step) =>
+    public List<string> ProtectedInside(Step step) =>
         run.Plan.AllSteps.Where(x => x.Protected && !run.State.Skips.ContainsKey(x.Id) && ContainersOf(x).Contains(step.Id)).Select(x => x.Id).ToList();
 
     /// <summary>The protected steps a plan still runs from <paramref name="starts"/>: one it is at, or one on every path to <c>end: completed</c>. A step a person skipped does not count.</summary>
-    List<string> StillToRun(Plan plan, IReadOnlyCollection<string> starts) =>
+    public List<string> StillToRun(Plan plan, IReadOnlyCollection<string> starts) =>
         plan.AllSteps.Where(s => s.Protected && !run.State.Skips.ContainsKey(s.Id) && (starts.Contains(s.Id) || !Completes(plan, starts, s.Id)))
             .Select(s => s.Id).ToList();
 
@@ -83,7 +83,7 @@ public sealed partial class RunCore
     /// <paramref name="stopped"/> are the positions the run leaves: the answered wait's step at an intervention, every position
     /// for a go to on a live run.
     /// </summary>
-    IEnumerable<string> Bypassed(IReadOnlyCollection<string> stopped, string target)
+    public IEnumerable<string> Bypassed(IReadOnlyCollection<string> stopped, string target)
     {
         var before = position.Positions();
         var after = before.Where(id => !stopped.Contains(id)).Append(target).ToList();
@@ -94,7 +94,7 @@ public sealed partial class RunCore
     /// Notes on the timeline each protected step a move leaves unrun, as the person confirmed, and returns them. A move that
     /// needed no confirming (a restart at the first step) skips none.
     /// </summary>
-    List<string> PassOver(IReadOnlyCollection<string> stopped, string target, IReadOnlyList<string>? confirmed)
+    public List<string> PassOver(IReadOnlyCollection<string> stopped, string target, IReadOnlyList<string>? confirmed)
     {
         var skipped = Bypassed(stopped, target).Intersect(confirmed ?? []).ToList();
         foreach (var id in skipped)

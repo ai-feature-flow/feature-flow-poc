@@ -316,7 +316,7 @@ public sealed partial class RunCore
             if (run.StepById(op.Target) is { Protected: true } target && (op.Op != "insert" || op.Position == "after"))
                 yield return TouchesProtected(op.Op, target);
         // A step added inside protected content (a protected fragment, parallel or chain) changes it, whatever the operation.
-        foreach (var added in next.AllSteps.Where(s => run.StepById(s.Id) is null && InsideProtected(next, s)))
+        foreach (var added in next.AllSteps.Where(s => run.StepById(s.Id) is null && ProtectedSteps.InsideProtected(next, s)))
             yield return $"adds {added.Id} inside protected content (F3)";
 
         var before = position.Positions().Concat(proposerId is null ? [] : [proposerId]).ToList();
@@ -324,7 +324,7 @@ public sealed partial class RunCore
         var after = position.Positions().Where(id => id != proposerId).Concat(proposerId is null ? [] : [proposerId]).ToList();
         if (patch.ResumeAt is { } at && RunData.FindIn(next, next.AllSteps.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First()), at) is { } resume)
             after.Add(resume);
-        foreach (var left in StillToRun(run.Plan, before).Except(StillToRun(next, after)))
+        foreach (var left in protectedSteps.StillToRun(run.Plan, before).Except(protectedSteps.StillToRun(next, after)))
             yield return $"leaves protected step {left} unrun (F3)";
     }
 
