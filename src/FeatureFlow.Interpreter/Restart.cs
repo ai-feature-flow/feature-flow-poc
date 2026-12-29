@@ -94,6 +94,6 @@ public sealed partial class RunCore
             return;
         run.State.Pending.Clear();
         Reopen(target);
-        ResumeUnfinished(target, "restarted");
+        FinishJoin(target, ResumeUnfinished(target, "restarted"));
     }
 }

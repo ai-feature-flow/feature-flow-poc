@@ -9,7 +9,8 @@ namespace FeatureFlow.Interpreter;
 /// </summary>
 public sealed partial class RunCore
 {
-    void EnterContainer(Step step, bool cleanUp = false)
+    /// <summary>Enters a parallel or chain and starts its first branches. Returns the join's outcome when it decided at once, else null.</summary>
+    string? EnterContainer(Step step, bool cleanUp = false)
     {
         var container = step.Container!;
         var record = run.Record(step.Id);
@@ -26,44 +27,43 @@ public sealed partial class RunCore
         if (container.Branches.Count == 0)
         {
             // A parallel with no branches completes at once (docs/03 section 10.4).
-            Join(step, state, "completed");
-            return;
+            return Join(step, state, "completed");
         }
 
-        StartWaitingBranches(step, state, cleanUp);
+        return StartWaitingBranches(step, state, cleanUp);
     }
 
-    void StartWaitingBranches(Step step, ContainerRecord state, bool cleanUpFirst = false)
+    string? StartWaitingBranches(Step step, ContainerRecord state, bool cleanUpFirst = false)
     {
         var container = step.Container!;
         var limit = step.Form == StepForm.Chain ? 1 : container.MaxConcurrency ?? long.MaxValue;
         for (var i = 0; i < state.Branches.Count; i++)
         {
             if (state.Branches.Count(b => b == BranchStatus.Running) >= limit)
-                return;
+                return null;
             if (state.Branches[i] != BranchStatus.Waiting)
                 continue;
             if (step.Form == StepForm.Chain && state.Branches.Take(i).Any(b => b != BranchStatus.Succeeded))
-                return;
+                return null;
             if (container.DependenciesOf(i).Any(on => state.Branches[on] != BranchStatus.Succeeded))
                 continue;
             state.Branches[i] = BranchStatus.Running;
             var branch = container.Branches[i];
             if (branch.Steps.Count == 0)
-            {
-                BranchEnded(step, i, OutcomeClass.Success);
-                return;
-            }
+                return BranchEnded(step, i, OutcomeClass.Success);
 
             run.State.Pending.Add(new Entry(branch.Steps[0].Id, cleanUpFirst));
             cleanUpFirst = false;
         }
+
+        return null;
     }
 
-    void BranchEnded(Step container, int index, OutcomeClass cls)
+    /// <summary>A branch ended with a class: the join decides, or the branches that may start now do. Returns the join's outcome once decided, else null.</summary>
+    string? BranchEnded(Step container, int index, OutcomeClass cls)
     {
         if (!run.State.Containers.TryGetValue(container.Id, out var state) || !state.Active || index < 0)
-            return;
+            return null;
         state.Branches[index] = cls == OutcomeClass.Success ? BranchStatus.Succeeded : BranchStatus.Failed;
         run.Trace("branch_ended", container.Id, $"branch {index}: {cls.Name()}");
         if (container.Form == StepForm.Chain)
@@ -71,19 +71,15 @@ public sealed partial class RunCore
             var open = state.Branches.Count(b => b is BranchStatus.Waiting or BranchStatus.Running);
             // A chain: success goes on to the next item; anything else ends it (docs/03 section 8.2).
             if (cls != OutcomeClass.Success)
-                Join(container, state, "any_failed");
-            else if (open == 0)
-                Join(container, state, "completed");
-            else
-                StartWaitingBranches(container, state);
-            return;
+                return Join(container, state, "any_failed");
+            return open == 0 ? Join(container, state, "completed") : StartWaitingBranches(container, state);
         }
 
-        DecideJoin(container, state);
+        return DecideJoin(container, state);
     }
 
     /// <summary>A parallel's join on its branches as they stand: decided, or the waiting branches started.</summary>
-    void DecideJoin(Step container, ContainerRecord state)
+    string? DecideJoin(Step container, ContainerRecord state)
     {
         CancelBlocked(container, state);
         var join = container.Container!.Join;
@@ -96,18 +92,12 @@ public sealed partial class RunCore
             _ => int.Parse(join, System.Globalization.CultureInfo.InvariantCulture),
         };
         if (join == "all")
-        {
-            if (open == 0)
-                Join(container, state, succeeded == state.Branches.Count ? "completed" : "any_failed");
-            else
-                StartWaitingBranches(container, state);
-        }
-        else if (succeeded >= needed)
-            Join(container, state, "completed");
-        else if (succeeded + open < needed)
-            Join(container, state, "any_failed");
-        else
-            StartWaitingBranches(container, state);
+            return open == 0
+                ? Join(container, state, succeeded == state.Branches.Count ? "completed" : "any_failed")
+                : StartWaitingBranches(container, state);
+        if (succeeded >= needed)
+            return Join(container, state, "completed");
+        return succeeded + open < needed ? Join(container, state, "any_failed") : StartWaitingBranches(container, state);
     }
 
     /// <summary>
@@ -131,14 +121,15 @@ public sealed partial class RunCore
         }
     }
 
-    void Join(Step container, ContainerRecord state, string outcome)
+    /// <summary>The join has decided <paramref name="outcome"/>: what is left of the branches stops. Returns the outcome, for the caller to route.</summary>
+    string Join(Step container, ContainerRecord state, string outcome)
     {
         state.Active = false;
         for (var i = 0; i < state.Branches.Count; i++)
             if (state.Branches[i] is BranchStatus.Waiting or BranchStatus.Running)
                 state.Branches[i] = BranchStatus.Cancelled;
         position.CancelWithin(container.Id);
-        Finish(container, run.Record(container.Id), outcome);
+        return outcome;
     }
 
     /// <summary>
@@ -183,11 +174,11 @@ public sealed partial class RunCore
     /// succeeded branch keeps its outcome for the join, which decides again. A parallel still running goes on: its join
     /// decides as it would have.
     /// </summary>
-    void ResumeUnfinished(Step container, string why)
+    string? ResumeUnfinished(Step container, string why)
     {
         var before = run.State.Containers[container.Id];
         if (before.Active)
-            return;
+            return null;
         var succeeded = new HashSet<int>(before.BranchIndexes.Where((_, i) => before.Branches[i] == BranchStatus.Succeeded));
         var branches = container.Container!.Branches;
         var state = new ContainerRecord
@@ -198,6 +189,6 @@ public sealed partial class RunCore
         run.State.Containers[container.Id] = state;
         run.Trace("reopened", container.Id,
             $"{why}: {state.Branches.Count(b => b == BranchStatus.Waiting)} branch(es) run, {state.Branches.Count(b => b == BranchStatus.Succeeded)} succeeded kept; the join decides again");
-        DecideJoin(container, state);
+        return DecideJoin(container, state);
     }
 }

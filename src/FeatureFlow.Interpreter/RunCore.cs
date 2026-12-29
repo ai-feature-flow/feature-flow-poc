@@ -234,7 +234,7 @@ public sealed partial class RunCore
                 return;
             // A clean_up aimed at a container is the clean_up of the first step it starts: the step that touches the
             // repository and records where it started (re-check R3).
-            EnterContainer(step, entry.CleanUp);
+            FinishJoin(step, EnterContainer(step, entry.CleanUp));
             return;
         }
 
@@ -561,6 +561,13 @@ public sealed partial class RunCore
         Route(step, outcome, said);
     }
 
+    /// <summary>Ends a parallel or chain with the outcome its join decided, and routes it; nothing while the join is open (null).</summary>
+    void FinishJoin(Step container, string? outcome)
+    {
+        if (outcome is not null)
+            Finish(container, run.Record(container.Id), outcome);
+    }
+
     /// <summary>Records the current execution's outcome; a success-class one is where the step's retry causes start again.</summary>
     void Ended(Step step, StepRecord record, string outcome)
     {
@@ -637,7 +644,7 @@ public sealed partial class RunCore
                 break;
             case ResolvedBranchEnd branchEnd:
                 if (run.StepById(branchEnd.ContainerId) is { } container && run.BranchOf(from, branchEnd.ContainerId) is { } index)
-                    BranchEnded(container, index, branchEnd.Class ?? cls);
+                    FinishJoin(container, BranchEnded(container, index, branchEnd.Class ?? cls));
                 break;
             case ResolvedExit exit:
                 throw new EvaluationException($"exit '{exit.Exit}' leaves a fragment run on its own; only templates run");
@@ -968,7 +975,7 @@ public sealed partial class RunCore
         if (patch.ResumeAt is { } at && run.FindIn(at) is { } step)
         {
             if (ReExpanded(patch, step) is { } container)
-                ResumeUnfinished(container, "expanded again");
+                FinishJoin(container, ResumeUnfinished(container, "expanded again"));
             else
                 run.State.Pending.Add(new Entry(step, false));
         }
