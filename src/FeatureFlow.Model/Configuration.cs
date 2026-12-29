@@ -379,198 +379,231 @@ public static class ConfigurationReader
             return null;
         Header(r, "organisation");
         var name = r.String("name", required: true) ?? "";
-        var libraries = new List<LibrarySourceConfig>();
-        foreach (var item in LibraryItemReader.Seq(r.Node("libraries"), d, "libraries"))
-            if (MapReader.Of(item, d, "a library source") is { } l)
-            {
-                var source = l.Enum("source", ["directory", "git", "package"], required: true);
-                var libName = l.String("name", required: true) ?? "";
-                if (source == "package")
-                    l.Error("the package library source is not supported in version 1; use directory or git", l.Map.Location);
-                LibrarySourceConfig lib;
-                if (source == "git")
-                {
-                    var reference = l.String("ref");
-                    if (reference is not null && (reference.Length == 0 || reference.StartsWith('-')))
-                        l.Error($"libraries.{libName}.ref must be a branch or tag name, not '{reference}'", l.Map.Location);
-                    var repository = l.String("repository", required: true) ?? "";
-                    // Credentials come from the host's Git setup (LOG 286, 289): a URL holding one would reach logs and errors.
-                    if (Uri.TryCreate(repository, UriKind.Absolute, out var url) && url.UserInfo.Length > 0
-                        && (url.UserInfo.Contains(':') || url.Scheme is "http" or "https"))
-                        l.Error($"libraries.{libName}.repository must not hold credentials; use the host's Git credentials", l.Map.Location);
-                    var path = l.String("path") ?? "";
-                    if (Path.IsPathRooted(path) || path.Split('/', '\\').Contains(".."))
-                        l.Error($"libraries.{libName}.path must be a folder inside the repository, not '{path}'", l.Map.Location);
-                    lib = new LibrarySourceConfig(libName, "git", path, repository, reference);
-                }
-                else
-                {
-                    lib = new LibrarySourceConfig(libName, source ?? "directory", l.String("path", required: true) ?? "");
-                }
-
-                l.Finish();
-                libraries.Add(lib);
-            }
-
-        var policy = new PolicyConfig([], null, null, null, null);
-        if (MapReader.Of(r.Node("policy"), d, "policy") is { } p)
+        var libraries = ReadLibraries(r.Node("libraries"), d);
+        var organisation = new OrganisationConfig(name, libraries, ReadPolicy(r.Node("policy"), d), file)
         {
-            var rules = ReadApproval(p.Node("approval"), "policy.approval", d);
-            var adminIncludesApprover = p.Bool("admin_includes_approver") ?? true;
-
-            long? perStep = null, perRun = null;
-            long hardStep = DefaultHardPerStep, hardRun = DefaultHardPerRun;
-            if (MapReader.Of(p.Node("attempts"), d, "policy.attempts") is { } at)
-            {
-                if (MapReader.Of(at.Node("ceiling"), d, "policy.attempts.ceiling") is { } c)
-                {
-                    perStep = c.Int("per_step");
-                    perRun = c.Int("per_run");
-                    c.Finish();
-                }
-
-                if (MapReader.Of(at.Node("hard_ceiling"), d, "policy.attempts.hard_ceiling") is { } h)
-                {
-                    hardStep = h.Int("per_step") ?? hardStep;
-                    hardRun = h.Int("per_run") ?? hardRun;
-                    h.Finish();
-                }
-
-                if (perStep > hardStep || perRun > hardRun)
-                    at.Error("policy.attempts.ceiling may not exceed policy.attempts.hard_ceiling", at.Map.Location);
-
-                at.Finish();
-            }
-
-            IReadOnlyList<string>? allowed = null;
-            var autonomousLevels = new List<string>();
-            if (MapReader.Of(p.Node("planning"), d, "policy.planning") is { } pl)
-            {
-                allowed = pl.Node("allowed_roles") is null ? null : pl.StringList("allowed_roles");
-                if (MapReader.Of(pl.Node("levels"), d, "policy.planning.levels") is { } levels)
-                    foreach (var (level, _) in levels.Map.Entries)
-                        if (levels.Enum(level.Text, ["approve", "autonomous"]) == "autonomous")
-                            autonomousLevels.Add(level.Text);
-
-                pl.Finish();
-            }
-
-            Cap<bool>? requireChecks = null, requireTested = null;
-            IReadOnlyList<string> engineMayMerge = [];
-            var requireProtection = false;
-            if (MapReader.Of(p.Node("merge"), d, "policy.merge") is { } m)
-            {
-                requireChecks = BoolCap(m, "require_checks", d);
-                requireTested = BoolCap(m, "require_tested", d);
-                if (MapReader.Of(m.Node("default_branch"), d, "policy.merge.default_branch") is { } db)
-                {
-                    engineMayMerge = db.StringList("engine_may_merge");
-                    requireProtection = db.Bool("require_protection") ?? false;
-                    db.Finish();
-                }
-
-                m.Finish();
-            }
-
-            long? maxWorkItems = null;
-            if (MapReader.Of(p.Node("budgets"), d, "policy.budgets") is { } budgets)
-            {
-                if (MapReader.Of(budgets.Node("max_work_items"), d, "policy.budgets.max_work_items") is { } items)
-                {
-                    maxWorkItems = items.Int("ceiling");
-                    if (maxWorkItems is null or < 1)
-                        items.Error("policy.budgets.max_work_items needs a ceiling of at least 1", items.Map.Location);
-                    items.Finish();
-                }
-
-                budgets.Finish();
-            }
-
-            var overrides = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-            if (MapReader.Of(p.Node("overrides"), d, "policy.overrides") is { } o)
-                foreach (var (key, _) in o.Map.Entries)
-                {
-                    var roles = o.StringList(key.Text);
-                    if (!FeatureFlow.Model.Overrides.IsKey(key.Text))
-                        o.Error($"policy.overrides.{key.Text}: not a run-time override key; the keys are {string.Join(", ", FeatureFlow.Model.Overrides.Configurable)}", key.Location);
-                    else if (key.Text is FeatureFlow.Model.Overrides.Answer or FeatureFlow.Model.Overrides.AnswerQuestion)
-                        o.Error($"policy.overrides.{key.Text}: who may answer is set by policy.approval, not here", key.Location);
-                    else if (roles.Count == 0)
-                        o.Error($"policy.overrides.{key.Text} must name at least one people role", key.Location);
-                    else
-                        overrides[key.Text] = PeopleRoleList(roles, $"policy.overrides.{key.Text}", o, key.Location);
-                }
-
-            p.Finish();
-            policy = new PolicyConfig(rules, perStep, perRun, allowed, requireChecks, hardStep, hardRun)
-            {
-                EngineMayMerge = engineMayMerge, MaxWorkItems = maxWorkItems, Overrides = overrides, AutonomousLevels = autonomousLevels,
-                RequireTested = requireTested, RequireProtection = requireProtection, AdminIncludesApprover = adminIncludesApprover,
-            };
-        }
-
-        var people = ReadPeopleRoles(r.Node("roles"), "roles", d);
-        var roleMapping = new Dictionary<string, AgentRoleMapping>(StringComparer.Ordinal);
-        if (MapReader.Of(r.Node("role_mapping"), d, "role_mapping") is { } rm)
-            foreach (var (key, node) in rm.Map.Entries)
-            {
-                rm.Node(key.Text);
-                if (MapReader.Of(node, d, $"role_mapping.{key.Text}") is not { } m)
-                    continue;
-                var runtime = m.String("agent_runtime", required: true);
-                var model = m.String("model");
-                m.Finish();
-                if (runtime is not null)
-                    roleMapping[key.Text] = new AgentRoleMapping(runtime, model);
-            }
-
-        var notifications = NotificationsConfig.None;
-        if (MapReader.Of(r.Node("notifications"), d, "notifications") is { } n)
-        {
-            var routing = new Dictionary<string, NotificationRoute>(StringComparer.Ordinal);
-            if (MapReader.Of(n.Node("routing"), d, "notifications.routing") is { } rt)
-                foreach (var (key, node) in rt.Map.Entries)
-                {
-                    rt.Node(key.Text);
-                    if (MapReader.Of(node, d, $"notifications.routing.{key.Text}") is not { } route)
-                        continue;
-                    var channel = route.String("channel", required: true);
-                    route.Finish();
-                    if (channel is not null)
-                        routing[key.Text] = new NotificationRoute(channel);
-                }
-
-            notifications = new NotificationsConfig(routing, n.StringList("events"));
-            if (n.String("reminder_interval") is { } every)
-            {
-                if (Durations.Parse(every) is { } interval && interval >= NotificationsConfig.MinimumReminderInterval)
-                    notifications = notifications with { ReminderInterval = interval };
-                else
-                    n.Error($"notifications.reminder_interval: '{every}' is not a duration of at least 1m (such as 30m, 4h or 1d)", n.Node("reminder_interval")!.Location);
-            }
-
-            n.Finish();
-        }
-
-        var teams = new Dictionary<string, TeamConfig>(StringComparer.Ordinal);
-        if (MapReader.Of(r.Node("teams"), d, "teams") is { } tm)
-            foreach (var (key, node) in tm.Map.Entries)
-            {
-                tm.Node(key.Text);
-                if (ReadTeam(key.Text, node, d) is { } team)
-                    teams[key.Text] = team;
-            }
-
-        var libraryOverrides = ReadLibraryOverrides(r.Node("library_overrides"), d);
-        r.Finish();
-        return new OrganisationConfig(name, libraries, policy, file)
-        {
-            Roles = people,
-            LibraryOverrides = libraryOverrides,
-            RoleMapping = roleMapping,
-            Notifications = notifications,
-            Teams = teams,
+            Roles = ReadPeopleRoles(r.Node("roles"), "roles", d),
+            RoleMapping = ReadRoleMapping(r.Node("role_mapping"), d),
+            Notifications = ReadNotifications(r.Node("notifications"), d),
+            Teams = ReadTeams(r.Node("teams"), d),
+            LibraryOverrides = ReadLibraryOverrides(r.Node("library_overrides"), d),
         };
+        r.Finish();
+        return organisation;
+    }
+
+    static List<LibrarySourceConfig> ReadLibraries(YNode? node, DiagnosticBag d)
+    {
+        var libraries = new List<LibrarySourceConfig>();
+        foreach (var item in LibraryItemReader.Seq(node, d, "libraries"))
+            if (MapReader.Of(item, d, "a library source") is { } l)
+                libraries.Add(ReadLibrary(l));
+        return libraries;
+    }
+
+    static LibrarySourceConfig ReadLibrary(MapReader l)
+    {
+        var source = l.Enum("source", ["directory", "git", "package"], required: true);
+        var libName = l.String("name", required: true) ?? "";
+        if (source == "package")
+            l.Error("the package library source is not supported in version 1; use directory or git", l.Map.Location);
+        LibrarySourceConfig lib;
+        if (source == "git")
+        {
+            var reference = l.String("ref");
+            if (reference is not null && (reference.Length == 0 || reference.StartsWith('-')))
+                l.Error($"libraries.{libName}.ref must be a branch or tag name, not '{reference}'", l.Map.Location);
+            var repository = l.String("repository", required: true) ?? "";
+            // Credentials come from the host's Git setup (LOG 286, 289): a URL holding one would reach logs and errors.
+            if (Uri.TryCreate(repository, UriKind.Absolute, out var url) && url.UserInfo.Length > 0
+                && (url.UserInfo.Contains(':') || url.Scheme is "http" or "https"))
+                l.Error($"libraries.{libName}.repository must not hold credentials; use the host's Git credentials", l.Map.Location);
+            var path = l.String("path") ?? "";
+            if (Path.IsPathRooted(path) || path.Split('/', '\\').Contains(".."))
+                l.Error($"libraries.{libName}.path must be a folder inside the repository, not '{path}'", l.Map.Location);
+            lib = new LibrarySourceConfig(libName, "git", path, repository, reference);
+        }
+        else
+        {
+            lib = new LibrarySourceConfig(libName, source ?? "directory", l.String("path", required: true) ?? "");
+        }
+
+        l.Finish();
+        return lib;
+    }
+
+    static PolicyConfig ReadPolicy(YNode? node, DiagnosticBag d)
+    {
+        var policy = new PolicyConfig([], null, null, null, null);
+        if (MapReader.Of(node, d, "policy") is not { } p)
+            return policy;
+        policy = policy with { Approval = ReadApproval(p.Node("approval"), "policy.approval", d), AdminIncludesApprover = p.Bool("admin_includes_approver") ?? true };
+        policy = ReadAttempts(p.Node("attempts"), policy, d);
+        policy = ReadPlanning(p.Node("planning"), policy, d);
+        policy = ReadMerge(p.Node("merge"), policy, d);
+        policy = policy with { MaxWorkItems = ReadMaxWorkItems(p.Node("budgets"), d), Overrides = ReadOverrides(p.Node("overrides"), d) };
+        p.Finish();
+        return policy;
+    }
+
+    static PolicyConfig ReadAttempts(YNode? node, PolicyConfig policy, DiagnosticBag d)
+    {
+        if (MapReader.Of(node, d, "policy.attempts") is not { } at)
+            return policy;
+        long? perStep = null, perRun = null;
+        long hardStep = DefaultHardPerStep, hardRun = DefaultHardPerRun;
+        if (MapReader.Of(at.Node("ceiling"), d, "policy.attempts.ceiling") is { } c)
+        {
+            perStep = c.Int("per_step");
+            perRun = c.Int("per_run");
+            c.Finish();
+        }
+
+        if (MapReader.Of(at.Node("hard_ceiling"), d, "policy.attempts.hard_ceiling") is { } h)
+        {
+            hardStep = h.Int("per_step") ?? hardStep;
+            hardRun = h.Int("per_run") ?? hardRun;
+            h.Finish();
+        }
+
+        if (perStep > hardStep || perRun > hardRun)
+            at.Error("policy.attempts.ceiling may not exceed policy.attempts.hard_ceiling", at.Map.Location);
+
+        at.Finish();
+        return policy with { AttemptsPerStep = perStep, AttemptsPerRun = perRun, HardPerStep = hardStep, HardPerRun = hardRun };
+    }
+
+    static PolicyConfig ReadPlanning(YNode? node, PolicyConfig policy, DiagnosticBag d)
+    {
+        if (MapReader.Of(node, d, "policy.planning") is not { } pl)
+            return policy;
+        var allowed = pl.Node("allowed_roles") is null ? null : pl.StringList("allowed_roles");
+        var autonomousLevels = new List<string>();
+        if (MapReader.Of(pl.Node("levels"), d, "policy.planning.levels") is { } levels)
+            foreach (var (level, _) in levels.Map.Entries)
+                if (levels.Enum(level.Text, ["approve", "autonomous"]) == "autonomous")
+                    autonomousLevels.Add(level.Text);
+
+        pl.Finish();
+        return policy with { AllowedRoles = allowed, AutonomousLevels = autonomousLevels };
+    }
+
+    static PolicyConfig ReadMerge(YNode? node, PolicyConfig policy, DiagnosticBag d)
+    {
+        if (MapReader.Of(node, d, "policy.merge") is not { } m)
+            return policy;
+        policy = policy with { RequireChecks = BoolCap(m, "require_checks", d), RequireTested = BoolCap(m, "require_tested", d) };
+        if (MapReader.Of(m.Node("default_branch"), d, "policy.merge.default_branch") is { } db)
+        {
+            policy = policy with { EngineMayMerge = db.StringList("engine_may_merge"), RequireProtection = db.Bool("require_protection") ?? false };
+            db.Finish();
+        }
+
+        m.Finish();
+        return policy;
+    }
+
+    static long? ReadMaxWorkItems(YNode? node, DiagnosticBag d)
+    {
+        if (MapReader.Of(node, d, "policy.budgets") is not { } budgets)
+            return null;
+        long? maxWorkItems = null;
+        if (MapReader.Of(budgets.Node("max_work_items"), d, "policy.budgets.max_work_items") is { } items)
+        {
+            maxWorkItems = items.Int("ceiling");
+            if (maxWorkItems is null or < 1)
+                items.Error("policy.budgets.max_work_items needs a ceiling of at least 1", items.Map.Location);
+            items.Finish();
+        }
+
+        budgets.Finish();
+        return maxWorkItems;
+    }
+
+    static Dictionary<string, IReadOnlyList<string>> ReadOverrides(YNode? node, DiagnosticBag d)
+    {
+        var overrides = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        if (MapReader.Of(node, d, "policy.overrides") is not { } o)
+            return overrides;
+        foreach (var (key, _) in o.Map.Entries)
+        {
+            var roles = o.StringList(key.Text);
+            if (!FeatureFlow.Model.Overrides.IsKey(key.Text))
+                o.Error($"policy.overrides.{key.Text}: not a run-time override key; the keys are {string.Join(", ", FeatureFlow.Model.Overrides.Configurable)}", key.Location);
+            else if (key.Text is FeatureFlow.Model.Overrides.Answer or FeatureFlow.Model.Overrides.AnswerQuestion)
+                o.Error($"policy.overrides.{key.Text}: who may answer is set by policy.approval, not here", key.Location);
+            else if (roles.Count == 0)
+                o.Error($"policy.overrides.{key.Text} must name at least one people role", key.Location);
+            else
+                overrides[key.Text] = PeopleRoleList(roles, $"policy.overrides.{key.Text}", o, key.Location);
+        }
+
+        return overrides;
+    }
+
+    static Dictionary<string, AgentRoleMapping> ReadRoleMapping(YNode? node, DiagnosticBag d)
+    {
+        var roleMapping = new Dictionary<string, AgentRoleMapping>(StringComparer.Ordinal);
+        if (MapReader.Of(node, d, "role_mapping") is not { } rm)
+            return roleMapping;
+        foreach (var (key, value) in rm.Map.Entries)
+        {
+            rm.Node(key.Text);
+            if (MapReader.Of(value, d, $"role_mapping.{key.Text}") is not { } m)
+                continue;
+            var runtime = m.String("agent_runtime", required: true);
+            var model = m.String("model");
+            m.Finish();
+            if (runtime is not null)
+                roleMapping[key.Text] = new AgentRoleMapping(runtime, model);
+        }
+
+        return roleMapping;
+    }
+
+    static NotificationsConfig ReadNotifications(YNode? node, DiagnosticBag d)
+    {
+        if (MapReader.Of(node, d, "notifications") is not { } n)
+            return NotificationsConfig.None;
+        var routing = new Dictionary<string, NotificationRoute>(StringComparer.Ordinal);
+        if (MapReader.Of(n.Node("routing"), d, "notifications.routing") is { } rt)
+            foreach (var (key, value) in rt.Map.Entries)
+            {
+                rt.Node(key.Text);
+                if (MapReader.Of(value, d, $"notifications.routing.{key.Text}") is not { } route)
+                    continue;
+                var channel = route.String("channel", required: true);
+                route.Finish();
+                if (channel is not null)
+                    routing[key.Text] = new NotificationRoute(channel);
+            }
+
+        var notifications = new NotificationsConfig(routing, n.StringList("events"));
+        if (n.String("reminder_interval") is { } every)
+        {
+            if (Durations.Parse(every) is { } interval && interval >= NotificationsConfig.MinimumReminderInterval)
+                notifications = notifications with { ReminderInterval = interval };
+            else
+                n.Error($"notifications.reminder_interval: '{every}' is not a duration of at least 1m (such as 30m, 4h or 1d)", n.Node("reminder_interval")!.Location);
+        }
+
+        n.Finish();
+        return notifications;
+    }
+
+    static Dictionary<string, TeamConfig> ReadTeams(YNode? node, DiagnosticBag d)
+    {
+        var teams = new Dictionary<string, TeamConfig>(StringComparer.Ordinal);
+        if (MapReader.Of(node, d, "teams") is not { } tm)
+            return teams;
+        foreach (var (key, value) in tm.Map.Entries)
+        {
+            tm.Node(key.Text);
+            if (ReadTeam(key.Text, value, d) is { } team)
+                teams[key.Text] = team;
+        }
+
+        return teams;
     }
 
     static readonly IReadOnlyList<string> ReplaceableTypes = ["roles", "tasks", "prompts"];
