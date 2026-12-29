@@ -12,7 +12,7 @@ public sealed partial class RunCore
     void EnterContainer(Step step, bool cleanUp = false)
     {
         var container = step.Container!;
-        var record = Record(step.Id);
+        var record = run.Record(step.Id);
         record.MoveAside();
         record.Executions++;
         record.Current = new Execution { Number = record.Executions };
@@ -21,8 +21,8 @@ public sealed partial class RunCore
             BranchIndexes = container.Branches.Select(b => b.Index).ToList(),
             Branches = container.Branches.Select(_ => BranchStatus.Waiting).ToList(),
         };
-        State.Containers[step.Id] = state;
-        Trace("entered", step.Id, $"{container.Branches.Count} branch(es), {(step.Form == StepForm.Chain ? "chain" : $"join {container.Join}")}");
+        run.State.Containers[step.Id] = state;
+        run.Trace("entered", step.Id, $"{container.Branches.Count} branch(es), {(step.Form == StepForm.Chain ? "chain" : $"join {container.Join}")}");
         if (container.Branches.Count == 0)
         {
             // A parallel with no branches completes at once (docs/03 section 10.4).
@@ -55,17 +55,17 @@ public sealed partial class RunCore
                 return;
             }
 
-            State.Pending.Add(new Entry(branch.Steps[0].Id, cleanUpFirst));
+            run.State.Pending.Add(new Entry(branch.Steps[0].Id, cleanUpFirst));
             cleanUpFirst = false;
         }
     }
 
     void BranchEnded(Step container, int index, OutcomeClass cls)
     {
-        if (!State.Containers.TryGetValue(container.Id, out var state) || !state.Active || index < 0)
+        if (!run.State.Containers.TryGetValue(container.Id, out var state) || !state.Active || index < 0)
             return;
         state.Branches[index] = cls == OutcomeClass.Success ? BranchStatus.Succeeded : BranchStatus.Failed;
-        Trace("branch_ended", container.Id, $"branch {index}: {cls.Name()}");
+        run.Trace("branch_ended", container.Id, $"branch {index}: {cls.Name()}");
         if (container.Form == StepForm.Chain)
         {
             var open = state.Branches.Count(b => b is BranchStatus.Waiting or BranchStatus.Running);
@@ -126,7 +126,7 @@ public sealed partial class RunCore
                     continue;
                 state.Branches[i] = BranchStatus.Cancelled;
                 changed = true;
-                Trace("branch_blocked", container.Id, $"branch {i} does not start: it depends on branch {string.Join(", ", blocking)}, which did not succeed");
+                run.Trace("branch_blocked", container.Id, $"branch {i} does not start: it depends on branch {string.Join(", ", blocking)}, which did not succeed");
             }
         }
     }
@@ -138,7 +138,7 @@ public sealed partial class RunCore
             if (state.Branches[i] is BranchStatus.Waiting or BranchStatus.Running)
                 state.Branches[i] = BranchStatus.Cancelled;
         CancelWithin(container.Id);
-        Finish(container, Record(container.Id), outcome);
+        Finish(container, run.Record(container.Id), outcome);
     }
 
     /// <summary>
@@ -152,8 +152,8 @@ public sealed partial class RunCore
         for (var lane = step.Lane; lane.Length > 0;)
         {
             var owner = lane[..lane.LastIndexOf('#')];
-            if (StepById(owner) is { Container: not null } container && State.Containers.TryGetValue(owner, out var state) && !state.Active
-                && BranchOf(step, owner) is { } index and >= 0)
+            if (run.StepById(owner) is { Container: not null } container && run.State.Containers.TryGetValue(owner, out var state) && !state.Active
+                && run.BranchOf(step, owner) is { } index and >= 0)
             {
                 state.Active = true;
                 state.Branches[index] = BranchStatus.Running;
@@ -170,10 +170,10 @@ public sealed partial class RunCore
                         }
                 }
 
-                Trace("reopened", owner, $"branch {index} runs again from {step.Id}; the join decides again");
+                run.Trace("reopened", owner, $"branch {index} runs again from {step.Id}; the join decides again");
             }
 
-            lane = StepById(owner)?.Lane ?? "";
+            lane = run.StepById(owner)?.Lane ?? "";
         }
     }
 
@@ -185,7 +185,7 @@ public sealed partial class RunCore
     /// </summary>
     void ResumeUnfinished(Step container, string why)
     {
-        var before = State.Containers[container.Id];
+        var before = run.State.Containers[container.Id];
         if (before.Active)
             return;
         var succeeded = new HashSet<int>(before.BranchIndexes.Where((_, i) => before.Branches[i] == BranchStatus.Succeeded));
@@ -195,8 +195,8 @@ public sealed partial class RunCore
             BranchIndexes = branches.Select(b => b.Index).ToList(),
             Branches = branches.Select(b => succeeded.Contains(b.Index) ? BranchStatus.Succeeded : BranchStatus.Waiting).ToList(),
         };
-        State.Containers[container.Id] = state;
-        Trace("reopened", container.Id,
+        run.State.Containers[container.Id] = state;
+        run.Trace("reopened", container.Id,
             $"{why}: {state.Branches.Count(b => b == BranchStatus.Waiting)} branch(es) run, {state.Branches.Count(b => b == BranchStatus.Succeeded)} succeeded kept; the join decides again");
         DecideJoin(container, state);
     }

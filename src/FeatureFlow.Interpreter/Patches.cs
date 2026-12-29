@@ -17,10 +17,10 @@ public sealed partial class RunCore
     /// </summary>
     Step? ReExpanded(PatchDocument patch, string resumeAt)
     {
-        if (patch.ProposedBy is not { Type: "engine", StepId: { } by } || StepById(by)?.Descriptor?.Handling != ActionHandling.Expand
-            || StepById(resumeAt) is not { Container: not null, Form: not StepForm.Chain } container || !State.Containers.ContainsKey(container.Id))
+        if (patch.ProposedBy is not { Type: "engine", StepId: { } by } || run.StepById(by)?.Descriptor?.Handling != ActionHandling.Expand
+            || run.StepById(resumeAt) is not { Container: not null, Form: not StepForm.Chain } container || !run.State.Containers.ContainsKey(container.Id))
             return null;
-        var earlier = State.Patches.Take(State.Patches.Count - 1).Where(p => p.ProposedBy.Type == "engine").SelectMany(p => p.Changes);
+        var earlier = run.State.Patches.Take(run.State.Patches.Count - 1).Where(p => p.ProposedBy.Type == "engine").SelectMany(p => p.Changes);
         return earlier.Any(op => op.Op == "add_branch" && op.Target == container.Id) ? container : null;
     }
 
@@ -42,18 +42,18 @@ public sealed partial class RunCore
                 d.Add(Checks.PatchProtected, reason, patch.Location, proposer?.Id);
             var waitStep = fromChild ? childStepId ?? "" : proposer?.Id ?? "";
             var wait = AddWait(new OpenWait(NewWaitId("patch_approval"), WaitKind.PatchApproval, waitStep, null, string.Join("; ", reasons), patch, fromChild) { NeedsApproval = reasons });
-            Trace("patch_pending", waitStep, string.Join("; ", reasons));
-            outbox.Add(new RequestPatchApproval(wait.Id, patch));
+            run.Trace("patch_pending", waitStep, string.Join("; ", reasons));
+            run.Outbox.Add(new RequestPatchApproval(wait.Id, patch));
             return new PatchResult(PatchStatus.Pending, d);
         }
 
-        State.Patches.Add(patch);
-        SetPlan(next!);
-        foreach (var step in Plan.AllSteps)
-            State.IdHistory.Add(step.Id);
+        run.State.Patches.Add(patch);
+        run.SetPlan(next!);
+        foreach (var step in run.Plan.AllSteps)
+            run.State.IdHistory.Add(step.Id);
         // The record says which changes no person was asked about, what allowed it and the agent's reason (docs/05 section 6).
         var unattended = patch.ProposedBy.Type == "agent" && !approved ? $", without a person ({AutonomousLevel}): {patch.Reason}" : "";
-        Trace("patch_applied", proposer?.Id ?? childStepId ?? "", $"revision {State.Revision}, by {patch.ProposedBy.Type}{unattended}");
+        run.Trace("patch_applied", proposer?.Id ?? childStepId ?? "", $"revision {run.State.Revision}, by {patch.ProposedBy.Type}{unattended}");
         return new PatchResult(PatchStatus.Applied, d);
     }
 
@@ -66,14 +66,14 @@ public sealed partial class RunCore
     {
         var human = patch.ProposedBy.Type == "human";
         var d = new DiagnosticBag();
-        if (libraries is null || template is null)
+        if (run.Libraries is not { } libraries || run.Template is not { } template)
         {
             d.Add(Checks.PatchLoadChecks, "this run has no template to load the patched plan from");
             return (d, null, []);
         }
 
-        if (patch.BaseRevision != State.Revision)
-            d.Add(Checks.PatchBaseRevision, $"base_revision {patch.BaseRevision} is not the current revision {State.Revision}; re-propose against it", patch.Location);
+        if (patch.BaseRevision != run.State.Revision)
+            d.Add(Checks.PatchBaseRevision, $"base_revision {patch.BaseRevision} is not the current revision {run.State.Revision}; re-propose against it", patch.Location);
         if (!fromChild)
             CheckProposer(patch, proposer, d, roleChange);
         else
@@ -83,7 +83,7 @@ public sealed partial class RunCore
             return (d, null, []);
 
         var loaded = new DiagnosticBag();
-        var next = Load(libraries, template, Run, State.Patches.Append(patch).ToList(), loaded);
+        var next = RunData.Load(libraries, template, run.Info, run.State.Patches.Append(patch).ToList(), loaded);
         foreach (var x in loaded.Where(x => x.Blocks))
         {
             switch (x.Check)
@@ -103,7 +103,7 @@ public sealed partial class RunCore
         if (next is not null)
         {
             var nextIds = next.AllSteps.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
-            foreach (var id in nextIds.Where(id => !byId.ContainsKey(id) && State.IdHistory.Contains(id)).Order(StringComparer.Ordinal))
+            foreach (var id in nextIds.Where(id => run.StepById(id) is null && run.State.IdHistory.Contains(id)).Order(StringComparer.Ordinal))
                 d.Add(Checks.DuplicateId, $"step id '{id}' was used earlier in this run for a different step", patch.Location, id);
 
             var nextById = next.AllSteps.GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.First());
@@ -112,7 +112,7 @@ public sealed partial class RunCore
                 if (!fromChild && !human)
                     d.Add(Checks.PatchResumeAt, "resume_at is required", patch.Location);
             }
-            else if (FindIn(next, nextById, patch.ResumeAt) is null)
+            else if (RunData.FindIn(next, nextById, patch.ResumeAt) is null)
                 d.Add(Checks.PatchResumeAt, $"resume_at '{patch.ResumeAt}' is not a step after the patch", patch.Location);
             CheckCeilings(next, d);
         }
@@ -130,7 +130,7 @@ public sealed partial class RunCore
 
     PatchResult Reject(PatchDocument patch, DiagnosticBag d)
     {
-        Trace("patch_rejected", patch.ProposedBy.StepId ?? "", string.Join("; ", d.Where(x => x.Blocks).Select(x => $"check {x.Check}: {x.Message}")));
+        run.Trace("patch_rejected", patch.ProposedBy.StepId ?? "", string.Join("; ", d.Where(x => x.Blocks).Select(x => $"check {x.Check}: {x.Message}")));
         return new PatchResult(PatchStatus.Rejected, d);
     }
 
@@ -141,7 +141,7 @@ public sealed partial class RunCore
         {
             case "human" when !roleChange:
                 foreach (var op in patch.Changes.Where(o => o.Op == "replace"))
-                    if (StepById(op.Target)?.Agent?.Role?.Text is { } held && RoleOf(op.Step) != held)
+                    if (run.StepById(op.Target)?.Agent?.Role?.Text is { } held && RoleOf(op.Step) != held)
                         d.Add(Checks.PatchProposer, $"replace of {op.Target} changes its role from {held} to {RoleOf(op.Step) ?? "none"}; a person changes a role with change_role (docs/05 section 5)", op.Location);
                 break;
             case "agent":
@@ -152,7 +152,7 @@ public sealed partial class RunCore
                 }
 
                 foreach (var op in patch.Changes.Where(o => o.Op == "replace"))
-                    if (StepById(op.Target)?.Agent?.Role?.Text is { } role && RoleOf(op.Step) != role)
+                    if (run.StepById(op.Target)?.Agent?.Role?.Text is { } role && RoleOf(op.Step) != role)
                         d.Add(Checks.PatchProposer, $"replace of {op.Target} changes its role from {role} to {RoleOf(op.Step) ?? "none"}; an agent never changes a role (P8)", op.Location);
                 break;
             case "engine":
@@ -168,7 +168,7 @@ public sealed partial class RunCore
     void CheckRoleUnchanged(PatchDocument patch, DiagnosticBag d)
     {
         foreach (var op in patch.Changes.Where(o => o.Op == "replace"))
-            if (StepById(op.Target)?.Agent?.Role?.Text is { } role && RoleOf(op.Step) != role)
+            if (run.StepById(op.Target)?.Agent?.Role?.Text is { } role && RoleOf(op.Step) != role)
                 d.Add(Checks.PatchProposer, $"replace of {op.Target} changes its role from {role} to {RoleOf(op.Step) ?? "none"}; an agent never changes a role (P8)", op.Location);
     }
 
@@ -179,7 +179,7 @@ public sealed partial class RunCore
     {
         foreach (var op in patch.Changes)
         {
-            if (op.Op is "add_branch" or "remove_branch" && State.Containers.TryGetValue(op.Target, out var container) && container.Active)
+            if (op.Op is "add_branch" or "remove_branch" && run.State.Containers.TryGetValue(op.Target, out var container) && container.Active)
                 d.Add(Checks.PatchLoadChecks, $"{op.Op}: {op.Target} has started; branches change only before it starts (docs/03 section 10.2)", op.Location, op.Target);
             // The proposing step is ending as its patch is applied, so it does not count as running.
             if (op.Op is "remove" or "replace" && BusyError(op.Op, op.Target, proposer?.Id) is { } busy)
@@ -193,12 +193,12 @@ public sealed partial class RunCore
     /// </summary>
     void CheckCeilings(Plan next, DiagnosticBag d)
     {
-        var caps = Options.StepCaps;
+        var caps = run.Options.StepCaps;
         foreach (var step in next.AllSteps)
         {
-            var before = StepById(step.Id);
-            var had = before is null ? [] : caps.Breaches(before, Allowance(before)).ToHashSet(StringComparer.Ordinal);
-            foreach (var breach in caps.Breaches(step, Allowance(step)).Where(b => !had.Contains(b)))
+            var before = run.StepById(step.Id);
+            var had = before is null ? [] : caps.Breaches(before, run.Allowance(before)).ToHashSet(StringComparer.Ordinal);
+            foreach (var breach in caps.Breaches(step, run.Allowance(step)).Where(b => !had.Contains(b)))
                 d.Add(Checks.LockedCap, breach, step.Location, step.Id);
         }
     }
@@ -213,7 +213,7 @@ public sealed partial class RunCore
         foreach (var reason in ProtectedReasons(patch, next, proposer?.Id))
             yield return reason;
         foreach (var op in patch.Changes)
-            if (RoleOf(op.Step) is { } role && Options.AllowedRoles is { } allowed
+            if (RoleOf(op.Step) is { } role && run.Options.AllowedRoles is { } allowed
                 && !allowed.Contains(LibraryReference.TryParse(role)?.Name ?? role))
                 yield return $"{op.Op} uses role {role}, which is not in planning.allowed_roles";
         if (!fromChild)
@@ -245,16 +245,16 @@ public sealed partial class RunCore
             ? outcome
             : null;
 
-    string Level => Plan.Document.Level ?? "run";
+    string Level => run.Plan.Document.Level ?? "run";
 
-    bool Autonomous => Options.AutonomousLevels.Contains(Level);
+    bool Autonomous => run.Options.AutonomousLevels.Contains(Level);
 
     /// <summary>The setting that let agents plan alone, as the record names it.</summary>
     string AutonomousLevel => $"policy.planning.levels.{Level} is autonomous";
 
     /// <summary>The decision steps whose interactive session a person has submitted in this run.</summary>
     IEnumerable<Step> Submitted() =>
-        Plan.AllSteps.Where(s => s.Decision?.Session is not null && State.Steps.GetValueOrDefault(s.Id) is { LastSuccess: > 0 });
+        run.Plan.AllSteps.Where(s => s.Decision?.Session is not null && run.State.Steps.GetValueOrDefault(s.Id) is { LastSuccess: > 0 });
 
     /// <summary>
     /// The steps a patch adds, or whose <c>planning</c> it changes, that would hold more planning authority than the proposer's
@@ -267,7 +267,7 @@ public sealed partial class RunCore
         static string Key(PlanningSpec p) => $"{string.Join(",", p.Targets)}|{string.Join(",", p.Templates.Select(t => t.Text))}";
         foreach (var step in next.AllSteps)
         {
-            if (step.Agent?.Planning is not { } planning || StepById(step.Id)?.Agent?.Planning is { } was && Key(was) == Key(planning))
+            if (step.Agent?.Planning is not { } planning || run.StepById(step.Id)?.Agent?.Planning is { } was && Key(was) == Key(planning))
                 continue;
             if (grant is null)
             {
@@ -296,7 +296,7 @@ public sealed partial class RunCore
             if (TemplateOf(step) is not { } node)
                 continue;
             var text = YamlWriter.Write(node);
-            if (StepById(step.Id) is { } before && TemplateOf(before) is { } was && YamlWriter.Write(was) == text)
+            if (run.StepById(step.Id) is { } before && TemplateOf(before) is { } was && YamlWriter.Write(was) == text)
                 continue;
             var reference = node.ScalarText() is { } scalar ? LibraryReference.TryParse(scalar) : null;
             if (reference is null || !granted.Any(g => g.Reference == reference))
@@ -313,18 +313,18 @@ public sealed partial class RunCore
     IEnumerable<string> ProtectedReasons(PatchDocument patch, Plan next, string? proposerId)
     {
         foreach (var op in patch.Changes)
-            if (StepById(op.Target) is { Protected: true } target && (op.Op != "insert" || op.Position == "after"))
+            if (run.StepById(op.Target) is { Protected: true } target && (op.Op != "insert" || op.Position == "after"))
                 yield return TouchesProtected(op.Op, target);
         // A step added inside protected content (a protected fragment, parallel or chain) changes it, whatever the operation.
-        foreach (var added in next.AllSteps.Where(s => StepById(s.Id) is null && InsideProtected(next, s)))
+        foreach (var added in next.AllSteps.Where(s => run.StepById(s.Id) is null && InsideProtected(next, s)))
             yield return $"adds {added.Id} inside protected content (F3)";
 
         var before = Positions().Concat(proposerId is null ? [] : [proposerId]).ToList();
         // The proposer stays a way on: its routes are how the run leaves it whenever it runs again.
         var after = Positions().Where(id => id != proposerId).Concat(proposerId is null ? [] : [proposerId]).ToList();
-        if (patch.ResumeAt is { } at && FindIn(next, next.AllSteps.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First()), at) is { } resume)
+        if (patch.ResumeAt is { } at && RunData.FindIn(next, next.AllSteps.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First()), at) is { } resume)
             after.Add(resume);
-        foreach (var left in StillToRun(Plan, before).Except(StillToRun(next, after)))
+        foreach (var left in StillToRun(run.Plan, before).Except(StillToRun(next, after)))
             yield return $"leaves protected step {left} unrun (F3)";
     }
 
@@ -351,7 +351,7 @@ public sealed partial class RunCore
     /// <summary>Why a step may not propose to its parent's plan, as <see cref="Completed"/> refuses it, or null.</summary>
     string? ParentRefusal(Step step) =>
         step.Agent?.Planning?.Targets.Contains("parent") != true ? $"{step.Id}: the step has no planning authority over its parent's plan (planning.targets)"
-        : Run.ParentId is null ? $"{step.Id}: this run has no parent to send a patch to"
+        : run.Info.ParentId is null ? $"{step.Id}: this run has no parent to send a patch to"
         : null;
 }
 

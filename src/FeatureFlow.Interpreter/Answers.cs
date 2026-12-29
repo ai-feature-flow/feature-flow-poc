@@ -20,7 +20,7 @@ public sealed partial class RunCore
     /// </summary>
     public AnswerRoute Route(AnswerArgs a, bool submitting = false)
     {
-        if (State.Closed.LastOrDefault(c => c.Id == a.WaitId) is { } closed)
+        if (run.State.Closed.LastOrDefault(c => c.Id == a.WaitId) is { } closed)
         {
             if (closed.How == WaitEnds.Answered)
                 return closed.Key == Key(a) ? new Duplicate() : new Refused($"conflict: {a.WaitId} was already answered ({closed.Key})");
@@ -30,9 +30,9 @@ public sealed partial class RunCore
                     : $"step ended: {closed.StepId} stopped running before {a.WaitId} was answered, so no agent is left to read it");
         }
 
-        if (State.Status != RunStatus.Running)
-            return new Refused($"the run has ended ({State.Status.Name()})");
-        if (State.Waits.FirstOrDefault(w => w.Id == a.WaitId) is not { } wait)
+        if (run.State.Status != RunStatus.Running)
+            return new Refused($"the run has ended ({run.State.Status.Name()})");
+        if (run.State.Waits.FirstOrDefault(w => w.Id == a.WaitId) is not { } wait)
             return new Refused($"no wait is open as {a.WaitId}");
 
         RunInput input;
@@ -43,7 +43,7 @@ public sealed partial class RunCore
                     return new Refused($"{a.WaitId} is a question: answer with text");
                 return new Applies(new QuestionAnswered(a.WaitId, a.Outcome));
             case WaitKind.Gate:
-                var step = StepById(wait.StepId);
+                var step = run.StepById(wait.StepId);
                 if (wait.Session && step is not null)
                 {
                     if (SessionAnswerError(a, step, submitting) is { } refused)
@@ -52,7 +52,7 @@ public sealed partial class RunCore
                         return new Submits(step.Id);
                 }
                 else if (a.Revision is not null)
-                    return new Refused($"{a.WaitId} is not an open session of run {Run.Id}: nothing to submit");
+                    return new Refused($"{a.WaitId} is not an open session of run {run.Info.Id}: nothing to submit");
 
                 if (a.Outcome is null)
                     return new Refused($"{a.WaitId} is a gate: answer with an outcome");
@@ -97,8 +97,8 @@ public sealed partial class RunCore
     /// <summary>Why an answer to the gate at a step would be refused, or null.</summary>
     string? GateAnswerError(DecisionAnswered a, out OpenWait? wait)
     {
-        wait = State.Waits.FirstOrDefault(w => w.Kind == WaitKind.Gate && w.StepId == a.StepId);
-        if (wait is null || StepById(a.StepId) is not { } step)
+        wait = run.State.Waits.FirstOrDefault(w => w.Kind == WaitKind.Gate && w.StepId == a.StepId);
+        if (wait is null || run.StepById(a.StepId) is not { } step)
             return $"no decision is open at {a.StepId}";
         if (IsActionDecision(wait))
             return ActionAnswerError(a, wait);
@@ -129,7 +129,7 @@ public sealed partial class RunCore
     /// </summary>
     string? SessionAnswerError(AnswerArgs answer, Step step, bool submitting)
     {
-        var session = SessionNames.Id(Run.Id, answer.WaitId);
+        var session = SessionNames.Id(run.Info.Id, answer.WaitId);
         if (submitting)
             return $"session {session} is being submitted";
         if (answer.Revision is null)
@@ -146,7 +146,7 @@ public sealed partial class RunCore
 
     Refused? RecoveryError(InterventionAnswered i, out OpenWait? wait)
     {
-        wait = State.Waits.FirstOrDefault(w => w.Id == i.WaitId && w.Kind is WaitKind.Intervention or WaitKind.Breakpoint);
+        wait = run.State.Waits.FirstOrDefault(w => w.Id == i.WaitId && w.Kind is WaitKind.Intervention or WaitKind.Breakpoint);
         if (wait is null)
             return $"no intervention or breakpoint is open as {i.WaitId}";
         var action = i.Action;
@@ -155,22 +155,22 @@ public sealed partial class RunCore
             case RecoveryKind.Continue when wait.Kind != WaitKind.Breakpoint:
                 return $"{i.WaitId} is an intervention; continue answers a breakpoint";
             case RecoveryKind.Retry or RecoveryKind.Continue:
-                return StepById(wait.StepId) is null ? $"{wait.StepId} is not a step of plan revision {State.Revision}; go to another step" : null;
+                return run.StepById(wait.StepId) is null ? $"{wait.StepId} is not a step of plan revision {run.State.Revision}; go to another step" : null;
             case RecoveryKind.GrantAttempts:
-                if (StepById(wait.StepId) is null)
-                    return $"{wait.StepId} is not a step of plan revision {State.Revision}";
+                if (run.StepById(wait.StepId) is null)
+                    return $"{wait.StepId} is not a step of plan revision {run.State.Revision}";
                 // A grant at a step that uses no attempts (a decision, a join) raises the run ceiling alone.
-                return GrantError(StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null, action.Attempts, action.BeyondHardCeiling, action.Reason);
+                return GrantError(run.StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null, action.Attempts, action.BeyondHardCeiling, action.Reason);
             case RecoveryKind.GoTo:
-                if (action.StepId is null || FindIn(action.StepId) is not { } target)
-                    return $"go to: '{action.StepId}' is not a step of plan revision {State.Revision}";
-                return action.CleanUp && StepById(target)?.Form == StepForm.Decision
+                if (action.StepId is null || run.FindIn(action.StepId) is not { } target)
+                    return $"go to: '{action.StepId}' is not a step of plan revision {run.State.Revision}";
+                return action.CleanUp && run.StepById(target)?.Form == StepForm.Decision
                     ? $"go to: {target} is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it"
                     : Unconfirmed($"go to {target}", new([.. Bypassed([wait.StepId], target)], []), new(action.Skips ?? [], []), action.Reason);
             case RecoveryKind.Replan:
-                if (action.StepId is null || FindIn(action.StepId) is not { } id)
-                    return $"re-plan: '{action.StepId}' is not a step of plan revision {State.Revision}";
-                return StepById(id)?.Agent?.Planning is null
+                if (action.StepId is null || run.FindIn(action.StepId) is not { } id)
+                    return $"re-plan: '{action.StepId}' is not a step of plan revision {run.State.Revision}";
+                return run.StepById(id)?.Agent?.Planning is null
                     ? $"re-plan: {id} is not an agent step with planning authority"
                     : Unconfirmed($"re-plan from {id}", new([.. Bypassed([wait.StepId], id)], []), new(action.Skips ?? [], []), action.Reason);
             case RecoveryKind.End:

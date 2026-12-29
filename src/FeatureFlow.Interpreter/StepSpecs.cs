@@ -63,7 +63,7 @@ public sealed partial class RunCore
     /// </summary>
     public (StepSpec? Spec, string? Error) StepSpec(string stepId, bool atStart = true)
     {
-        var step = StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {State.Revision}");
+        var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
         var (resolved, inputError) = StartInputs(step);
         if (inputError is not null)
             return (null, inputError);
@@ -106,7 +106,7 @@ public sealed partial class RunCore
     AgentStepSettings AgentSettings(Step step)
     {
         var agent = step.Agent!;
-        var role = agent.Role?.Reference is { } roleRef ? libraries?.Resolve(roleRef)?.Role(roleRef.Name) : null;
+        var role = agent.Role?.Reference is { } roleRef ? run.Libraries?.Resolve(roleRef)?.Role(roleRef.Name) : null;
         var (taskText, taskLibrary) = RenderTask(step.Id);
         var limits = step.Limits;
         var consumed = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -127,7 +127,7 @@ public sealed partial class RunCore
                 (int)(limits?.QuestionsMax ?? (limits?.QuestionsTimeout is not null ? 3 : 0)),
                 Durations.Parse(limits?.QuestionsTimeout) ?? AgentStepLimits.DefaultQuestionsTimeout),
             agent.Push,
-            Plan.Document.Level ?? "run",
+            run.Plan.Document.Level ?? "run",
             consumed,
             agent.Role?.Reference?.Name,
             agent.Context == "none" ? null : RunContext(),
@@ -136,13 +136,13 @@ public sealed partial class RunCore
     }
 
     /// <summary>Whether a running step's action waits on the outside world between reads, so a hand-over or a wake interrupts it (LOG 139).</summary>
-    public bool WaitsBetweenReads(string stepId) => StepById(stepId)?.Descriptor?.WaitsBetweenReads == true;
+    public bool WaitsBetweenReads(string stepId) => run.StepById(stepId)?.Descriptor?.WaitsBetweenReads == true;
 
     /// <summary>Whether an outcome of a step is a success.</summary>
-    public bool IsSuccess(string stepId, string outcome) => StepById(stepId)?.Outcomes().FirstOrDefault(o => o.Name == outcome)?.Class == OutcomeClass.Success;
+    public bool IsSuccess(string stepId, string outcome) => run.StepById(stepId)?.Outcomes().FirstOrDefault(o => o.Name == outcome)?.Class == OutcomeClass.Success;
 
     /// <summary>The steps that have run at least once, by id: where a <c>clean_up</c> reset looks for the step's starting point.</summary>
-    public IReadOnlyList<string> StepsRun() => State.Steps.Where(kv => kv.Value.Executions > 0).Select(kv => kv.Key).Order(StringComparer.Ordinal).ToList();
+    public IReadOnlyList<string> StepsRun() => run.State.Steps.Where(kv => kv.Value.Executions > 0).Select(kv => kv.Key).Order(StringComparer.Ordinal).ToList();
 
     static StepActivity ActivityOf(Step step) => step switch
     {
@@ -158,7 +158,7 @@ public sealed partial class RunCore
     /// </summary>
     public Dictionary<string, object?> ResolveInputs(string stepId)
     {
-        var step = StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {State.Revision}");
+        var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
         var result = new Dictionary<string, object?>(StringComparer.Ordinal);
         if (step.With is null)
             return result;
@@ -166,7 +166,7 @@ public sealed partial class RunCore
         long ReadFindings(string name)
         {
             if (!cache.TryGetValue(name, out var value))
-                cache[name] = value = Findings?.Read(name) ?? State.Findings.GetValueOrDefault(name);
+                cache[name] = value = run.ReadFindings(name);
             return value;
         }
 
@@ -191,8 +191,8 @@ public sealed partial class RunCore
     /// <summary>The repository a step names in its <c>repository</c> field, evaluated; null when it names none.</summary>
     public string? ResolveRepository(string stepId)
     {
-        var step = StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {State.Revision}");
-        return step.Repository is { } node ? Resolve(node, step, "repository", name => Findings?.Read(name) ?? State.Findings.GetValueOrDefault(name)) as string : null;
+        var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
+        return step.Repository is { } node ? Resolve(node, step, "repository", run.ReadFindings) as string : null;
     }
 
     bool renderingBranch;
@@ -204,16 +204,16 @@ public sealed partial class RunCore
     /// </summary>
     public string WorkBranch()
     {
-        if (Run.WorkBranch is { } given)
+        if (run.Info.WorkBranch is { } given)
             return given;
-        var level = Plan.Document.Level ?? "run";
-        var fallback = $"ff/{level}/{Run.Id}";
-        if (Plan.Document.BranchPattern is not { } pattern || renderingBranch)
+        var level = run.Plan.Document.Level ?? "run";
+        var fallback = $"ff/{level}/{run.Info.Id}";
+        if (run.Plan.Document.BranchPattern is not { } pattern || renderingBranch)
             return fallback;
         renderingBranch = true;
         try
         {
-            return Render(pattern, Plan.Root, null, Plan.Document.BranchPatternLocation, "metadata.branch_pattern", null);
+            return Render(pattern, run.Plan.Root, null, run.Plan.Document.BranchPatternLocation, "metadata.branch_pattern", null);
         }
         catch (EvaluationException)
         {
@@ -231,8 +231,8 @@ public sealed partial class RunCore
     /// </summary>
     public string? RenderPrompt(string stepId, string value)
     {
-        var step = StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {State.Revision}");
-        if (LibraryReference.TryParse(value) is not { Type: "prompts" } reference || libraries?.Resolve(reference) is not { } library
+        var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
+        if (LibraryReference.TryParse(value) is not { Type: "prompts" } reference || run.Libraries?.Resolve(reference) is not { } library
             || library.Text("prompts", reference.Name) is not { } text)
             return null;
         return Render(text, step.Scope, step.Id, null, $"{reference} text", ResolveInputs(stepId));
@@ -245,8 +245,8 @@ public sealed partial class RunCore
     /// </summary>
     public (string? Text, string? Library) RenderTask(string stepId)
     {
-        var step = StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {State.Revision}");
-        if (step.Agent?.Task is not { Reference: { } reference, Unbound: false } || libraries?.Resolve(reference) is not { } library
+        var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
+        if (step.Agent?.Task is not { Reference: { } reference, Unbound: false } || run.Libraries?.Resolve(reference) is not { } library
             || library.Text("tasks", reference.Name) is not { } text)
             return (null, null);
         var inputs = ResolveInputs(stepId);
@@ -270,14 +270,14 @@ public sealed partial class RunCore
             output.Append(text, at, start - at);
             var expression = new Expression(text[(start + 2)..end].Trim(), ExpressionUse.Text, scope, location ?? new SourceLocation(where, 0, 0), where, stepId,
                 with?.Keys.ToList());
-            var value = evaluator.Evaluate(expression, name => Findings?.Read(name) ?? State.Findings.GetValueOrDefault(name), with);
+            var value = evaluator.Evaluate(expression, run.ReadFindings, with);
             output.Append(value as string ?? (value is null ? "" : YamlWriter.WritePlain(value)));
             at = end + 2;
         }
     }
 
     /// <summary>The run context the next agent reads, rendered now, with the parent's first; null when empty.</summary>
-    public string? RunContext() => RunContexts.Render(State.Context.Where(e => e.Kind != ContextKinds.Instruction).ToList(), Run.ParentContext);
+    public string? RunContext() => RunContexts.Render(run.State.Context.Where(e => e.Kind != ContextKinds.Instruction).ToList(), run.Info.ParentContext);
 
     /// <summary>
     /// The retry causes addressed to a step's current execution, rendered (LOG 513), then a person's instructions for it
@@ -287,8 +287,8 @@ public sealed partial class RunCore
     /// </summary>
     string? CausesOf(string stepId)
     {
-        var since = State.Steps.GetValueOrDefault(stepId)?.LastSuccess ?? 0;
-        List<ContextEntry> Since(string kind) => State.Context.Where(e => e.Kind == kind && e.StepId == stepId && e.Execution >= since).ToList();
+        var since = run.State.Steps.GetValueOrDefault(stepId)?.LastSuccess ?? 0;
+        List<ContextEntry> Since(string kind) => run.State.Context.Where(e => e.Kind == kind && e.StepId == stepId && e.Execution >= since).ToList();
         var parts = new[] { RunContexts.RenderCauses(Since(ContextKinds.RetryCause)), RunContexts.RenderInstructions(Since(ContextKinds.Instruction)) }
             .OfType<string>().ToList();
         return parts.Count == 0 ? null : string.Join("\n", parts);
@@ -301,14 +301,14 @@ public sealed partial class RunCore
     /// </summary>
     public ScopeFacts ScopeFacts(string stepId, (string SessionStepId, IReadOnlyDictionary<string, string> Artifacts)? submitted = null)
     {
-        var step = StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {State.Revision}");
+        var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
         var artifacts = new List<(HeldArtifact Artifact, long At)>();
         var pullRequests = new List<string>();
-        foreach (var other in Plan.AllSteps.OrderBy(x => x.Id, StringComparer.Ordinal))
+        foreach (var other in run.Plan.AllSteps.OrderBy(x => x.Id, StringComparer.Ordinal))
         {
             if (submitted is { } s && (other.Id == s.SessionStepId || other.Id == step.Id))
                 continue;
-            if (State.Steps.GetValueOrDefault(other.Id)?.Current is not { } current)
+            if (run.State.Steps.GetValueOrDefault(other.Id)?.Current is not { } current)
                 continue;
             // A run.child step holds its child's artifacts, which are not this run's.
             foreach (var (name, reference) in current.Artifacts.Where(_ => !HoldsChildArtifacts(other.Id)).OrderBy(kv => kv.Key, StringComparer.Ordinal))
@@ -329,7 +329,7 @@ public sealed partial class RunCore
 
         if (submitted is { } given)
         {
-            var session = StepById(given.SessionStepId)!;
+            var session = run.StepById(given.SessionStepId)!;
             foreach (var (name, reference) in given.Artifacts)
             {
                 var type = session.Produces.FirstOrDefault(p => p.Name == name)?.Type;
@@ -375,7 +375,7 @@ public sealed partial class RunCore
     /// </summary>
     public (ChildSpec? Spec, string? Error) ChildSpec(string stepId, int execution)
     {
-        var step = StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {State.Revision}");
+        var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
         var (inputs, error) = StartInputs(step);
         if (inputs is null)
             return (null, error);
@@ -386,10 +386,10 @@ public sealed partial class RunCore
             .Where(kv => kv.Value is not null)
             .ToDictionary(kv => kv.Key, kv => YamlWriter.WritePlain(kv.Value));
         var artifacts = RunArtifacts(stepId);
-        var repositories = (inputs.GetValueOrDefault("repositories") as IEnumerable<object?> ?? Run.Repositories)
-            .Select(r => RepositoryNames.As(r?.ToString() ?? "", Run.Repositories)).ToList();
-        return (new ChildSpec($"{Run.Id}.{stepId}.{execution}", template, parameters, repositories, inputs.GetValueOrDefault("tracker_issue") as string,
-            artifacts, Run.ParentId is null ? artifacts : Run.RootArtifacts, RunContext()), null);
+        var repositories = (inputs.GetValueOrDefault("repositories") as IEnumerable<object?> ?? run.Info.Repositories)
+            .Select(r => RepositoryNames.As(r?.ToString() ?? "", run.Info.Repositories)).ToList();
+        return (new ChildSpec($"{run.Info.Id}.{stepId}.{execution}", template, parameters, repositories, inputs.GetValueOrDefault("tracker_issue") as string,
+            artifacts, run.Info.ParentId is null ? artifacts : run.Info.RootArtifacts, RunContext()), null);
     }
 
     /// <summary>
@@ -400,13 +400,12 @@ public sealed partial class RunCore
     public Dictionary<string, object?> ChildParameters(string template, IReadOnlyDictionary<string, object?> given)
     {
         var result = new Dictionary<string, object?>(StringComparer.Ordinal);
-        var declared = libraries?.ParametersOf(template) ?? [];
-        long ReadFindings(string name) => Findings?.Read(name) ?? State.Findings.GetValueOrDefault(name);
-        foreach (var name in declared.Where(n => !given.ContainsKey(n) && Plan.Document.Parameter(n) is not null))
+        var declared = run.Libraries?.ParametersOf(template) ?? [];
+        foreach (var name in declared.Where(n => !given.ContainsKey(n) && run.Plan.Document.Parameter(n) is not null))
         {
             try
             {
-                if (evaluator.Parameter(Plan.Root, name, ReadFindings) is { } value)
+                if (evaluator.Parameter(run.Plan.Root, name, run.ReadFindings) is { } value)
                     result[name] = value;
             }
             catch (EvaluationException)

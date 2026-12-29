@@ -42,7 +42,7 @@ public sealed partial class RunCore
     /// <summary>Every artifact a step consumes, in the order it declares them, each resolved now.</summary>
     public IReadOnlyList<ConsumedArtifact> Consumed(string stepId)
     {
-        var step = StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {State.Revision}");
+        var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
         return step.Consumes.Select(c => IsLedgerView(c)
                 ? new ConsumedArtifact(c.Name, c.Name, c.Optional, true, null)
                 : new ConsumedArtifact(ConsumedKey(c), c.Name, c.Optional, false, ConsumedReference(step, c)))
@@ -71,11 +71,11 @@ public sealed partial class RunCore
         {
             "current" => LatestArtifact(step, consumed.Name),
             "previous" => LatestArtifact(step, consumed.Name, previous: true),
-            "parent" => Run.ParentArtifacts?.GetValueOrDefault(consumed.Name),
-            "root" => Run.ParentId is null ? LatestArtifact(step, consumed.Name) : Run.RootArtifacts?.GetValueOrDefault(consumed.Name),
+            "parent" => run.Info.ParentArtifacts?.GetValueOrDefault(consumed.Name),
+            "root" => run.Info.ParentId is null ? LatestArtifact(step, consumed.Name) : run.Info.RootArtifacts?.GetValueOrDefault(consumed.Name),
             _ when consumed.From.StartsWith(child, StringComparison.Ordinal)
-                   && Plan.FindStep(consumed.From[child.Length..], step.Scope) is { Descriptor.Handling: ActionHandling.ChildRun } starter =>
-                State.Steps.GetValueOrDefault(starter.Id)?.Current?.Artifacts.GetValueOrDefault(consumed.Name),
+                   && run.Plan.FindStep(consumed.From[child.Length..], step.Scope) is { Descriptor.Handling: ActionHandling.ChildRun } starter =>
+                run.State.Steps.GetValueOrDefault(starter.Id)?.Current?.Artifacts.GetValueOrDefault(consumed.Name),
             _ => null,
         };
     }
@@ -93,7 +93,7 @@ public sealed partial class RunCore
     string? LatestArtifact(Step? near, string name, bool previous = false)
     {
         var held = new List<(string StepId, long At, string Reference)>();
-        foreach (var (id, record) in State.Steps)
+        foreach (var (id, record) in run.State.Steps)
         {
             IReadOnlyDictionary<string, string>? artifacts = previous ? record.EarlierArtifacts : record.Current?.Artifacts;
             if (artifacts?.GetValueOrDefault(name) is { } reference && !HoldsChildArtifacts(id))
@@ -117,7 +117,7 @@ public sealed partial class RunCore
     {
         if (scope is null)
             return true;
-        for (var s = StepById(stepId)?.Scope; s is not null; s = s.Parent)
+        for (var s = run.StepById(stepId)?.Scope; s is not null; s = s.Parent)
             if (s.Id == scope.Id)
                 return true;
         return false;
@@ -130,18 +130,18 @@ public sealed partial class RunCore
             return;
         foreach (var (name, reference) in artifacts)
             record.Current!.Artifacts[name] = reference;
-        record.Current!.ArtifactsAt = ++State.ArtifactsProduced;
+        record.Current!.ArtifactsAt = ++run.State.ArtifactsProduced;
         Produce(step, record, artifacts);
     }
 
-    bool HoldsChildArtifacts(string stepId) => StepById(stepId)?.Descriptor?.Handling == ActionHandling.ChildRun;
+    bool HoldsChildArtifacts(string stepId) => run.StepById(stepId)?.Descriptor?.Handling == ActionHandling.ChildRun;
 
     /// <summary>The latest artifact of every name this run holds, nearest a step: what a child it starts sees as its parent's.</summary>
     SortedDictionary<string, string> RunArtifacts(string nearStepId)
     {
-        var near = StepById(nearStepId);
+        var near = run.StepById(nearStepId);
         // A run.child step's artifacts are its child's: LatestArtifact skips them, so a name only a child produced is left out.
-        var names = State.Steps.SelectMany(kv => kv.Value.Current?.Artifacts.Keys ?? Enumerable.Empty<string>()).Distinct();
+        var names = run.State.Steps.SelectMany(kv => kv.Value.Current?.Artifacts.Keys ?? Enumerable.Empty<string>()).Distinct();
         var artifacts = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var name in names)
             if (LatestArtifact(near, name) is { } reference)
@@ -156,11 +156,11 @@ public sealed partial class RunCore
     public (string? Name, string? Reference) ExpandList(string stepId, IReadOnlyDictionary<string, object?> inputs)
     {
         var name = inputs.GetValueOrDefault("from") as string;
-        return (name, name is null ? null : LatestArtifact(StepById(stepId), name));
+        return (name, name is null ? null : LatestArtifact(run.StepById(stepId), name));
     }
 
     /// <summary>Whether an artifact type is marked <c>evidence: true</c> (F7).</summary>
-    bool IsEvidence(ItemRef? type) => type?.Reference is { } typeRef && libraries?.Resolve(typeRef)?.ArtifactType(typeRef.Name)?.Evidence == true;
+    bool IsEvidence(ItemRef? type) => type?.Reference is { } typeRef && run.Libraries?.Resolve(typeRef)?.ArtifactType(typeRef.Name)?.Evidence == true;
 
     /// <summary>Indexes the artifacts a step's execution produced (<see cref="RunState.Produced"/>); a child's are not this run's.</summary>
     void Produce(Step step, StepRecord record, IReadOnlyDictionary<string, string>? artifacts)
@@ -170,7 +170,7 @@ public sealed partial class RunCore
         foreach (var (name, reference) in artifacts.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
             var type = step.Produces.FirstOrDefault(p => p.Name == name)?.Type;
-            State.Produced.Add(new ProducedArtifact(step.Id, record.Current?.Number ?? 0, name, type?.Text, reference,
+            run.State.Produced.Add(new ProducedArtifact(step.Id, record.Current?.Number ?? 0, name, type?.Text, reference,
                 step.Form == StepForm.Action ? step.Action : null, IsEvidence(type)));
         }
     }
@@ -181,7 +181,7 @@ public sealed partial class RunCore
     /// earlier executions name the same one unless it was closed or merged.
     /// </summary>
     public IReadOnlyList<string> PullRequestsOpened() =>
-        State.Steps.Where(kv => StepById(kv.Key)?.Descriptor?.OpensPullRequest is not null).OrderBy(kv => kv.Key, StringComparer.Ordinal)
+        run.State.Steps.Where(kv => run.StepById(kv.Key)?.Descriptor?.OpensPullRequest is not null).OrderBy(kv => kv.Key, StringComparer.Ordinal)
             .SelectMany(kv => new[] { kv.Value.Previous, kv.Value.Current })
             .Select(e => e?.Outputs.GetValueOrDefault("pull_request") as string)
             .OfType<string>().Where(pr => pr.Length > 0).Distinct().ToList();

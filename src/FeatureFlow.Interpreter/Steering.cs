@@ -20,7 +20,7 @@ public sealed partial class RunCore
     public Refused? SteeringCheck(RunInput input) => EndedError ?? SteeringError(input);
 
     /// <summary>Why an ended run takes no steering, or null while it runs.</summary>
-    Refused? EndedError => State.Status != RunStatus.Running ? $"the run has ended ({State.Status.Name()})" : null;
+    Refused? EndedError => run.State.Status != RunStatus.Running ? $"the run has ended ({run.State.Status.Name()})" : null;
 
     // ---- What a person may do at each step now ---------------------------------------------------------
 
@@ -38,12 +38,12 @@ public sealed partial class RunCore
         if (EndedError is { } ended)
             return new(ended.Error, []);
         const string given = "given when it is made";
-        return new(null, Plan.AllSteps.Select(step =>
+        return new(null, run.Plan.AllSteps.Select(step =>
         {
             var outcomes = SkipOutcomes(step);
             Refused? Check(string key) => key switch
             {
-                Overrides.Breakpoint => BreakpointError(new(step.Id, !State.Breakpoints.Contains(step.Id), "")),
+                Overrides.Breakpoint => BreakpointError(new(step.Id, !run.State.Breakpoints.Contains(step.Id), "")),
                 Overrides.Skip => SkipError(new(step.Id, outcomes.FirstOrDefault() ?? "", "", given, variants.Contains(Overrides.SkipProtected))),
                 Overrides.GrantAttempts => GrantError(step.Id, 1, variants.Contains(Overrides.GrantAttemptsBeyond), given),
                 Overrides.GoTo => TargetError(step.Id, replan: false),
@@ -78,7 +78,7 @@ public sealed partial class RunCore
     /// </summary>
     public AnswerRoute RouteOverride(OverrideArgs o)
     {
-        if (State.Overrides.FirstOrDefault(a => a.Id == o.OverrideId) is { } previous)
+        if (run.State.Overrides.FirstOrDefault(a => a.Id == o.OverrideId) is { } previous)
             return previous.Key == o.Key ? new Duplicate(previous.Result) : new Refused($"conflict: override {o.OverrideId} was already applied as {previous.Key}");
         if (OverrideError(o) is { } error)
             return error;
@@ -153,7 +153,7 @@ public sealed partial class RunCore
         Overrides.RaiseWorkItems => new WorkItemsRaised(WorkItems.More(o.Change)!.Value, o.Actor),
         Overrides.ChangeRole => new RoleChanged(o.StepId!, o.Change["role"], o.Actor, o.Reason),
         Overrides.Amend when ReadPatch(o.Change["patch"], out _) is { } patch =>
-            new PatchProposed(patch with { Reason = $"amend {By(o.Actor, o.Reason)}" }, new Proposer("human", null), Holds(o, Overrides.AmendProtected)),
+            new PatchProposed(patch with { Reason = $"amend {RunData.By(o.Actor, o.Reason)}" }, new Proposer("human", null), Holds(o, Overrides.AmendProtected)),
         Overrides.GoTo or Overrides.Replan => new RunMoved(o.StepId!, Bool(o.Change, "clean_up") ?? false, o.Key == Overrides.Replan, o.Actor, o.Reason, Impact.Of(o.Change)),
         Overrides.Instruct => new StepInstructed(o.StepId!, o.Change["text"], o.Actor, Holds(o, Overrides.InstructProtected)),
         _ => null,
@@ -176,7 +176,7 @@ public sealed partial class RunCore
         AttemptsGranted g => GrantError(g.StepId, g.Attempts, g.BeyondHardCeiling, g.Reason),
         RoleChanged r => RoleError(r),
         LibraryOverridden o => LibraryOverrideError(o.Entry.Item, o.Libraries),
-        LibraryOverrideProposed p => StepById(p.StepId) is not { } proposer ? $"{p.StepId} is not a step of plan revision {State.Revision}"
+        LibraryOverrideProposed p => run.StepById(p.StepId) is not { } proposer ? $"{p.StepId} is not a step of plan revision {run.State.Revision}"
             : proposer.Agent?.Planning is null ? $"{p.StepId} has no planning authority, so it may not propose a library override"
             : p.Content is null ? "a library override proposal needs with, the new content"
             : LibraryItemError(p.Item),
@@ -192,25 +192,25 @@ public sealed partial class RunCore
         switch (input)
         {
             case BreakpointSet b:
-                if (b.Set ? State.Breakpoints.Add(b.StepId) : State.Breakpoints.Remove(b.StepId))
-                    Trace(b.Set ? "breakpoint_set" : "breakpoint_cleared", b.StepId, $"by {b.Actor}");
+                if (b.Set ? run.State.Breakpoints.Add(b.StepId) : run.State.Breakpoints.Remove(b.StepId))
+                    run.Trace(b.Set ? "breakpoint_set" : "breakpoint_cleared", b.StepId, $"by {b.Actor}");
                 return ApplyResult.Ok;
             case StepSkipped s:
                 Skip(s);
                 return ApplyResult.Ok;
             case AttemptsGranted g:
                 Grant(g.StepId, g.Attempts);
-                Trace("attempts_granted", g.StepId ?? "", $"{g.Attempts} attempt(s){(g.StepId is null ? " to the run ceiling" : "")} by {g.Actor}");
+                run.Trace("attempts_granted", g.StepId ?? "", $"{g.Attempts} attempt(s){(g.StepId is null ? " to the run ceiling" : "")} by {g.Actor}");
                 return ApplyResult.Ok;
             case WorkItemsRaised w:
-                Trace("work_items_raised", "", $"{w.More} more descendant run(s) by {w.Actor}");
+                run.Trace("work_items_raised", "", $"{w.More} more descendant run(s) by {w.Actor}");
                 return ApplyResult.Ok;
             case RoleChanged r:
                 return ChangeRole(r);
             case LibraryOverridden o:
-                libraries = o.Libraries;
-                State.LibraryOverrides.Add(o.Entry);
-                Trace("library_overridden", "", $"{o.Entry.Item} ({o.Entry.Path}) {o.Entry.OldHash} -> {o.Entry.NewHash} {By(o.Entry.Actor, o.Entry.Reason)}"
+                run.Libraries = o.Libraries;
+                run.State.LibraryOverrides.Add(o.Entry);
+                run.Trace("library_overridden", "", $"{o.Entry.Item} ({o.Entry.Path}) {o.Entry.OldHash} -> {o.Entry.NewHash} {RunData.By(o.Entry.Actor, o.Entry.Reason)}"
                                               + (o.Entry.InFlight.Count > 0 ? $"; in flight, keeping theirs: {string.Join(", ", o.Entry.InFlight)}" : "")
                                               + (o.Entry.ProtectedSteps.Count > 0 ? $"; protected steps affected: {string.Join(", ", o.Entry.ProtectedSteps)}" : ""));
                 return ApplyResult.Ok;
@@ -222,13 +222,13 @@ public sealed partial class RunCore
                     LibraryItem = p.Item,
                     LibraryContent = p.Content,
                 });
-                Trace("library_override_proposed", p.StepId, $"{p.Item}, {wait.Id}");
+                run.Trace("library_override_proposed", p.StepId, $"{p.Item}, {wait.Id}");
                 return ApplyResult.Ok;
             case RunMoved m:
                 Move(m);
                 return ApplyResult.Ok;
             case StepInstructed s:
-                AddContext(ContextKinds.Instruction, s.StepId, Executions(s.StepId), $"from {s.Actor}: {s.Text.Trim()}");
+                run.AddContext(ContextKinds.Instruction, s.StepId, run.Executions(s.StepId), $"from {s.Actor}: {s.Text.Trim()}");
                 return ApplyResult.Ok;
             default:
                 return ApplyResult.Refused($"unknown input {input.GetType().Name}");
@@ -247,9 +247,9 @@ public sealed partial class RunCore
     {
         if (TargetError(m.StepId, m.Replan) is { } error)
             return error;
-        var target = FindIn(m.StepId)!;
+        var target = run.FindIn(m.StepId)!;
         var how = m.Replan ? "re-plan" : "go to";
-        if (m.CleanUp && StepById(target)!.Form == StepForm.Decision)
+        if (m.CleanUp && run.StepById(target)!.Form == StepForm.Decision)
             return $"{how}: {target} is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it";
         return Unconfirmed(m.Replan ? $"re-plan from {target}" : $"go to {target}", new([.. Bypassed(Positions(), target)], stopping), m.Confirmed, m.Reason);
     }
@@ -258,17 +258,17 @@ public sealed partial class RunCore
     string? TargetError(string stepId, bool replan)
     {
         var how = replan ? "re-plan" : "go to";
-        if (FindIn(stepId) is not { } target)
-            return $"{how}: '{stepId}' is not a step of plan revision {State.Revision}";
-        var step = StepById(target)!;
+        if (run.FindIn(stepId) is not { } target)
+            return $"{how}: '{stepId}' is not a step of plan revision {run.State.Revision}";
+        var step = run.StepById(target)!;
         if (replan && step.Agent?.Planning is null)
             return $"re-plan: {target} is not an agent step with planning authority";
         for (var lane = step.Lane; lane.Length > 0;)
         {
             var owner = lane[..lane.LastIndexOf('#')];
-            if (!State.Containers.TryGetValue(owner, out var container) || container.Active)
+            if (!run.State.Containers.TryGetValue(owner, out var container) || container.Active)
                 return $"{how}: {target} is in a branch of {owner}, which is running its branches or has not started them; go to {owner} to run them all";
-            lane = StepById(owner)?.Lane ?? "";
+            lane = run.StepById(owner)?.Lane ?? "";
         }
 
         return null;
@@ -277,10 +277,10 @@ public sealed partial class RunCore
     /// <summary>Moves the run (<see cref="MoveTo"/>); an agent target is told who sent it there and why, as a retry cause (LOG 513). Returns what it skipped and stopped.</summary>
     (List<string> Skipped, List<string> Stopped) Move(RunMoved m)
     {
-        var target = FindIn(m.StepId)!;
+        var target = run.FindIn(m.StepId)!;
         var skipped = PassOver(Positions(), target, m.Confirmed?.Skips);
-        if (StepById(target) is { Form: StepForm.Agent })
-            AddContext(ContextKinds.RetryCause, target, Executions(target),
+        if (run.StepById(target) is { Form: StepForm.Agent })
+            run.AddContext(ContextKinds.RetryCause, target, run.Executions(target),
                 $"{(m.Replan ? "re-plan" : "go to")} by {m.Actor} sent the run here{(string.IsNullOrWhiteSpace(m.Reason) ? "" : ": " + m.Reason.Trim())}");
         return (skipped, MoveTo(target, m.CleanUp));
     }
@@ -289,13 +289,13 @@ public sealed partial class RunCore
 
     string? InstructError(StepInstructed s)
     {
-        if (StepById(s.StepId) is not { } step)
-            return $"{s.StepId} is not a step of plan revision {State.Revision}";
+        if (run.StepById(s.StepId) is not { } step)
+            return $"{s.StepId} is not a step of plan revision {run.State.Revision}";
         if (step.Form != StepForm.Agent)
             return $"{s.StepId} is not an agent step; instructions go into an agent's next prompt";
         if (string.IsNullOrWhiteSpace(s.Text))
             return "instruct needs change.text";
-        return InsideProtected(Plan, step) && !s.MayTouchProtected
+        return InsideProtected(run.Plan, step) && !s.MayTouchProtected
             ? $"{s.StepId} is protected: instructing it needs {Model.Overrides.InstructProtected}"
             : null;
     }
@@ -304,11 +304,11 @@ public sealed partial class RunCore
 
     string? BreakpointError(BreakpointSet b)
     {
-        if (StepById(b.StepId) is null)
-            return $"{b.StepId} is not a step of plan revision {State.Revision}";
-        if (b.Set && (State.InFlight.Contains(b.StepId) || State.Pending.Any(e => e.StepId == b.StepId && e.Resumes)
-                      || State.Waits.Any(w => w.StepId == b.StepId && w.Kind != WaitKind.PatchApproval)
-                      || State.Containers.TryGetValue(b.StepId, out var container) && container.Active))
+        if (run.StepById(b.StepId) is null)
+            return $"{b.StepId} is not a step of plan revision {run.State.Revision}";
+        if (b.Set && (run.State.InFlight.Contains(b.StepId) || run.State.Pending.Any(e => e.StepId == b.StepId && e.Resumes)
+                      || run.State.Waits.Any(w => w.StepId == b.StepId && w.Kind != WaitKind.PatchApproval)
+                      || run.State.Containers.TryGetValue(b.StepId, out var container) && container.Active))
             return $"{b.StepId} is running or waiting; a breakpoint is set on a step before it starts";
         return null;
     }
@@ -320,19 +320,19 @@ public sealed partial class RunCore
 
     Refused? SkipError(StepSkipped s)
     {
-        if (StepById(s.StepId) is not { } step)
-            return $"{s.StepId} is not a step of plan revision {State.Revision}";
+        if (run.StepById(s.StepId) is not { } step)
+            return $"{s.StepId} is not a step of plan revision {run.State.Revision}";
         var outcomes = SkipOutcomes(step);
         if (!outcomes.Contains(s.Outcome))
             return $"{s.StepId}: '{s.Outcome}' is not an outcome of the step ({string.Join(", ", outcomes)})";
-        if (InsideProtected(Plan, step) && !s.MayTouchProtected)
+        if (InsideProtected(run.Plan, step) && !s.MayTouchProtected)
             return $"{s.StepId} is protected: skipping it needs {Model.Overrides.SkipProtected}";
         var inside = ProtectedInside(step);
         if (inside.Count > 0 && !s.MayTouchProtected)
             return $"{s.StepId} has protected steps inside it ({string.Join(", ", inside)}): skipping it needs {Model.Overrides.SkipProtected}";
-        if (State.Containers.TryGetValue(s.StepId, out var container) && container.Active)
+        if (run.State.Containers.TryGetValue(s.StepId, out var container) && container.Active)
             return $"{s.StepId} has started its branches; skip the branches, or wait for its join";
-        if (State.Waits.Any(w => w.StepId == s.StepId && w.Kind == WaitKind.PatchApproval && !w.FromChild && w.LibraryItem is null))
+        if (run.State.Waits.Any(w => w.StepId == s.StepId && w.Kind == WaitKind.PatchApproval && !w.FromChild && w.LibraryItem is null))
             return $"{s.StepId} has a patch awaiting approval; answer it first";
         return Unconfirmed($"skip {s.StepId}", new(inside, Running().Contains(s.StepId) ? [s.StepId] : []), s.Confirmed, s.Reason);
     }
@@ -343,17 +343,17 @@ public sealed partial class RunCore
     /// </summary>
     void Skip(StepSkipped s)
     {
-        Trace(new TraceEntry("skip_set", s.StepId, $"{s.Outcome} {By(s.Actor, s.Reason)}") { Outcome = s.Outcome });
-        State.Skips[s.StepId] = s.Outcome;
+        run.Trace(new TraceEntry("skip_set", s.StepId, $"{s.Outcome} {RunData.By(s.Actor, s.Reason)}") { Outcome = s.Outcome });
+        run.State.Skips[s.StepId] = s.Outcome;
         var running = Running().Contains(s.StepId);
         if (running)
             Stop(s.StepId);
-        var waits = State.Waits.Where(w => w.StepId == s.StepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint or WaitKind.Intervention).ToList();
+        var waits = run.State.Waits.Where(w => w.StepId == s.StepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint or WaitKind.Intervention).ToList();
         if (waits.Count == 0 && !running)
             return;
         foreach (var wait in waits)
             CloseWaitFor(wait, WaitEnds.Withdrawn);
-        State.Pending.Add(new Entry(s.StepId, false));
+        run.State.Pending.Add(new Entry(s.StepId, false));
     }
 
     // ---- Attempt grants: the override and the recovery action share one mechanism ------------------
@@ -368,20 +368,20 @@ public sealed partial class RunCore
         if (attempts <= 0)
             return "grant attempts needs a positive number of attempts";
         Step? step = null;
-        if (stepId is not null && (step = StepById(stepId)) is null)
-            return $"{stepId} is not a step of plan revision {State.Revision}";
+        if (stepId is not null && (step = run.StepById(stepId)) is null)
+            return $"{stepId} is not a step of plan revision {run.State.Revision}";
         if (step is { ConsumesAttempts: false })
             return $"{stepId} uses no attempts";
         string? over = null;
         if (step is not null)
         {
-            var allowance = Allowance(step) + (State.Steps.GetValueOrDefault(step.Id)?.AttemptsGranted ?? 0) + attempts;
-            if (Options.HardStepCeiling is { } hardStep && allowance > hardStep)
+            var allowance = run.Allowance(step) + (run.State.Steps.GetValueOrDefault(step.Id)?.AttemptsGranted ?? 0) + attempts;
+            if (run.Options.HardStepCeiling is { } hardStep && allowance > hardStep)
                 over = $"granting {attempts} would give {step.Id} {allowance} attempts, above the hard ceiling of {hardStep}";
         }
 
-        var ceiling = Options.RunCeiling + State.RunCeilingGranted + attempts;
-        if (over is null && Options.HardRunCeiling is { } hardRun && ceiling > hardRun)
+        var ceiling = run.Options.RunCeiling + run.State.RunCeilingGranted + attempts;
+        if (over is null && run.Options.HardRunCeiling is { } hardRun && ceiling > hardRun)
             over = $"granting {attempts} would raise the run ceiling to {ceiling}, above the hard ceiling of {hardRun}";
         if (over is null)
             return null;
@@ -393,16 +393,16 @@ public sealed partial class RunCore
     void Grant(string? stepId, long attempts)
     {
         if (stepId is not null)
-            Record(stepId).AttemptsGranted += attempts;
-        State.RunCeilingGranted += attempts;
+            run.Record(stepId).AttemptsGranted += attempts;
+        run.State.RunCeilingGranted += attempts;
     }
 
     // ---- Role changes: a person's patch ------------------------------------------------------------
 
     string? RoleError(RoleChanged r)
     {
-        if (StepById(r.StepId) is not { } step)
-            return $"{r.StepId} is not a step of plan revision {State.Revision}";
+        if (run.StepById(r.StepId) is not { } step)
+            return $"{r.StepId} is not a step of plan revision {run.State.Revision}";
         if (RoleStepError(step) is { } error)
             return error;
         if (LibraryReference.TryParse(r.Role) is not { Type: "roles" })
@@ -415,16 +415,16 @@ public sealed partial class RunCore
 
     ApplyResult ChangeRole(RoleChanged r)
     {
-        var step = StepById(r.StepId)!;
+        var step = run.StepById(r.StepId)!;
         var source = step.Source!;
         var agent = (YMap)source["agent"]!;
         var changed = With(source, "agent", With(agent, "role", new YScalar(r.Role, true, agent.Location)));
-        var patch = new PatchDocument(Run.Id, new Proposer("human", null), $"change_role {By(r.Actor, r.Reason)}", State.Revision, null,
+        var patch = new PatchDocument(run.Info.Id, new Proposer("human", null), $"change_role {RunData.By(r.Actor, r.Reason)}", run.State.Revision, null,
             [new PatchOp("replace", step.Id, source.Location, Step: changed)], source.Location);
         var result = Propose(patch, null, roleChange: true);
         if (result.Status != PatchStatus.Applied)
             return new ApplyResult(false, result.Diagnostics.Where(d => d.Blocks).Select(d => $"check {d.Check}: {d.Message}").ToList(), result);
-        Trace("role_changed", step.Id, $"{step.Agent!.Role?.Text ?? "none"} -> {r.Role} {By(r.Actor, r.Reason)}");
+        run.Trace("role_changed", step.Id, $"{step.Agent!.Role?.Text ?? "none"} -> {r.Role} {RunData.By(r.Actor, r.Reason)}");
         return new ApplyResult(true, [], result);
     }
 
@@ -445,7 +445,7 @@ public sealed partial class RunCore
             return LibraryReference.ConstraintRefusal(item) ?? $"'{item}' is not a library reference, such as std:tasks/implement_ticket";
         if (!OverridableTypes.Contains(reference.Type))
             return $"{item}: a library override replaces {string.Join(", ", OverridableTypes)}, not {reference.Type}; the plan changes by amend, a role by change_role";
-        if (libraries?.Resolve(reference) is not { } library || library.PathOf(reference.Type, reference.Name) is null)
+        if (run.Libraries?.Resolve(reference) is not { } library || library.PathOf(reference.Type, reference.Name) is null)
             return $"{item} is not in the run's libraries";
         if (reference.Type == "artifact_types" && library.ArtifactType(reference.Name)?.Evidence == true)
             return $"{item} is an evidence type, which only engine actions produce (F7); it is not overridden mid-run";
@@ -464,7 +464,7 @@ public sealed partial class RunCore
 
     /// <summary>The library file an item is in, for the shell's lock entry.</summary>
     public (string Library, string Path)? LibraryFile(string item) =>
-        LibraryReference.TryParse(item) is { } reference && libraries?.Resolve(reference) is { } library && library.PathOf(reference.Type, reference.Name) is { } path
+        LibraryReference.TryParse(item) is { } reference && run.Libraries?.Resolve(reference) is { } library && library.PathOf(reference.Type, reference.Name) is { } path
             ? (library.Name, path)
             : null;
 
@@ -485,7 +485,7 @@ public sealed partial class RunCore
             YSeq q => q.Items.Any(Names),
             _ => false,
         };
-        return Plan.AllSteps
+        return run.Plan.AllSteps
             .Where(s => s.Protected && (Is(s.Agent?.Task) || s.Agent?.Skills.Any(Is) == true || Names(s.With)
                                         || s.Produces.Any(p => Is(p.Type)) || s.Consumes.Any(c => Is(c.Type))))
             .Select(s => s.Id).Distinct().ToList();
@@ -500,10 +500,10 @@ public sealed partial class RunCore
     /// </summary>
     IReadOnlyList<string> ProtectedTouched(OverrideArgs o) => o.Key switch
     {
-        Overrides.Skip or Overrides.ChangeRole or Overrides.Instruct when o.StepId is not null && StepById(o.StepId) is { } step && InsideProtected(Plan, step) => [o.StepId],
-        Overrides.Skip when o.StepId is not null && StepById(o.StepId) is { } step => ProtectedInside(step),
+        Overrides.Skip or Overrides.ChangeRole or Overrides.Instruct when o.StepId is not null && run.StepById(o.StepId) is { } step && InsideProtected(run.Plan, step) => [o.StepId],
+        Overrides.Skip when o.StepId is not null && run.StepById(o.StepId) is { } step => ProtectedInside(step),
         Overrides.OverrideLibrary when o.Change.GetValueOrDefault("item") is { } item => ProtectedResolving(item)
-            .Concat(Plan.AllSteps.Any(x => x.Descriptor?.Handling is ActionHandling.ChildRun or ActionHandling.Expand) ? ["its child runs"] : []).ToList(),
+            .Concat(run.Plan.AllSteps.Any(x => x.Descriptor?.Handling is ActionHandling.ChildRun or ActionHandling.Expand) ? ["its child runs"] : []).ToList(),
         _ => [],
     };
 

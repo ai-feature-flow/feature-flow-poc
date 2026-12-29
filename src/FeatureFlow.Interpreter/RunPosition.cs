@@ -11,21 +11,21 @@ public sealed partial class RunCore
 {
     /// <summary>Where the run is: steps entered and not started, steps running, steps waiting for a person, and parallels that have started.</summary>
     List<string> Positions() =>
-        State.Pending.Select(e => e.StepId).Concat(State.InFlight)
-            .Concat(State.Waits.Where(w => w.Kind != WaitKind.PatchApproval).Select(w => w.StepId))
-            .Concat(State.Containers.Where(c => c.Value.Active).Select(c => c.Key)).Distinct().ToList();
+        run.State.Pending.Select(e => e.StepId).Concat(run.State.InFlight)
+            .Concat(run.State.Waits.Where(w => w.Kind != WaitKind.PatchApproval).Select(w => w.StepId))
+            .Concat(run.State.Containers.Where(c => c.Value.Active).Select(c => c.Key)).Distinct().ToList();
 
     /// <summary>The steps running now, and those interrupted and waiting to resume.</summary>
-    IEnumerable<string> Running() => State.InFlight.Concat(State.Pending.Where(e => e.Resumes).Select(e => e.StepId)).Distinct();
+    IEnumerable<string> Running() => run.State.InFlight.Concat(run.State.Pending.Where(e => e.Resumes).Select(e => e.StepId)).Distinct();
 
     /// <summary>What a move would cancel, as <see cref="MoveTo"/> does: the running steps, active parallels and chains, and the steps (else the wait itself) with an open wait.</summary>
     List<string> Stopping() =>
-        Running().Concat(State.Containers.Where(c => c.Value.Active).Select(c => c.Key))
-            .Concat(State.Waits.Select(w => w.StepId.Length > 0 ? w.StepId : w.Id)).Distinct().ToList();
+        Running().Concat(run.State.Containers.Where(c => c.Value.Active).Select(c => c.Key))
+            .Concat(run.State.Waits.Select(w => w.StepId.Length > 0 ? w.StepId : w.Id)).Distinct().ToList();
 
     /// <summary>Whether a step's result still belongs to the run: the run goes on and the step runs the execution that started it.</summary>
     public bool IsCurrent(string stepId, int execution) =>
-        State.Status == RunStatus.Running && State.InFlight.Contains(stepId) && State.Steps.GetValueOrDefault(stepId)?.Executions == execution;
+        run.State.Status == RunStatus.Running && run.State.InFlight.Contains(stepId) && run.State.Steps.GetValueOrDefault(stepId)?.Executions == execution;
 
     /// <summary>Whether a step, or one inside it, is running, waiting for a person or about to start.</summary>
     public bool IsBusy(string stepId) => Busy(stepId, null) is not null;
@@ -33,11 +33,11 @@ public sealed partial class RunCore
     /// <summary>A step at or inside the target that is running or waiting for a person, or an entered container.</summary>
     string? Busy(string target, string? except)
     {
-        bool At(string id) => id != except && (id == target || InContainer(id, target));
-        return State.InFlight.FirstOrDefault(At)
-               ?? State.Waits.Select(w => w.StepId).FirstOrDefault(At)
-               ?? State.Pending.Select(e => e.StepId).FirstOrDefault(At)
-               ?? (State.Containers.TryGetValue(target, out var c) && c.Active ? target : null);
+        bool At(string id) => id != except && (id == target || run.InContainer(id, target));
+        return run.State.InFlight.FirstOrDefault(At)
+               ?? run.State.Waits.Select(w => w.StepId).FirstOrDefault(At)
+               ?? run.State.Pending.Select(e => e.StepId).FirstOrDefault(At)
+               ?? (run.State.Containers.TryGetValue(target, out var c) && c.Active ? target : null);
     }
 
     string? BusyError(string op, string target, string? except) =>
@@ -49,28 +49,28 @@ public sealed partial class RunCore
     /// </summary>
     bool LeaveInFlight(string stepId)
     {
-        foreach (var question in State.Waits.Where(w => w.Kind == WaitKind.Question && w.StepId == stepId).ToList())
+        foreach (var question in run.State.Waits.Where(w => w.Kind == WaitKind.Question && w.StepId == stepId).ToList())
             RemoveWait(question, WaitEnds.StepEnded);
-        return State.InFlight.Remove(stepId);
+        return run.State.InFlight.Remove(stepId);
     }
 
     /// <summary>Cancels a running step, or one interrupted and waiting to resume, and notes it on the timeline.</summary>
     void Stop(string stepId)
     {
         LeaveInFlight(stepId);
-        State.Pending.RemoveAll(e => e.StepId == stepId && e.Resumes);
-        Trace("cancelled", stepId);
+        run.State.Pending.RemoveAll(e => e.StepId == stepId && e.Resumes);
+        run.Trace("cancelled", stepId);
         Cancel(stepId);
     }
 
     /// <summary>Stops a running step: its activity, and the child run a <c>run.child</c> step started.</summary>
     void Cancel(string stepId)
     {
-        outbox.Add(new CancelStep(stepId));
-        if (State.Children.FindLastIndex(c => c.StepId == stepId) is var at and >= 0)
+        run.Outbox.Add(new CancelStep(stepId));
+        if (run.State.Children.FindLastIndex(c => c.StepId == stepId) is var at and >= 0)
         {
-            outbox.Add(new CancelChild(stepId, State.Children[at].WorkflowId));
-            State.Children.RemoveAt(at);
+            run.Outbox.Add(new CancelChild(stepId, run.State.Children[at].WorkflowId));
+            run.State.Children.RemoveAt(at);
         }
     }
 
@@ -80,11 +80,11 @@ public sealed partial class RunCore
     /// </summary>
     void CancelWithin(string containerId)
     {
-        foreach (var id in State.InFlight.Where(id => InContainer(id, containerId)).ToList())
+        foreach (var id in run.State.InFlight.Where(id => run.InContainer(id, containerId)).ToList())
             Stop(id);
 
-        State.Pending.RemoveAll(e => InContainer(e.StepId, containerId));
-        foreach (var wait in State.Waits.Where(w => !w.FromChild && InContainer(w.StepId, containerId)).ToList())
+        run.State.Pending.RemoveAll(e => run.InContainer(e.StepId, containerId));
+        foreach (var wait in run.State.Waits.Where(w => !w.FromChild && run.InContainer(w.StepId, containerId)).ToList())
             CloseWaitFor(wait, WaitEnds.Withdrawn);
     }
 
@@ -102,41 +102,41 @@ public sealed partial class RunCore
             stopped.Add(id);
         }
 
-        foreach (var (id, container) in State.Containers.Where(c => c.Value.Active))
+        foreach (var (id, container) in run.State.Containers.Where(c => c.Value.Active))
         {
             container.Active = false;
             for (var i = 0; i < container.Branches.Count; i++)
                 if (container.Branches[i] is BranchStatus.Waiting or BranchStatus.Running)
                     container.Branches[i] = BranchStatus.Cancelled;
-            Trace("cancelled", id, "its branches stop; the join does not decide");
+            run.Trace("cancelled", id, "its branches stop; the join does not decide");
         }
 
-        State.Pending.Clear();
-        foreach (var wait in State.Waits.ToList())
+        run.State.Pending.Clear();
+        foreach (var wait in run.State.Waits.ToList())
         {
             CloseWaitFor(wait, WaitEnds.Withdrawn);
             stopped.Add(wait.Id);
         }
 
-        State.Pending.Add(new Entry(target, cleanUp));
+        run.State.Pending.Add(new Entry(target, cleanUp));
         return stopped;
     }
 
     void End(RunStatus status, string stepId, string detail)
     {
-        State.Status = status;
-        State.StoppedAt.AddRange(Positions().Concat(State.Waits.Select(w => w.StepId)).Append(stepId).Where(id => id.Length > 0).Distinct());
-        foreach (var id in State.InFlight.ToList())
+        run.State.Status = status;
+        run.State.StoppedAt.AddRange(Positions().Concat(run.State.Waits.Select(w => w.StepId)).Append(stepId).Where(id => id.Length > 0).Distinct());
+        foreach (var id in run.State.InFlight.ToList())
         {
-            Trace("cancelled", id);
+            run.Trace("cancelled", id);
             Cancel(id);
             LeaveInFlight(id);
         }
 
-        State.Pending.Clear();
-        foreach (var wait in State.Waits.ToList())
+        run.State.Pending.Clear();
+        foreach (var wait in run.State.Waits.ToList())
             CloseWaitFor(wait, WaitEnds.Withdrawn);
-        Trace("ended", stepId, $"{status.Name()} ({detail})");
-        outbox.Add(new EndRun(status));
+        run.Trace("ended", stepId, $"{status.Name()} ({detail})");
+        run.Outbox.Add(new EndRun(status));
     }
 }

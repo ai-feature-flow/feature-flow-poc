@@ -33,8 +33,8 @@ public sealed partial class RunCore
     /// </summary>
     public object? ResolveSessionValue(string stepId, YNode node, string where)
     {
-        var step = StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {State.Revision}");
-        return Resolve(node, step, where, name => Findings?.Read(name) ?? State.Findings.GetValueOrDefault(name));
+        var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
+        return Resolve(node, step, where, run.ReadFindings);
     }
 
     /// <summary>
@@ -42,18 +42,18 @@ public sealed partial class RunCore
     /// plan declares <c>session</c> but that opened none is answered as any gate is.
     /// </summary>
     public Step? SessionStep(string waitId) =>
-        State.Waits.FirstOrDefault(w => w.Id == waitId && w is { Kind: WaitKind.Gate, Session: true }) is { } wait
-        && StepById(wait.StepId) is { Decision.Session: not null } step
+        run.State.Waits.FirstOrDefault(w => w.Id == waitId && w is { Kind: WaitKind.Gate, Session: true }) is { } wait
+        && run.StepById(wait.StepId) is { Decision.Session: not null } step
             ? step
             : null;
 
     /// <summary>A session's repository (its own, else the run's first) and folder, evaluated now. Throws <see cref="EvaluationException"/>.</summary>
     public (string Repository, string Folder) SessionWorkspace(string stepId)
     {
-        var step = StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {State.Revision}");
+        var step = run.StepById(stepId) ?? throw new EvaluationException($"{stepId} is not a step of plan revision {run.State.Revision}");
         var spec = step.Decision?.Session ?? throw new EvaluationException($"{stepId} declares no session");
         var repository = (spec.Repository is { } r ? ResolveSessionValue(stepId, r, "decision.session.repository") as string : null)
-                         ?? Run.Repositories.FirstOrDefault()
+                         ?? run.Info.Repositories.FirstOrDefault()
                          ?? throw new EvaluationException($"{stepId}: the session names no repository and the run has none");
         var folder = spec.Folder is { } f ? ResolveSessionValue(stepId, f, "decision.session.folder") as string ?? "" : "";
         return (repository, folder);
@@ -67,8 +67,8 @@ public sealed partial class RunCore
     public SessionFacts SessionFacts(string stepId)
     {
         var (repository, folder) = SessionWorkspace(stepId);
-        var step = StepById(stepId)!;
-        var previous = State.Steps.GetValueOrDefault(stepId)?.Previous;
+        var step = run.StepById(stepId)!;
+        var previous = run.State.Steps.GetValueOrDefault(stepId)?.Previous;
         var consumed = Consumed(stepId).Where(c => !c.LedgerView).ToList();
         string? Seed(string name) => consumed.FirstOrDefault(c => c.Name == name) is { Reference: { } reference } ? reference : previous?.Artifacts.GetValueOrDefault(name);
         var context = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -87,9 +87,9 @@ public sealed partial class RunCore
     public SessionImport SessionImport(string stepId)
     {
         var (repository, folder) = SessionWorkspace(stepId);
-        var files = StepById(stepId)!.Decision!.Session!.Files;
+        var files = run.StepById(stepId)!.Decision!.Session!.Files;
         return new SessionImport("artifact.import", "imported", repository, folder,
-            files.Select(f => new SessionDocumentFile(f.Path, f.Name, f.Type?.Text, null)).ToList(), State.Steps.GetValueOrDefault(stepId)?.Executions ?? 0);
+            files.Select(f => new SessionDocumentFile(f.Path, f.Name, f.Type?.Text, null)).ToList(), run.State.Steps.GetValueOrDefault(stepId)?.Executions ?? 0);
     }
 
     /// <summary>
@@ -99,12 +99,12 @@ public sealed partial class RunCore
     /// </summary>
     public (string? Target, string? Session, string? Error) CheckTarget(SessionCheckArgs check, bool draining, Func<string, bool> submitting)
     {
-        if (State.Status != RunStatus.Running)
-            return (null, null, $"the run has ended ({State.Status.Name()})");
+        if (run.State.Status != RunStatus.Running)
+            return (null, null, $"the run has ended ({run.State.Status.Name()})");
         if (draining)
             return (null, null, SessionNames.HandingOver);
-        if (SessionNames.WaitOf(check.SessionId, Run.Id) is not { } waitId || SessionStep(waitId) is not { } session)
-            return (null, null, $"session {check.SessionId} is not open in run {Run.Id}");
+        if (SessionNames.WaitOf(check.SessionId, run.Info.Id) is not { } waitId || SessionStep(waitId) is not { } session)
+            return (null, null, $"session {check.SessionId} is not open in run {run.Info.Id}");
         if (submitting(waitId))
             return (null, null, $"session {check.SessionId} is being submitted");
         if (!SessionNames.IsCommit(check.Revision))
@@ -112,7 +112,7 @@ public sealed partial class RunCore
         var checksFrom = session.Decision!.Session!.ChecksFrom;
         if (!checksFrom.Contains(check.StepId))
             return (null, null, $"{check.StepId} is not a check of session {check.SessionId} (checks_from: {string.Join(", ", checksFrom)})");
-        if (Plan.FindStep(check.StepId, session.Scope) is not { } target)
+        if (run.Plan.FindStep(check.StepId, session.Scope) is not { } target)
             return (null, null, $"{check.StepId} names no step of the plan");
         if (target.Action != SessionNames.CheckAction)
             return (null, null, $"{check.StepId} is {(target.Form == StepForm.Action ? target.Action : $"a{(target.Form == StepForm.Agent ? "n agent" : " decision")} step")}: " +
@@ -126,7 +126,7 @@ public sealed partial class RunCore
     /// </summary>
     public void NoteCheckInputs(string stepId, string? digest)
     {
-        if (digest is not null && Plan.AllSteps.Any(s => s.Decision?.Session is { } spec && spec.ChecksFrom.Any(c => Plan.FindStep(c, s.Scope)?.Id == stepId)))
-            Trace("check_inputs", stepId, digest);
+        if (digest is not null && run.Plan.AllSteps.Any(s => s.Decision?.Session is { } spec && spec.ChecksFrom.Any(c => run.Plan.FindStep(c, s.Scope)?.Id == stepId)))
+            run.Trace("check_inputs", stepId, digest);
     }
 }

@@ -16,32 +16,25 @@ namespace FeatureFlow.Interpreter;
 /// </summary>
 public sealed partial class RunCore
 {
-    LibrarySet? libraries;
-    readonly LibraryReference? template;
-    readonly List<Command> outbox = [];
+    readonly RunData run;
     readonly Evaluator evaluator;
-    Dictionary<string, Step> byId = [];
 
-    RunCore(Plan plan, RunInfo run, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
+    RunCore(Plan plan, RunInfo info, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
     {
-        this.libraries = libraries;
-        this.template = template;
-        Run = run;
-        Options = options;
-        Findings = findings;
-        evaluator = new Evaluator(this);
-        SetPlan(plan);
+        run = new RunData(info, options, libraries, template, findings);
+        evaluator = new Evaluator(run, WorkBranch);
+        run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
-            State.IdHistory.Add(step.Id);
+            run.State.IdHistory.Add(step.Id);
     }
 
-    public Plan Plan { get; private set; } = null!;
-    public RunInfo Run { get; }
-    public RunOptions Options { get; }
-    public RunState State { get; } = new();
-
-    /// <summary>Where route guards read the <c>findings</c> namespace; null reads <see cref="RunState.Findings"/>.</summary>
-    public IFindingsSource? Findings { get; }
+    public Plan Plan => run.Plan;
+    public RunInfo Run => run.Info;
+    public RunState State => run.State;
+    public Step? StepById(string id) => run.StepById(id);
+    public int Executions(string stepId) => run.Executions(stepId);
+    public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
+    public long Allowance(Step step) => run.Allowance(step);
 
     /// <summary>
     /// Loads and validates the template with the run's parameters and repositories (plan revision 1), and
@@ -51,7 +44,7 @@ public sealed partial class RunCore
         LibrarySet libraries, LibraryReference template, RunInfo run, RunOptions? options = null, IFindingsSource? findings = null)
     {
         var diagnostics = new DiagnosticBag();
-        var plan = Load(libraries, template, run, [], diagnostics);
+        var plan = RunData.Load(libraries, template, run, [], diagnostics);
         if (plan is not null)
             CheckRun(plan, run, diagnostics);
         if (plan is null || diagnostics.HasErrors)
@@ -133,10 +126,10 @@ public sealed partial class RunCore
 
     void Begin()
     {
-        if (Plan.Steps.Count == 0)
+        if (run.Plan.Steps.Count == 0)
             End(RunStatus.Incomplete, "", "the plan has no steps");
         else
-            State.Pending.Add(new Entry(Plan.Steps[0].Id, false));
+            run.State.Pending.Add(new Entry(run.Plan.Steps[0].Id, false));
     }
 
     /// <summary>
@@ -146,21 +139,21 @@ public sealed partial class RunCore
     public IReadOnlyList<Command> Advance()
     {
         enteredWithoutProgress.Clear();
-        while (State.Status == RunStatus.Running)
+        while (run.State.Status == RunStatus.Running)
         {
-            var index = State.Pending.FindIndex(e => !State.InFlight.Contains(e.StepId) && !WaitingOn(e.StepId));
+            var index = run.State.Pending.FindIndex(e => !run.State.InFlight.Contains(e.StepId) && !WaitingOn(e.StepId));
             if (index < 0)
                 break;
-            var entry = State.Pending[index];
-            State.Pending.RemoveAt(index);
+            var entry = run.State.Pending[index];
+            run.State.Pending.RemoveAt(index);
             Enter(entry);
         }
 
-        if (State.Status == RunStatus.Running && State.Pending.Count == 0 && State.InFlight.Count == 0 && State.Waits.Count == 0)
+        if (run.State.Status == RunStatus.Running && run.State.Pending.Count == 0 && run.State.InFlight.Count == 0 && run.State.Waits.Count == 0)
             End(RunStatus.Incomplete, "", "nothing is ready, running or waiting, and no end route was reached");
 
-        var commands = outbox.ToList();
-        outbox.Clear();
+        var commands = run.Outbox.ToList();
+        run.Outbox.Clear();
         return commands;
     }
 
@@ -173,35 +166,35 @@ public sealed partial class RunCore
 
     void Progressed() => enteredWithoutProgress.Clear();
 
-    bool WaitingOn(string stepId) => State.Waits.Any(w => w.StepId == stepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint && !IsActionDecision(w));
+    bool WaitingOn(string stepId) => run.State.Waits.Any(w => w.StepId == stepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint && !IsActionDecision(w));
 
     // ---- What the shell reads and notes (docs/02 section 2.1; ShellRuleTests) ----------------------
 
     /// <summary>The run's status.</summary>
-    public RunStatus Status => State.Status;
+    public RunStatus Status => run.State.Status;
 
     /// <summary>The child runs started and not yet ended.</summary>
-    public IReadOnlyList<ChildRun> Children => State.Children;
+    public IReadOnlyList<ChildRun> Children => run.State.Children;
 
     /// <summary>The steps whose activity or child is running.</summary>
-    public IReadOnlyList<string> InFlight => State.InFlight;
+    public IReadOnlyList<string> InFlight => run.State.InFlight;
 
     /// <summary>The timeline entries not yet recorded, in order.</summary>
-    public IReadOnlyList<TraceEntry> Timeline => State.Trace;
+    public IReadOnlyList<TraceEntry> Timeline => run.State.Trace;
 
     /// <summary>
     /// Notes on the timeline what the shell saw happen outside the core: an activity's warning or failure, a session's or a
     /// tracker's result, a hand-over. Changes no routing.
     /// </summary>
-    public void Note(string kind, string stepId, string? detail = null) => Trace(kind, stepId, detail);
+    public void Note(string kind, string stepId, string? detail = null) => run.Trace(kind, stepId, detail);
 
     // ---- Entering a step --------------------------------------------------------------------------
 
     void Enter(Entry entry)
     {
-        if (StepById(entry.StepId) is not { } step)
+        if (run.StepById(entry.StepId) is not { } step)
         {
-            Intervene(entry.StepId, null, $"step {entry.StepId} is not in plan revision {State.Revision}");
+            Intervene(entry.StepId, null, $"step {entry.StepId} is not in plan revision {run.State.Revision}");
             return;
         }
 
@@ -218,7 +211,7 @@ public sealed partial class RunCore
         }
 
         Reopen(step);
-        if (State.Skips.Remove(step.Id, out var skipped))
+        if (run.State.Skips.Remove(step.Id, out var skipped))
         {
             EndSkipped(step, skipped);
             return;
@@ -234,7 +227,7 @@ public sealed partial class RunCore
             return;
         }
 
-        var record = Record(step.Id);
+        var record = run.Record(step.Id);
         if (step.ConsumesAttempts)
         {
             // F4: the allowance, the race allowance and the run ceiling are checked before every execution,
@@ -243,7 +236,7 @@ public sealed partial class RunCore
             {
                 record.MoveAside();
                 record.Current = new Execution { Number = record.Executions, Outcome = Actions.AttemptsExhausted };
-                Trace("exhausted", step.Id, reason);
+                run.Trace("exhausted", step.Id, reason);
                 Route(step, Actions.AttemptsExhausted, SentBackBy(entry, step));
                 return;
             }
@@ -258,10 +251,10 @@ public sealed partial class RunCore
             record.Current = new Execution { Number = record.Executions };
             if (!CountsRaces(step))
                 record.AttemptsUsed++;
-            State.RunAttempts++;
-            State.InFlight.Add(step.Id);
-            TraceExecution("started", step.Id, record.Executions);
-            outbox.Add(Start(step, record.Executions));
+            run.State.RunAttempts++;
+            run.State.InFlight.Add(step.Id);
+            run.TraceExecution("started", step.Id, record.Executions);
+            run.Outbox.Add(Start(step, record.Executions));
             Progressed();
             return;
         }
@@ -273,24 +266,24 @@ public sealed partial class RunCore
         record.MoveAside();
         record.Executions++;
         record.Current = new Execution { Number = record.Executions };
-        TraceExecution("started", step.Id, record.Executions);
-        if (step.Decision is { Auto: { } auto, Type: { } type } && Options.AutoResolve(type))
+        run.TraceExecution("started", step.Id, record.Executions);
+        if (step.Decision is { Auto: { } auto, Type: { } type } && run.Options.AutoResolve(type))
         {
             // The actor of an automatic answer is policy, never a person (docs/04 section 4.2).
-            Trace("auto_resolved", step.Id, $"{auto} by {PeopleRoles.PolicyActor}");
+            run.Trace("auto_resolved", step.Id, $"{auto} by {PeopleRoles.PolicyActor}");
             Finish(step, record, auto);
             return;
         }
 
         if (ApprovedUnattended(step) is { } approved)
         {
-            Trace("auto_resolved", step.Id, $"{approved} by {PeopleRoles.PolicyActor}, without a person ({AutonomousLevel})");
+            run.Trace("auto_resolved", step.Id, $"{approved} by {PeopleRoles.PolicyActor}, without a person ({AutonomousLevel})");
             Finish(step, record, approved);
             return;
         }
 
         var gate = AddWait(new OpenWait(NewWaitId("gate"), WaitKind.Gate, step.Id, null, "decision"));
-        outbox.Add(new OpenGate(step.Id, record.Executions, gate.Id, step.Decision?.Session is not null));
+        run.Outbox.Add(new OpenGate(step.Id, record.Executions, gate.Id, step.Decision?.Session is not null));
         Progressed();
     }
 
@@ -304,10 +297,10 @@ public sealed partial class RunCore
     /// </summary>
     void ResumeExecution(Step step)
     {
-        var record = Record(step.Id);
-        State.InFlight.Add(step.Id);
-        TraceExecution("resumed", step.Id, record.Executions);
-        outbox.Add(Start(step, record.Executions));
+        var record = run.Record(step.Id);
+        run.State.InFlight.Add(step.Id);
+        run.TraceExecution("resumed", step.Id, record.Executions);
+        run.Outbox.Add(Start(step, record.Executions));
         Progressed();
     }
 
@@ -316,35 +309,35 @@ public sealed partial class RunCore
     {
         if (!entry.CleanUp)
             return;
-        Trace("clean_up", step.Id);
-        outbox.Add(new CleanUp(step.Id));
+        run.Trace("clean_up", step.Id);
+        run.Outbox.Add(new CleanUp(step.Id));
     }
 
     /// <summary>Whether the step merges (<see cref="ActionDescriptor.CountsRaces"/>): its executions count against races or attempts by how they ended (LOG 61).</summary>
     static bool CountsRaces(Step step) => step.Descriptor?.CountsRaces == true;
 
     /// <summary>How many races a merge may lose: the installation's default, held to the organisation's per-step ceiling (LOG 348).</summary>
-    public long RaceAllowance => Math.Min(Options.DefaultRaces, Options.StepCeiling ?? long.MaxValue);
+    public long RaceAllowance => Math.Min(run.Options.DefaultRaces, run.Options.StepCeiling ?? long.MaxValue);
 
     /// <summary>
     /// What sent a step back when its allowance is spent: the run context's summary of the execution of another step whose route
     /// made the entry, such as <c>implement reported blocked: ...</c>, or null (LOG 510).
     /// </summary>
     string? SentBackBy(Entry entry, Step step) =>
-        entry.From is { } from && from != step.Id && State.Steps.GetValueOrDefault(from) is { } source
-            ? State.Context.LastOrDefault(c => c.Kind == ContextKinds.Summary && c.StepId == from && c.Execution == source.Executions)?.Line
+        entry.From is { } from && from != step.Id && run.State.Steps.GetValueOrDefault(from) is { } source
+            ? run.State.Context.LastOrDefault(c => c.Kind == ContextKinds.Summary && c.StepId == from && c.Execution == source.Executions)?.Line
             : null;
 
     string? Exhausted(Step step, StepRecord record)
     {
-        var allowance = Allowance(step) + record.AttemptsGranted;
+        var allowance = run.Allowance(step) + record.AttemptsGranted;
         if (record.AttemptsUsed >= allowance)
             return $"{record.AttemptsUsed} of {allowance} attempts used";
         var races = RaceAllowance + record.AttemptsGranted;
         if (CountsRaces(step) && record.RacesUsed >= races)
             return $"{record.RacesUsed} of {races} races lost (defaults.limits.races)";
-        var ceiling = Options.RunCeiling + State.RunCeilingGranted;
-        if (State.RunAttempts >= ceiling)
+        var ceiling = run.Options.RunCeiling + run.State.RunCeilingGranted;
+        if (run.State.RunAttempts >= ceiling)
             return $"the run ceiling of {ceiling} attempts is reached";
         return null;
     }
@@ -353,9 +346,9 @@ public sealed partial class RunCore
 
     public ApplyResult Apply(RunInput input)
     {
-        if (State.Status != RunStatus.Running)
+        if (run.State.Status != RunStatus.Running)
             // A proposal its step could never make is refused for that reason, even when its step's end also ended the run.
-            return ApplyResult.Refused(input is LibraryOverrideProposed p && SteeringError(p) is { } why ? why.Error : $"the run has ended ({State.Status.Name()})");
+            return ApplyResult.Refused(input is LibraryOverrideProposed p && SteeringError(p) is { } why ? why.Error : $"the run has ended ({run.State.Status.Name()})");
         return input switch
         {
             StepCompleted c => Completed(c),
@@ -388,26 +381,26 @@ public sealed partial class RunCore
     /// </summary>
     public IReadOnlyList<Command> Flush()
     {
-        var commands = outbox.ToList();
-        outbox.Clear();
+        var commands = run.Outbox.ToList();
+        run.Outbox.Clear();
         return commands;
     }
 
     ApplyResult SetFindings(FindingsChanged f)
     {
-        if (f.Version < State.FindingsVersion)
+        if (f.Version < run.State.FindingsVersion)
             return ApplyResult.Ok;
-        State.FindingsVersion = f.Version;
+        run.State.FindingsVersion = f.Version;
         foreach (var (name, count) in f.Counts)
-            State.Findings[name] = count;
+            run.State.Findings[name] = count;
         return ApplyResult.Ok;
     }
 
     ApplyResult Completed(StepCompleted c)
     {
-        if (StepById(c.StepId) is not { } step)
-            return ApplyResult.Refused($"{c.StepId} is not a step of plan revision {State.Revision}");
-        if (!State.InFlight.Contains(step.Id))
+        if (run.StepById(c.StepId) is not { } step)
+            return ApplyResult.Refused($"{c.StepId} is not a step of plan revision {run.State.Revision}");
+        if (!run.State.InFlight.Contains(step.Id))
             return ApplyResult.Refused($"{step.Id} is not running");
         var errors = new List<string>();
         var outputs = CheckOutputs(step, c, errors);
@@ -423,14 +416,14 @@ public sealed partial class RunCore
                 return ApplyResult.Refused(refusal);
             var toParent = c.Patch with { ProposedBy = new Proposer("agent", step.Id) };
             c = c with { Patch = null, PatchToParent = false };
-            var recordParent = Record(step.Id);
+            var recordParent = run.Record(step.Id);
             LeaveInFlight(step.Id);
             Summarise(step, recordParent, c);
             foreach (var (name, value) in outputs)
                 recordParent.Current!.Outputs[name] = value;
             Hold(step, recordParent, c.Artifacts);
-            Trace("patch_to_parent", step.Id, toParent.Reason);
-            outbox.Add(new SendPatchToParent(step.Id, toParent));
+            run.Trace("patch_to_parent", step.Id, toParent.Reason);
+            run.Outbox.Add(new SendPatchToParent(step.Id, toParent));
             Finish(step, recordParent, c.Outcome, c.Summary);
             return ApplyResult.Ok;
         }
@@ -450,7 +443,7 @@ public sealed partial class RunCore
             }
         }
 
-        var record = Record(step.Id);
+        var record = run.Record(step.Id);
         LeaveInFlight(step.Id);
         Summarise(step, record, c);
         CloseActionDecision(step.Id, c.Outcome);
@@ -492,20 +485,20 @@ public sealed partial class RunCore
     void Summarise(Step step, StepRecord record, StepCompleted c)
     {
         if (step.Form == StepForm.Agent && !string.IsNullOrWhiteSpace(c.Summary))
-            AddContext(new ContextEntry(ContextKinds.Summary, step.Id, record.Executions, RunContexts.Bounded(c.Summary.Trim(), RunContexts.MaxSummaryBytes))
+            run.AddContext(new ContextEntry(ContextKinds.Summary, step.Id, record.Executions, RunContexts.Bounded(c.Summary.Trim(), RunContexts.MaxSummaryBytes))
                 { ByStep = step.Id, Outcome = c.Outcome });
     }
 
     ApplyResult Failed(StepFailed f)
     {
-        if (StepById(f.StepId) is not { } step || !State.InFlight.Contains(f.StepId))
+        if (run.StepById(f.StepId) is not { } step || !run.State.InFlight.Contains(f.StepId))
             return ApplyResult.Refused($"{f.StepId} is not running");
-        var record = Record(step.Id);
+        var record = run.Record(step.Id);
         if (f.Class == ErrorClass.Infrastructure)
         {
             // Free: the same execution is tried again and nothing is counted (docs/01 section 4).
-            Trace("retried", step.Id, f.Reason);
-            outbox.Add(Start(step, record.Executions));
+            run.Trace("retried", step.Id, f.Reason);
+            run.Outbox.Add(Start(step, record.Executions));
             return ApplyResult.Ok;
         }
 
@@ -513,20 +506,20 @@ public sealed partial class RunCore
         CloseActionDecision(step.Id, null);
         if (CountsRaces(step))
             record.AttemptsUsed++;
-        Trace("attempt_failed", step.Id, f.Reason);
+        run.Trace("attempt_failed", step.Id, f.Reason);
         // A work failure is the next attempt's to put right, so its agent is told why; an infrastructure retry is not (LOG 405).
-        AddContext(ContextKinds.RetryCause, step.Id, record.Executions, $"attempt {record.Executions} of {step.Id} failed: {f.Reason}");
-        State.Pending.Add(new Entry(step.Id, false));
+        run.AddContext(ContextKinds.RetryCause, step.Id, record.Executions, $"attempt {record.Executions} of {step.Id} failed: {f.Reason}");
+        run.State.Pending.Add(new Entry(step.Id, false));
         return ApplyResult.Ok;
     }
 
     ApplyResult Interrupted(StepInterrupted i)
     {
-        if (StepById(i.StepId) is null || !State.InFlight.Contains(i.StepId))
+        if (run.StepById(i.StepId) is null || !run.State.InFlight.Contains(i.StepId))
             return ApplyResult.Refused($"{i.StepId} is not running");
         LeaveInFlight(i.StepId);
-        State.Pending.Insert(0, new Entry(i.StepId, false, Resumes: true));
-        Trace("interrupted", i.StepId, i.Reason);
+        run.State.Pending.Insert(0, new Entry(i.StepId, false, Resumes: true));
+        run.Trace("interrupted", i.StepId, i.Reason);
         return ApplyResult.Ok;
     }
 
@@ -534,11 +527,11 @@ public sealed partial class RunCore
     {
         if (GateAnswerError(a, out var wait) is { } error)
             return ApplyResult.Refused(error);
-        var step = StepById(a.StepId)!;
+        var step = run.StepById(a.StepId)!;
         if (IsActionDecision(wait!))
             return AnswerActionDecision(step, wait!, a);
         RemoveWait(wait!, WaitEnds.Answered);
-        var record = Record(step.Id);
+        var record = run.Record(step.Id);
         record.Current ??= new Execution { Number = record.Executions };
         record.Current.AnsweredBy = a.Actor;
         Hold(step, record, a.Artifacts);
@@ -563,7 +556,7 @@ public sealed partial class RunCore
         record.Current!.Outcome = outcome;
         if (IsSuccess(step.Id, outcome))
             record.LastSuccess = record.Executions;
-        Trace(new TraceEntry("completed", step.Id, outcome) { Outcome = outcome });
+        run.Trace(new TraceEntry("completed", step.Id, outcome) { Outcome = outcome });
     }
 
     /// <summary>How much of an agent's summary an escalation's text carries.</summary>
@@ -577,7 +570,7 @@ public sealed partial class RunCore
         if (route is null)
         {
             // Nothing is entered. If nothing else is running, the run ends incomplete (F9).
-            Trace("unrouted", step.Id, outcome);
+            run.Trace("unrouted", step.Id, outcome);
             return;
         }
 
@@ -585,7 +578,7 @@ public sealed partial class RunCore
         long ReadFindings(string name)
         {
             if (!cache.TryGetValue(name, out var value))
-                cache[name] = value = Findings?.Read(name) ?? State.Findings.GetValueOrDefault(name);
+                cache[name] = value = run.ReadFindings(name);
             return value;
         }
 
@@ -596,7 +589,7 @@ public sealed partial class RunCore
         catch (EvaluationException e)
         {
             // A step that cannot produce a trustworthy route raises an intervention (docs/04 section 1).
-            Trace("evaluation_failed", step.Id, e.Message);
+            run.Trace("evaluation_failed", step.Id, e.Message);
             Intervene(step.Id, outcome, "a route guard could not be evaluated: " + e.Message);
         }
     }
@@ -616,9 +609,9 @@ public sealed partial class RunCore
                 throw new EvaluationException("no guard held and the list has no fallback");
             case ResolvedStep to:
                 // A failure's reason is the next execution's to put right, so it is addressed to the agent step it routes to (LOG 513).
-                if (cls != OutcomeClass.Success && !string.IsNullOrWhiteSpace(said) && StepById(to.StepId) is { Form: StepForm.Agent })
-                    AddContext(new ContextEntry(ContextKinds.RetryCause, to.StepId, Executions(to.StepId), said.Trim()) { ByStep = from.Id, Outcome = outcome });
-                State.Pending.Add(new Entry(to.StepId, to.CleanUp, From: from.Id));
+                if (cls != OutcomeClass.Success && !string.IsNullOrWhiteSpace(said) && run.StepById(to.StepId) is { Form: StepForm.Agent })
+                    run.AddContext(new ContextEntry(ContextKinds.RetryCause, to.StepId, run.Executions(to.StepId), said.Trim()) { ByStep = from.Id, Outcome = outcome });
+                run.State.Pending.Add(new Entry(to.StepId, to.CleanUp, From: from.Id));
                 break;
             case ResolvedEnd end:
                 End(RunStatuses.Parse(end.Status) ?? RunStatus.Failed, from.Id, $"{outcome} -> end {end.Status}");
@@ -632,7 +625,7 @@ public sealed partial class RunCore
                 Intervene(from.Id, outcome, reason);
                 break;
             case ResolvedBranchEnd branchEnd:
-                if (StepById(branchEnd.ContainerId) is { } container && BranchOf(from, branchEnd.ContainerId) is { } index)
+                if (run.StepById(branchEnd.ContainerId) is { } container && run.BranchOf(from, branchEnd.ContainerId) is { } index)
                     BranchEnded(container, index, branchEnd.Class ?? cls);
                 break;
             case ResolvedExit exit:
@@ -643,8 +636,8 @@ public sealed partial class RunCore
     void Intervene(string stepId, string? outcome, string reason)
     {
         var wait = AddWait(new OpenWait(NewWaitId("intervention"), WaitKind.Intervention, stepId, outcome, reason));
-        Trace("escalated", stepId, reason);
-        outbox.Add(new RaiseIntervention(wait.Id, stepId, outcome, reason));
+        run.Trace("escalated", stepId, reason);
+        run.Outbox.Add(new RaiseIntervention(wait.Id, stepId, outcome, reason));
         Progressed();
     }
 
@@ -654,10 +647,10 @@ public sealed partial class RunCore
     /// </summary>
     bool Paused(Entry entry, Step step)
     {
-        if (entry.PastBreakpoint || !State.Breakpoints.Contains(step.Id))
+        if (entry.PastBreakpoint || !run.State.Breakpoints.Contains(step.Id))
             return false;
         var wait = AddWait(new OpenWait(NewWaitId("breakpoint"), WaitKind.Breakpoint, step.Id, null, $"a person set a breakpoint before {step.Id}") { CleanUp = entry.CleanUp });
-        Trace("paused", step.Id, wait.Id);
+        run.Trace("paused", step.Id, wait.Id);
         Progressed();
         return true;
     }
@@ -665,13 +658,13 @@ public sealed partial class RunCore
     /// <summary>Ends a step with the outcome a person chose for it, without running it or using an attempt.</summary>
     void EndSkipped(Step step, string outcome)
     {
-        var record = Record(step.Id);
+        var record = run.Record(step.Id);
         record.MoveAside();
         record.Executions++;
         record.Current = new Execution { Number = record.Executions, Skipped = true };
-        Trace(new TraceEntry("skipped", step.Id, outcome) { Outcome = outcome });
+        run.Trace(new TraceEntry("skipped", step.Id, outcome) { Outcome = outcome });
         foreach (var id in ProtectedInside(step))
-            Trace("passed_over", id, $"{step.Id} was skipped");
+            run.Trace("passed_over", id, $"{step.Id} was skipped");
         Progressed();
         Finish(step, record, outcome);
     }
@@ -702,23 +695,23 @@ public sealed partial class RunCore
                 throw new InvalidOperationException("unknown route");
         }
 
-        var wait = State.Waits.First(w => w.Id == a.WaitId);
-        var said = $"{Key(a)} {By(a.Actor, a.Reason)}";
+        var wait = run.State.Waits.First(w => w.Id == a.WaitId);
+        var said = $"{Key(a)} {RunData.By(a.Actor, a.Reason)}";
         // A person's answer and their reason go into the run context for the next agent; a question's answer is its agent's alone.
         var answered = wait.Kind == WaitKind.Question ? null : $"{Describe(wait).Type} at {wait.StepId}: {said}";
-        var execution = Executions(wait.StepId);
+        var execution = run.Executions(wait.StepId);
         var result = Apply(input);
         if (!result.Accepted)
             return result;
-        var at = State.Closed.FindLastIndex(c => c.Id == a.WaitId);
+        var at = run.State.Closed.FindLastIndex(c => c.Id == a.WaitId);
         if (at >= 0)
-            State.Closed[at] = State.Closed[at] with { Key = Key(a), Actor = a.Actor, Reason = a.Reason };
+            run.State.Closed[at] = run.State.Closed[at] with { Key = Key(a), Actor = a.Actor, Reason = a.Reason };
         if (answered is null)
-            Trace(new TraceEntry("question_answered", wait.StepId, $"{a.WaitId} by {a.Actor}") { WaitId = a.WaitId, Actor = a.Actor });
+            run.Trace(new TraceEntry("question_answered", wait.StepId, $"{a.WaitId} by {a.Actor}") { WaitId = a.WaitId, Actor = a.Actor });
         else
         {
-            Trace("answered", a.WaitId, said);
-            AddContext(ContextKinds.Answer, wait.StepId, execution, answered);
+            run.Trace("answered", a.WaitId, said);
+            run.AddContext(ContextKinds.Answer, wait.StepId, execution, answered);
         }
 
         return result;
@@ -752,7 +745,7 @@ public sealed partial class RunCore
                     break;
                 case Applies { Input: RunMoved moved }:
                     var (skipped, stopped) = Move(moved);
-                    result = $"applied: continues at {FindIn(moved.StepId)}; {(skipped.Count == 0 ? "" : $"skipped {string.Join(", ", skipped)}; ")}"
+                    result = $"applied: continues at {run.FindIn(moved.StepId)}; {(skipped.Count == 0 ? "" : $"skipped {string.Join(", ", skipped)}; ")}"
                              + (stopped.Count == 0 ? "nothing was running" : "cancelled " + string.Join(", ", stopped));
                     break;
                 case Applies p:
@@ -761,9 +754,9 @@ public sealed partial class RunCore
                         return new(string.Join("; ", applied.Errors.Concat(applied.Patch?.Diagnostics.Where(d => d.Blocks).Select(d => $"check {d.Check}: {d.Message}") ?? [])));
                     result = o.Key switch
                     {
-                        Overrides.Amend or Overrides.ChangeRole => $"applied: plan revision {State.Revision}",
+                        Overrides.Amend or Overrides.ChangeRole => $"applied: plan revision {run.State.Revision}",
                         Overrides.Skip when running => "applied: cancelled and skipped",
-                        Overrides.Skip when State.Skips.ContainsKey(o.StepId!) => "applied: skipped when the run reaches it",
+                        Overrides.Skip when run.State.Skips.ContainsKey(o.StepId!) => "applied: skipped when the run reaches it",
                         Overrides.Skip => "applied: skipped",
                         _ => "applied",
                     };
@@ -774,8 +767,8 @@ public sealed partial class RunCore
 
         if (ProtectedTouched(o) is { Count: > 0 } guarded)
             result += $" (protected: {string.Join(", ", guarded)})";
-        State.Overrides.Add(new AppliedOverride(o.OverrideId, o.Key, result));
-        Trace("override", o.StepId ?? "", $"{o.Key} {By(o.Actor, o.Reason)} -> {result}");
+        run.State.Overrides.Add(new AppliedOverride(o.OverrideId, o.Key, result));
+        run.Trace("override", o.StepId ?? "", $"{o.Key} {RunData.By(o.Actor, o.Reason)} -> {result}");
         return new(null, result, close);
     }
 
@@ -785,9 +778,9 @@ public sealed partial class RunCore
             return ApplyResult.Refused(error.Error);
         var action = i.Action;
         if (action.Kind is RecoveryKind.GoTo or RecoveryKind.Replan)
-            PassOver([wait!.StepId], FindIn(action.StepId!)!, action.Skips);
+            PassOver([wait!.StepId], run.FindIn(action.StepId!)!, action.Skips);
         RemoveWait(wait!, WaitEnds.Answered);
-        Trace("recovered", wait!.StepId, action.Kind switch
+        run.Trace("recovered", wait!.StepId, action.Kind switch
         {
             RecoveryKind.GoTo or RecoveryKind.Replan => $"{action.Kind.ToString().ToLowerInvariant()} {action.StepId}{(action.CleanUp ? " (clean_up)" : "")}",
             RecoveryKind.GrantAttempts => $"grant {action.Attempts} attempt(s)",
@@ -800,14 +793,14 @@ public sealed partial class RunCore
         switch (action.Kind)
         {
             case RecoveryKind.Retry or RecoveryKind.Continue:
-                State.Pending.Add(resume);
+                run.State.Pending.Add(resume);
                 break;
             case RecoveryKind.GrantAttempts:
-                Grant(StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null, action.Attempts);
-                State.Pending.Add(resume);
+                Grant(run.StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null, action.Attempts);
+                run.State.Pending.Add(resume);
                 break;
             case RecoveryKind.GoTo or RecoveryKind.Replan:
-                State.Pending.Add(new Entry(FindIn(action.StepId!)!, action.CleanUp));
+                run.State.Pending.Add(new Entry(run.FindIn(action.StepId!)!, action.CleanUp));
                 break;
             case RecoveryKind.End:
                 End(action.Status!.Value, wait.StepId, "ended by a person at an intervention");
@@ -825,7 +818,7 @@ public sealed partial class RunCore
 
     ApplyResult CannotAnswer(StepCannotAnswer s)
     {
-        if (StepById(s.StepId) is null || !State.InFlight.Contains(s.StepId))
+        if (run.StepById(s.StepId) is null || !run.State.InFlight.Contains(s.StepId))
             return ApplyResult.Refused($"{s.StepId} is not running");
         LeaveInFlight(s.StepId);
         CloseActionDecision(s.StepId, null);
@@ -840,15 +833,15 @@ public sealed partial class RunCore
     /// </summary>
     ApplyResult RequestActionDecision(ActionDecisionRequested r)
     {
-        if (StepById(r.StepId) is not { Form: StepForm.Action } step || !State.InFlight.Contains(r.StepId))
+        if (run.StepById(r.StepId) is not { Form: StepForm.Action } step || !run.State.InFlight.Contains(r.StepId))
             return ApplyResult.Refused($"{r.StepId} is not a running action");
         if (ActionDecisionOf(step.Id) is { } open)
             return ApplyResult.Refused($"{step.Id} already has a decision open ({open.Id})");
-        Record(step.Id).Current!.ActionAnswer = null;
+        run.Record(step.Id).Current!.ActionAnswer = null;
         var wait = AddWait(new OpenWait(NewWaitId("gate"), WaitKind.Gate, step.Id, null, r.Reason) { Options = r.Choices });
         LeaveInFlight(step.Id);
-        State.Pending.Insert(0, new Entry(step.Id, false, Resumes: true));
-        Trace("decision_opened", step.Id, $"{wait.Id} ({ActionDecisionTypeOf(step.Id)}): {r.Reason}");
+        run.State.Pending.Insert(0, new Entry(step.Id, false, Resumes: true));
+        run.Trace("decision_opened", step.Id, $"{wait.Id} ({ActionDecisionTypeOf(step.Id)}): {r.Reason}");
         Progressed();
         return ApplyResult.Ok;
     }
@@ -863,15 +856,15 @@ public sealed partial class RunCore
         if (ActionAnswerError(a, wait) is { } error)
             return ApplyResult.Refused(error);
         RemoveWait(wait, WaitEnds.Answered);
-        var record = Record(step.Id);
+        var record = run.Record(step.Id);
         var running = LeaveInFlight(step.Id);
-        State.Pending.RemoveAll(e => e.StepId == step.Id && e.Resumes);
+        run.State.Pending.RemoveAll(e => e.StepId == step.Id && e.Resumes);
         if (running)
-            outbox.Add(new CancelStep(step.Id));
+            run.Outbox.Add(new CancelStep(step.Id));
         if (a.Outcome is ActionDecisions.Approve or ActionDecisions.MergeAnyway)
         {
             record.Current!.ActionAnswer = a.Outcome;
-            State.Pending.Insert(0, new Entry(step.Id, false, Resumes: true));
+            run.State.Pending.Insert(0, new Entry(step.Id, false, Resumes: true));
             return ApplyResult.Ok;
         }
 
@@ -890,14 +883,14 @@ public sealed partial class RunCore
         if (ActionDecisionOf(stepId) is not { } wait)
             return;
         if (outcome is not null)
-            Trace("answered", wait.Id, $"on the code host, not through Feature Flow: {stepId} ended {outcome} before {ActionDecisionTypeOf(stepId)} was answered");
+            run.Trace("answered", wait.Id, $"on the code host, not through Feature Flow: {stepId} ended {outcome} before {ActionDecisionTypeOf(stepId)} was answered");
         CloseWaitFor(wait, outcome is null ? WaitEnds.StepEnded : WaitEnds.AnsweredOnCodeHost);
     }
 
     ApplyResult ProposeOutside(PatchProposed input)
     {
         var patch = input.Patch with { ProposedBy = input.By };
-        var proposer = input.By.StepId is { } id ? StepById(id) : null;
+        var proposer = input.By.StepId is { } id ? run.StepById(id) : null;
         var result = Propose(patch, proposer, mayTouchProtected: input.MayTouchProtected);
         if (result.Status == PatchStatus.Applied)
             Resume(patch, proposer?.Id ?? "");
@@ -906,14 +899,14 @@ public sealed partial class RunCore
 
     ApplyResult PatchDecision(PatchAnswered answer)
     {
-        var wait = State.Waits.FirstOrDefault(w => w.Id == answer.WaitId && w.Kind == WaitKind.PatchApproval);
+        var wait = run.State.Waits.FirstOrDefault(w => w.Id == answer.WaitId && w.Kind == WaitKind.PatchApproval);
         if (wait is { LibraryItem: { } item })
         {
             // An agent's library override (docs/05 section 6): approved, the shell carries it out with the approver as the actor.
             RemoveWait(wait, WaitEnds.Answered);
-            Trace(answer.Approve ? "library_override_approved" : "library_override_rejected", wait.StepId, $"{item} by {answer.Actor}");
+            run.Trace(answer.Approve ? "library_override_approved" : "library_override_rejected", wait.StepId, $"{item} by {answer.Actor}");
             if (answer.Approve)
-                outbox.Add(new OverrideLibrary(wait.Id, item, wait.LibraryContent ?? "", answer.Actor, $"approved proposal of {wait.StepId}"));
+                run.Outbox.Add(new OverrideLibrary(wait.Id, item, wait.LibraryContent ?? "", answer.Actor, $"approved proposal of {wait.StepId}"));
             return ApplyResult.Ok;
         }
 
@@ -922,23 +915,23 @@ public sealed partial class RunCore
         RemoveWait(wait, WaitEnds.Answered);
         if (!answer.Approve)
         {
-            Trace("patch_rejected", wait.StepId, "a person rejected it");
+            run.Trace("patch_rejected", wait.StepId, "a person rejected it");
             // A child's patch leaves its run.child step running; a step's own patch lets the step route on.
-            if (!wait.FromChild && StepById(wait.StepId) is { } step)
-                Route(step, State.Steps[step.Id].Current?.Outcome ?? "");
+            if (!wait.FromChild && run.StepById(wait.StepId) is { } step)
+                Route(step, run.State.Steps[step.Id].Current?.Outcome ?? "");
             return new ApplyResult(true, [], new PatchResult(PatchStatus.Rejected, []));
         }
 
-        var result = Propose(patch, wait.FromChild ? null : StepById(wait.StepId), approved: true, fromChild: wait.FromChild);
+        var result = Propose(patch, wait.FromChild ? null : run.StepById(wait.StepId), approved: true, fromChild: wait.FromChild);
         if (wait.FromChild)
         {
-            if (result.Status == PatchStatus.Applied && patch.ResumeAt is { } at && FindIn(at) is { } resume)
-                State.Pending.Add(new Entry(resume, false));
+            if (result.Status == PatchStatus.Applied && patch.ResumeAt is { } at && run.FindIn(at) is { } resume)
+                run.State.Pending.Add(new Entry(resume, false));
         }
         else if (result.Status == PatchStatus.Applied)
             Resume(patch, wait.StepId);
-        else if (StepById(wait.StepId) is { } proposer)
-            Route(proposer, State.Steps[proposer.Id].Current?.Outcome ?? "");
+        else if (run.StepById(wait.StepId) is { } proposer)
+            Route(proposer, run.State.Steps[proposer.Id].Current?.Outcome ?? "");
         return new ApplyResult(true, [], result);
     }
 
@@ -950,40 +943,40 @@ public sealed partial class RunCore
     /// </summary>
     ApplyResult ProposeFromChild(ChildPatchProposed input)
     {
-        if (StepById(input.ChildStepId) is not { Descriptor.Handling: ActionHandling.ChildRun })
-            return ApplyResult.Refused($"{input.ChildStepId} is not a run.child step of plan revision {State.Revision}");
+        if (run.StepById(input.ChildStepId) is not { Descriptor.Handling: ActionHandling.ChildRun })
+            return ApplyResult.Refused($"{input.ChildStepId} is not a run.child step of plan revision {run.State.Revision}");
         var patch = input.Patch with { ProposedBy = new Proposer("agent", input.ProposerStepId) };
         var result = Propose(patch, null, fromChild: true, childStepId: input.ChildStepId);
-        if (result.Status == PatchStatus.Applied && patch.ResumeAt is { } at && FindIn(at) is { } resume)
-            State.Pending.Add(new Entry(resume, false));
+        if (result.Status == PatchStatus.Applied && patch.ResumeAt is { } at && run.FindIn(at) is { } resume)
+            run.State.Pending.Add(new Entry(resume, false));
         return new ApplyResult(true, [], result);
     }
 
     void Resume(PatchDocument patch, string proposerId)
     {
-        if (patch.ResumeAt is { } at && FindIn(at) is { } step)
+        if (patch.ResumeAt is { } at && run.FindIn(at) is { } step)
         {
             if (ReExpanded(patch, step) is { } container)
                 ResumeUnfinished(container, "expanded again");
             else
-                State.Pending.Add(new Entry(step, false));
+                run.State.Pending.Add(new Entry(step, false));
         }
-        else if (proposerId.Length > 0 && StepById(proposerId) is { } proposer)
-            Route(proposer, State.Steps[proposer.Id].Current?.Outcome ?? "");
+        else if (proposerId.Length > 0 && run.StepById(proposerId) is { } proposer)
+            Route(proposer, run.State.Steps[proposer.Id].Current?.Outcome ?? "");
     }
 
     /// <summary>The <c>run.child</c> step that started a running child, or null when no running child has that workflow id.</summary>
-    public string? ChildStep(string workflowId) => State.Children.LastOrDefault(c => c.WorkflowId == workflowId)?.StepId;
+    public string? ChildStep(string workflowId) => run.State.Children.LastOrDefault(c => c.WorkflowId == workflowId)?.StepId;
 
     /// <summary>Every child run this run started, running or ended: one per execution of each <c>run.child</c> step (LOG 215).</summary>
     public IReadOnlyList<string> ChildrenStarted() =>
-        State.Steps.Where(kv => StepById(kv.Key)?.Descriptor?.Handling == ActionHandling.ChildRun).OrderBy(kv => kv.Key, StringComparer.Ordinal)
-            .SelectMany(kv => Enumerable.Range(1, kv.Value.Executions).Select(n => $"{Run.Id}.{kv.Key}.{n}")).ToList();
+        run.State.Steps.Where(kv => run.StepById(kv.Key)?.Descriptor?.Handling == ActionHandling.ChildRun).OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .SelectMany(kv => Enumerable.Range(1, kv.Value.Executions).Select(n => $"{run.Info.Id}.{kv.Key}.{n}")).ToList();
 
     ApplyResult StartedChild(ChildStarted c)
     {
-        State.Children.Add(new ChildRun(c.StepId, c.Execution, c.WorkflowId));
-        Trace("child_started", c.StepId, c.WorkflowId);
+        run.State.Children.Add(new ChildRun(c.StepId, c.Execution, c.WorkflowId));
+        run.Trace("child_started", c.StepId, c.WorkflowId);
         return ApplyResult.Ok;
     }
 
@@ -993,11 +986,11 @@ public sealed partial class RunCore
     /// </summary>
     ApplyResult EndedChild(ChildEnded e)
     {
-        var at = State.Children.FindLastIndex(c => c.WorkflowId == e.WorkflowId);
+        var at = run.State.Children.FindLastIndex(c => c.WorkflowId == e.WorkflowId);
         if (at < 0)
             return ApplyResult.Refused($"{e.WorkflowId} is not a running child of this run");
-        var child = State.Children[at];
-        State.Children.RemoveAt(at);
+        var child = run.State.Children[at];
+        run.State.Children.RemoveAt(at);
         if (!IsCurrent(child.StepId, child.Execution))
             return ApplyResult.Ok;
         if (Apply(new StepCompleted(child.StepId, ChildOutcome(e.Status), Artifacts: e.Artifacts)) is { Accepted: false } refused)

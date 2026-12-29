@@ -16,16 +16,16 @@ public sealed partial class RunCore
     /// <summary>The timeline entries not yet recorded, drained for the record store.</summary>
     public IReadOnlyList<TraceEntry> TakeTimeline()
     {
-        var entries = State.Trace.ToList();
-        State.Trace.Clear();
+        var entries = run.State.Trace.ToList();
+        run.State.Trace.Clear();
         return entries;
     }
 
     /// <summary>The artifacts steps and answers produced since the last record, drained for the artifact index.</summary>
     public IReadOnlyList<ProducedArtifact> TakeProduced()
     {
-        var produced = State.Produced.ToList();
-        State.Produced.Clear();
+        var produced = run.State.Produced.ToList();
+        run.State.Produced.Clear();
         return produced;
     }
 
@@ -37,11 +37,11 @@ public sealed partial class RunCore
     public IReadOnlyList<StepCounters> TakeStepCounters()
     {
         var changed = new List<StepCounters>();
-        foreach (var (id, record) in State.Steps.OrderBy(s => s.Key, StringComparer.Ordinal))
+        foreach (var (id, record) in run.State.Steps.OrderBy(s => s.Key, StringComparer.Ordinal))
         {
-            var step = StepById(id);
+            var step = run.StepById(id);
             var counters = new StepCounters(id, record.Executions, record.AttemptsUsed,
-                step is { ConsumesAttempts: true } ? Allowance(step) + record.AttemptsGranted : null, record.AttemptsGranted);
+                step is { ConsumesAttempts: true } ? run.Allowance(step) + record.AttemptsGranted : null, record.AttemptsGranted);
             if (countersTaken.GetValueOrDefault(id) == counters)
                 continue;
             countersTaken[id] = counters;
@@ -62,14 +62,14 @@ public sealed partial class RunCore
     /// </summary>
     public IReadOnlyList<PlanSource> TakeRevisions()
     {
-        if (template is null)
+        if (run.Template is not { } template)
             return [];
-        var run = CarriedRunInfo.From(Run);
-        var patches = State.Patches.Select(PatchReader.Write).ToList();
-        var revisions = Enumerable.Range(revisionsTaken + 1, State.Revision - revisionsTaken)
-            .Select(n => new PlanSource(Run.Id, template.ToString(), n, run.Repositories, run.Parameters, patches.Take(n - 1).ToList()))
+        var info = CarriedRunInfo.From(run.Info);
+        var patches = run.State.Patches.Select(PatchReader.Write).ToList();
+        var revisions = Enumerable.Range(revisionsTaken + 1, run.State.Revision - revisionsTaken)
+            .Select(n => new PlanSource(run.Info.Id, template.ToString(), n, info.Repositories, info.Parameters, patches.Take(n - 1).ToList()))
             .ToList();
-        revisionsTaken = State.Revision;
+        revisionsTaken = run.State.Revision;
         return revisions;
     }
 
@@ -80,15 +80,15 @@ public sealed partial class RunCore
     /// </summary>
     public (IReadOnlyList<WaitShown> Waits, IReadOnlyList<QuestionClosed> Questions) TakeWaitChanges()
     {
-        var changes = State.WaitChanges.ToList();
-        State.WaitChanges.Clear();
+        var changes = run.State.WaitChanges.ToList();
+        run.State.WaitChanges.Clear();
         var waits = new List<WaitShown>();
         var questions = new List<QuestionClosed>();
         foreach (var (wait, opened) in changes)
         {
             if (!changes.Any(c => c.Wait.Id == wait.Id && c.Open != opened))
                 waits.Add(new WaitShown(wait.Id, wait.StepId, opened ? Describe(wait) : null));
-            if (!opened && wait.Kind == WaitKind.Question && State.Closed.LastOrDefault(c => c.Id == wait.Id) is { How: WaitEnds.Answered or WaitEnds.TimedOut } closed)
+            if (!opened && wait.Kind == WaitKind.Question && run.State.Closed.LastOrDefault(c => c.Id == wait.Id) is { How: WaitEnds.Answered or WaitEnds.TimedOut } closed)
                 questions.Add(new QuestionClosed(wait.Id, wait.StepKey!, wait.Reason, wait.Options ?? [], closed.How == WaitEnds.Answered, closed.Key));
         }
 
@@ -96,7 +96,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>The open waits, for the workflow's query.</summary>
-    public IReadOnlyList<WaitView> WaitViews() => State.Waits.Select(w => new WaitView(w.Id, w.Kind.ToString(), w.StepId, w.Reason)).ToList();
+    public IReadOnlyList<WaitView> WaitViews() => run.State.Waits.Select(w => new WaitView(w.Id, w.Kind.ToString(), w.StepId, w.Reason)).ToList();
 
     /// <summary>
     /// A wait as the record store shows it: its kind, its decision type at the run's level, the choices that answer it, and
@@ -109,8 +109,8 @@ public sealed partial class RunCore
     /// </summary>
     public WaitDescription Describe(OpenWait wait)
     {
-        var level = Plan.Document.Level ?? "run";
-        var step = StepById(wait.StepId);
+        var level = run.Plan.Document.Level ?? "run";
+        var step = run.StepById(wait.StepId);
         var kind = wait.Kind.Name();
         var consumed = wait.Kind == WaitKind.Gate && step is not null ? Consumed(step.Id).Where(c => !c.LedgerView).ToList() : null;
         return wait.Kind switch
@@ -134,13 +134,13 @@ public sealed partial class RunCore
     /// </summary>
     WaitCauseInfo CauseOf(OpenWait wait)
     {
-        var record = State.Steps.GetValueOrDefault(wait.StepId);
-        var step = StepById(wait.StepId) is { ConsumesAttempts: true } s && record is not null ? s : null;
-        var said = State.Context.LastOrDefault(c => c.Kind == ContextKinds.Summary && c.StepId == wait.StepId)?.Text;
-        var sentBack = State.Context.Where(c => c.Kind == ContextKinds.RetryCause && c.StepId == wait.StepId)
+        var record = run.State.Steps.GetValueOrDefault(wait.StepId);
+        var step = run.StepById(wait.StepId) is { ConsumesAttempts: true } s && record is not null ? s : null;
+        var said = run.State.Context.LastOrDefault(c => c.Kind == ContextKinds.Summary && c.StepId == wait.StepId)?.Text;
+        var sentBack = run.State.Context.Where(c => c.Kind == ContextKinds.RetryCause && c.StepId == wait.StepId)
             .Select(c => new SentBackInfo(c.Execution, c.ByStep, c.Outcome, c.Text)).ToList();
         return new WaitCauseInfo(wait.StepId, wait.Outcome, wait.Reason, said, step is null ? null : record!.AttemptsUsed,
-            step is null ? null : Allowance(step) + record!.AttemptsGranted, sentBack);
+            step is null ? null : run.Allowance(step) + record!.AttemptsGranted, sentBack);
     }
 
     /// <summary>

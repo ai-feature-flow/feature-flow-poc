@@ -144,16 +144,16 @@ public sealed partial class RunCore
     /// </summary>
     public CarriedCore Snapshot()
     {
-        if (outbox.Count > 0 && State.Status == RunStatus.Running)
+        if (run.Outbox.Count > 0 && run.State.Status == RunStatus.Running)
             throw new InvalidOperationException("take the outstanding commands before taking a snapshot");
         static CarriedExecution? Exec(Execution? e) => e is null
             ? null
             : new CarriedExecution(e.Number, e.Outcome,
                 new SortedDictionary<string, string>(e.Outputs.ToDictionary(kv => kv.Key, kv => YamlWriter.WritePlain(kv.Value)), StringComparer.Ordinal),
                 new SortedDictionary<string, string>(e.Artifacts, StringComparer.Ordinal)) { Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, AnsweredBy = e.AnsweredBy, ArtifactsAt = e.ArtifactsAt };
-        var s = State;
+        var s = run.State;
         return new CarriedCore(
-            CarriedRunInfo.From(Run),
+            CarriedRunInfo.From(run.Info),
             s.Status.Name(),
             s.Patches.Select(PatchReader.Write).ToList(),
             s.IdHistory.ToList(),
@@ -206,14 +206,14 @@ public sealed partial class RunCore
     /// </summary>
     public static RunCore Resume(LibrarySet libraries, LibraryReference template, CarriedCore carried, RunOptions? options = null, IFindingsSource? findings = null)
     {
-        var run = carried.Run.ToRunInfo();
+        var info = carried.Run.ToRunInfo();
         var patches = carried.Patches.Select(PatchReader.ReadWritten).ToList();
         var diagnostics = new DiagnosticBag();
-        var plan = Load(libraries, template, run, patches, diagnostics);
+        var plan = RunData.Load(libraries, template, info, patches, diagnostics);
         if (plan is null || diagnostics.HasErrors)
             throw new InvalidOperationException("the carried plan does not load: " + string.Join("; ", diagnostics.Where(d => d.Blocks).Take(5)));
 
-        var core = new RunCore(plan, run, options ?? new RunOptions(), libraries, template, findings);
+        var core = new RunCore(plan, info, options ?? new RunOptions(), libraries, template, findings);
         var s = core.State;
         s.Status = RunStatuses.Parse(carried.Status) ?? throw new InvalidOperationException($"unknown carried status {carried.Status}");
         s.Patches.AddRange(patches);

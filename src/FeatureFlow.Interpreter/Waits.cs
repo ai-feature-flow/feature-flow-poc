@@ -53,27 +53,27 @@ public sealed partial class RunCore
 
     OpenWait AddWait(OpenWait wait)
     {
-        State.Waits.Add(wait);
-        State.WaitChanges.Add(new WaitChange(wait, true));
+        run.State.Waits.Add(wait);
+        run.State.WaitChanges.Add(new WaitChange(wait, true));
         // Every kind of wait is reminded, questions included (LOG 403).
-        if (Options.ReminderInterval is { } interval)
-            outbox.Add(new ArmReminder(wait.Id, 1, interval));
+        if (run.Options.ReminderInterval is { } interval)
+            run.Outbox.Add(new ArmReminder(wait.Id, 1, interval));
         return wait;
     }
 
     void RemoveWait(OpenWait wait, string how)
     {
-        State.Waits.Remove(wait);
-        State.Closed.Add(new ClosedWait(wait.Id, wait.Kind, wait.StepId, how));
-        State.WaitChanges.Add(new WaitChange(wait, false));
+        run.State.Waits.Remove(wait);
+        run.State.Closed.Add(new ClosedWait(wait.Id, wait.Kind, wait.StepId, how));
+        run.State.WaitChanges.Add(new WaitChange(wait, false));
     }
 
     /// <summary>Closes a wait no one answered, on the timeline and for the shell.</summary>
     void CloseWaitFor(OpenWait wait, string how)
     {
         RemoveWait(wait, how);
-        Trace("wait_closed", wait.StepId, wait.Id);
-        outbox.Add(new CloseWait(wait.Id, wait.StepId));
+        run.Trace("wait_closed", wait.StepId, wait.Id);
+        run.Outbox.Add(new CloseWait(wait.Id, wait.StepId));
     }
 
     /// <summary>
@@ -82,8 +82,8 @@ public sealed partial class RunCore
     /// </summary>
     public IReadOnlyList<Command> Timers() =>
     [
-        .. State.Waits.Where(w => w.Deadline is not null).Select(w => new ArmTimer(w.Id, w.Deadline!.Value)),
-        .. Options.ReminderInterval is { } interval ? State.Waits.Select(w => new ArmReminder(w.Id, w.Reminders + 1, interval)) : [],
+        .. run.State.Waits.Where(w => w.Deadline is not null).Select(w => new ArmTimer(w.Id, w.Deadline!.Value)),
+        .. run.Options.ReminderInterval is { } interval ? run.State.Waits.Select(w => new ArmReminder(w.Id, w.Reminders + 1, interval)) : [],
     ];
 
     /// <summary>
@@ -92,12 +92,12 @@ public sealed partial class RunCore
     /// </summary>
     ApplyResult Remind(ReminderDue r)
     {
-        var at = State.Waits.FindIndex(w => w.Id == r.WaitId);
-        if (at < 0 || State.Waits[at].Reminders != r.Number - 1 || Options.ReminderInterval is not { } interval)
+        var at = run.State.Waits.FindIndex(w => w.Id == r.WaitId);
+        if (at < 0 || run.State.Waits[at].Reminders != r.Number - 1 || run.Options.ReminderInterval is not { } interval)
             return ApplyResult.Ok;
-        State.Waits[at] = State.Waits[at] with { Reminders = r.Number };
-        Trace(new TraceEntry("reminded", r.WaitId, r.Number.ToString(CultureInfo.InvariantCulture)) { Reminder = r.Number });
-        outbox.Add(new ArmReminder(r.WaitId, r.Number + 1, interval));
+        run.State.Waits[at] = run.State.Waits[at] with { Reminders = r.Number };
+        run.Trace(new TraceEntry("reminded", r.WaitId, r.Number.ToString(CultureInfo.InvariantCulture)) { Reminder = r.Number });
+        run.Outbox.Add(new ArmReminder(r.WaitId, r.Number + 1, interval));
         return ApplyResult.Ok;
     }
 
@@ -105,9 +105,9 @@ public sealed partial class RunCore
 
     ApplyResult OpenQuestion(QuestionOpened q)
     {
-        if (State.Waits.Any(w => w.Id == q.QuestionId) || State.Closed.Any(c => c.Id == q.QuestionId))
+        if (run.State.Waits.Any(w => w.Id == q.QuestionId) || run.State.Closed.Any(c => c.Id == q.QuestionId))
             return ApplyResult.Ok;
-        if (StepById(q.StepId) is null || !State.InFlight.Contains(q.StepId) || q.StepKey != StepKey(q.StepId, Record(q.StepId).Executions))
+        if (run.StepById(q.StepId) is null || !run.State.InFlight.Contains(q.StepId) || q.StepKey != run.StepKey(q.StepId, run.Record(q.StepId).Executions))
             return ApplyResult.Refused($"{q.StepId} is not running as {q.StepKey}: question {q.QuestionId} is not held");
         var deadline = q.At + q.Timeout;
         AddWait(new OpenWait(q.QuestionId, WaitKind.Question, q.StepId, null, q.Text)
@@ -116,13 +116,13 @@ public sealed partial class RunCore
             Options = q.Options.ToList(),
             Deadline = deadline,
         });
-        outbox.Add(new ArmTimer(q.QuestionId, deadline));
+        run.Outbox.Add(new ArmTimer(q.QuestionId, deadline));
         return ApplyResult.Ok;
     }
 
     ApplyResult AnswerQuestion(QuestionAnswered q)
     {
-        if (State.Waits.FirstOrDefault(w => w.Id == q.WaitId && w.Kind == WaitKind.Question) is not { } wait)
+        if (run.State.Waits.FirstOrDefault(w => w.Id == q.WaitId && w.Kind == WaitKind.Question) is not { } wait)
             return ApplyResult.Refused($"no question is open as {q.WaitId}");
         RemoveWait(wait, WaitEnds.Answered);
         return ApplyResult.Ok;
@@ -131,10 +131,10 @@ public sealed partial class RunCore
     /// <summary>On timeout the agent is told no answer came, and carries on (docs/04 section 3.4; LOG 18). A timer for a closed wait does nothing.</summary>
     ApplyResult TimerFired(WaitTimerFired t)
     {
-        if (State.Waits.FirstOrDefault(w => w.Id == t.WaitId) is { Kind: WaitKind.Question, Deadline: { } deadline } question && t.At >= deadline)
+        if (run.State.Waits.FirstOrDefault(w => w.Id == t.WaitId) is { Kind: WaitKind.Question, Deadline: { } deadline } question && t.At >= deadline)
         {
             RemoveWait(question, WaitEnds.TimedOut);
-            Trace("question_timed_out", question.StepId, question.Id);
+            run.Trace("question_timed_out", question.StepId, question.Id);
         }
 
         return ApplyResult.Ok;
@@ -142,35 +142,35 @@ public sealed partial class RunCore
 
     // ---- Records ----------------------------------------------------------------------------------
 
-    string NewWaitId(string kind) => $"{kind}-{State.NextWaitNumber++}";
+    string NewWaitId(string kind) => $"{kind}-{run.State.NextWaitNumber++}";
 
     ApplyResult OpenSession(GateSessionOpened s)
     {
-        var at = State.Waits.FindIndex(w => w.Id == s.WaitId && w.Kind == WaitKind.Gate);
+        var at = run.State.Waits.FindIndex(w => w.Id == s.WaitId && w.Kind == WaitKind.Gate);
         if (at < 0)
             return ApplyResult.Refused($"no gate is open as {s.WaitId}");
-        State.Waits[at] = State.Waits[at] with { Session = true };
+        run.State.Waits[at] = run.State.Waits[at] with { Session = true };
         return ApplyResult.Ok;
     }
 
     /// <summary>The open decision a running action raised, if any.</summary>
     OpenWait? ActionDecisionOf(string stepId) =>
-        State.Waits.FirstOrDefault(w => w.Kind == WaitKind.Gate && w.StepId == stepId && StepById(stepId)?.Form == StepForm.Action);
+        run.State.Waits.FirstOrDefault(w => w.Kind == WaitKind.Gate && w.StepId == stepId && run.StepById(stepId)?.Form == StepForm.Action);
 
     /// <summary>Whether a wait is a decision an action raised: its step goes on running while it is open.</summary>
-    bool IsActionDecision(OpenWait wait) => wait.Kind == WaitKind.Gate && StepById(wait.StepId)?.Form == StepForm.Action;
+    bool IsActionDecision(OpenWait wait) => wait.Kind == WaitKind.Gate && run.StepById(wait.StepId)?.Form == StepForm.Action;
 
     /// <summary>The type of the decision a step's action raises, at the run's level: its descriptor's <see cref="ActionDescriptor.GateType"/>.</summary>
-    public string? ActionDecisionTypeOf(string stepId) => StepById(stepId)?.Descriptor?.GateType(Plan.Document.Level ?? "run");
+    public string? ActionDecisionTypeOf(string stepId) => run.StepById(stepId)?.Descriptor?.GateType(run.Plan.Document.Level ?? "run");
 
     /// <summary>The state of the latest decision a step's execution raised: null when none, <c>open</c>, or the answer given.</summary>
     public string? ActionDecisionState(string stepId) =>
-        ActionDecisionOf(stepId) is not null ? "open" : State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer;
+        ActionDecisionOf(stepId) is not null ? "open" : run.State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer;
 
     /// <summary>Who gave the answer <see cref="ActionDecisionState"/> says, or null while there is none.</summary>
-    string? ActionDecisionActor(string stepId) => State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer is null
+    string? ActionDecisionActor(string stepId) => run.State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer is null
         ? null
-        : State.Closed.LastOrDefault(c => c.Kind == WaitKind.Gate && c.StepId == stepId && c.How == WaitEnds.Answered)?.Actor;
+        : run.State.Closed.LastOrDefault(c => c.Kind == WaitKind.Gate && c.StepId == stepId && c.How == WaitEnds.Answered)?.Actor;
 
     /// <summary>The choices that answer an action's decision.</summary>
     static IReadOnlyList<string> ActionChoices(OpenWait wait) => wait.Options ?? ActionDecisions.Choices;

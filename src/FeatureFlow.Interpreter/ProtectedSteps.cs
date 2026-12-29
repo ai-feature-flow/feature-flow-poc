@@ -25,11 +25,11 @@ public sealed partial class RunCore
 
     /// <summary>The protected steps inside a parallel or chain that skipping it leaves unrun: all but those a person skipped already.</summary>
     List<string> ProtectedInside(Step step) =>
-        Plan.AllSteps.Where(x => x.Protected && !State.Skips.ContainsKey(x.Id) && ContainersOf(x).Contains(step.Id)).Select(x => x.Id).ToList();
+        run.Plan.AllSteps.Where(x => x.Protected && !run.State.Skips.ContainsKey(x.Id) && ContainersOf(x).Contains(step.Id)).Select(x => x.Id).ToList();
 
     /// <summary>The protected steps a plan still runs from <paramref name="starts"/>: one it is at, or one on every path to <c>end: completed</c>. A step a person skipped does not count.</summary>
     List<string> StillToRun(Plan plan, IReadOnlyCollection<string> starts) =>
-        plan.AllSteps.Where(s => s.Protected && !State.Skips.ContainsKey(s.Id) && (starts.Contains(s.Id) || !Completes(plan, starts, s.Id)))
+        plan.AllSteps.Where(s => s.Protected && !run.State.Skips.ContainsKey(s.Id) && (starts.Contains(s.Id) || !Completes(plan, starts, s.Id)))
             .Select(s => s.Id).ToList();
 
     /// <summary>
@@ -87,7 +87,7 @@ public sealed partial class RunCore
     {
         var before = Positions();
         var after = before.Where(id => !stopped.Contains(id)).Append(target).ToList();
-        return StillToRun(Plan, before).Except(StillToRun(Plan, after));
+        return StillToRun(run.Plan, before).Except(StillToRun(run.Plan, after));
     }
 
     /// <summary>
@@ -98,7 +98,7 @@ public sealed partial class RunCore
     {
         var skipped = Bypassed(stopped, target).Intersect(confirmed ?? []).ToList();
         foreach (var id in skipped)
-            Trace("passed_over", id, $"the run went on to {target}");
+            run.Trace("passed_over", id, $"the run went on to {target}");
         return skipped;
     }
 }

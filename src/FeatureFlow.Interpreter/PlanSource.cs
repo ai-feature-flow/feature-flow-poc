@@ -37,7 +37,7 @@ public sealed record PlanSource(
         }
 
         var run = new RunInfo("", Repositories, Parameters.ToDictionary(kv => kv.Key, kv => YamlWriter.Read(kv.Value, $"params.{kv.Key}")));
-        return RunCore.Load(libraries, template, run, Patches.Select(PatchReader.ReadWritten).ToList(), diagnostics);
+        return RunData.Load(libraries, template, run, Patches.Select(PatchReader.ReadWritten).ToList(), diagnostics);
     }
 }
 

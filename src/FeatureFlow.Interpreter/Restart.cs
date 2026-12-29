@@ -58,7 +58,7 @@ public sealed partial class RunCore
         if (core.Plan.Steps.Count == 0)
             return (null, "the plan has no steps");
         var first = core.Plan.Steps[0].Id;
-        var move = new RunMoved(at.StepId is { } step ? core.FindIn(step) ?? step : first, false, false, at.Actor, at.Reason, new Impact(at.Skips ?? [], []));
+        var move = new RunMoved(at.StepId is { } step ? core.run.FindIn(step) ?? step : first, false, false, at.Actor, at.Reason, new Impact(at.Skips ?? [], []));
         // The ended run has stopped, so nothing is left to cancel.
         if (move.StepId != first && core.MoveError(move, []) is { } error)
             return (null, error);
@@ -70,29 +70,29 @@ public sealed partial class RunCore
     {
         Move(move);
         // What the move stopped is the ended run's, on its own timeline; what it passed over is this run's.
-        State.Trace.RemoveAll(t => t.Kind != "passed_over");
-        Trace("restarted", move.StepId, By(move.Actor, move.Reason));
-        var target = StepById(move.StepId)!;
-        var unfinished = target.Container is not null && State.Containers.ContainsKey(target.Id)
-            && State.Steps.GetValueOrDefault(target.Id)?.Current?.Outcome != "completed";
+        run.State.Trace.RemoveAll(t => t.Kind != "passed_over");
+        run.Trace("restarted", move.StepId, RunData.By(move.Actor, move.Reason));
+        var target = run.StepById(move.StepId)!;
+        var unfinished = target.Container is not null && run.State.Containers.ContainsKey(target.Id)
+            && run.State.Steps.GetValueOrDefault(target.Id)?.Current?.Outcome != "completed";
         // The parallels and chains whose succeeded branches do not run again: the target, and those it is in.
         var keeping = new List<string>(unfinished ? [target.Id] : []);
-        for (var lane = target.Lane; lane.Length > 0; lane = StepById(keeping[^1])?.Lane ?? "")
+        for (var lane = target.Lane; lane.Length > 0; lane = run.StepById(keeping[^1])?.Lane ?? "")
             keeping.Add(lane[..lane.LastIndexOf('#')]);
-        bool Kept(Step step) => keeping.Any(id => BranchOf(step, id) is { } branch && branch != BranchOf(target, id)
-            && State.Containers[id].Branches[branch] == BranchStatus.Succeeded);
+        bool Kept(Step step) => keeping.Any(id => run.BranchOf(step, id) is { } branch && branch != run.BranchOf(target, id)
+            && run.State.Containers[id].Branches[branch] == BranchStatus.Succeeded);
         // For people: the steps before the target and those in the branches it keeps show as done.
         var before = true;
-        foreach (var step in Plan.AllSteps)
+        foreach (var step in run.Plan.AllSteps)
         {
             before &= step.Id != target.Id;
-            if ((before || Kept(step)) && !keeping.Contains(step.Id) && State.Steps.GetValueOrDefault(step.Id)?.Current?.Outcome is { } outcome)
-                Trace(new TraceEntry("kept", step.Id, outcome) { Outcome = outcome });
+            if ((before || Kept(step)) && !keeping.Contains(step.Id) && run.State.Steps.GetValueOrDefault(step.Id)?.Current?.Outcome is { } outcome)
+                run.Trace(new TraceEntry("kept", step.Id, outcome) { Outcome = outcome });
         }
 
         if (!unfinished)
             return;
-        State.Pending.Clear();
+        run.State.Pending.Clear();
         Reopen(target);
         ResumeUnfinished(target, "restarted");
     }
