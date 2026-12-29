@@ -68,6 +68,7 @@ public sealed class RunPageTests(BrowserFixture browser) : BrowserTest(browser)
         await PostAsync($"runs/{runId}/abort", new AbortRequest("wrong ticket"));
 
         await Page.ReloadAsync();
+        await LiveAsync();
         await RunActions.ClickAsync();
         await Item(item).ClickAsync();
         var popup = Popup($"{button} {runId}");
