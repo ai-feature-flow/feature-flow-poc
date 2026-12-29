@@ -92,7 +92,7 @@ public static partial class ApiApp
         var plans = new PlanReading(services);
         var decisions = new Decisions(services, logger, access, plans);
         var waitReading = new WaitReading(services, plans, decisions);
-        var api = new Handlers(services, logger, access, plans, decisions, waitReading);
+        var api = new Handlers(services, logger, access, plans, decisions);
 
         app.MapOpenApi(OpenApiPath);
         // The document lists the routes in the order they are mapped.
@@ -107,7 +107,7 @@ public static partial class ApiApp
         new OverrideEndpoints(services, access, decisions).Map(app);
         new GrantEndpoints(services, access, decisions).Map(app);
         new SessionEndpoints(services, access, decisions).Map(app);
-        api.MapAttention(app);
+        new AttentionEndpoints(services, access, waitReading).Map(app);
         api.MapInbound(app);
         api.MapConsole(app);
         api.MapEvents(app);
@@ -191,7 +191,7 @@ public static partial class ApiApp
     public static IReadOnlyList<string> RolesToAnswer(PolicyConfig policy, IReadOnlyList<DecisionTypeItem> types, WaitRecord wait, TeamConfig? team = null) =>
         PeopleRoles.WithAdmin(Approval.For(wait.DecisionType, policy, team, types, wait.Kind).Rule.Roles, policy);
 
-    sealed partial class Handlers(ApiServices services, ILogger logger, RunAccess access, PlanReading plans, Decisions decisions, WaitReading waitReading);
+    sealed partial class Handlers(ApiServices services, ILogger logger, RunAccess access, PlanReading plans, Decisions decisions);
 
     /// <summary>The most a person's reason may be, in UTF-8 bytes (LOG 432).</summary>
     public const int MaxReasonBytes = 4 * 1024;
