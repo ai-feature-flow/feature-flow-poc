@@ -337,13 +337,6 @@ public sealed partial class RunCore
     static Command Start(Step step, int execution) =>
         step.Descriptor?.Handling == ActionHandling.ChildRun ? new StartChild(step.Id, execution) : new StartStep(step.Id, execution);
 
-    static StepActivity ActivityOf(Step step) => step switch
-    {
-        { Form: StepForm.Agent } => StepActivity.Agent,
-        { Descriptor.Handling: ActionHandling.Expand } => StepActivity.Expand,
-        _ => StepActivity.Engine,
-    };
-
     /// <summary>
     /// Starts an interrupted execution again (LOG 139). It is the same execution, not a new one, so the allowance is not
     /// checked and no attempt is counted (F4 counts executions); the shell gives it the same identity and records.
