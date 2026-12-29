@@ -5,9 +5,9 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Engine.Actions;
 
 /// <summary>
-/// <c>findings.record</c> and <c>findings.triage</c> (docs/04 section 11): the ledger is the engine's, what to do about
-/// findings is the workflow's (RW4). Each returns the <c>findings</c> namespace as it left the ledger, which the workflow
-/// gives the core before the outcome, so the step's routes read the new counts (docs/03 section 5.3).
+/// <c>findings.record</c> and <c>findings.triage</c>: the ledger is the engine's, what to do about
+/// findings is the workflow's. Each returns the <c>findings</c> namespace as it left the ledger, which the workflow
+/// gives the core before the outcome, so the step's routes read the new counts.
 /// </summary>
 /// <remarks>
 /// Retry-safe: every change is one record batch, which the record store applies whole, and every finding event carries
@@ -38,7 +38,8 @@ static class FindingsActions
             (reportRef, raisedBy) = (collected.Report!, source);
         }
         else
-            throw ActionStop.CannotAnswer($"findings.record: '{source}' is neither an artifact this run produced nor a findings source provider of this installation");
+            throw ActionStop.CannotAnswer($"findings.record: '{source}' is neither an artifact this run produced "
+                + "nor a findings source provider of this installation");
 
         var report = ReadReport(await run.ReadTextAsync(reportRef), $"{raisedBy}'s findings report {reportRef}");
         var ledger = await LedgerAsync(run);
@@ -53,27 +54,31 @@ static class FindingsActions
                      Location = f.Location with { Repository = RepositoryNames.As(f.Location.Repository, run.Scope.Repositories) } },
                      string.IsNullOrWhiteSpace(f.SameAs) ? null : f.SameAs.Trim())))
         {
-            // Identity (LOG 511): the ledger id the reviewer names, else the fingerprint. An unknown id, or one at another place,
+            // A finding's identity is the ledger id the reviewer names, else the fingerprint. An unknown id, or one at another place,
             // is refused, as the type's validator refused it when the reviewer produced the report.
             var fingerprint = FingerprintOf(reported);
             var existing = sameAs is not null
                 ? ledger.Findings.FirstOrDefault(f => f.FindingId == sameAs)
-                  ?? throw ActionStop.CannotAnswer($"{raisedBy}'s finding \"{reported.Title}\" is same_as {sameAs}, which is not a finding in this run's ledger")
+                  ?? throw ActionStop.CannotAnswer(
+                      $"{raisedBy}'s finding \"{reported.Title}\" is same_as {sameAs}, which is not a finding in this run's ledger")
                 : Match(ledger.Findings, fingerprint, run.Call.Step.RunId);
             if (sameAs is not null && !(string.Equals(existing!.Finding.Location.Repository, reported.Location.Repository, StringComparison.OrdinalIgnoreCase)
                                         && existing.Finding.Location.File == reported.Location.File))
-                throw ActionStop.CannotAnswer($"{raisedBy}'s finding \"{reported.Title}\" in {reported.Location.Repository} {reported.Location.File} is same_as {sameAs}, " +
+                throw ActionStop.CannotAnswer($"{raisedBy}'s finding \"{reported.Title}\" in {reported.Location.Repository} {reported.Location.File} " +
+                                              $"is same_as {sameAs}, " +
                                               $"which is in {existing.Finding.Location.Repository} {existing.Finding.Location.File}");
             var id = existing?.FindingId ?? Fingerprints.LedgerId(run.Call.Step.RunId, fingerprint);
             if (!seen.Add(id))
             {
-                run.Events.Add($"{raisedBy}'s finding \"{reported.Title}\" ({reported.Rule} in {reported.Location.File}) is the same finding as an earlier one in the report; recorded once");
+                run.Events.Add($"{raisedBy}'s finding \"{reported.Title}\" ({reported.Rule} in {reported.Location.File}) " +
+                               "is the same finding as an earlier one in the report; recorded once");
                 continue;
             }
             var head = await code.HeadAsync((existing?.Finding ?? reported).Location.Repository);
             if (existing is null)
             {
-                findings.Add(new FindingRecord(run.Call.Step.RunId, id, fingerprint, reported, raisedBy, null, FindingStates.Open, head, head, 0, 0, 0, false, now));
+                findings.Add(new FindingRecord(run.Call.Step.RunId, id, fingerprint, reported, raisedBy, null, FindingStates.Open, head, head,
+                    0, 0, 0, false, now));
                 events.Add(Event(run, run.Call.Step.RunId, id, FindingEventKinds.Raised, FindingStates.Open, raisedBy, null, head, null, now));
                 tally["new"]++;
                 continue;
@@ -92,7 +97,9 @@ static class FindingsActions
                          && (reopenOn == Always || (reopenOn == CodeChange && changed));
             var after = existing with
             {
-                Finding = Merge(existing.Finding, sameAs is null ? reported : reported with { Location = existing.Finding.Location, Title = existing.Finding.Title }),
+                Finding = Merge(existing.Finding, sameAs is null
+                    ? reported
+                    : reported with { Location = existing.Finding.Location, Title = existing.Finding.Title }),
                 Reraises = existing.Reraises + 1,
                 ReraisedUnchanged = !changed,
                 UpdatedAt = now,
@@ -109,15 +116,17 @@ static class FindingsActions
         }
 
         if (findings.Count > 0)
-            ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store").AppendAsync(new RecordBatch(Findings: findings, FindingEvents: events), run.Ct),
+            ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store")
+                    .AppendAsync(new RecordBatch(Findings: findings, FindingEvents: events), run.Ct),
                 "record the findings");
-        run.Events.Add($"findings from {raisedBy}: {tally["new"]} new, {tally["reraised"]} re-raised, {tally["reopened"]} reopened, {tally["repeat_fixes"]} fixed twice before");
+        run.Events.Add($"findings from {raisedBy}: {tally["new"]} new, {tally["reraised"]} re-raised, {tally["reopened"]} reopened, " +
+                       $"{tally["repeat_fixes"]} fixed twice before");
         return await ReportAsync(run, "recorded", tally.ToDictionary(kv => kv.Key, kv => (object?)kv.Value), reportRef);
     }
 
     /// <summary>
-    /// A finding's fingerprint (docs/01 section 6). An entry with neither a symbol nor a snippet is placed only by rule and
-    /// file, so its title stands in for the snippet: two different problems of one rule in one file stay two (review F4).
+    /// A finding's fingerprint. An entry with neither a symbol nor a snippet is placed only by rule and
+    /// file, so its title stands in for the snippet: two different problems of one rule in one file stay two.
     /// </summary>
     internal static string FingerprintOf(ReportedFinding f) =>
         string.IsNullOrWhiteSpace(f.Location.Symbol) && string.IsNullOrWhiteSpace(f.Location.Snippet)
@@ -126,7 +135,7 @@ static class FindingsActions
 
     /// <summary>
     /// A re-raise merged into the finding as recorded: the latest wording, but never weaker. Blocking if either said so,
-    /// demonstrated over reasoned, the higher severity, and a proof kept (review F2), so a later reviewer cannot downgrade it.
+    /// demonstrated over reasoned, the higher severity, and a proof kept, so a later reviewer cannot downgrade it.
     /// </summary>
     internal static ReportedFinding Merge(ReportedFinding recorded, ReportedFinding raised)
     {
@@ -193,7 +202,8 @@ static class FindingsActions
             case CollectStates.Pending when DateTimeOffset.UtcNow - since < run.Options.ReviewTimeout:
                 return (ActionResult.Waiting($"the review {handle.Id} is pending", run.Options.PollInterval, run.Events), null);
             case CollectStates.Pending:
-                run.Events.Add($"the review {handle.Id} did not finish within {run.Options.ReviewTimeout.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes");
+                run.Events.Add($"the review {handle.Id} did not finish within " +
+                               $"{run.Options.ReviewTimeout.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes");
                 return (await ReportAsync(run, "unavailable", null, null), null);
             default:
                 run.Events.Add($"the review {handle.Id} is unavailable: {status.Reason ?? "no reason given"}");
@@ -203,7 +213,7 @@ static class FindingsActions
 
     /// <summary>
     /// A findings report as a reviewer or a source wrote it, with every field the fingerprint and the routes need. One
-    /// that does not read stops the step for a person: there is no trustworthy outcome to guess (docs/04 section 1).
+    /// that does not read stops the step for a person: there is no trustworthy outcome to guess.
     /// </summary>
     internal static FindingsReport ReadReport(string text, string what)
     {
@@ -254,42 +264,46 @@ static class FindingsActions
         var ledger = await LedgerAsync(run);
         var byId = ledger.Findings.GroupBy(x => x.FindingId).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-        // No states input allows all four; a list given, even an empty one, allows exactly its states (re-check R3).
+        // No states input allows all four; a list given, even an empty one, allows exactly its states.
         var allowed = run.Inputs.ContainsKey("states") ? run.Strings("states") : FindingStates.All;
         var (triage, problems) = ReadTriage(await run.ReadTextAsync(entry.Ref), $"{entry.StepId}'s {from} {entry.Ref}", byId, allowed);
-        if (problems.Count == 0 && FindingClasses.PersonDecides(run.Inputs.GetValueOrDefault("complete"), run.Inputs.GetValueOrDefault("person_decides")) is { } classes)
+        if (problems.Count == 0
+            && FindingClasses.PersonDecides(run.Inputs.GetValueOrDefault("complete"), run.Inputs.GetValueOrDefault("person_decides")) is { } classes)
         {
-            // A person's triage answers for everything the workflow says an agent may not clear alone (review F1, LOG 248): every
+            // A person's triage answers for everything the workflow says an agent may not clear alone: every
             // finding of this run in the classes its person_decides names, all three unless it names some, unless a person
-            // already decided it (LOG 512). One it leaves out goes back to the person. The API reads the same classes from the
+            // already decided it. One it leaves out goes back to the person. The API reads the same classes from the
             // plan through the same reader (FindingsLedger.PersonClasses).
             var people = await PeopleAsync(run);
             foreach (var undecided in ledger.Findings.Where(f => f.RunId == run.Call.Step.RunId && FindingsLedger.AgentMayNotClear(f, classes))
                          .Where(f => triage!.Entries.All(t => t.Finding != f.FindingId)))
                 if (FindingsLedger.NeedsPerson(undecided, classes, ledger.HistoryOf(undecided), people))
-                    problems.Add($"{undecided.FindingId} is {string.Join(" and ", FindingsLedger.ClassesOf(undecided).Where(classes.Contains)).Replace('_', ' ')}; this triage must decide it");
+                    problems.Add($"{undecided.FindingId} is "
+                        + $"{string.Join(" and ", FindingsLedger.ClassesOf(undecided).Where(classes.Contains)).Replace('_', ' ')}; this triage must decide it");
         }
         var code = new CodeAt(run);
         if (problems.Count == 0)
             foreach (var t in triage!.Entries.Where(t => t.State == FindingStates.Fixed && byId[t.Finding].State != FindingStates.Fixed))
             {
-                // A fix needs a commit: nothing on the work branch since the finding was raised or reopened is no fix (re-check R1).
+                // A fix needs a commit: nothing on the work branch since the finding was raised or reopened is no fix.
                 var raised = byId[t.Finding];
                 if (raised.RaisedRevision is not { } at)
-                    problems.Add($"{t.Finding}: it was raised in {raised.Finding.Location.Repository}, which this run has not prepared, so no commit of this run can fix it (LOG 190)");
+                    problems.Add($"{t.Finding}: it was raised in {raised.Finding.Location.Repository}, which this run has not prepared, "
+                        + "so no commit of this run can fix it");
                 else if (await code.HeadAsync(raised.Finding.Location.Repository) == at)
-                    problems.Add($"{t.Finding}: nothing has been committed to {raised.Finding.Location.Repository} since it was raised at {Revisions.Short(at)}, so it cannot be fixed");
+                    problems.Add($"{t.Finding}: nothing has been committed to {raised.Finding.Location.Repository} "
+                        + $"since it was raised at {Revisions.Short(at)}, so it cannot be fixed");
             }
 
         if (problems.Count > 0)
         {
-            // Nothing is applied: the triage goes back to its producer (std routes invalid there, LOG 161).
+            // Nothing is applied: the triage goes back to its producer (std routes invalid there).
             foreach (var problem in problems)
                 run.Events.Add($"{entry.StepId}'s {from}: {problem}");
             return await ReportAsync(run, "invalid", null, null);
         }
 
-        // A person's triage is recorded as theirs, any other as its producing step's (F8).
+        // A person's triage is recorded as theirs, any other as its producing step's.
         var actor = entry.AnsweredBy ?? entry.StepId;
         var findings = new List<FindingRecord>();
         var events = new List<FindingEventRecord>();
@@ -306,7 +320,7 @@ static class FindingsActions
                 continue;
             }
 
-            // An agent's entry restating the finding's state changes nothing (LOG 512); a person's is their decision (F8), recorded
+            // An agent's entry restating the finding's state changes nothing; a person's is their decision, recorded
             // so they are not asked again.
             if (before.State == t.State && entry.AnsweredBy is null)
                 continue;
@@ -328,16 +342,18 @@ static class FindingsActions
         }
 
         if (events.Count > 0)
-            ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store").AppendAsync(new RecordBatch(Findings: findings, FindingEvents: events), run.Ct),
+            ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store")
+                    .AppendAsync(new RecordBatch(Findings: findings, FindingEvents: events), run.Ct),
                 "apply the triage");
-        run.Events.Add($"triage from {entry.StepId}" + (entry.AnsweredBy is null ? "" : $", by {actor}") + $": {triage.Entries.Count} entries, {applied} state changes");
+        run.Events.Add($"triage from {entry.StepId}" + (entry.AnsweredBy is null ? "" : $", by {actor}")
+            + $": {triage.Entries.Count} entries, {applied} state changes");
 
         if (run.Bool("post_declines", true))
             foreach (var t in decided.Where(t => t.State == FindingStates.Declined))
                 await FindingsComments.PostDeclineAsync(run, byId[t.Finding], t);
 
-        // Counted from the triage's decisions and the ledger, never from what its producer reports about itself (review F1): a
-        // restated state is no decision, so it does not send a finding back to a person (LOG 512). A blocking demonstrated
+        // Counted from the triage's decisions and the ledger, never from what its producer reports about itself: a
+        // restated state is no decision, so it does not send a finding back to a person. A blocking demonstrated
         // decline counts in both declined outputs.
         long Declined(Func<ReportedFinding, bool> which) =>
             decided.Count(t => t.State == FindingStates.Declined && which(byId[t.Finding].Finding));
@@ -351,7 +367,7 @@ static class FindingsActions
     }
 
     /// <summary>
-    /// The people of the run (F8): every actor its decisions' answers name, as the API authenticated them. A triage event whose
+    /// The people of the run: every actor its decisions' answers name, as the API authenticated them. A triage event whose
     /// actor is one of them is a person's; a step's own triage is recorded under the step's id.
     /// </summary>
     static async Task<HashSet<string>> PeopleAsync(ActionRun run)
@@ -360,12 +376,15 @@ static class FindingsActions
         return answers.Select(a => Args(a.Answer)?.Actor).OfType<string>().ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <summary>The answer as delivered: its actor is every person who gave it (approval's <c>min_count</c>), authenticated by the API.</summary>
+    /// <summary>
+    /// The answer as delivered: its actor is every person who gave it (approval's <c>min_count</c>), authenticated by the API.
+    /// </summary>
     static FeatureFlow.Interpreter.Wire.AnswerArgs? Args(string answer)
     {
         try
         {
-            return System.Text.Json.JsonSerializer.Deserialize<FeatureFlow.Interpreter.Wire.AnswerArgs>(answer, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+            return System.Text.Json.JsonSerializer.Deserialize<FeatureFlow.Interpreter.Wire.AnswerArgs>(answer,
+                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
         }
         catch (System.Text.Json.JsonException)
         {
@@ -376,7 +395,7 @@ static class FindingsActions
     /// <summary>
     /// The triage, and what is wrong with it against the ledger: a finding the ledger does not hold, one named twice, a
     /// state that is not one of the four, a change this producer may not make (<c>states</c> names the states it may change a
-    /// finding from and to; review F1, LOG 512), an empty reason.
+    /// finding from and to), an empty reason.
     /// </summary>
     internal static (Triage? Triage, List<string> Problems) ReadTriage(string text, string what, IReadOnlyDictionary<string, FindingRecord> ledger,
         IReadOnlyList<string> allowed)
@@ -411,7 +430,7 @@ static class FindingsActions
                 problems.Add($"{id} is named more than once");
             if (!FindingStates.All.Contains(e.State))
                 problems.Add($"{id}: state must be one of {string.Join(", ", FindingStates.All)}, not '{e.State}'");
-            // states limits changes, from and to; restating a finding's state changes nothing and is accepted (LOG 512).
+            // states limits changes, from and to; restating a finding's state changes nothing and is accepted.
             else if (ledger.TryGetValue(id, out var current) && current.State != e.State)
             {
                 if (!allowed.Contains(e.State))
@@ -443,7 +462,7 @@ static class FindingsActions
 
     /// <summary>
     /// The outcome, with the <c>findings</c> namespace as the ledger now stands and the version it was read at, so parallel
-    /// recorders' counts are applied newest last (review F3).
+    /// recorders' counts are applied newest last.
     /// </summary>
     static async Task<ActionResult> ReportAsync(ActionRun run, string outcome, IReadOnlyDictionary<string, object?>? outputs, string? evidence)
     {
@@ -453,7 +472,7 @@ static class FindingsActions
 
     /// <summary>
     /// The code at a finding: the work branch head per repository of the run, and whether the finding's file differs
-    /// between two revisions. File granularity (LOG 162): the fingerprint has no line numbers and a symbol is not parsed.
+    /// between two revisions. File granularity: the fingerprint has no line numbers and a symbol is not parsed.
     /// A revision that is not known, or a repository that is not the run's, counts as changed.
     /// </summary>
     sealed class CodeAt(ActionRun run)
@@ -466,7 +485,8 @@ static class FindingsActions
             if (!run.Scope.Repositories.Contains(repository))
                 return null;
             if (!heads.TryGetValue(repository, out var head))
-                heads[repository] = head = ActionRun.Must(await run.Vcs.ResolveAsync(new RepoRef(repository), run.WorkReference, run.Ct), "read the work branch");
+                heads[repository] = head = ActionRun.Must(await run.Vcs.ResolveAsync(new RepoRef(repository), run.WorkReference, run.Ct),
+                    "read the work branch");
             return head;
         }
 

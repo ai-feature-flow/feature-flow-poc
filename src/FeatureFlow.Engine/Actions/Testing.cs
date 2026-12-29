@@ -6,17 +6,17 @@ using FeatureFlow.Validation;
 namespace FeatureFlow.Engine.Actions;
 
 /// <summary>
-/// The testing and analysis actions (docs/04 section 9) and <c>repo.inspect</c> (section 12). The manifest is read at
-/// each step, never copied into the plan (RW11). What makes evidence (test tiers and the analyser: their commands and
-/// result paths, and the setup commands of the sandbox they run in) comes from the manifest on the parent branch, the
-/// merge target, because the agent can edit the work branch's; a tier a ticket adds counts once merged (LOG 138). Tiers
+/// The testing and analysis actions and <c>repo.inspect</c>. The manifest is read at
+/// each step, never copied into the plan, where it would go stale. What makes evidence (test tiers and the analyser: their
+/// commands and result paths, and the setup commands of the sandbox they run in) comes from the manifest on the parent
+/// branch, the merge target, because the agent can edit the work branch's; a tier a ticket adds counts once merged. Tiers
 /// run where the manifest says: in
 /// a sandbox, or delegated to CI inside the same step. Results are parsed by <see cref="ResultFiles"/> in either case.
 /// </summary>
 static class Testing
 {
     /// <summary>
-    /// <c>test.run</c> (section 9.1): the tiers <c>tier_tags</c> selects (all, when empty). A baseline that is not clean
+    /// <c>test.run</c>: the tiers <c>tier_tags</c> selects (all, when empty). A baseline that is not clean
     /// is <c>baseline_failed</c>. A head already tested with the same tiers adopts that result and runs nothing.
     /// </summary>
     public static async Task<ActionResult> TestRunAsync(ActionRun run)
@@ -29,9 +29,9 @@ static class Testing
     }
 
     /// <summary>
-    /// <c>test.integration</c> (section 9.2) as <c>test.run</c> across repositories: the tiers tagged <c>tier_tags</c>
+    /// <c>test.integration</c> as <c>test.run</c> across repositories: the tiers tagged <c>tier_tags</c>
     /// (default <c>integration</c>) of each repository in <c>repositories</c> (default the run's). Starting the services
-    /// from <c>integration_environment</c> is not built yet: a tier that needs them delegates to CI (LOG 120).
+    /// from <c>integration_environment</c> is not built yet: a tier that needs them delegates to CI.
     /// </summary>
     public static async Task<ActionResult> IntegrationAsync(ActionRun run)
     {
@@ -47,7 +47,8 @@ static class Testing
         return run.Report(evidence.Passed ? "passed" : "failed", evidence: await run.PutJsonAsync(evidence));
     }
 
-    static async Task<(TestEvidence Evidence, string? Adopted)> RunTiersAsync(ActionRun run, RepoRef repo, IReadOnlyList<string> tags, bool baseline, bool adopt = true)
+    static async Task<(TestEvidence Evidence, string? Adopted)> RunTiersAsync(ActionRun run, RepoRef repo, IReadOnlyList<string> tags, bool baseline,
+        bool adopt = true)
     {
         var head = await run.WorkHeadAsync(repo);
         var manifest = await ManifestAsync(run, repo, "test");
@@ -59,7 +60,7 @@ static class Testing
         if (tiers.Count == 0)
             throw ActionStop.CannotAnswer($"{repo.FullName}'s {RepositoryManifest.FileName} declares no test tier to run");
 
-        // The carried result (section 9.1): this head was already tested with the same tiers; adopt it.
+        // This head was already tested with the same tiers; adopt it.
         if (adopt && !baseline)
             foreach (var (entry, earlier) in (await run.EvidenceAsync<TestEvidence>("test_results", "test.run")).AsEnumerable().Reverse())
                 if (earlier.Repository == repo.FullName && earlier.Revision == head && !earlier.Baseline
@@ -81,7 +82,8 @@ static class Testing
             else
                 throw ActionStop.CannotAnswer($"tier {tier.Name} runs in {string.Join(", ", tier.Targets)}, and no provider configured here can run it there");
         if (inSandbox.FirstOrDefault(t => t.PrerequisiteEnvironment.Count > 0) is { } needy)
-            throw ActionStop.CannotAnswer($"tier {needy.Name} needs {string.Join(", ", needy.PrerequisiteEnvironment)}, which a sandbox does not provide; run it in CI");
+            throw ActionStop.CannotAnswer($"tier {needy.Name} needs {string.Join(", ", needy.PrerequisiteEnvironment)}, "
+                + "which a sandbox does not provide; run it in CI");
 
         var results = new List<TestResults>();
         if (inSandbox.Count > 0)
@@ -101,8 +103,8 @@ static class Testing
     }
 
     /// <summary>
-    /// The manifest whose tiers, analyser, setup and image make evidence: the parent branch's, never the head's (LOG 138;
-    /// setup and image shape the environment the evidence is produced in, re-check R4, LOG 440). With no manifest on the
+    /// The manifest whose tiers, analyser, setup and image make evidence: the parent branch's, never the head's, which the
+    /// agent can edit (setup and image shape the environment the evidence is produced in). With no manifest on the
     /// parent branch the engine cannot tell how to test: an intervention.
     /// </summary>
     static async Task<RepositoryManifest> ManifestAsync(ActionRun run, RepoRef repo, string what)
@@ -111,7 +113,8 @@ static class Testing
         var at = ActionRun.Must(await run.Vcs.ResolveAsync(repo, "refs/heads/" + parent, run.Ct), "read the parent branch")
                  ?? throw ActionStop.CannotAnswer($"{repo.FullName} has no parent branch {parent}");
         return await run.ManifestAsync(repo, at)
-               ?? throw ActionStop.CannotAnswer($"{repo.FullName} has no {RepositoryManifest.FileName} on {parent} at {Revisions.Short(at)}: the engine cannot tell how to {what} it");
+               ?? throw ActionStop.CannotAnswer($"{repo.FullName} has no {RepositoryManifest.FileName} on {parent} at {Revisions.Short(at)}: "
+                   + $"the engine cannot tell how to {what} it");
     }
 
     static async Task<TestResults> SandboxTierAsync(ActionRun run, SandboxSession session, TestTier tier, string head)
@@ -120,7 +123,7 @@ static class Testing
             await session.ClearAsync(tier.Result.Path, $"tier {tier.Name}'s results");
         var (exit, output) = await session.RunAsync(tier.Command, run.Options.CommandTimeout, $"tier {tier.Name}");
         if (tier.Result is null)
-            // Without a result file the tier is judged by its exit code, and its tests cannot be claimed as evidence (docs/07 section 4).
+            // Without a result file the tier is judged by its exit code, and its tests cannot be claimed as evidence.
             return ByExit(head, tier.Name, exit, output);
         var files = await session.ReadFilesAsync(tier.Result.Path);
         if (files.Count == 0)
@@ -132,8 +135,8 @@ static class Testing
 
     /// <summary>
     /// A tier delegated to CI. The run is recorded once triggered, so the activity's retries poll the same run rather
-    /// than start another (LOG 147); only a trigger whose answer was lost starts a second. The record's time is the run's
-    /// dispatch time, which the provider may use to tell a run it has not caught up with from one that is gone (LOG 500).
+    /// than start another; only a trigger whose answer was lost starts a second. The record's time is the run's
+    /// dispatch time, which the provider may use to tell a run it has not caught up with from one that is gone.
     /// </summary>
     static async Task<TestResults> CiTierAsync(ActionRun run, ICiProvider ci, RepoRef repo, TestTier tier, string head)
     {
@@ -193,7 +196,7 @@ static class Testing
             : results;
 
     /// <summary>
-    /// <c>analysis.run</c> (section 9.3): runs the manifest's SARIF analyser in a sandbox and compares its issues at or
+    /// <c>analysis.run</c>: runs the manifest's SARIF analyser in a sandbox and compares its issues at or
     /// above <c>min_level</c> with the baseline's by fingerprint. <c>fail_on</c>: <c>new_issues</c> (default),
     /// <c>any_issues</c> or <c>never</c>. A baseline run records and passes. No analyser declared: <c>passed</c>, with a note.
     /// </summary>
@@ -240,12 +243,14 @@ static class Testing
         if (baseline)
         {
             run.Events.Add($"baseline analysis at {Revisions.Short(head)}: {results.Issues.Count} issues");
-            return run.Report("passed", evidence: await run.PutJsonAsync(new AnalysisEvidence(repo.FullName, head, analysis.Analyser, true, true, results.Issues, [])));
+            return run.Report("passed",
+                evidence: await run.PutJsonAsync(new AnalysisEvidence(repo.FullName, head, analysis.Analyser, true, true, results.Issues, [])));
         }
 
         var minimum = run.String("min_level") ?? IssueLevels.Warning;
         var counted = results.Issues.Where(i => ResultFiles.AtLeast(i.Level, minimum)).ToList();
-        var earlier = (await run.EvidenceAsync<AnalysisEvidence>("analysis_results", "analysis.run")).LastOrDefault(e => e.Value.Baseline && e.Value.Repository == repo.FullName);
+        var earlier = (await run.EvidenceAsync<AnalysisEvidence>("analysis_results", "analysis.run"))
+            .LastOrDefault(e => e.Value.Baseline && e.Value.Repository == repo.FullName);
         if (earlier.Value is null)
             run.Events.Add("no baseline analysis was recorded; every issue counts as new");
         var known = earlier.Value?.Issues.Select(i => i.Fingerprint).ToHashSet(StringComparer.Ordinal) ?? [];
@@ -263,7 +268,7 @@ static class Testing
     }
 
     /// <summary>
-    /// <c>repo.inspect</c> (section 12): the manifest's facts as outputs, read at the work branch, or at the parent branch
+    /// <c>repo.inspect</c>: the manifest's facts as outputs, read at the work branch, or at the parent branch
     /// before the work branch exists: <c>tiers</c>, <c>tags</c>, <c>ci</c>, <c>analyser</c>, <c>integration_environment</c>, <c>manifest_hash</c>.
     /// </summary>
     public static async Task<ActionResult> InspectAsync(ActionRun run)
@@ -310,16 +315,16 @@ sealed class SandboxSession : IAsyncDisposable
         OpenAsync(run, repo, run.WorkReference, head, run.Scope.WorkBranch, manifest, purpose);
 
     /// <summary>As above, with <paramref name="head"/> read from <paramref name="sourceReference"/> and checked out as <paramref name="branch"/>.</summary>
-    public static async Task<SandboxSession> OpenAsync(ActionRun run, RepoRef repo, string sourceReference, string head, string branch, RepositoryManifest? manifest,
-        string purpose)
+    public static async Task<SandboxSession> OpenAsync(ActionRun run, RepoRef repo, string sourceReference, string head, string branch,
+        RepositoryManifest? manifest, string purpose)
     {
         var sandboxes = run.Provider<ISandboxProvider>("sandbox");
         var key = $"{run.Key}/{purpose}";
         // An earlier attempt's sandbox may be half-used: start clean.
         if (await sandboxes.AttachAsync(key, run.Ct) is { Ok: true } earlier)
             await sandboxes.DisposeAsync(earlier.Value!, CancellationToken.None);
-        var handle = ActionRun.Must(await sandboxes.CreateAsync(new SandboxSpec(key, "/ff/home", new Dictionary<string, string>(), [Checkout, "/ff/home", "/ff/tmp"],
-            manifest?.Image), run.Ct), "create the sandbox");
+        var handle = ActionRun.Must(await sandboxes.CreateAsync(new SandboxSpec(key, "/ff/home", new Dictionary<string, string>(),
+            [Checkout, "/ff/home", "/ff/tmp"], manifest?.Image), run.Ct), "create the sandbox");
         var session = new SandboxSession(run, sandboxes, handle);
         var setup = manifest?.Setup ?? [];
         try
@@ -374,7 +379,7 @@ sealed class SandboxSession : IAsyncDisposable
 
     /// <summary>
     /// Removes what a result path names before the command that writes it runs, and checks it is gone, so a result file
-    /// committed to the branch is never read as this run's (review 10).
+    /// committed to the branch is never read as this run's.
     /// </summary>
     public async Task ClearAsync(string path, string what)
     {
@@ -389,7 +394,8 @@ sealed class SandboxSession : IAsyncDisposable
         IEnumerable<string> paths = [path];
         if (path.Contains('*'))
         {
-            var (_, listed) = await RunAsync($"for f in {path}; do [ -f \"$f\" ] && printf '%s\\n' \"$f\"; done; true", TimeSpan.FromMinutes(1), "list result files");
+            var (_, listed) = await RunAsync($"for f in {path}; do [ -f \"$f\" ] && printf '%s\\n' \"$f\"; done; true", TimeSpan.FromMinutes(1),
+                "list result files");
             paths = listed.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         }
 

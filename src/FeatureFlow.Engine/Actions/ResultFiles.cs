@@ -8,9 +8,9 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Engine.Actions;
 
 /// <summary>
-/// Parses result files into evidence records, in one place for tiers run in a sandbox and in CI (LOG 107): TRX and
+/// Parses result files into evidence records, in one place for tiers run in a sandbox and in CI: TRX and
 /// JUnit into <see cref="TestResults"/>, SARIF into <see cref="AnalysisResults"/>. A file that does not parse throws
-/// <see cref="FormatException"/>, which the action turns into an intervention (docs/04 section 9.1, "cannot answer").
+/// <see cref="FormatException"/>, which the action turns into an intervention.
 /// </summary>
 public static class ResultFiles
 {
@@ -63,7 +63,9 @@ public static class ResultFiles
                 case var outcome:
                     failed++;
                     var message = result.Descendants().FirstOrDefault(e => e.Name.LocalName == "Message")?.Value;
-                    failures.Add(new TestFailure(name, outcome == "Failed" && message is not null ? FirstLine(message) : $"outcome {outcome ?? "(none)"}: {FirstLine(message)}".TrimEnd(' ', ':')));
+                    failures.Add(new TestFailure(name, outcome == "Failed" && message is not null
+                        ? FirstLine(message)
+                        : $"outcome {outcome ?? "(none)"}: {FirstLine(message)}".TrimEnd(' ', ':')));
                     break;
             }
         }
@@ -130,7 +132,7 @@ public static class ResultFiles
 
     /// <summary>
     /// A SARIF 2.1 log: every result of every run. A result's level is its own, else its rule's default, else
-    /// <c>warning</c> (SARIF section 3.27.10); <c>none</c> counts as a note. The fingerprint is the first of
+    /// <c>warning</c>, as the SARIF standard says; <c>none</c> counts as a note. The fingerprint is the first of
     /// <c>partialFingerprints</c>, else a hash of the rule, path and message, so it survives line moves.
     /// </summary>
     public static AnalysisResults Sarif(string text, string revision, string analyser)
@@ -226,10 +228,15 @@ public static class ResultFiles
     }
 
     static string? Text(JsonElement element, string property) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     static int Count(XElement element, string attribute) =>
-        int.TryParse((string?)element.Attribute(attribute), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0;
+        int.TryParse((string?)element.Attribute(attribute), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var n)
+            ? n
+            : 0;
 
     static string FirstLine(string? text) => (text ?? "").Trim().Split('\n')[0].Trim();
 }

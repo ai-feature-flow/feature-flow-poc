@@ -13,15 +13,15 @@ using Temporalio.Workflows;
 namespace FeatureFlow.Engine;
 
 /// <summary>
-/// The one workflow type every run uses, at every level (docs/02 section 2): a loop around the interpreter's pure core
-/// (LOG 66). It starts what the core asks for, awaits the first thing to happen, gives it back to the core, and records what
-/// changed. Every routing decision and the state it needs are the core's, children and waits included; the shell holds what
-/// is Temporal's: activity and child-workflow calls, timers, signal and update handlers, cancellation, the drain and the
-/// hand-over, inbound signals that arrive before the core exists, and record numbering (docs/02 section 3; the architecture
-/// test <c>ShellRuleTests</c> holds it to that). Continue-as-new carries the core's snapshot and those few things over;
-/// children are started with the abandon parent-close policy and signal the parent's workflow id, never a run id. M7's areas
-/// are in their own files: run-time overrides (<c>RunWorkflow.Overrides.cs</c>), sessions (<c>RunWorkflow.Sessions.cs</c>)
-/// and inbound wakes (<c>RunWorkflow.Inbound.cs</c>).
+/// The one workflow type every run uses, at every level: a loop around the interpreter's pure core. It starts what the
+/// core asks for, awaits the first thing to happen, gives it back to the core, and records what changed. Every routing
+/// decision and the state it needs are the core's, children and waits included, so they can be tested and replayed without
+/// Temporal; the shell holds what is Temporal's: activity and child-workflow calls, timers, signal and update handlers,
+/// cancellation, the drain and the hand-over, inbound signals that arrive before the core exists, and record numbering (the
+/// architecture test <c>ShellRuleTests</c> holds it to that). Continue-as-new carries the core's snapshot and those few
+/// things over; children are started with the abandon parent-close policy and signal the parent's workflow id, never a run
+/// id. Run-time overrides, sessions and inbound wakes are in their own files (<c>RunWorkflow.Overrides.cs</c>,
+/// <c>RunWorkflow.Sessions.cs</c>, <c>RunWorkflow.Inbound.cs</c>).
 /// </summary>
 [Workflow(RunWorkflowNames.Workflow)]
 public partial class RunWorkflow
@@ -33,7 +33,7 @@ public partial class RunWorkflow
     readonly RunStart input;
 
     // Carried across continue-as-new. Set in the initialiser, because Temporal can deliver signals and updates
-    // before the run method starts (DR14).
+    // before the run method starts.
     readonly List<string> pendingChildEnds;
     readonly List<ParentPatchSignal> pendingParentPatches;
     readonly List<HandOver> handOvers;
@@ -69,7 +69,8 @@ public partial class RunWorkflow
 
     string AgentQueue => TaskQueues.Agent(Workflow.Info.TaskQueue);
 
-    LibraryReference Template => LibraryReference.TryParse(input.Template) ?? throw new ApplicationFailureException($"'{input.Template}' is not a template reference", nonRetryable: true);
+    LibraryReference Template => LibraryReference.TryParse(input.Template)
+                                 ?? throw new ApplicationFailureException($"'{input.Template}' is not a template reference", nonRetryable: true);
 
     [WorkflowRun]
     public async Task<string> RunAsync(RunStart start)
@@ -85,21 +86,23 @@ public partial class RunWorkflow
             var libraries = RunActivities.Build(prepared.Libraries, new DiagnosticBag());
             if (input.Restart is { } restart)
             {
-                var (restarted, error) = RunCore.Restart(libraries, Template, prepared.Ended!, input.RunId, restart, policy.ToOptions(), prepared.DefaultBranches);
+                var (restarted, error) = RunCore.Restart(libraries, Template, prepared.Ended!, input.RunId, restart, policy.ToOptions(),
+                    prepared.DefaultBranches);
                 core = restarted ?? throw new ApplicationFailureException($"the restart passed run start but cannot begin: {error?.Error}");
             }
             else
             {
-                var (started, diagnostics) = RunCore.Start(libraries, Template, RunActivities.RunInfoOf(input) with { DefaultBranches = prepared.DefaultBranches },
-                    policy.ToOptions());
-                core = started ?? throw new ApplicationFailureException("the plan passed run start but does not load: " + string.Join("; ", diagnostics.Take(3)));
+                var (started, diagnostics) = RunCore.Start(libraries, Template,
+                    RunActivities.RunInfoOf(input) with { DefaultBranches = prepared.DefaultBranches }, policy.ToOptions());
+                core = started
+                       ?? throw new ApplicationFailureException("the plan passed run start but does not load: " + string.Join("; ", diagnostics.Take(3)));
             }
 
-            // docs/09 section 1: a warning changes nothing, and is listed in the run start record (the timeline).
+            // A warning changes nothing, and is listed in the run start record (the timeline).
             if (prepared.Warnings.Count > 0)
                 foreach (var warning in prepared.Warnings)
                     core.Note("warning", "", warning);
-            // docs/05 section 7: the effective policy is part of the run start record.
+            // The effective policy is part of the run start record.
             if (prepared.EffectivePolicy is { Count: > 0 } effective)
                 foreach (var line in effective)
                     core.Note("policy", "", line);
@@ -109,10 +112,10 @@ public partial class RunWorkflow
             var snapshot = await Workflow.ExecuteActivityAsync((RunActivities a) => a.LoadLibrariesAsync(input.LockRef), Light);
             policy = input.Policy!;
             core = RunCore.Resume(RunActivities.Build(snapshot, new DiagnosticBag()), Template, input.Carried.Core, policy.ToOptions());
-            // Timers and reminders of waits carried over a hand-over are armed again (docs/02 section 3: timers are re-created from state).
+            // Timers and reminders of waits carried over a hand-over are armed again: a timer does not outlive its workflow run.
             await ExecuteAsync(core.Timers());
             // Children an earlier run started can no longer be awaited here; a watch notices one that ends without
-            // signalling (M3 follow-up 10).
+            // signalling.
             if (core.Children.Count > 0)
                 _ = WatchCarriedChildrenAsync(core.Children.Select(c => c.WorkflowId).ToList());
         }
@@ -161,8 +164,8 @@ public partial class RunWorkflow
     }
 
     /// <summary>
-    /// An agent asked a question (docs/04 section 3.4): the core holds it as a wait on the running step, idempotently by
-    /// the question's id (LOG 59), and asks for its timer.
+    /// An agent asked a question: the core holds it as a wait on the running step, idempotently by the question's id (a
+    /// retried signal opens it once), and asks for its timer.
     /// </summary>
     [WorkflowSignal(RunWorkflowNames.QuestionOpened)]
     public async Task QuestionOpenedAsync(QuestionSignal question)
@@ -173,7 +176,7 @@ public partial class RunWorkflow
         dirty = true;
     }
 
-    /// <summary>The agent worker could not reach a step's model (LOG 326): shown on the timeline, nothing else changes.</summary>
+    /// <summary>The agent worker could not reach a step's model: shown on the timeline, nothing else changes.</summary>
     [WorkflowSignal(RunWorkflowNames.ModelUnreachable)]
     public Task ModelUnreachableAsync(ModelUnreachableSignal signal)
     {
@@ -211,8 +214,9 @@ public partial class RunWorkflow
     }
 
     /// <summary>
-    /// The update validator refuses what the core's routing refuses (LOG 58): an answer is accepted while the run drains
-    /// for continue-as-new. Before the core is ready it accepts, and the handler checks.
+    /// The update validator refuses what the core's routing refuses. An answer is accepted while the run drains for
+    /// continue-as-new: refusing it could lock people out for as long as the longest activity in flight, and nothing is lost,
+    /// because the hand-over waits for handlers. Before the core is ready it accepts, and the handler checks.
     /// </summary>
     [WorkflowUpdateValidator(nameof(AnswerAsync))]
     public void ValidateAnswer(AnswerArgs answer)
@@ -298,7 +302,8 @@ public partial class RunWorkflow
             var patch = PatchReader.Read(YamlWriter.Read(signal.Patch, "patch"), d);
             if (childStep is null || patch is null || d.HasErrors)
             {
-                core.Note("patch_rejected", childStep ?? "", $"from {signal.ChildWorkflowId}: " + string.Join("; ", d.Where(x => x.Blocks).Select(x => x.Message).DefaultIfEmpty("not from a running child")));
+                core.Note("patch_rejected", childStep ?? "", $"from {signal.ChildWorkflowId}: "
+                    + string.Join("; ", d.Where(x => x.Blocks).Select(x => x.Message).DefaultIfEmpty("not from a running child")));
                 continue;
             }
 
@@ -328,7 +333,7 @@ public partial class RunWorkflow
                     await StartChildAsync(s);
                     break;
                 case CancelStep c:
-                    // The core no longer wants this activity's result (LOG 492): a wake that also cancelled it is void.
+                    // The core no longer wants this activity's result: a wake that also cancelled it is void.
                     if (stepTokens.Remove(c.StepId, out var token))
                         token.Cancel();
                     interrupted.Remove(c.StepId);
@@ -354,7 +359,7 @@ public partial class RunWorkflow
                         [new ParentPatchSignal(Workflow.Info.WorkflowId, p.StepId, PatchReader.Write(p.Patch))]);
                     break;
                 case OverrideLibrary o:
-                    // A person approved an agent's library override (docs/05 section 6): it is theirs, recorded as their override.
+                    // A person approved an agent's library override: it is theirs, recorded as their override.
                     try
                     {
                         await OverrideLibraryAsync(o.Item, o.Content, null, o.Actor, o.Reason);
@@ -407,11 +412,14 @@ public partial class RunWorkflow
             return;
         }
 
-        var call = CallOf(spec, new StepIdentity(input.RunId, Template.Name, s.StepId, s.Execution, core.StepKey(s.StepId, s.Execution)) { WorkRunId = input.WorkRunId });
+        var call = CallOf(spec, new StepIdentity(input.RunId, Template.Name, s.StepId, s.Execution, core.StepKey(s.StepId, s.Execution))
+        {
+            WorkRunId = input.WorkRunId,
+        });
         _ = RunStepAsync(s, spec, call, spec.Activity == StepActivity.Engine ? ScopeOf(s.StepId) : null);
     }
 
-    /// <summary>A step's activity call, mapped from the core's <see cref="StepSpec"/> (docs/04 sections 2 and 3).</summary>
+    /// <summary>A step's activity call, mapped from the core's <see cref="StepSpec"/>.</summary>
     StepCall CallOf(StepSpec spec, StepIdentity identity)
     {
         var branch = core!.WorkBranch();
@@ -453,8 +461,8 @@ public partial class RunWorkflow
     }
 
     /// <summary>
-    /// A <c>clean_up</c> route resets the work branch before its target runs again (docs/03 section 4.1). The activity
-    /// finds where the step started from in the record store; it records what it did on the run's trace.
+    /// A <c>clean_up</c> route resets the work branch before its target runs again. The activity finds where the step
+    /// started from in the record store; it records what it did on the run's trace.
     /// </summary>
     async Task CleanUpAsync(string stepId)
     {
@@ -477,7 +485,7 @@ public partial class RunWorkflow
 
     /// <summary>
     /// The agent step activity's own timeout: the step's limit and an hour's margin, plus the longest its questions may
-    /// stay open, which do not count toward the limit (LOG 106).
+    /// stay open, which do not count toward the limit: a slow human must never fail a step.
     /// </summary>
     static TimeSpan AgentStepTimeout(StepCall call)
     {
@@ -485,7 +493,10 @@ public partial class RunWorkflow
         return call.Agent?.Settings.Limits is { QuestionsMax: > 0 } limits ? timeout + limits.QuestionsTimeout * limits.QuestionsMax : timeout;
     }
 
-    /// <summary>An engine action's activity options: an action that polls (CI tiers, sandbox commands) heartbeats; a wait between reads is a retry, not a held slot.</summary>
+    /// <summary>
+    /// An engine action's activity options: an action that polls (CI tiers, sandbox commands) heartbeats; a wait between
+    /// reads is a retry, not a held slot.
+    /// </summary>
     static ActivityOptions ActionOptions(StepCall call, RetryPolicy retry, CancellationToken? token = null) => new()
     {
         StartToCloseTimeout = (call.Timeout ?? TimeSpan.FromHours(2)) + TimeSpan.FromMinutes(10),
@@ -521,7 +532,7 @@ public partial class RunWorkflow
                         });
                     break;
                 case StepActivity.Agent:
-                    // By name: the activity is the agent worker's (Engine.Agent), which Engine may not reference (docs/11 section 2.3).
+                    // By name: the activity is the agent worker's (Engine.Agent), a project Engine may not reference.
                     outcome = await Workflow.ExecuteActivityAsync<StepOutcome>(AgentStepActivity, [call], new ActivityOptions
                     {
                         TaskQueue = AgentQueue,
@@ -533,7 +544,8 @@ public partial class RunWorkflow
                     });
                     break;
                 default:
-                    outcome = await Workflow.ExecuteActivityAsync((RunActivities a) => a.RunActionAsync(call, scope!), ActionOptions(call, Forever, token.Token));
+                    outcome = await Workflow.ExecuteActivityAsync((RunActivities a) => a.RunActionAsync(call, scope!),
+                        ActionOptions(call, Forever, token.Token));
                     break;
             }
         }
@@ -564,7 +576,7 @@ public partial class RunWorkflow
             }
         }
 
-        // LOG 492: only the step's current activity speaks for it. One the core cancelled (CancelStep) is no longer the
+        // Only the step's current activity speaks for it. One the core cancelled (CancelStep) is no longer the
         // step's, whatever it ended with: the core may have restarted the same execution since, as an approved action
         // decision does, so IsCurrent cannot tell its result from the restarted activity's.
         if (!current)
@@ -602,7 +614,7 @@ public partial class RunWorkflow
         }
         catch (Exception e) when (e is not TemporalException)
         {
-            // Whatever goes wrong with a step's result is the step's failure, not the run's (docs/04 section 1).
+            // Whatever goes wrong with a step's result is the step's failure, not the run's.
             if (core.IsCurrent(stepId, execution))
                 core.Apply(new StepFailed(stepId, ErrorClass.Work, $"the step's result could not be applied: {e.Message}"));
         }
@@ -612,8 +624,8 @@ public partial class RunWorkflow
     public const string AgentStepActivity = "RunAgentStep";
 
     /// <summary>
-    /// A cancelled step's activity is waited for (M3 follow-up 9), so a cancelled agent step has stopped its agent
-    /// and removed its sandbox before the run moves on.
+    /// A cancelled step's activity is waited for, so a cancelled agent step has stopped its agent and removed its sandbox
+    /// before the run moves on.
     /// </summary>
     static ActivityCancellationType StepCancellation() => ActivityCancellationType.WaitCancellationCompleted;
 
@@ -652,7 +664,8 @@ public partial class RunWorkflow
             patch = PatchReader.Read(YamlWriter.Read(text, "patch"), d);
             if (patch is null || d.HasErrors)
             {
-                core!.Apply(new StepFailed(stepId, ErrorClass.Work, "the patch does not read: " + string.Join("; ", d.Where(x => x.Blocks).Select(x => x.Message))));
+                core!.Apply(new StepFailed(stepId, ErrorClass.Work,
+                    "the patch does not read: " + string.Join("; ", d.Where(x => x.Blocks).Select(x => x.Message))));
                 return;
             }
         }
@@ -664,7 +677,7 @@ public partial class RunWorkflow
             ProposeLibraryOverride(stepId, proposal);
         if (!result.Accepted)
         {
-            // The agent worker's correction turns have run (docs/04 section 3.3); a report the core still refuses fails the attempt.
+            // The agent worker's correction turns have run; a report the core still refuses fails the attempt.
             core.Apply(new StepFailed(stepId, ErrorClass.Work, "output contract: " + string.Join("; ", result.Errors)));
         }
     }
@@ -694,7 +707,7 @@ public partial class RunWorkflow
             (spec, refusal) = (null, "its inputs cannot be evaluated: " + e.Message);
         }
 
-        // Check 31 refused its inputs, or they cannot be evaluated: the step stops for a person, and no child is created (LOG 488).
+        // Its inputs do not fit the action's contract, or cannot be evaluated: the step stops for a person, and no child is created.
         if (spec is null)
         {
             core!.Apply(new StepCannotAnswer(s.StepId, refusal!));
@@ -705,14 +718,15 @@ public partial class RunWorkflow
         var budget = Budget;
         if (budget is not null
             && await WorkItemsRefusalAsync(new WorkItemRequest(budget, 1,
-                new RunRecord(spec.WorkflowId, Workflow.Info.WorkflowId, spec.Template, "starting", input.Requester, spec.Repositories, input.DryRun, Workflow.UtcNow, null))) is { } refused)
+                new RunRecord(spec.WorkflowId, Workflow.Info.WorkflowId, spec.Template, "starting", input.Requester, spec.Repositories, input.DryRun,
+                    Workflow.UtcNow, null))) is { } refused)
         {
             core!.Apply(new StepCannotAnswer(s.StepId, refused));
             dirty = true;
             return;
         }
 
-        // The child's parent branch is this run's work branch, in every repository the child is given (LOG 196).
+        // The child's parent branch is this run's work branch, so it must exist in every repository the child is given.
         var made = await EnsureWorkBranchesAsync(new WorkBranchesCall(spec.Repositories, core!.WorkBranch(), input.ParentBranch, input.DryRun));
         foreach (var e in made.Events)
             core.Note("agent", s.StepId, e);
@@ -725,10 +739,11 @@ public partial class RunWorkflow
 
         var childInput = new RunStart(spec.WorkflowId, spec.Template, spec.Repositories, spec.Parameters,
             LockRef, input.DryRun, input.Requester, Workflow.Info.WorkflowId, s.StepId, input.HandOverEvents, ParentBranch: core.WorkBranch(),
-            ParentArtifacts: spec.ParentArtifacts, RootArtifacts: spec.RootArtifacts, TrackerIssue: spec.TrackerIssue, WorkItems: budget, ParentContext: spec.ParentContext,
+            ParentArtifacts: spec.ParentArtifacts, RootArtifacts: spec.RootArtifacts, TrackerIssue: spec.TrackerIssue, WorkItems: budget,
+            ParentContext: spec.ParentContext,
             StartedAt: Workflow.UtcNow, AcceptedUnprotected: input.AcceptedUnprotected, ApprovePlans: input.ApprovePlans);
         // What this run has produced is recorded before a child exists, so the artifact index lists a parent's artifacts
-        // before the child's that may consume them (m8-results Foundations, follow-up 4).
+        // before the child's that may consume them.
         await RecordAsync();
         ChildWorkflowHandle? handle = null;
         try
@@ -737,13 +752,13 @@ public partial class RunWorkflow
             {
                 Id = spec.WorkflowId,
                 TaskQueue = Workflow.Info.TaskQueue,
-                // docs/02 section 3: a child outlives its parent's hand-over; it reports to the parent's workflow id.
+                // A child outlives its parent's hand-over; it reports to the parent's workflow id.
                 ParentClosePolicy = ParentClosePolicy.Abandon,
             });
         }
         catch (WorkflowAlreadyStartedException)
         {
-            // Adopt the existing child (docs/04 section 5.1: idempotent by run id and step key).
+            // Adopt the existing child: its id is made from the run id and the step key, so it is this step's own.
         }
         catch (Exception e) when (e is ChildWorkflowFailureException or ApplicationFailureException)
         {
@@ -772,7 +787,7 @@ public partial class RunWorkflow
 
     /// <summary>
     /// The run that started a child is told by Temporal when the child closes, however it ended: a child that ends
-    /// without signalling (terminated, or failed before it could) is confirmed like one that signalled (M3 follow-up 10).
+    /// without signalling (terminated, or failed before it could) is confirmed like one that signalled.
     /// </summary>
     async Task AwaitChildAsync(ChildWorkflowHandle handle, string childId)
     {
@@ -799,8 +814,8 @@ public partial class RunWorkflow
     }
 
     /// <summary>
-    /// Children carried over a hand-over are watched by one activity that returns when any of them closes (M3 follow-up
-    /// 10), and then again for the rest. It holds no state, so a hand-over interrupts it and the next run starts it again.
+    /// Children carried over a hand-over are watched by one activity that returns when any of them closes, and then again for
+    /// the rest. It holds no state, so a hand-over interrupts it and the next run starts it again.
     /// </summary>
     async Task WatchCarriedChildrenAsync(IReadOnlyList<string> carried)
     {
@@ -867,7 +882,7 @@ public partial class RunWorkflow
         core.Apply(new ChildEnded(childWorkflowId, status, read.Artifacts));
     }
 
-    // ---- Delivery: the work-item budget and declarative tracker updates (M6) ------------------------
+    // ---- Delivery: the work-item budget and declarative tracker updates -----------------------------
 
     /// <summary>The run tree's work-item budget: the root's own, passed to every child unchanged; null when it is unlimited.</summary>
     WorkItemBudget? Budget => input.WorkItems ?? (input.ParentWorkflowId is null ? WorkItems.Root(input.RunId, core!.Plan, policy) : null);
@@ -891,7 +906,7 @@ public partial class RunWorkflow
     readonly Queue<TrackerUpdate> trackerUpdates = new();
 
     /// <summary>
-    /// The next declarative <c>tracker</c> update (docs/03 section 2.5) for what the run did since its last record, in
+    /// The next declarative <c>tracker</c> update for what the run did since its last record, in
     /// order, or null. A run with no tracker issue makes none. Synchronous, so the caller's last check and its record
     /// see the same timeline: a step that ends while an update is awaited is examined before anything is recorded.
     /// </summary>
@@ -908,13 +923,14 @@ public partial class RunWorkflow
 
     /// <summary>
     /// A tracker update's tries: five, each at most 30 s, all within two minutes, then given up and noted, because a status
-    /// label is not worth stalling the run for, whether the tracker fails fast or hangs (LOG 186).
+    /// label is not worth stalling the run for, whether the tracker fails fast or hangs.
     /// </summary>
     public static readonly ActivityOptions TrackerTries = new()
     {
         StartToCloseTimeout = TimeSpan.FromSeconds(30),
         ScheduleToCloseTimeout = TimeSpan.FromMinutes(2),
-        RetryPolicy = new() { InitialInterval = TimeSpan.FromSeconds(2), BackoffCoefficient = 2, MaximumInterval = TimeSpan.FromSeconds(30), MaximumAttempts = 5 },
+        RetryPolicy = new() { InitialInterval = TimeSpan.FromSeconds(2), BackoffCoefficient = 2,
+            MaximumInterval = TimeSpan.FromSeconds(30), MaximumAttempts = 5 },
     };
 
     /// <summary>Makes one tracker update and notes it on the timeline. An update that fails never fails the step, nor holds up the run.</summary>
@@ -928,7 +944,8 @@ public partial class RunWorkflow
         }
         catch (ActivityFailureException e)
         {
-            note = $"could not move {call.Issue} to {call.Status}: the tracker did not answer in {TrackerTries.RetryPolicy!.MaximumAttempts} tries ({e.InnerException?.Message ?? e.Message})";
+            note = $"could not move {call.Issue} to {call.Status}: the tracker did not answer in {TrackerTries.RetryPolicy!.MaximumAttempts} tries "
+                   + $"({e.InnerException?.Message ?? e.Message})";
         }
 
         core!.Note("tracker", update.StepId, $"{update.Why}: {note}");
@@ -938,7 +955,7 @@ public partial class RunWorkflow
 
     /// <summary>
     /// Writes what changed since the last record: new timeline entries, opened and closed waits, answered and timed-out
-    /// questions, produced artifacts (the artifact index, docs/02 section 5), lock records and the run's status. Returns
+    /// questions, produced artifacts (the artifact index), lock records and the run's status. Returns
     /// whether there was anything.
     /// </summary>
     async Task<bool> RecordAsync()
@@ -957,12 +974,15 @@ public partial class RunWorkflow
                 d.Consumed?.Select(c => new ConsumedRef(c.Key, c.Name, c.Reference)).ToList(), d.ReasonRequired,
                 d.Cause is { } c ? new WaitCause(c.StepId, c.Outcome, c.Reason, c.Said, c.AttemptsUsed, c.AttemptsAllowed,
                     c.SentBack.Select(s => new SentBack(s.Execution, s.ByStep, s.Outcome, s.Text)).ToList()) : null,
-                d.Patch is { } p ? new WaitPatch(p.ProposerType, p.ProposerStepId, p.Reason, p.NeedsApproval, p.ResumeAt, p.BaseRevision, p.FromChild, p.Document) : null)
+                d.Patch is { } p
+                    ? new WaitPatch(p.ProposerType, p.ProposerStepId, p.Reason, p.NeedsApproval, p.ResumeAt, p.BaseRevision, p.FromChild, p.Document)
+                    : null)
             : new WaitRecord(input.RunId, w.WaitId, "", "", "", "", [], false, now)).ToList();
-        // The agent endpoint long-polls a question's record for its answer or timeout (docs/04 section 3.4).
+        // The agent endpoint long-polls a question's record for its answer or timeout.
         var questions = closedQuestions.Select(q => new QuestionRecord(q.StepKey, input.RunId, q.WaitId, q.Text, q.Options,
             q.Answered ? QuestionRecord.Answered : QuestionRecord.TimedOut, q.Answer, now)).ToList();
-        var artifacts = core.TakeProduced().Select(a => new ArtifactRecord(input.RunId, a.StepId, a.Execution, a.Name, a.Type, a.Reference, a.Producer, a.Evidence, now)).ToList();
+        var artifacts = core.TakeProduced().Select(a =>
+            new ArtifactRecord(input.RunId, a.StepId, a.Execution, a.Name, a.Type, a.Reference, a.Producer, a.Evidence, now)).ToList();
         var locks = lockRecords.ToList();
         lockRecords.Clear();
 
@@ -975,8 +995,8 @@ public partial class RunWorkflow
         // cause one: an extra record activity would change recorded histories. The count taken is carried, so a hand-over
         // takes only those not yet taken; the counters taken are not, so a hand-over writes them all again.
         var revisions = core.TakeRevisions();
-        var steps = core.TakeStepCounters().Select(s => new StepStateRecord(input.RunId, s.StepId, s.Executions, s.AttemptsUsed, s.AttemptsAllowed, s.AttemptsGranted, now))
-            .ToList();
+        var steps = core.TakeStepCounters().Select(s =>
+            new StepStateRecord(input.RunId, s.StepId, s.Executions, s.AttemptsUsed, s.AttemptsAllowed, s.AttemptsGranted, now)).ToList();
         var batch = new RecordBatch(runs, waits, timeline, Locks: locks.Count == 0 ? null : locks, Questions: questions.Count == 0 ? null : questions,
             Artifacts: artifacts.Count == 0 ? null : artifacts, StepStates: steps.Count == 0 ? null : steps);
         // With the record that ends a root run goes its state, which a restart begins from; a child is restarted through its root.
@@ -986,7 +1006,7 @@ public partial class RunWorkflow
     }
 
     /// <summary>
-    /// The run's record: its status, and what lists and titles it (A1): its level, the step of its parent that started it,
+    /// The run's record: its status, and what lists and titles it: its level, the step of its parent that started it,
     /// its tracker issue (the record activity adds the issue's title and link) and when it first started.
     /// </summary>
     RunRecord RunRecordOf(string status, string? detail, DateTimeOffset now) =>
@@ -1010,7 +1030,7 @@ public partial class RunWorkflow
         await RecordAsync();
         foreach (var token in stepTokens.Values)
             token.Cancel();
-        // A cancelled step's activity is waited for (M3 follow-up 9): an agent step stops its agent and removes its
+        // A cancelled step's activity is waited for: an agent step stops its agent and removes its
         // sandbox before the run ends.
         if (inFlightActivities > 0)
             await Workflow.WaitConditionAsync(() => inFlightActivities == 0);
@@ -1031,7 +1051,7 @@ public partial class RunWorkflow
     }
 
     /// <summary>
-    /// LOG 139: a wait (<see cref="RunCore.WaitsBetweenReads"/>) may last days, so a draining run does not wait for it. Its
+    /// A wait (<see cref="RunCore.WaitsBetweenReads"/>) may last days, so a draining run does not wait for it. Its
     /// activity is cancelled, and once the cancellation completes the core returns the step to pending at the same
     /// execution (<see cref="StepInterrupted"/>), which the next run starts again with the same identity, so the records
     /// the execution keeps (when it began waiting, the head it waits on) carry over. Other activities drain.
@@ -1049,14 +1069,14 @@ public partial class RunWorkflow
     }
 
     /// <summary>
-    /// History bytes at which a run hands over whatever its event count (docs/02 section 3: the event threshold or
-    /// the payload byte limit, whichever comes first). Temporal warns at 10 MB of history; this stays under it.
+    /// History bytes at which a run hands over whatever its event count: many small events and a few large payloads both make
+    /// a history too big. Temporal warns at 10 MB of history; this stays under it.
     /// </summary>
     public const int HandOverBytes = 8 * 1024 * 1024;
 
     /// <summary>
-    /// Continues-as-new once nothing is in flight. DR15: an answer accepted during the drain is applied by its
-    /// handler; the hand-over waits for every handler, so the answer is in the carried state (LOG 58). Whatever
+    /// Continues-as-new once nothing is in flight. An answer accepted during the drain is applied by its
+    /// handler; the hand-over waits for every handler, so the answer is in the carried state. Whatever
     /// a handler produced is carried out and recorded first, and the state is taken with no await after the last
     /// check. Returns false when the run ended meanwhile.
     /// </summary>
@@ -1075,7 +1095,7 @@ public partial class RunWorkflow
                 continue;
             if (!handOverRecorded)
             {
-                // The timeline shows each hand-over (M3).
+                // The timeline shows each hand-over.
                 handOverRecorded = true;
                 core.Note("continued_as_new", "", $"run {handOvers.Count + 1} follows at {Workflow.CurrentHistoryLength} history events");
                 continue;
@@ -1086,15 +1106,15 @@ public partial class RunWorkflow
     }
 
     /// <summary>
-    /// The one carry-over path (docs/02 section 3): the core's snapshot, which holds everything that routes, and what is
-    /// Temporal's.
+    /// The one carry-over path: the core's snapshot, which holds everything that routes, and what is Temporal's.
     /// </summary>
     ContinueAsNewException ContinueAsNew()
     {
         handOvers.Add(new HandOver(handOvers.Count, Workflow.CurrentHistoryLength, inFlightActivities, core!.Children.Count, core.WaitViews().Count,
             pendingChildEnds.Count));
-        var carried = new ShellState(core.Snapshot(), pendingChildEnds.ToList(), pendingParentPatches.ToList(), timelineSequence, handOvers.ToList(), cancelledByParent);
-        // The run's lock carries its library overrides (docs/08 section 5.2).
+        var carried = new ShellState(core.Snapshot(), pendingChildEnds.ToList(), pendingParentPatches.ToList(), timelineSequence, handOvers.ToList(),
+            cancelledByParent);
+        // The run's lock carries its library overrides.
         var next = input with { Policy = policy, Carried = carried, LockRef = LockRef, StartedAt = startedAt };
         return Workflow.CreateContinueAsNewException((RunWorkflow w) => w.RunAsync(next));
     }

@@ -6,7 +6,7 @@ using Temporalio.Converters;
 namespace FeatureFlow.Engine;
 
 /// <summary>
-/// The <c>aes_gcm</c> payload codec (docs/02 section 5, docs/07 section 2): every payload the engine sends Temporal is
+/// The <c>aes_gcm</c> payload codec: every payload the engine sends Temporal is
 /// encrypted with AES-256-GCM under the installation's key, so workflow histories hold no readable inputs, outputs or
 /// records. A payload becomes <c>binary/encrypted</c> holding a fresh 12-byte nonce, the ciphertext of the whole original
 /// payload and the 16-byte tag; a tampered payload or a wrong key fails to decode. A payload not encoded by this codec is
@@ -43,7 +43,8 @@ public sealed class AesGcmPayloadCodec : IPayloadCodec
 
         return key.Length == 32
             ? new AesGcmPayloadCodec(key)
-            : throw new InvalidOperationException($"temporal.payload_codec: the key secret holds {key.Length} bytes; aes_gcm needs 32 ('openssl rand -base64 32')");
+            : throw new InvalidOperationException(
+                $"temporal.payload_codec: the key secret holds {key.Length} bytes; aes_gcm needs 32 ('openssl rand -base64 32')");
     }
 
     /// <summary>The default converter with this codec, and failure messages and stack traces encoded with it.</summary>
@@ -58,7 +59,8 @@ public sealed class AesGcmPayloadCodec : IPayloadCodec
         Task.FromResult<IReadOnlyCollection<Payload>>(payloads.Select(Encrypt).ToList());
 
     public Task<IReadOnlyCollection<Payload>> DecodeAsync(IReadOnlyCollection<Payload> payloads) =>
-        Task.FromResult<IReadOnlyCollection<Payload>>(payloads.Select(p => p.Metadata.TryGetValue("encoding", out var e) && e == EncodingBytes ? Decrypt(p) : p).ToList());
+        Task.FromResult<IReadOnlyCollection<Payload>>(payloads
+            .Select(p => p.Metadata.TryGetValue("encoding", out var e) && e == EncodingBytes ? Decrypt(p) : p).ToList());
 
     Payload Encrypt(Payload payload)
     {

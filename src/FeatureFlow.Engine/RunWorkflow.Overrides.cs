@@ -8,22 +8,22 @@ using Temporalio.Workflows;
 namespace FeatureFlow.Engine;
 
 /// <summary>
-/// Run-time overrides (docs/05 section 5): the <c>override</c> update (<c>RunWorkflowNames.Override</c>, <c>OverrideArgs</c>),
-/// mid-run library overrides (docs/08 section 5.2) and closing an aborted run's pull requests. M7, W1. The API authenticated
-/// the actor (F8), authorised the base key and recorded the override; the run's core, which alone knows what is protected,
-/// routes it (<see cref="RunCore.RouteOverride"/>, <see cref="RunCore.Override"/>): it refuses protected content or a grant
-/// beyond the hard ceiling without the variant the caller holds, and anything that relaxes a floor (LOG 203). The shell
+/// Run-time overrides: the <c>override</c> update (<c>RunWorkflowNames.Override</c>, <c>OverrideArgs</c>), mid-run library
+/// overrides and closing an aborted run's pull requests. The API authenticated the actor, authorised the base key and
+/// recorded the override; the run's core, which alone knows what is protected, routes it
+/// (<see cref="RunCore.RouteOverride"/>, <see cref="RunCore.Override"/>): it refuses protected content or a grant beyond the
+/// hard ceiling without the variant the caller holds, and anything that relaxes a safety floor. The shell
 /// stores a library override's content and closes an aborted run's pull requests, which are activities.
 /// </summary>
 public partial class RunWorkflow
 {
-    /// <summary>Query: the pull requests a run opened, and the child runs it started (LOG 215), for an aborted ancestor to close.</summary>
+    /// <summary>Query: the pull requests a run opened, and the child runs it started, for an aborted ancestor to close.</summary>
     public const string PullRequestsQuery = "pull_requests";
 
-    /// <summary>Signal, from a run to its running children: a library override, which applies to the run tree from that run down (docs/08 section 5.2).</summary>
+    /// <summary>Signal, from a run to its running children: a library override, which applies to the run tree from that run down.</summary>
     public const string ParentLibraryOverride = "parent_library_override";
 
-    /// <summary>An abort asked for the run's open pull requests to be closed (docs/05 section 5).</summary>
+    /// <summary>An abort asked for the run's open pull requests to be closed.</summary>
     bool closePullRequests;
 
     /// <summary>The run's current lock: its start lock with the run's library overrides applied. Carried by the next run's <c>LockRef</c>.</summary>
@@ -61,7 +61,7 @@ public partial class RunWorkflow
     }
 
     /// <summary>
-    /// Replaces a library item for this run's future steps and its children's (docs/08 section 5.2): the content is stored,
+    /// Replaces a library item for this run's future steps and its children's: the content is stored,
     /// the run's lock rewritten with the item's new hash, and the core resolves from the new libraries; steps in flight keep
     /// what they resolved. Recorded as a lock entry: actor, reason, old and new hash, and the steps that keep the old.
     /// </summary>
@@ -73,7 +73,8 @@ public partial class RunWorkflow
         LibraryOverrideResult overridden;
         try
         {
-            overridden = await Workflow.ExecuteActivityAsync((RunActivities a) => a.OverrideLibraryAsync(new LibraryOverrideCall(LockRef, file.Library, file.Path, content, contentHash)),
+            overridden = await Workflow.ExecuteActivityAsync(
+                (RunActivities a) => a.OverrideLibraryAsync(new LibraryOverrideCall(LockRef, file.Library, file.Path, content, contentHash)),
                 new ActivityOptions { StartToCloseTimeout = TimeSpan.FromMinutes(2), RetryPolicy = new() { MaximumAttempts = 5 } });
         }
         catch (ActivityFailureException e)
@@ -108,7 +109,8 @@ public partial class RunWorkflow
             return;
         try
         {
-            await OverrideLibraryAsync(inherited.Item, null, inherited.ContentHash, inherited.Actor, inherited.Reason is null ? "from the parent run" : $"from the parent run: {inherited.Reason}");
+            await OverrideLibraryAsync(inherited.Item, null, inherited.ContentHash, inherited.Actor,
+                inherited.Reason is null ? "from the parent run" : $"from the parent run: {inherited.Reason}");
         }
         catch (ApplicationFailureException e)
         {
@@ -118,7 +120,7 @@ public partial class RunWorkflow
     }
 
     /// <summary>
-    /// An agent's library override (docs/05 section 6) becomes a patch approval for a person, whatever it touches; one the core
+    /// An agent's library override becomes a patch approval for a person, whatever it touches; one the core
     /// refuses (no planning authority, no content, or content that cannot be overridden) is recorded.
     /// </summary>
     void ProposeLibraryOverride(string stepId, IReadOnlyDictionary<string, string> proposal)
@@ -133,7 +135,7 @@ public partial class RunWorkflow
     public RunPullRequests PullRequests() => new(core?.PullRequestsOpened() ?? [], core?.ChildrenStarted() ?? []);
 
     /// <summary>
-    /// Closes an aborted run's open pull requests when the person asked (docs/05 section 5; m6-results follow-up 3). Each is
+    /// Closes an aborted run's open pull requests when the person asked. Each is
     /// noted on the timeline, closed or left; a code host that refuses does not undo the abort.
     /// </summary>
     async Task CloseAbortedPullRequestsAsync()
@@ -151,9 +153,15 @@ public partial class RunWorkflow
         IReadOnlyList<string> events;
         try
         {
-            // The children's, ended or running, are read from them by the activity: the run tree's pull requests (R1 F6).
-            events = await Workflow.ExecuteActivityAsync((RunActivities a) => a.ClosePullRequestsAsync(new ClosePullRequestsCall(input.RunId, opened, "", input.DryRun, started)),
-                new ActivityOptions { StartToCloseTimeout = TimeSpan.FromMinutes(2), ScheduleToCloseTimeout = TimeSpan.FromMinutes(10), RetryPolicy = new() { MaximumInterval = TimeSpan.FromSeconds(30) } });
+            // The children's, ended or running, are read from them by the activity: the whole run tree's pull requests are closed.
+            events = await Workflow.ExecuteActivityAsync(
+                (RunActivities a) => a.ClosePullRequestsAsync(new ClosePullRequestsCall(input.RunId, opened, "", input.DryRun, started)),
+                new ActivityOptions
+                {
+                    StartToCloseTimeout = TimeSpan.FromMinutes(2),
+                    ScheduleToCloseTimeout = TimeSpan.FromMinutes(10),
+                    RetryPolicy = new() { MaximumInterval = TimeSpan.FromSeconds(30) },
+                });
         }
         catch (ActivityFailureException e)
         {

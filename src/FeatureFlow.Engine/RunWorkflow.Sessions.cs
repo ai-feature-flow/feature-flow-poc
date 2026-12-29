@@ -10,11 +10,12 @@ using Temporalio.Workflows;
 namespace FeatureFlow.Engine;
 
 /// <summary>
-/// Interactive sessions on a decision (docs/04 section 4.4). When a decision with <c>session</c> opens, the run opens the
-/// session: a branch, the workspace document and the surface's hand-off. A person, authenticated by the API, runs the
-/// checks of the later steps <c>checks_from</c> names, through update <see cref="SessionNames.Check"/>; each check is built
-/// by the code that builds the step itself (<see cref="CallOf"/>) and records the digest of what it was given, as the step
-/// does when it runs (parity, docs/09 section 4.2). A submission is an answer carrying the exact commit: the run imports the
+/// Interactive sessions on a decision, in which a person writes files with their own agent tool. When a decision with
+/// <c>session</c> opens, the run opens the session: a branch, the workspace document and the surface's hand-off. A person,
+/// authenticated by the API, runs the checks of the later steps <c>checks_from</c> names, through update
+/// <see cref="SessionNames.Check"/>; each check is built by the code that builds the step itself (<see cref="CallOf"/>) and
+/// records the digest of what it was given, as the step does when it runs, which shows the two were given the same. A
+/// submission is an answer carrying the exact commit: the run imports the
 /// session's files at it, and the decision takes the submitted outcome with the files as its artifacts and the person as
 /// actor. Any other answer closes the session. What a session opens with, imports and checks is the core's
 /// (<see cref="RunCore.SessionFacts"/>, <see cref="RunCore.SessionImport"/>, <see cref="RunCore.CheckTarget"/>).
@@ -94,7 +95,8 @@ public partial class RunWorkflow
         if (!result.Accepted)
             throw new ApplicationFailureException(string.Join("; ", result.Errors));
         core.Note("session_submitted", stepId,
-            $"{SessionNames.Id(input.RunId, answer.WaitId)} at {answer.Revision} by {answer.Actor}: {string.Join(", ", artifacts.Keys.Order(StringComparer.Ordinal))}");
+            $"{SessionNames.Id(input.RunId, answer.WaitId)} at {answer.Revision} by {answer.Actor}: "
+            + $"{string.Join(", ", artifacts.Keys.Order(StringComparer.Ordinal))}");
         dirty = true;
         await EndSessionAsync(stepId, answer, SessionStatuses.Submitted, artifacts);
         return new AnswerReply("recorded");
@@ -115,7 +117,8 @@ public partial class RunWorkflow
         }
 
         var record = new SessionRecord(SessionNames.Id(input.RunId, answer.WaitId), input.RunId, answer.WaitId, stepId, answer.Actor, repository,
-            SessionNames.Branch(input.RunId, answer.WaitId), "", status, status == SessionStatuses.Submitted ? answer.Revision : null, artifacts, Workflow.UtcNow);
+            SessionNames.Branch(input.RunId, answer.WaitId), "", status, status == SessionStatuses.Submitted ? answer.Revision : null, artifacts,
+            Workflow.UtcNow);
         // Counted as an activity, so a run that this answer ended waits for the record before it finishes.
         BeginActivity();
         try
@@ -149,7 +152,8 @@ public partial class RunWorkflow
         {
             ["repository"] = import.Repository,
             ["folder"] = import.Folder,
-            ["files"] = import.Files.Select(f => (object?)new Dictionary<string, object?> { ["path"] = f.Path, ["name"] = f.Artifact, ["type"] = f.Type }).ToList(),
+            ["files"] = import.Files
+                .Select(f => (object?)new Dictionary<string, object?> { ["path"] = f.Path, ["name"] = f.Artifact, ["type"] = f.Type }).ToList(),
             ["commit"] = revision,
         };
         var contract = new StepContract([new OutcomeSpec(import.Outcome, "success")], new Dictionary<string, string>(),
@@ -204,7 +208,8 @@ public partial class RunWorkflow
             var (artifacts, importError) = await ImportSessionAsync(session, check.Revision, "check-" + check.CheckId);
             if (artifacts is null)
             {
-                await EndCheckAsync(check, target, "", "failed", null, $"the session's files at {Revisions.Short(check.Revision)} cannot be imported: {importError}");
+                await EndCheckAsync(check, target, "", "failed", null,
+                    $"the session's files at {Revisions.Short(check.Revision)} cannot be imported: {importError}");
                 return;
             }
 
@@ -216,13 +221,15 @@ public partial class RunWorkflow
             }
 
             // The execution the step will run as; the identity is not part of what the digest compares.
-            var identity = new StepIdentity(input.RunId, Template.Name, target, core.Executions(target) + 1, SessionNames.CheckKey(input.RunId, target, check.CheckId));
+            var identity = new StepIdentity(input.RunId, Template.Name, target, core.Executions(target) + 1,
+                SessionNames.CheckKey(input.RunId, target, check.CheckId));
             var call = CallOf(spec!, identity);
             var scope = ScopeOf(target, (session, artifacts));
             StepOutcome outcome;
             try
             {
-                outcome = await Workflow.ExecuteActivityAsync((RunActivities a) => a.RunActionAsync(call, scope), ActionOptions(call, SessionActivity.RetryPolicy!));
+                outcome = await Workflow.ExecuteActivityAsync((RunActivities a) => a.RunActionAsync(call, scope),
+                    ActionOptions(call, SessionActivity.RetryPolicy!));
             }
             catch (ActivityFailureException e)
             {
@@ -245,7 +252,8 @@ public partial class RunWorkflow
 
     Task RecordCheckAsync(SessionCheckArgs check, string target, string digest, string status, string? result, string? detail = null)
     {
-        var batch = new RecordBatch(SessionChecks: [new SessionCheckRecord(check.SessionId, check.CheckId, target, check.Revision, digest, status, result, Workflow.UtcNow, detail)]);
+        var batch = new RecordBatch(SessionChecks:
+            [new SessionCheckRecord(check.SessionId, check.CheckId, target, check.Revision, digest, status, result, Workflow.UtcNow, detail)]);
         return Workflow.ExecuteActivityAsync((RunActivities a) => a.RecordAsync(batch, null, null), Light);
     }
 
