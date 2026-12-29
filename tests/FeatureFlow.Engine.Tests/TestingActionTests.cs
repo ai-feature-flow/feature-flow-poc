@@ -186,14 +186,11 @@ public sealed class TestingActionTests
         const string repo = "/repos/acme/api";
         var reads = 0;
         var github = new FeatureFlow.Providers.GitHub.Tests.FakeGitHub();
-        var workflow = "on: { workflow_dispatch: { inputs: { commit_sha: { type: string } } } }\njobs: {}\n";
         var zip = new MemoryStream();
         using (var archive = new System.IO.Compression.ZipArchive(zip, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
         using (var writer = new StreamWriter(archive.CreateEntry("results.xml").Open()))
             writer.Write(ActionWorld.JUnit(2));
-        github.On(HttpMethod.Get, $"{repo}/contents/.github/workflows/integration.yml?ref=main", 200,
-                new System.Text.Json.Nodes.JsonObject { ["type"] = "file", ["encoding"] = "base64", ["content"] = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(workflow)) }.ToJsonString())
-            .On(HttpMethod.Post, $"{repo}/actions/workflows/integration.yml/dispatches", 200, """{"workflow_run_id":43,"html_url":"https://x/43"}""")
+        github.On(HttpMethod.Post, $"{repo}/actions/workflows/integration.yml/dispatches", 200, """{"workflow_run_id":43,"html_url":"https://x/43"}""")
             .On(HttpMethod.Get, $"{repo}/actions/runs/43/jobs", 200, """{"jobs":[{"name":"integration","conclusion":"success"}]}""")
             .On(HttpMethod.Get, $"{repo}/actions/runs/43/artifacts", 200, """{"artifacts":[{"id":5,"name":"results","expired":false,"size_in_bytes":100}]}""")
             .On(HttpMethod.Get, $"{repo}/actions/artifacts/5/zip", 302, "", new Dictionary<string, string> { ["Location"] = "https://blob.example/5.zip" })

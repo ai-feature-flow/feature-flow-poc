@@ -98,7 +98,7 @@ public class ConfigurationTests
     // F3: the action stand-in (LOG 81) is gone; every action runs through its handler.
     [InlineData("  record_store: { default: sqlite,", "  action_stand_in: { instances: { scripted: { script: s.yaml } } }\n  record_store: { default: sqlite,", "unknown provider type 'action_stand_in'")]
     [InlineData("  record_store: { default: sqlite,", "  record_store: { default: postgres,", "names instance 'postgres'")]
-    [InlineData("defaults:", "workers: { mode: local }\ndefaults:", "workers is not supported in version 1")]
+    [InlineData("defaults:", "workers: { mode: local }\ndefaults:", "unknown key 'workers'")]
     [InlineData("defaults:", "observability: { otlp_endpoint: \"otel:4317\" }\ndefaults:", "observability.otlp_endpoint must be an http or https URL")]
     [InlineData("defaults:", "observability: {}\ndefaults:", "otlp_endpoint")]
     [InlineData("defaults:", "observability: { otlp_endpoint: \"http://otel:4317\", sampling: 0.5 }\ndefaults:", "unknown key 'sampling'")]

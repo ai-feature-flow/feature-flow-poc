@@ -116,17 +116,23 @@ public sealed class AgentStepTests
     }
 
     /// <summary>
-    /// Hooks (docs/02 section 4.1): a <c>git push</c> is denied with the reason, and the files the agent read are
-    /// recorded, so the engine publishes <c>coverage_known</c> and <c>changed_files_unread</c> (docs/04 section 3.6).
-    /// The agent commits two files and reads one of them.
+    /// Hooks (docs/02 section 4.1): a command that edits the <c>.git</c> folder is denied with the reason, and the files the
+    /// agent read are recorded, so the engine publishes <c>coverage_known</c> and <c>changed_files_unread</c> (docs/04
+    /// section 3.6). The agent commits two files and reads one of them. No hook stops a push: it fails because the checkout
+    /// has no remote (F5).
     /// </summary>
     [Fact]
-    public async Task Hooks_deny_a_push_and_record_the_files_the_agent_read()
+    public async Task Hooks_deny_a_git_folder_edit_and_record_the_files_the_agent_read_and_a_push_has_no_remote()
     {
         await using var model = new ScriptedModel("model-key-" + Guid.NewGuid().ToString("N"));
-        string? pushResult = null;
+        string? editResult = null, pushResult = null;
         model.ThenBash("cd /ff/work && echo a > a.txt && echo b > b.txt && git add -A && git commit -q -m 'Add a and b'")
-            .ThenBash("cd /ff/work && git push origin HEAD")
+            .ThenBash("cd /ff/work && echo x >> .git/config")
+            .Then(c =>
+            {
+                editResult = c.LastToolResult;
+                return ScriptedModel.ToolUse("Bash", new JsonObject { ["command"] = "cd /ff/work && echo \"remotes=[$(git remote)]\"; git push origin HEAD 2>&1 || echo push-failed" });
+            })
             .Then(c =>
             {
                 pushResult = c.LastToolResult;
@@ -142,7 +148,10 @@ public sealed class AgentStepTests
         var timeline = await h.TimelineAsync(runId);
 
         Assert.True(status == "completed", $"the run ended {status}:\n{timeline}");
-        Assert.Contains("never push", pushResult);
+        Assert.Contains(".git folder is the engine's", editResult);
+        Assert.Contains("remotes=[]", pushResult);
+        Assert.Contains("'origin' does not appear to be a git repository", pushResult);
+        Assert.Contains("push-failed", pushResult);
         var hooks = await h.RecordsAsync<AgentEventRecord>(Queries.AgentEvents, StepKey(runId));
         Assert.Contains(hooks, e => e.Kind == "hook_pre_tool_use" && e.Detail.StartsWith("Bash deny", StringComparison.Ordinal));
         Assert.Contains("engine outputs: commits=1 changed_files_unread=1 coverage_known=true", timeline);

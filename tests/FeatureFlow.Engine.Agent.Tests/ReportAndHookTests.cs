@@ -64,16 +64,6 @@ public sealed class ReportAndHookTests
     static ToolCall Edit(string path) => new("Edit", ToolClass.Edit, path);
 
     [Theory]
-    [InlineData("git push")]
-    [InlineData("cd /ff/work && git push origin HEAD")]
-    [InlineData("git -C /ff/work push --force")]
-    [InlineData("echo x; git push")]
-    [InlineData("/usr/bin/git push")]
-    [InlineData("cd /ff/work && /usr/local/bin/git -c x=y push")]
-    public void A_git_push_is_denied(string command) =>
-        Assert.Equal("deny", HookPolicy.PreToolUse(Implementer, Shell(command)).Decision);
-
-    [Theory]
     [InlineData("git status")]
     [InlineData("git commit -m 'push the button'")]
     [InlineData("dotnet test")]

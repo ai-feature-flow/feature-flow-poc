@@ -1,8 +1,6 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
-using FeatureFlow.Model;
-using FeatureFlow.Model.Yaml;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Shared;
 
@@ -43,7 +41,8 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
 
     /// <summary>
     /// The workflow must declare a <c>commit_sha</c> input: it runs from the default branch and must check out the
-    /// revision. The provider sets <c>commit_sha</c>; the job's other inputs pass as they are.
+    /// revision. The provider sets <c>commit_sha</c>; the job's other inputs pass as they are. GitHub refuses a dispatch with an
+    /// input the workflow does not declare (422, "Unexpected inputs provided"), so no run builds the default branch instead.
     /// </summary>
     public Task<ProviderResult<CiRunRef>> TriggerAsync(RepoRef repo, CiJobRef job, string revision, CancellationToken cancellationToken) =>
         ProviderCall.RunAsync(async () =>
@@ -53,10 +52,6 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
             var repository = await Send(repo, HttpMethod.Get, "", null, cancellationToken, ReadPermissions);
             if (repository.Code != 200 || repository.Json?["default_branch"]?.GetValue<string>() is not { } defaultBranch)
                 throw repository.Unexpected("GET the repository");
-            var declared = await DeclaredInputsAsync(repo, job.Workflow, defaultBranch, cancellationToken);
-            if (!declared.Contains("commit_sha"))
-                throw ProviderCall.Failure("validation_failed",
-                    $"{job.Workflow} on {defaultBranch} declares no commit_sha input, so it cannot build {revision}: workflows run from the default branch");
             var inputs = new Dictionary<string, string>(job.Inputs) { ["commit_sha"] = revision };
 
             var dispatched = await Send(repo, HttpMethod.Post, $"/actions/workflows/{GitHubApi.Escape(job.Workflow)}/dispatches",
@@ -67,14 +62,6 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
             return new CiRunRef(repo, id.ToString(System.Globalization.CultureInfo.InvariantCulture), revision,
                 dispatched.Json["html_url"]?.GetValue<string>(), DateTimeOffset.UtcNow);
         });
-
-    async Task<IReadOnlySet<string>> DeclaredInputsAsync(RepoRef repo, string workflow, string reference, CancellationToken cancellationToken)
-    {
-        var text = await GitHubCodeHost.ReadAtAsync(api, repo, ReadPermissions, ".github/workflows/" + workflow, reference, cancellationToken);
-        if (text is null)
-            throw ProviderCall.Failure("validation_failed", $"{workflow} does not exist on {reference}");
-        return DispatchInputs(Encoding.UTF8.GetString(text));
-    }
 
     static bool IsRunId(string id) => id.Length > 0 && id.All(char.IsAsciiDigit);
 
@@ -231,14 +218,4 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
             return (listing.Json as JsonArray ?? []).Any(f => f?["type"]?.GetValue<string>() == "file"
                 && f["name"]?.GetValue<string>() is { } n && (n.EndsWith(".yml", StringComparison.Ordinal) || n.EndsWith(".yaml", StringComparison.Ordinal)));
         });
-
-    /// <summary>The inputs a workflow's <c>workflow_dispatch</c> trigger declares; empty when it declares none or does not parse.</summary>
-    public static IReadOnlySet<string> DispatchInputs(string text)
-    {
-        var diagnostics = new DiagnosticBag();
-        if (YamlText.Parse(text, "workflow", diagnostics) is not YMap root || diagnostics.HasErrors)
-            return new HashSet<string>();
-        var inputs = (root["on"] as YMap)?["workflow_dispatch"] is YMap dispatch ? dispatch["inputs"] as YMap : null;
-        return inputs?.Keys.ToHashSet(StringComparer.Ordinal) ?? [];
-    }
 }
