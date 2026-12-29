@@ -90,24 +90,25 @@ public static partial class ApiApp
         var api = new Handlers(services, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("FeatureFlow.Api"));
 
         app.MapOpenApi(OpenApiPath);
-        MapRuns(app, api);
-        MapRestart(app, api);
-        MapArtifacts(app, api);
-        MapActivity(app, api);
-        MapSteps(app, api);
-        MapReview(app, api);
-        MapPolicy(app, api);
-        MapTrees(app, api);
-        MapDecisions(app, api);
-        MapOverrides(app, api);
-        MapGrants(app, api);
-        MapSessions(app, api);
-        MapAttention(app, api);
-        MapInbound(app, api);
-        MapConsole(app, api);
-        MapEvents(app, api);
-        MapTemplates(app, api);
-        MapRepositories(app, api);
+        // The document lists the routes in the order they are mapped.
+        api.MapRuns(app);
+        api.MapRestart(app);
+        api.MapArtifacts(app);
+        api.MapActivity(app);
+        api.MapSteps(app);
+        api.MapReview(app);
+        api.MapPolicy(app);
+        api.MapTrees(app);
+        api.MapDecisions(app);
+        api.MapOverrides(app);
+        api.MapGrants(app);
+        api.MapSessions(app);
+        api.MapAttention(app);
+        api.MapInbound(app);
+        api.MapConsole(app);
+        api.MapEvents(app);
+        api.MapTemplates(app);
+        api.MapRepositories(app);
         return app;
     }
 

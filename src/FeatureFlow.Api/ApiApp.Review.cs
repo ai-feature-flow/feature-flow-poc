@@ -10,13 +10,6 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>A run's review report (A14): its review passes and angles, findings, external review and trace.</summary>
-    static void MapReview(WebApplication app, Handlers api)
-    {
-        app.MapGet("/runs/{id}/review", (HttpContext c, string id) => api.Guard(c, caller => api.ReviewReportAsync(c, caller, id)))
-            .Described<ReviewReport>("getReviewReport", 200, 404);
-    }
-
     /// <summary>The name std's reviewers give their report, and the trace's (<c>std:fragments/trace</c>, the ticket's <c>trace</c> step).</summary>
     const string FindingsReportName = "findings_report";
 
@@ -32,6 +25,13 @@ public static partial class ApiApp
 
     sealed partial class Handlers
     {
+        /// <summary>A run's review report (A14): its review passes and angles, findings, external review and trace.</summary>
+        public void MapReview(WebApplication app)
+        {
+            app.MapGet("/runs/{id}/review", (HttpContext c, string id) => Guard(c, caller => ReviewReportAsync(c, caller, id)))
+                .Described<ReviewReport>("getReviewReport", 200, 404);
+        }
+
         /// <summary>
         /// The run's review report (A14, plan s1.5), for a viewer of the run. Each pass is an <c>entered</c> entry of a review
         /// step (<see cref="ReviewStepsOf"/>), ended by the step's next end; each angle shows the latest findings report of a

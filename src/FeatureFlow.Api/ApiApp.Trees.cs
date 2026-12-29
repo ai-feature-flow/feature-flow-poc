@@ -9,15 +9,15 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>A run's tree (A12): the tree of the run's root, so a link to a child shows the whole tree.</summary>
-    static void MapTrees(WebApplication app, Handlers api)
-    {
-        app.MapGet("/runs/{id}/tree", (HttpContext c, string id) => api.Guard(c, caller => api.TreeAsync(c, caller, id)))
-            .Described<RunTreeView>("getRunTree", 200, 404);
-    }
-
     sealed partial class Handlers
     {
+        /// <summary>A run's tree (A12): the tree of the run's root, so a link to a child shows the whole tree.</summary>
+        public void MapTrees(WebApplication app)
+        {
+            app.MapGet("/runs/{id}/tree", (HttpContext c, string id) => Guard(c, caller => TreeAsync(c, caller, id)))
+                .Described<RunTreeView>("getRunTree", 200, 404);
+        }
+
         /// <summary>
         /// The tree of the run's root (A12), so a link to a child shows the whole tree: from the topmost ancestor the caller
         /// views, each run with its view, its plan (or why none), its open waits as the caller sees them, and its child runs the

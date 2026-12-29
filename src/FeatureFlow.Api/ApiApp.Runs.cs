@@ -23,19 +23,19 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>Runs: start, list and show.</summary>
-    static void MapRuns(WebApplication app, Handlers api)
-    {
-        app.MapPost("/runs", (Delegate)((HttpContext c) => api.Guard(c, caller => api.StartAsync(c, caller))))
-            .Taking<StartRunRequest>().Described<StartRunResponse>("startRun", 201, 400, 403, 409, 503);
-        app.MapGet("/runs", (HttpContext c, int? page) => api.Guard(c, caller => api.ListAsync(c, caller, page ?? 1)))
-            .Described<RunList>("listRuns", 200, 400);
-        app.MapGet("/runs/{id}", (HttpContext c, string id, string? after) => api.Guard(c, caller => api.ShowAsync(c, caller, id, after)))
-            .Described<RunDetail>("getRun", 200, 404);
-    }
-
     sealed partial class Handlers
     {
+        /// <summary>Runs: start, list and show.</summary>
+        public void MapRuns(WebApplication app)
+        {
+            app.MapPost("/runs", (Delegate)((HttpContext c) => Guard(c, caller => StartAsync(c, caller))))
+                .Taking<StartRunRequest>().Described<StartRunResponse>("startRun", 201, 400, 403, 409, 503);
+            app.MapGet("/runs", (HttpContext c, int? page) => Guard(c, caller => ListAsync(c, caller, page ?? 1)))
+                .Described<RunList>("listRuns", 200, 400);
+            app.MapGet("/runs/{id}", (HttpContext c, string id, string? after) => Guard(c, caller => ShowAsync(c, caller, id, after)))
+                .Described<RunDetail>("getRun", 200, 404);
+        }
+
         /// <summary>A plain branch name: not a full reference, no spaces or Git's forbidden characters, no empty or dot-led parts.</summary>
         static bool ValidBranch(string name) =>
             name.Length is > 0 and <= 200 && !name.StartsWith("refs/", StringComparison.Ordinal) && !name.EndsWith('/') && !name.EndsWith(".lock", StringComparison.Ordinal)

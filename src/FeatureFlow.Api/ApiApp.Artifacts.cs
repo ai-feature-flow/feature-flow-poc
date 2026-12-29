@@ -12,23 +12,23 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>A run's artifacts: its index, an artifact's bytes, an artifact read as a document, and a transcript read as turns.</summary>
-    static void MapArtifacts(WebApplication app, Handlers api)
-    {
-        app.MapGet("/runs/{id}/artifacts", (HttpContext c, string id) => api.Guard(c, caller => api.ListArtifactsAsync(c, caller, id)))
-            .Described<ArtifactList>("listArtifacts", 200, 404);
-        app.MapGet("/runs/{id}/artifacts/{reference}", (HttpContext c, string id, string reference) => api.Guard(c, caller => api.ArtifactAsync(c, caller, id, reference)))
-            .WithName("getArtifact").Tagged().Produces<Stream>(200, "application/octet-stream").Produces<ErrorResponse>(401).Produces<ErrorResponse>(404);
-        app.MapGet("/runs/{id}/artifacts/{reference}/document",
-                (HttpContext c, string id, string reference) => api.Guard(c, caller => api.ArtifactDocumentAsync(c, caller, id, reference)))
-            .Described<ArtifactDocument>("getArtifactDocument", 200, 404, 415);
-        app.MapGet("/runs/{id}/artifacts/{reference}/turns",
-                (HttpContext c, string id, string reference) => api.Guard(c, caller => api.ArtifactTurnsAsync(c, caller, id, reference)))
-            .Described<TranscriptTurns>("getArtifactTurns", 200, 404, 415);
-    }
-
     sealed partial class Handlers
     {
+        /// <summary>A run's artifacts: its index, an artifact's bytes, an artifact read as a document, and a transcript read as turns.</summary>
+        public void MapArtifacts(WebApplication app)
+        {
+            app.MapGet("/runs/{id}/artifacts", (HttpContext c, string id) => Guard(c, caller => ListArtifactsAsync(c, caller, id)))
+                .Described<ArtifactList>("listArtifacts", 200, 404);
+            app.MapGet("/runs/{id}/artifacts/{reference}", (HttpContext c, string id, string reference) => Guard(c, caller => ArtifactAsync(c, caller, id, reference)))
+                .WithName("getArtifact").Tagged().Produces<Stream>(200, "application/octet-stream").Produces<ErrorResponse>(401).Produces<ErrorResponse>(404);
+            app.MapGet("/runs/{id}/artifacts/{reference}/document",
+                    (HttpContext c, string id, string reference) => Guard(c, caller => ArtifactDocumentAsync(c, caller, id, reference)))
+                .Described<ArtifactDocument>("getArtifactDocument", 200, 404, 415);
+            app.MapGet("/runs/{id}/artifacts/{reference}/turns",
+                    (HttpContext c, string id, string reference) => Guard(c, caller => ArtifactTurnsAsync(c, caller, id, reference)))
+                .Described<TranscriptTurns>("getArtifactTurns", 200, 404, 415);
+        }
+
         /// <summary>
         /// The run's own artifact index, in the order recorded, for a viewer of the run: declared artifacts, evidence, agent
         /// sessions' transcripts and prompts, and plan revisions (LOG 325 as amended by LOG 343 and 393). A child's are

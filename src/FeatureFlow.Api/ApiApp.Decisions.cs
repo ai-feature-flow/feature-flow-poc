@@ -17,24 +17,24 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>Decisions: answers to waits, and aborting a run.</summary>
-    static void MapDecisions(WebApplication app, Handlers api)
-    {
-        app.MapPost("/runs/{id}/answers", (HttpContext c, string id) => api.Guard(c, caller => api.AnswerAsync(c, caller, id)))
-            .Taking<AnswerRequest>().Described<AnswerResponse>("answer", 200, 400, 403, 404, 409, 503).Produces<AnswerResponse>(202);
-        app.MapPost("/runs/{id}/abort", (HttpContext c, string id) => api.Guard(c, caller => api.AbortAsync(c, caller, id)))
-            .Taking<AbortRequest>().Described<AnswerResponse>("abortRun", 200, 400, 403, 404, 409, 503);
-        app.MapGet("/runs/{id}/findings", (HttpContext c, string id) => api.Guard(c, caller => api.FindingsAsync(c, caller, id)))
-            .Described<FindingsResponse>("getFindings", 200, 404);
-        app.MapGet("/runs/{id}/findings/{finding}", (HttpContext c, string id, string finding) => api.Guard(c, caller => api.FindingAsync(c, caller, id, finding)))
-            .Described<FindingDetail>("getFinding", 200, 404);
-    }
-
     /// <summary>The most a person's reason may be, in UTF-8 bytes (LOG 432).</summary>
     public const int MaxReasonBytes = 4 * 1024;
 
     sealed partial class Handlers
     {
+        /// <summary>Decisions: answers to waits, and aborting a run.</summary>
+        public void MapDecisions(WebApplication app)
+        {
+            app.MapPost("/runs/{id}/answers", (HttpContext c, string id) => Guard(c, caller => AnswerAsync(c, caller, id)))
+                .Taking<AnswerRequest>().Described<AnswerResponse>("answer", 200, 400, 403, 404, 409, 503).Produces<AnswerResponse>(202);
+            app.MapPost("/runs/{id}/abort", (HttpContext c, string id) => Guard(c, caller => AbortAsync(c, caller, id)))
+                .Taking<AbortRequest>().Described<AnswerResponse>("abortRun", 200, 400, 403, 404, 409, 503);
+            app.MapGet("/runs/{id}/findings", (HttpContext c, string id) => Guard(c, caller => FindingsAsync(c, caller, id)))
+                .Described<FindingsResponse>("getFindings", 200, 404);
+            app.MapGet("/runs/{id}/findings/{finding}", (HttpContext c, string id, string finding) => Guard(c, caller => FindingAsync(c, caller, id, finding)))
+                .Described<FindingDetail>("getFinding", 200, 404);
+        }
+
         public async Task<IResult> AnswerAsync(HttpContext context, Caller caller, string id)
         {
             var (body, malformed) = await BodyAsync<AnswerRequest>(context);

@@ -9,17 +9,17 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>The caller's own views: the waits that need it (<c>GET /attention</c>) and who it is (<c>GET /me</c>).</summary>
-    static void MapAttention(WebApplication app, Handlers api)
-    {
-        app.MapGet("/attention", (Delegate)((HttpContext c) => api.Guard(c, caller => api.AttentionAsync(c, caller))))
-            .Described<AttentionList>("getAttention", 200);
-        app.MapGet("/me", (Delegate)((HttpContext c) => api.Guard(c, caller => api.MeAsync(caller))))
-            .Described<MeResponse>("getMe", 200);
-    }
-
     sealed partial class Handlers
     {
+        /// <summary>The caller's own views: the waits that need it (<c>GET /attention</c>) and who it is (<c>GET /me</c>).</summary>
+        public void MapAttention(WebApplication app)
+        {
+            app.MapGet("/attention", (Delegate)((HttpContext c) => Guard(c, caller => AttentionAsync(c, caller))))
+                .Described<AttentionList>("getAttention", 200);
+            app.MapGet("/me", (Delegate)((HttpContext c) => Guard(c, caller => MeAsync(caller))))
+                .Described<MeResponse>("getMe", 200);
+        }
+
         /// <summary>
         /// Every open wait the caller may answer now, oldest first (<see cref="NeedingAsync"/>), each with its run's ancestors,
         /// root first (A13); and the caller's recent answers: the last 10 of the past 7 days on runs it views, newest first.

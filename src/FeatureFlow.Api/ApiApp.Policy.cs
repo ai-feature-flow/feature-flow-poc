@@ -8,15 +8,15 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>The policy in force for a run: who answers its decisions, who may use each override, and its attempt limits.</summary>
-    static void MapPolicy(WebApplication app, Handlers api)
-    {
-        app.MapGet("/runs/{id}/policy", (HttpContext c, string id) => api.Guard(c, caller => api.RunPolicyAsync(c, caller, id)))
-            .Described<RunPolicyView>("getRunPolicy", 200, 404);
-    }
-
     sealed partial class Handlers
     {
+        /// <summary>The policy in force for a run: who answers its decisions, who may use each override, and its attempt limits.</summary>
+        public void MapPolicy(WebApplication app)
+        {
+            app.MapGet("/runs/{id}/policy", (HttpContext c, string id) => Guard(c, caller => RunPolicyAsync(c, caller, id)))
+                .Described<RunPolicyView>("getRunPolicy", 200, 404);
+        }
+
         /// <summary>
         /// The policy in force for a run, read now, as answers and overrides are checked (docs/05 section 8), for a viewer of the
         /// run. Each decision type its plan can open (a decision step's type, else <c>&lt;level&gt;.decision</c>; an action's gate

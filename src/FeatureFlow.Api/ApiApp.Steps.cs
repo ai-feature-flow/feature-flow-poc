@@ -12,15 +12,15 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>A step's detail (A3): its executions, waits, findings, events, staged patch and pending instructions, in one read.</summary>
-    static void MapSteps(WebApplication app, Handlers api)
-    {
-        app.MapGet("/runs/{id}/steps/{step}", (HttpContext c, string id, string step) => api.Guard(c, caller => api.StepDetailAsync(c, caller, id, step)))
-            .Described<StepDetail>("getStepDetail", 200, 404);
-    }
-
     sealed partial class Handlers
     {
+        /// <summary>A step's detail (A3): its executions, waits, findings, events, staged patch and pending instructions, in one read.</summary>
+        public void MapSteps(WebApplication app)
+        {
+            app.MapGet("/runs/{id}/steps/{step}", (HttpContext c, string id, string step) => Guard(c, caller => StepDetailAsync(c, caller, id, step)))
+                .Described<StepDetail>("getStepDetail", 200, 404);
+        }
+
         /// <summary>
         /// One step of a run (A3), for a viewer of the run. Its executions, oldest first, from the timeline (each <c>started</c>
         /// entry, numbered as it says) and the artifact index, each with its artifacts, agent sessions, report calls

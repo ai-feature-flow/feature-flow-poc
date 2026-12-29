@@ -15,21 +15,21 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>
-    /// Restarting an ended run (docs/05 section 5): a new run linked to it, with its template, parameters, library versions and
-    /// work branch, that begins at a step of its plan, or at the first. 409 is only for what the caller may accept: a default
-    /// branch without protection, as for a start, and protected steps left unrun; every other refusal is 400.
-    /// </summary>
-    static void MapRestart(WebApplication app, Handlers api) =>
-        app.MapPost("/runs/{id}/restart", (HttpContext c, string id) => api.Guard(c, caller => api.RestartAsync(c, caller, id)))
-            .Taking<RestartRunRequest>().Described<StartRunResponse>("restartRun", 201, 400, 403, 404, 409, 503);
-
     /// <summary>The run that restarts a run, as its restart was recorded on it; null when none does.</summary>
     static string? RestartedAs(IEnumerable<OverrideRecord> overrides) =>
         overrides.LastOrDefault(o => o.Key == Overrides.Restart)?.Change.GetValueOrDefault("run_id");
 
     sealed partial class Handlers
     {
+        /// <summary>
+        /// Restarting an ended run (docs/05 section 5): a new run linked to it, with its template, parameters, library versions and
+        /// work branch, that begins at a step of its plan, or at the first. 409 is only for what the caller may accept: a default
+        /// branch without protection, as for a start, and protected steps left unrun; every other refusal is 400.
+        /// </summary>
+        public void MapRestart(WebApplication app) =>
+            app.MapPost("/runs/{id}/restart", (HttpContext c, string id) => Guard(c, caller => RestartAsync(c, caller, id)))
+                .Taking<RestartRunRequest>().Described<StartRunResponse>("restartRun", 201, 400, 403, 404, 409, 503);
+
         public async Task<IResult> RestartAsync(HttpContext context, Caller caller, string id)
         {
             var ct = context.RequestAborted;

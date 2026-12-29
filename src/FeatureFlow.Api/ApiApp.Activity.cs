@@ -8,16 +8,16 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>An agent step's live activity: its sessions as turns, from the activity recorded while they run or their stored transcripts.</summary>
-    static void MapActivity(WebApplication app, Handlers api)
-    {
-        app.MapGet("/runs/{id}/steps/{step}/activity",
-                (HttpContext c, string id, string step, int? execution) => api.Guard(c, caller => api.StepActivityAsync(c, caller, id, step, execution)))
-            .Described<StepActivity>("getStepActivity", 200, 404);
-    }
-
     sealed partial class Handlers
     {
+        /// <summary>An agent step's live activity: its sessions as turns, from the activity recorded while they run or their stored transcripts.</summary>
+        public void MapActivity(WebApplication app)
+        {
+            app.MapGet("/runs/{id}/steps/{step}/activity",
+                    (HttpContext c, string id, string step, int? execution) => Guard(c, caller => StepActivityAsync(c, caller, id, step, execution)))
+                .Described<StepActivity>("getStepActivity", 200, 404);
+        }
+
         /// <summary>
         /// A step's activity for one execution, the latest unless <paramref name="execution"/> names one, for a viewer of the run
         /// (as <see cref="ListArtifactsAsync"/>). The executions are the step's agent executions: those that indexed a prompt. The

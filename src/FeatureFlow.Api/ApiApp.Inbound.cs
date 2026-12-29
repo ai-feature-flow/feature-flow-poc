@@ -43,15 +43,15 @@ public static partial class ApiApp
     public static T? Find<T>(ApiServices services, Func<T, bool> match) where T : class =>
         services.Providers.Types.SelectMany(services.Providers.Instances).Select(i => i.Provider).OfType<T>().FirstOrDefault(match);
 
-    /// <summary>Inbound events: webhooks that wake waits, and chat answers through the gateway as the mapped person. M7, W3.</summary>
-    static void MapInbound(WebApplication app, Handlers api)
-    {
-        app.MapPost("/inbound/events/{source}", (HttpContext c, string source) => api.InboundEventAsync(c, source)).ExcludeFromDescription();
-        app.MapPost("/inbound/chat/{source}", (HttpContext c, string source) => api.InboundChatAsync(c, source)).ExcludeFromDescription();
-    }
-
     sealed partial class Handlers
     {
+        /// <summary>Inbound events: webhooks that wake waits, and chat answers through the gateway as the mapped person. M7, W3.</summary>
+        public void MapInbound(WebApplication app)
+        {
+            app.MapPost("/inbound/events/{source}", (HttpContext c, string source) => InboundEventAsync(c, source)).ExcludeFromDescription();
+            app.MapPost("/inbound/chat/{source}", (HttpContext c, string source) => InboundChatAsync(c, source)).ExcludeFromDescription();
+        }
+
         /// <summary>
         /// Deliveries already handled, bounded. Held in memory: a wake is only a hint, so a delivery repeated after a
         /// restart costs one read in each waiting run and changes no outcome (LOG 228).

@@ -10,16 +10,6 @@ namespace FeatureFlow.Api;
 public static partial class ApiApp
 {
     /// <summary>
-    /// <c>POST /runs/{id}/grants</c> (docs/05 section 3.4): an administrator gives a person a people role on one run, or
-    /// withdraws it. Recorded among the run's overrides, and read back from there by every permission check.
-    /// </summary>
-    static void MapGrants(WebApplication app, Handlers api)
-    {
-        app.MapPost("/runs/{id}/grants", (HttpContext c, string id) => api.Guard(c, caller => api.GrantAsync(c, caller, id)))
-            .Taking<GrantRequest>().Described<OverrideResponse>("grantRole", 200, 400, 403, 404, 409, 503);
-    }
-
-    /// <summary>
     /// The key a grant or withdrawal is recorded with. It is not in the override catalogue (<see cref="Overrides"/>), whose
     /// roles <c>policy.overrides</c> may change: only an administrator grants.
     /// </summary>
@@ -30,6 +20,16 @@ public static partial class ApiApp
 
     sealed partial class Handlers
     {
+        /// <summary>
+        /// <c>POST /runs/{id}/grants</c> (docs/05 section 3.4): an administrator gives a person a people role on one run, or
+        /// withdraws it. Recorded among the run's overrides, and read back from there by every permission check.
+        /// </summary>
+        public void MapGrants(WebApplication app)
+        {
+            app.MapPost("/runs/{id}/grants", (HttpContext c, string id) => Guard(c, caller => GrantAsync(c, caller, id)))
+                .Taking<GrantRequest>().Described<OverrideResponse>("grantRole", 200, 400, 403, 404, 409, 503);
+        }
+
         public async Task<IResult> GrantAsync(HttpContext context, Caller caller, string id)
         {
             var ct = context.RequestAborted;

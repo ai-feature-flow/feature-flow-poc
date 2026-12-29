@@ -11,15 +11,15 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>Templates (G10): the organisation libraries' entrypoints, with the parameters a start form asks for.</summary>
-    static void MapTemplates(WebApplication app, Handlers api)
-    {
-        app.MapGet("/templates", (Delegate)((HttpContext c) => api.Guard(c, _ => api.TemplatesAsync(c))))
-            .Described<TemplateList>("listTemplates", 200);
-    }
-
     sealed partial class Handlers
     {
+        /// <summary>Templates (G10): the organisation libraries' entrypoints, with the parameters a start form asks for.</summary>
+        public void MapTemplates(WebApplication app)
+        {
+            app.MapGet("/templates", (Delegate)((HttpContext c) => Guard(c, _ => TemplatesAsync(c))))
+                .Described<TemplateList>("listTemplates", 200);
+        }
+
         readonly LibraryCache libraries = new(TimeProvider.System);
 
         /// <summary>

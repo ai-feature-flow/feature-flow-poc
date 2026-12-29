@@ -9,15 +9,6 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>Repositories (A16): those registered and those runs name; registering one.</summary>
-    static void MapRepositories(WebApplication app, Handlers api)
-    {
-        app.MapGet("/repositories", (Delegate)((HttpContext c) => api.Guard(c, caller => api.ListRepositoriesAsync(c, caller))))
-            .Described<RepositoryList>("listRepositories", 200);
-        app.MapPost("/repositories", (Delegate)((HttpContext c) => api.Guard(c, caller => api.RegisterRepositoryAsync(c, caller))))
-            .Taking<RegisterRepositoryRequest>().Described<RepositoryView>("registerRepository", 201, 400, 409);
-    }
-
     /// <summary>The host of every repository registered in B1: GitHub, by name or URL (a local Git path is E5, later).</summary>
     const string GitHubHost = "github";
 
@@ -46,6 +37,15 @@ public static partial class ApiApp
 
     sealed partial class Handlers
     {
+        /// <summary>Repositories (A16): those registered and those runs name; registering one.</summary>
+        public void MapRepositories(WebApplication app)
+        {
+            app.MapGet("/repositories", (Delegate)((HttpContext c) => Guard(c, caller => ListRepositoriesAsync(c, caller))))
+                .Described<RepositoryList>("listRepositories", 200);
+            app.MapPost("/repositories", (Delegate)((HttpContext c) => Guard(c, caller => RegisterRepositoryAsync(c, caller))))
+                .Taking<RegisterRepositoryRequest>().Described<RepositoryView>("registerRepository", 201, 400, 409);
+        }
+
         /// <summary>
         /// The repositories registered, and those named by runs the caller views that are not, marked unregistered; by name.
         /// Registration is not a secret: every signed-in caller sees every registered repository.

@@ -14,29 +14,6 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>
-    /// Interactive sessions (docs/04 section 4.4): fetch, pre-submit checks, submit and abandon, as the authenticated person
-    /// (F8). Reading a session needs <c>viewer</c> in its run's scope, as reading the run does; acting on one needs what
-    /// answering its decision needs: the approval rule's roles in the run's scope and <c>from_chat</c>, read now (docs/05
-    /// sections 3 and 8). A submission and an abandonment are answers and go through the one answer path
-    /// (<c>SubmitAnswerAsync</c>, with <c>min_count</c>); a check is the run's <c>session_check</c> update.
-    /// </summary>
-    static void MapSessions(WebApplication app, Handlers api)
-    {
-        app.MapGet("/runs/{id}/sessions", (HttpContext c, string id) => api.Guard(c, caller => api.SessionsAsync(c, caller, id)))
-            .Described<SessionList>("listSessions", 200, 404);
-        app.MapGet("/sessions/{sid}", (HttpContext c, string sid) => api.Guard(c, caller => api.FetchSessionAsync(c, caller, sid)))
-            .Described<SessionDetail>("getSession", 200, 404);
-        app.MapGet("/sessions/{sid}/checks", (HttpContext c, string sid) => api.Guard(c, caller => api.SessionChecksAsync(c, caller, sid)))
-            .Described<SessionChecks>("listSessionChecks", 200, 404);
-        app.MapPost("/sessions/{sid}/checks", (HttpContext c, string sid) => api.Guard(c, caller => api.CheckSessionAsync(c, caller, sid)))
-            .Taking<SessionCheckRequest>().Described<SessionCheckResponse>("checkSession", 200, 400, 403, 404, 409, 503);
-        app.MapPost("/sessions/{sid}/submit", (HttpContext c, string sid) => api.Guard(c, caller => api.SubmitSessionAsync(c, caller, sid)))
-            .Taking<SessionSubmitRequest>().Described<AnswerResponse>("submitSession", 200, 400, 403, 404, 409, 503).Produces<AnswerResponse>(202);
-        app.MapPost("/sessions/{sid}/abandon", (HttpContext c, string sid) => api.Guard(c, caller => api.AbandonSessionAsync(c, caller, sid)))
-            .Taking<SessionAbandonRequest>().Described<AnswerResponse>("abandonSession", 200, 400, 403, 404, 409, 503).Produces<AnswerResponse>(202);
-    }
-
     /// <summary>A session, with the command that opens it locally (A15), as the hand-off's instructions give it.</summary>
     static SessionView SessionViewOf(SessionRecord s) =>
         new(s.SessionId, s.RunId, s.WaitId, s.StepId, s.Person, s.Repository, s.Branch, s.BaseRevision, s.Status, s.SubmittedRevision, s.Artifacts, s.At,
@@ -49,6 +26,29 @@ public static partial class ApiApp
 
     sealed partial class Handlers
     {
+        /// <summary>
+        /// Interactive sessions (docs/04 section 4.4): fetch, pre-submit checks, submit and abandon, as the authenticated person
+        /// (F8). Reading a session needs <c>viewer</c> in its run's scope, as reading the run does; acting on one needs what
+        /// answering its decision needs: the approval rule's roles in the run's scope and <c>from_chat</c>, read now (docs/05
+        /// sections 3 and 8). A submission and an abandonment are answers and go through the one answer path
+        /// (<c>SubmitAnswerAsync</c>, with <c>min_count</c>); a check is the run's <c>session_check</c> update.
+        /// </summary>
+        public void MapSessions(WebApplication app)
+        {
+            app.MapGet("/runs/{id}/sessions", (HttpContext c, string id) => Guard(c, caller => SessionsAsync(c, caller, id)))
+                .Described<SessionList>("listSessions", 200, 404);
+            app.MapGet("/sessions/{sid}", (HttpContext c, string sid) => Guard(c, caller => FetchSessionAsync(c, caller, sid)))
+                .Described<SessionDetail>("getSession", 200, 404);
+            app.MapGet("/sessions/{sid}/checks", (HttpContext c, string sid) => Guard(c, caller => SessionChecksAsync(c, caller, sid)))
+                .Described<SessionChecks>("listSessionChecks", 200, 404);
+            app.MapPost("/sessions/{sid}/checks", (HttpContext c, string sid) => Guard(c, caller => CheckSessionAsync(c, caller, sid)))
+                .Taking<SessionCheckRequest>().Described<SessionCheckResponse>("checkSession", 200, 400, 403, 404, 409, 503);
+            app.MapPost("/sessions/{sid}/submit", (HttpContext c, string sid) => Guard(c, caller => SubmitSessionAsync(c, caller, sid)))
+                .Taking<SessionSubmitRequest>().Described<AnswerResponse>("submitSession", 200, 400, 403, 404, 409, 503).Produces<AnswerResponse>(202);
+            app.MapPost("/sessions/{sid}/abandon", (HttpContext c, string sid) => Guard(c, caller => AbandonSessionAsync(c, caller, sid)))
+                .Taking<SessionAbandonRequest>().Described<AnswerResponse>("abandonSession", 200, 400, 403, 404, 409, 503).Produces<AnswerResponse>(202);
+        }
+
         public async Task<IResult> SessionsAsync(HttpContext context, Caller caller, string id)
         {
             if (!await MayViewAsync(caller, id, context.RequestAborted))

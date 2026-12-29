@@ -13,20 +13,6 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>
-    /// Run-time overrides other than answers and aborts (docs/05 section 5), delivered as the workflow's override update:
-    /// <c>POST /runs/{id}/overrides</c> with <c>key</c>, <c>step_id</c>, <c>reason</c> and <c>change</c> (the key's arguments
-    /// by name, as <see cref="OverrideArgs"/> lists them). The API authorises the key in the run's scope, passes the variants
-    /// the caller also holds, and records the override with the authenticated actor before and after delivery (LOG 203).
-    /// </summary>
-    static void MapOverrides(WebApplication app, Handlers api)
-    {
-        app.MapPost("/runs/{id}/overrides", (HttpContext c, string id) => api.Guard(c, caller => api.OverrideAsync(c, caller, id)))
-            .Taking<OverrideRequest>().Described<OverrideResponse>("applyOverride", 200, 400, 403, 404, 409, 503);
-        app.MapGet("/runs/{id}/actions", (HttpContext c, string id) => api.Guard(c, caller => api.ActionsAsync(c, caller, id)))
-            .Described<RunActionsView>("getRunActions", 200, 404);
-    }
-
     /// <summary>The keys that have their own route: answers (and recovery at an intervention), aborts and restarts.</summary>
     static readonly IReadOnlyDictionary<string, string> OtherRoutes = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -40,6 +26,20 @@ public static partial class ApiApp
 
     sealed partial class Handlers
     {
+        /// <summary>
+        /// Run-time overrides other than answers and aborts (docs/05 section 5), delivered as the workflow's override update:
+        /// <c>POST /runs/{id}/overrides</c> with <c>key</c>, <c>step_id</c>, <c>reason</c> and <c>change</c> (the key's arguments
+        /// by name, as <see cref="OverrideArgs"/> lists them). The API authorises the key in the run's scope, passes the variants
+        /// the caller also holds, and records the override with the authenticated actor before and after delivery (LOG 203).
+        /// </summary>
+        public void MapOverrides(WebApplication app)
+        {
+            app.MapPost("/runs/{id}/overrides", (HttpContext c, string id) => Guard(c, caller => OverrideAsync(c, caller, id)))
+                .Taking<OverrideRequest>().Described<OverrideResponse>("applyOverride", 200, 400, 403, 404, 409, 503);
+            app.MapGet("/runs/{id}/actions", (HttpContext c, string id) => Guard(c, caller => ActionsAsync(c, caller, id)))
+                .Described<RunActionsView>("getRunActions", 200, 404);
+        }
+
         /// <summary>Why an <c>instruct</c> override's text is refused: missing or blank, or longer than the core allows (<see cref="Interpreter.RunCore.MaxInstructionBytes"/>); null when it is accepted.</summary>
         static IResult? InstructionRefused(string? text) =>
             string.IsNullOrWhiteSpace(text) ? Error(400, "change.text is required for instruct: the person's instructions for the step's next attempt")

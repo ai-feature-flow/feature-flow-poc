@@ -18,21 +18,21 @@ public static partial class ApiApp
     static void AddEvents(IServiceCollection services, ApiServices api) =>
         services.AddSingleton(provider => new ChangeFeed(api, provider.GetRequiredService<ILogger<ChangeFeed>>()));
 
-    /// <summary>
-    /// <c>GET /events</c> (docs/02 section 7, G8): change notifications as server-sent events, for any authenticated caller,
-    /// each frame only for a run the caller views (LOG 399). The feed starts with the host and stops before it.
-    /// </summary>
-    static void MapEvents(WebApplication app, Handlers api)
-    {
-        var feed = app.Services.GetRequiredService<ChangeFeed>();
-        app.Lifetime.ApplicationStarted.Register(feed.Start);
-        app.Lifetime.ApplicationStopping.Register(feed.Stop);
-        app.MapGet("/events", (Delegate)((HttpContext c) => api.Guard(c, caller => api.EventsAsync(c, caller))))
-            .WithName("getEvents").Tagged().Produces<ChangeEvent>(200, "text/event-stream").Produces<ErrorResponse>(401);
-    }
-
     sealed partial class Handlers
     {
+        /// <summary>
+        /// <c>GET /events</c> (docs/02 section 7, G8): change notifications as server-sent events, for any authenticated caller,
+        /// each frame only for a run the caller views (LOG 399). The feed starts with the host and stops before it.
+        /// </summary>
+        public void MapEvents(WebApplication app)
+        {
+            var feed = app.Services.GetRequiredService<ChangeFeed>();
+            app.Lifetime.ApplicationStarted.Register(feed.Start);
+            app.Lifetime.ApplicationStopping.Register(feed.Stop);
+            app.MapGet("/events", (Delegate)((HttpContext c) => Guard(c, caller => EventsAsync(c, caller))))
+                .WithName("getEvents").Tagged().Produces<ChangeEvent>(200, "text/event-stream").Produces<ErrorResponse>(401);
+        }
+
         /// <summary>How long a client waits before reconnecting, sent first (<c>retry:</c>, milliseconds).</summary>
         const int ReconnectMilliseconds = 3000;
 

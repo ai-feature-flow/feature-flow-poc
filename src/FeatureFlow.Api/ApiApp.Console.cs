@@ -17,22 +17,6 @@ namespace FeatureFlow.Api;
 public static partial class ApiApp
 {
     /// <summary>
-    /// The console (docs/12 section 4, A4): the single-page application built from src/FeatureFlow.Console and embedded as
-    /// <c>console/&lt;path&gt;</c> (LOG 453). It holds no data and reads everything through the API with the person's own
-    /// credential, so authentication and authorisation are the API's (LOG 229). Its index is always revalidated, so a deploy
-    /// is picked up at once; its assets are named by their hash, so they are kept for a year (LOG 454). The run's plan
-    /// route, which the console reads, is mapped here too, with <c>?proposed=</c> for a patch approval's plan (A8).
-    /// </summary>
-    static void MapConsole(WebApplication app, Handlers api)
-    {
-        app.MapGet("/console", () => ConsoleFile("index.html", "no-cache")).ExcludeFromDescription();
-        app.MapGet("/console/assets/{**file}", (string file) => ConsoleFile($"assets/{file}", "public, max-age=31536000, immutable"))
-            .ExcludeFromDescription();
-        app.MapGet("/runs/{id}/plan", (HttpContext c, string id, string? proposed, string? staged) => api.Guard(c, caller => api.PlanAsync(c, caller, id, proposed, staged)))
-            .Described<PlanView>("getRunPlan", 200, 400, 404, 409).Produces(StatusCodes.Status204NoContent);
-    }
-
-    /// <summary>
     /// The console's files by path under /console/, read once from the assembly. MSBuild names a resource in a folder with the
     /// build machine's separator, so a name is read with either.
     /// </summary>
@@ -92,6 +76,22 @@ public static partial class ApiApp
 
     sealed partial class Handlers
     {
+        /// <summary>
+        /// The console (docs/12 section 4, A4): the single-page application built from src/FeatureFlow.Console and embedded as
+        /// <c>console/&lt;path&gt;</c> (LOG 453). It holds no data and reads everything through the API with the person's own
+        /// credential, so authentication and authorisation are the API's (LOG 229). Its index is always revalidated, so a deploy
+        /// is picked up at once; its assets are named by their hash, so they are kept for a year (LOG 454). The run's plan
+        /// route, which the console reads, is mapped here too, with <c>?proposed=</c> for a patch approval's plan (A8).
+        /// </summary>
+        public void MapConsole(WebApplication app)
+        {
+            app.MapGet("/console", () => ConsoleFile("index.html", "no-cache")).ExcludeFromDescription();
+            app.MapGet("/console/assets/{**file}", (string file) => ConsoleFile($"assets/{file}", "public, max-age=31536000, immutable"))
+                .ExcludeFromDescription();
+            app.MapGet("/runs/{id}/plan", (HttpContext c, string id, string? proposed, string? staged) => Guard(c, caller => PlanAsync(c, caller, id, proposed, staged)))
+                .Described<PlanView>("getRunPlan", 200, 400, 404, 409).Produces(StatusCodes.Status204NoContent);
+        }
+
         /// <summary>
         /// A run's current plan revision (G11; LOG 404): the latest revision the run indexed, rebuilt with the libraries
         /// locked when its root run started, as its readable form (docs/09 section 4.4) and as data, each step with its status
