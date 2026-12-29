@@ -24,10 +24,10 @@ public static class RunCommands
                ff run findings <run id>
                ff run plan <run id>
                ff run artifact <run id> <reference>
-               ff run recover <run id> <wait id> retry | go_to <step> [--clean-up] | replan <step> | grant_attempts <n> | end <status> [--reason <text>]
+               ff run recover <run id> <wait id> retry | go_to <step> [--clean-up] [--skips <step>,...] | replan <step> [--skips <step>,...] | grant_attempts <n> | end <status> [--reason <text>]
                ff run abort <run id> --reason <text> [--close-pull-requests]
                ff run override <run id> <key> [--reason <text>] [--step <step id>] [--change <name>=<value> | <name>=@<file>]...
-                 (key: breakpoint, skip, amend, change_role, grant_attempts, override_library or raise_work_items; the run applies a
+                 (key: breakpoint, skip, go_to, replan, instruct, amend, change_role, grant_attempts, override_library or raise_work_items; the run applies a
                  protected or beyond-ceiling variant where your roles hold it; @<file> sends the file's text, @@ a literal @)
                ff run grant | withdraw <run id> <person> viewer | approver | steerer --reason <text>
                  (administrators only: gives the person the role on this run alone, or takes that grant back)
@@ -82,7 +82,8 @@ public static class RunCommands
                 case ["recover", var id, var wait, "retry"]:
                     return await client.AnswerAsync(id, new AnswerRequest(wait, Action: "retry", Reason: Option("--reason")));
                 case ["recover", var id, var wait, var action, var step] when action is "go_to" or "replan":
-                    return await client.AnswerAsync(id, new AnswerRequest(wait, Action: action, StepId: step, CleanUp: flags.Contains("--clean-up"), Reason: Option("--reason")));
+                    return await client.AnswerAsync(id, new AnswerRequest(wait, Action: action, StepId: step, CleanUp: flags.Contains("--clean-up"), Reason: Option("--reason"),
+                        Skips: Option("--skips")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)));
                 case ["recover", var id, var wait, "grant_attempts", var n] when long.TryParse(n, out var attempts):
                     return await client.AnswerAsync(id, new AnswerRequest(wait, Action: "grant_attempts", Attempts: attempts, Reason: Option("--reason")));
                 case ["recover", var id, var wait, "end", var status]:

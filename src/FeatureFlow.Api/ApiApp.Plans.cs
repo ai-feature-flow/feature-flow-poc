@@ -353,7 +353,7 @@ public static partial class ApiApp
                         "completed" or "kept" => $"done({t.Detail})",
                         "auto_resolved" => "done(auto)",
                         "retried" or "attempt_failed" => "retrying",
-                        "interrupted" or "escalated" or "cancelled" or "exhausted" => t.Kind,
+                        "interrupted" or "escalated" or "cancelled" or "exhausted" or "passed_over" => t.Kind,
                         _ => null,
                     } is { } status)
                     statuses[t.StepId] = status;

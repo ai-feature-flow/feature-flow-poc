@@ -26,7 +26,7 @@ function statusOf(status: string): string {
   if (status.startsWith("done(")) return `Done: ${status.slice(5, -1)}`;
   if (status.startsWith("waiting(")) return `Waiting: ${status.slice(8, -1).replaceAll("_", " ")}`;
   if (status === "exhausted") return "Attempts exhausted";
-  return status.charAt(0).toUpperCase() + status.slice(1);
+  return status.charAt(0).toUpperCase() + status.slice(1).replaceAll("_", " ");
 }
 
 const forms: Record<string, string> = { agent: "Agent", action: "Action", decision: "Decision" };

@@ -38,7 +38,7 @@ public partial class RunWorkflow
     public void ValidateOverride(OverrideArgs o)
     {
         if (core?.RouteOverride(o) is Refused refused)
-            throw new ApplicationFailureException(refused.Error);
+            throw RefusalOf(refused);
     }
 
     [WorkflowUpdate(RunWorkflowNames.Override)]

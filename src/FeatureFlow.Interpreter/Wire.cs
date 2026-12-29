@@ -46,6 +46,9 @@ public static class RunWorkflowNames
     /// </summary>
     public const string Override = "override";
 
+    /// <summary>The error type of an update refused until the person confirms what it would do: its detail is the <see cref="Impact"/>.</summary>
+    public const string Unconfirmed = "unconfirmed";
+
     /// <summary>
     /// Signal, from the inbound gateway: an external event (a webhook) that may end a wait early, with <see cref="WakeSignal"/>.
     /// A hint: the wait reads again to confirm (events wake, reads confirm), so a wrong or repeated wake changes nothing.
@@ -72,7 +75,7 @@ public static class RunWorkflowNames
 /// the hard ceiling, without the matching one, since only it knows what is protected. <see cref="Change"/> holds the
 /// key's arguments by name (for example <c>outcome</c> for <c>skip</c>, <c>patch</c> for <c>amend</c>, <c>role</c> for
 /// <c>change_role</c>, <c>attempts</c> for <c>grant_attempts</c>, <c>work_items</c> for <c>raise_work_items</c>, <c>set</c> for <c>breakpoint</c>, <c>item</c> and <c>with</c>
-/// for <c>override_library</c>). Idempotent by <see cref="OverrideId"/>, which the API assigns.
+/// for <c>override_library</c>, and what the person confirmed as <see cref="Impact.Of"/> reads it). Idempotent by <see cref="OverrideId"/>, which the API assigns.
 /// </summary>
 public sealed record OverrideArgs(
     string OverrideId,
@@ -218,9 +221,10 @@ public sealed record RunStart(
 
 /// <summary>
 /// Where a restarted run begins (docs/05 section 5): the ended run whose state it goes on from, that state as an artifact
-/// (<see cref="CarriedCore"/>), the step it enters (null for the plan's first), and who restarted it and why.
+/// (<see cref="CarriedCore"/>), the step it enters (null for the plan's first), who restarted it and why, and
+/// the protected steps they confirmed it leaves unrun.
 /// </summary>
-public sealed record RestartPoint(string RunId, string StateRef, string? StepId, string Actor, string? Reason);
+public sealed record RestartPoint(string RunId, string StateRef, string? StepId, string Actor, string? Reason, IReadOnlyList<string>? Skips = null);
 
 /// <summary>
 /// A run tree's work-item budget (F11; docs/05 section 3.1): its root run and the most descendant runs the tree may create,
@@ -234,7 +238,8 @@ public sealed record WorkItemBudget(string RootRunId, long Limit);
 /// approval, <see cref="Action"/> <c>approve</c> or <c>reject</c>; for an intervention or breakpoint, a recovery
 /// <see cref="Action"/> (<see cref="Recoveries"/>). The core routes it (<see cref="RunCore.Route"/>). An answer may carry what the person produced:
 /// <see cref="Artifacts"/>, by declared name, already stored and validated by the API (a session's submitted files, a
-/// person's <c>triage</c>), and <see cref="Revision"/>, the exact commit a session submitted.
+/// person's <c>triage</c>), and <see cref="Revision"/>, the exact commit a session submitted. <see cref="Skips"/> are the
+/// protected steps the person confirmed a go to or re-plan leaves unrun.
 /// </summary>
 public sealed record AnswerArgs(
     string WaitId,
@@ -248,7 +253,23 @@ public sealed record AnswerArgs(
     bool BeyondHardCeiling = false,
     IReadOnlyDictionary<string, string>? Artifacts = null,
     string? Revision = null,
-    string? Reason = null);
+    string? Reason = null,
+    IReadOnlyList<string>? Skips = null);
+
+/// <summary>
+/// What moving a run, or skipping a running step, does besides (docs/05 section 5), by step id: the protected steps it leaves
+/// unrun, and the steps whose work or wait it cancels. The core says what an action would do; the person confirms it. The API
+/// lets only someone who may skip a protected step confirm <see cref="Skips"/>, so the core need not ask who they are.
+/// </summary>
+public sealed record Impact(IReadOnlyList<string> Skips, IReadOnlyList<string> Cancels)
+{
+    /// <summary>The impact an override confirms: its <c>change.skips</c> and <c>change.cancels</c>, step ids separated by commas.</summary>
+    public static Impact Of(IReadOnlyDictionary<string, string> change)
+    {
+        IReadOnlyList<string> Ids(string name) => (change.GetValueOrDefault(name) ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return new(Ids("skips"), Ids("cancels"));
+    }
+}
 
 /// <summary>A person stops the run; <see cref="ClosePullRequests"/> asks that the pull requests it opened be closed too (docs/05 section 5).</summary>
 public sealed record AbortArgs(string Actor, string Reason, bool ClosePullRequests = false);

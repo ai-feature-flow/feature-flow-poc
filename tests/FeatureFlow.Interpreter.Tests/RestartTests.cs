@@ -89,7 +89,7 @@ public class RestartTests
     }
 
     static string Refused(string template, RunCore ended, string step) =>
-        RunCore.Restart(Lib.Libraries, Probe.Ref(template), StateOf(ended), "run-2", new RestartPoint("run-1", "ref-state", step, "ann", null)).Error ?? "not refused";
+        RunCore.Restart(Lib.Libraries, Probe.Ref(template), StateOf(ended), "run-2", new RestartPoint("run-1", "ref-state", step, "ann", null)).Refusal?.Error ?? "not refused";
 
     /// <summary>The line run until its build fails, which ends it.</summary>
     static RunCore FailedLine()
@@ -167,12 +167,32 @@ public class RestartTests
     }
 
     [Fact]
+    public void A_restart_goes_past_protected_steps_once_they_are_confirmed_with_a_reason()
+    {
+        var state = StateOf(FailedLine());
+        (RunCore? Core, Refused? Refusal) Ship(string? reason, params string[] skips) =>
+            RunCore.Restart(Lib.Libraries, Probe.Ref("line"), state, "run-2", new RestartPoint("run-1", "ref-state", "ship", "ann", reason, skips));
+
+        // What the ended run was doing has stopped: a restart cancels nothing.
+        var asked = Ship("reviewed by hand").Refusal!.Confirm!;
+        Assert.Equal<string>(["review"], asked.Skips);
+        Assert.Equal<string>([], asked.Cancels);
+        Assert.Contains("it needs a reason", Ship(null, "review").Refusal!.Error);
+
+        var core = Ship("reviewed by hand", "review").Core!;
+        Assert.Equal([("passed_over", "review"), ("restarted", "ship")], core.State.Trace.Take(2).Select(t => (t.Kind, t.StepId)));
+        new Driver(core) { Respond = (id, _) => Succeed(id) }.Run();
+        Assert.Equal(["ship"], Driver.Path(core));
+        Assert.Equal(RunStatus.Completed, core.Status);
+    }
+
+    [Fact]
     public void An_incomplete_run_goes_on_from_a_step_before_what_is_protected()
     {
         // A run that ended incomplete was at no step (F9), so every protected step counts as still to run.
         var state = StateOf(FailedLine()) with { Status = "incomplete", StoppedAt = null };
-        (RunCore? Core, string? Error) At(string step) => RunCore.Restart(Lib.Libraries, Probe.Ref("line"), state, "run-2", new RestartPoint("run-1", "ref-state", step, "ann", null));
-        Assert.Contains("leave protected step review unrun", At("ship").Error);
+        (RunCore? Core, Refused? Refusal) At(string step) => RunCore.Restart(Lib.Libraries, Probe.Ref("line"), state, "run-2", new RestartPoint("run-1", "ref-state", step, "ann", null));
+        Assert.Contains("leave protected step review unrun", At("ship").Refusal!.Error);
         var again = At("build").Core!;
         new Driver(again) { Respond = (id, _) => Succeed(id) }.Run();
         Assert.Equal(["build", "review", "ship"], Driver.Path(again));

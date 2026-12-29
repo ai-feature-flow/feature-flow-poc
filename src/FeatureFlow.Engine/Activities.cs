@@ -70,7 +70,10 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
         {
             RunCore? core;
             if (ended is not null)
-                (core, cannotRestart) = RunCore.Restart(libraries, template, ended, start.RunId, start.Restart!, policy.ToOptions());
+            {
+                (core, var refused) = RunCore.Restart(libraries, template, ended, start.RunId, start.Restart!, policy.ToOptions());
+                cannotRestart = refused?.Error;
+            }
             else
             {
                 (core, var loaded) = RunCore.Start(libraries, template, RunInfoOf(start), policy.ToOptions());

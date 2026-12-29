@@ -214,6 +214,11 @@ public sealed class RestartRunTests : IAsyncDisposable
             new RunRecord("child", old, "probe:templates/two", "failed", "x", [Repo], false, now, null),
             new RunRecord("before", null, "probe:templates/two", "failed", "x", [Repo], false, now, null),
         ]), Ct)).Unwrap();
+        // Past the protected check: asked to confirm it, by someone who may skip it, with a reason.
+        var (asks, impact) = await RestartAsync(old, """{ "step_id": "ship", "reason": "checked by hand" }""");
+        Assert.Equal((HttpStatusCode.Conflict, true), (asks, impact.Contains("skips=check", StringComparison.Ordinal)));
+        const string confirmed = """{ "step_id": "ship", "reason": "checked by hand", "skips": ["check"] }""";
+        Assert.Equal(HttpStatusCode.Forbidden, (await RestartAsync(old, confirmed)).Status);
         Assert.Contains($"was started by run {old}", (await RestartAsync("child")).Text);
         Assert.Contains("was started before runs could be restarted", (await RestartAsync("before")).Text);
         Assert.Single(world.Temporal.Starts);

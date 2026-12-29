@@ -3,6 +3,7 @@ import { useState } from "preact/hooks";
 import { ApiError, type Schema } from "../../api/client";
 import { invalidate, runKey } from "../../api/live";
 import { usePopup } from "../../app/popup";
+import { Impact } from "../../ui/Impact";
 import { hasReason, reasonLabel, reasonOf } from "../../ui/Reason";
 import { progress } from "../../ui/progress";
 import { type Body, useAnswer } from "./answer";
@@ -52,9 +53,11 @@ export function AnswerBar({ runId, wait, context, answers, aside, note, initiall
   const [open, setOpen] = useState<number | null>(initiallyOpen ?? null);
   const [failed, setFailed] = useState<Error>();
   const [acting, setActing] = useState(false);
+  const [sent, setSent] = useState<Body>();
 
   const send = async (body: Body) => {
     setFailed(undefined);
+    setSent(body);
     if (await answer.send({ ...body, reason: body.reason ?? reasonOf(comment) })) popups.close();
   };
   /** Runs what an answer does other than POST …/answers (an override, a session's submit); false when it was refused. */
@@ -86,6 +89,7 @@ export function AnswerBar({ runId, wait, context, answers, aside, note, initiall
   const form = open === null ? undefined : answers[open]?.form;
   const error = failed ?? answer.error;
   const errors = error instanceof ApiError ? error.errors : [];
+  const confirm = error instanceof ApiError ? error.confirm : undefined;
 
   return (
     <div class="ff-dec" data-wait={wait.wait_id}>
@@ -133,7 +137,16 @@ export function AnswerBar({ runId, wait, context, answers, aside, note, initiall
           </p>
         ))}
         {answer.pending !== undefined && <p class="ff-dec-pending">Recorded: {answer.pending}</p>}
-        {error && (
+        {confirm && sent && (
+          <div class="ff-dec-refused">
+            <p>Go on to {sent.step_id}? This needs a comment.</p>
+            <Impact impact={confirm} />
+            <button type="button" class="ff-btn ff-btn-primary" disabled={busy || !hasReason(comment)} onClick={() => void send({ ...sent, skips: confirm.skips })}>
+              Confirm
+            </button>
+          </div>
+        )}
+        {error && !confirm && (
           <div class="ff-dec-refused" role="alert" aria-label="Refused">
             <p>{error.message}</p>
             {errors.length > 0 && (
