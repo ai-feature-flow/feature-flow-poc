@@ -96,7 +96,7 @@ public static partial class ApiApp
 
         /// <summary>The artifacts of the run and every descendant run, of which a plan's revisions are those under no step.</summary>
         async Task<IReadOnlyList<ArtifactRecord>> PlanRevisionsAsync(string runId, CancellationToken ct) =>
-            (await Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap()
+            (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap()
             .Where(a => a is { StepId: "", Name: ArtifactNames.PlanRevision }).ToList();
 
         /// <summary>What a run's plan view is read with: its timeline, open waits, step counters and child runs.</summary>
@@ -107,10 +107,10 @@ public static partial class ApiApp
         {
             var p = new Dictionary<string, string> { ["run_id"] = runId };
             return new RunState(
-                (await Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap(),
-                (await Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string>(p) { ["open"] = "true" }, ct)).Unwrap(),
-                (await Records.QueryAsync<StepStateRecord>(Queries.StepStates, p, ct)).Unwrap(),
-                children ?? (await Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = runId }, ct)).Unwrap());
+                (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap(),
+                (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string>(p) { ["open"] = "true" }, ct)).Unwrap(),
+                (await services.Records.QueryAsync<StepStateRecord>(Queries.StepStates, p, ct)).Unwrap(),
+                children ?? (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = runId }, ct)).Unwrap());
         }
 
         /// <summary>
@@ -325,10 +325,10 @@ public static partial class ApiApp
         {
             for (var (current, depth) = (run, 0); current is not null && depth < 32; depth++)
             {
-                if ((await Records.QueryAsync<LockRecord>(Queries.Lock, new Dictionary<string, string> { ["run_id"] = current.RunId }, ct)).Unwrap().FirstOrDefault() is { } found)
+                if ((await services.Records.QueryAsync<LockRecord>(Queries.Lock, new Dictionary<string, string> { ["run_id"] = current.RunId }, ct)).Unwrap().FirstOrDefault() is { } found)
                     return found.LockRef;
                 current = current.ParentRunId is { } parent
-                    ? (await Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = parent }, ct)).Unwrap().FirstOrDefault()
+                    ? (await services.Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = parent }, ct)).Unwrap().FirstOrDefault()
                     : null;
             }
 
@@ -337,7 +337,7 @@ public static partial class ApiApp
 
         async Task<string> ReadTextAsync(string reference, CancellationToken ct)
         {
-            await using var stream = (await Artifacts.GetAsync(new ArtifactRef(reference), ct)).Unwrap();
+            await using var stream = (await services.Artifacts.GetAsync(new ArtifactRef(reference), ct)).Unwrap();
             using var reader = new StreamReader(stream, Encoding.UTF8);
             return await reader.ReadToEndAsync(ct);
         }

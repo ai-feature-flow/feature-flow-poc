@@ -34,6 +34,10 @@ public sealed record ApiServices(ProviderSet Providers, InstallationConfig Insta
 
     /// <summary>The clock the change feed's poll and heartbeat run on.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
+
+    internal IRecordStoreProvider Records => Providers.Required<IRecordStoreProvider>("record_store");
+
+    internal IArtifactStoreProvider Artifacts => Providers.Required<IArtifactStoreProvider>("artifact_store");
 }
 
 /// <summary>
@@ -222,9 +226,9 @@ public static partial class ApiApp
 
     sealed partial class Handlers(ApiServices services, ILogger logger)
     {
-        IRecordStoreProvider Records => services.Providers.Required<IRecordStoreProvider>("record_store");
+        IRecordStoreProvider Records => services.Records;
 
-        IArtifactStoreProvider Artifacts => services.Providers.Required<IArtifactStoreProvider>("artifact_store");
+        IArtifactStoreProvider Artifacts => services.Artifacts;
 
         static IResult Error(int status, string message, Impact? confirm = null) =>
             Results.Json(new ErrorResponse(message, Confirm: confirm is null ? null : new ImpactView(confirm.Skips, confirm.Cancels)), Json, statusCode: status);

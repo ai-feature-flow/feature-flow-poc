@@ -126,8 +126,8 @@ public static partial class ApiApp
         {
             var runId = start.RunId;
             var run = new RunRecord(runId, null, start.Template, "starting", start.Requester, start.Repositories, start.DryRun, now, null, RestartedFrom: start.RestartedFrom);
-            var stored = (await Artifacts.PutAsync(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(start, Stored)), ct)).Unwrap().Id;
-            (await Records.AppendAsync(new RecordBatch([run], Locks: [new LockRecord(runId, start.LockRef, now)], Overrides: restart is null ? null : [restart],
+            var stored = (await services.Artifacts.PutAsync(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(start, Stored)), ct)).Unwrap().Id;
+            (await services.Records.AppendAsync(new RecordBatch([run], Locks: [new LockRecord(runId, start.LockRef, now)], Overrides: restart is null ? null : [restart],
                 Artifacts: [new ArtifactRecord(runId, "", 0, ArtifactNames.RunStart, ArtifactNames.RunStart, stored, null, false, now)]), ct)).Unwrap();
             try
             {
@@ -136,7 +136,7 @@ public static partial class ApiApp
             }
             catch (WorkflowAlreadyStartedException) when (restart is not null)
             {
-                (await Records.AppendAsync(new RecordBatch(Overrides: [restart with { Result = "refused: already restarted", State = DeliveryStates.Refused }]), CancellationToken.None)).Unwrap();
+                (await services.Records.AppendAsync(new RecordBatch(Overrides: [restart with { Result = "refused: already restarted", State = DeliveryStates.Refused }]), CancellationToken.None)).Unwrap();
                 return AlreadyRestarted(restart.RunId, runId);
             }
             catch (Exception e)
@@ -145,7 +145,7 @@ public static partial class ApiApp
                 // Dated as the starting record it replaces: if Temporal took the start and only its reply was lost, whatever the
                 // run records itself is newer and wins.
                 var failed = run with { Status = "failed", Detail = $"the run could not be started: {e.Message}" };
-                var written = await Records.AppendAsync(new RecordBatch([failed]), CancellationToken.None);
+                var written = await services.Records.AppendAsync(new RecordBatch([failed]), CancellationToken.None);
                 if (!written.Ok)
                     logger.LogError("Run {Run}: its failed start could not be recorded: {Reason}: {Message}", runId, written.Error!.Reason, written.Error.Message);
                 return Error(503, $"run {runId} failed: {failed.Detail}");
@@ -198,13 +198,13 @@ public static partial class ApiApp
             foreach (var library in libraries)
             {
                 foreach (var (_, text) in library.Files.All)
-                    (await Artifacts.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ct)).Unwrap();
+                    (await services.Artifacts.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ct)).Unwrap();
                 locked.Add(LibraryLock.Pin(library));
             }
 
             var lockText = JsonSerializer.Serialize(new LibraryLock(locked,
                 services.Organisation.LibraryOverrides.ToDictionary(o => o.Key.ToString(), o => o.Value.ToString())), Stored);
-            return (await Artifacts.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(lockText)), ct)).Unwrap().Id;
+            return (await services.Artifacts.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(lockText)), ct)).Unwrap().Id;
         }
 
         /// <summary>How many finished run trees a page of the run list has.</summary>
@@ -222,9 +222,9 @@ public static partial class ApiApp
                 return Error(400, "page must be 1 or more");
             var ct = context.RequestAborted;
             // The active trees are read first, so one that ends between the two reads is in both, not in neither.
-            var active = page == 1 ? (await Records.QueryAsync<RunRecord>(Queries.ActiveTrees, new Dictionary<string, string>(), ct)).Unwrap() : [];
+            var active = page == 1 ? (await services.Records.QueryAsync<RunRecord>(Queries.ActiveTrees, new Dictionary<string, string>(), ct)).Unwrap() : [];
             // One tree more than the page tells whether another page follows.
-            var finished = (await Records.QueryAsync<RunRecord>(Queries.FinishedTrees, new Dictionary<string, string>
+            var finished = (await services.Records.QueryAsync<RunRecord>(Queries.FinishedTrees, new Dictionary<string, string>
             {
                 ["limit"] = $"{FinishedTreesPage + 1}",
                 ["offset"] = $"{(page - 1L) * FinishedTreesPage}",
@@ -257,7 +257,7 @@ public static partial class ApiApp
 
         /// <summary>The runs' records of one kind, read in one query (<c>run_ids</c>), by run.</summary>
         async Task<ILookup<string, T>> OfRunsAsync<T>(string query, IEnumerable<RunRecord> runs, Func<T, string> runOf, CancellationToken ct, params (string Key, string Value)[] others) =>
-            (await Records.QueryAsync<T>(query, others.Append(("run_ids", Queries.Many(runs.Select(r => r.RunId)))).ToDictionary(p => p.Item1, p => p.Item2), ct)).Unwrap()
+            (await services.Records.QueryAsync<T>(query, others.Append(("run_ids", Queries.Many(runs.Select(r => r.RunId)))).ToDictionary(p => p.Item1, p => p.Item2), ct)).Unwrap()
             .ToLookup(runOf, StringComparer.Ordinal);
 
         /// <summary>What <see cref="LockOfAsync"/> answers for each of the runs of whole trees, read in one query.</summary>
@@ -326,13 +326,13 @@ public static partial class ApiApp
 
         /// <summary>A run's pull requests as links, as the run last read them.</summary>
         async Task<IReadOnlyList<PullRequestLink>> PullRequestLinksAsync(string runId, CancellationToken ct) =>
-            (await Records.QueryAsync<PullRequestRecord>(Queries.PullRequests, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap()
+            (await services.Records.QueryAsync<PullRequestRecord>(Queries.PullRequests, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap()
             .Select(PullRequestLinkOf).ToList();
 
         /// <summary>The run, if the caller is a viewer in its scope; null otherwise, so every read of a run refuses alike (404).</summary>
         async Task<RunRecord?> VisibleRunAsync(Caller caller, string id, CancellationToken ct)
         {
-            var run = (await Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap().FirstOrDefault();
+            var run = (await services.Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap().FirstOrDefault();
             return run is not null && RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer) ? run : null;
         }
 
@@ -347,18 +347,18 @@ public static partial class ApiApp
         {
             var ct = context.RequestAborted;
             var p = new Dictionary<string, string> { ["run_id"] = id };
-            var run = (await Records.QueryAsync<RunRecord>(Queries.Run, p, ct)).Unwrap().FirstOrDefault();
+            var run = (await services.Records.QueryAsync<RunRecord>(Queries.Run, p, ct)).Unwrap().FirstOrDefault();
             if (run is null || !RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer))
                 return Error(404, $"no run {id}");
             // A wait closed before any record of its opening was written has no kind (LOG 374): there is nothing to show of it.
-            var waits = (await Records.QueryAsync<WaitRecord>(Queries.Waits, p, ct)).Unwrap().Where(w => w.Kind != "")
+            var waits = (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, p, ct)).Unwrap().Where(w => w.Kind != "")
                 .OrderByDescending(w => w.Open).ThenByDescending(w => w.Open ? DateTimeOffset.MinValue : w.UpdatedAt).ToList();
-            var timeline = (await Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = after ?? "0" }, ct)).Unwrap();
-            var children = (await Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = id }, ct)).Unwrap();
-            var answers = (await Records.QueryAsync<AnswerRecord>(Queries.Answers, p, ct)).Unwrap();
-            var overrides = (await Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap();
+            var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = after ?? "0" }, ct)).Unwrap();
+            var children = (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = id }, ct)).Unwrap();
+            var answers = (await services.Records.QueryAsync<AnswerRecord>(Queries.Answers, p, ct)).Unwrap();
+            var overrides = (await services.Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap();
             var views = await WaitViewsAsync(caller, run, waits, answers, ct);
-            var pullRequests = (await Records.QueryAsync<PullRequestRecord>(Queries.PullRequests, p, ct)).Unwrap();
+            var pullRequests = (await services.Records.QueryAsync<PullRequestRecord>(Queries.PullRequests, p, ct)).Unwrap();
             var latest = (await PlanRevisionsAsync(id, ct)).Where(a => a.RunId == id).MaxBy(a => a.Execution);
             var inputs = latest is null ? null : PlanSource.Read(await ReadTextAsync(latest.Ref, ct)).Parameters;
             var subtree = new List<RunRecord>();
@@ -367,7 +367,7 @@ public static partial class ApiApp
                 if (!Active(r) || !RolesIn(caller, ScopeOf(r)).Contains(PeopleRoles.Viewer))
                     return;
                 subtree.Add(r);
-                kids ??= (await Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = r.RunId }, ct)).Unwrap();
+                kids ??= (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = r.RunId }, ct)).Unwrap();
                 foreach (var child in kids.OrderBy(c => c.StartedAt ?? c.UpdatedAt).ThenBy(c => c.RunId, StringComparer.Ordinal))
                     await CollectAsync(child, null);
             }

@@ -30,7 +30,7 @@ public static partial class ApiApp
             async Task<RunRecord?> RunAsync(string id)
             {
                 if (!runs.TryGetValue(id, out var run))
-                    runs[id] = run = (await Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap().FirstOrDefault();
+                    runs[id] = run = (await services.Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap().FirstOrDefault();
                 return run;
             }
 
@@ -55,7 +55,7 @@ public static partial class ApiApp
         async Task<IReadOnlyList<RecentAnswerView>> RecentAnswersAsync(Caller caller, Func<string, Task<RunRecord?>> runOf, CancellationToken ct)
         {
             var since = DateTimeOffset.UtcNow.AddDays(-7);
-            var answers = (await Records.QueryAsync<AnswerRecord>(Queries.RecentAnswers, new Dictionary<string, string> { ["actor"] = caller.Actor, ["limit"] = "50" }, ct))
+            var answers = (await services.Records.QueryAsync<AnswerRecord>(Queries.RecentAnswers, new Dictionary<string, string> { ["actor"] = caller.Actor, ["limit"] = "50" }, ct))
                 .Unwrap().Where(a => a.WaitId != "abort" && a.At >= since).OrderByDescending(a => a.At).DistinctBy(a => (a.RunId, a.WaitId, a.Answer));
             var waits = new Dictionary<string, IReadOnlyList<WaitRecord>>(StringComparer.Ordinal);
             var recent = new List<RecentAnswerView>();
@@ -66,7 +66,7 @@ public static partial class ApiApp
                 if (await runOf(a.RunId) is not { } run || !RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer))
                     continue;
                 if (!waits.TryGetValue(run.RunId, out var runWaits))
-                    waits[run.RunId] = runWaits = (await Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
+                    waits[run.RunId] = runWaits = (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
                 var wait = runWaits.LastOrDefault(w => w.WaitId == a.WaitId);
                 var title = wait is null ? null : (await WaitViewsAsync(caller, run, [wait], answers: null, ct))[0].Title;
                 var shown = AnswerViewOf(a);
@@ -85,7 +85,7 @@ public static partial class ApiApp
         /// </summary>
         async Task<IReadOnlyList<AttentionItem>> NeedingAsync(Caller caller, CancellationToken ct)
         {
-            var open = (await Records.QueryAsync<OpenWaitRecord>(Queries.OpenWaits, new Dictionary<string, string>(), ct)).Unwrap()
+            var open = (await services.Records.QueryAsync<OpenWaitRecord>(Queries.OpenWaits, new Dictionary<string, string>(), ct)).Unwrap()
                 .Where(o => o.Wait.Kind is not ("" or "stalled" or "stuck") && RolesIn(caller, ScopeOf(o.Run)).Contains(PeopleRoles.Viewer)).ToList();
             var views = new Dictionary<(string Run, string Wait), WaitView>();
             foreach (var run in open.GroupBy(o => o.Run.RunId, StringComparer.Ordinal))

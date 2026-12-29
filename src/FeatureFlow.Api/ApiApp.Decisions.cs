@@ -41,7 +41,7 @@ public static partial class ApiApp
                 return malformed!;
             var waitId = body.WaitId;
             var run = await VisibleRunAsync(caller, id, context.RequestAborted);
-            var wait = run is null ? null : (await Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap()
+            var wait = run is null ? null : (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap()
                 .FirstOrDefault(w => w.WaitId == waitId);
             if (run is null || wait is null || wait.Kind == "")
                 return Error(404, $"no wait {waitId} in run {id}");
@@ -106,13 +106,13 @@ public static partial class ApiApp
             var minCount = check.MinCount;
             if (minCount > 1)
             {
-                var answers = (await Records.QueryAsync<AnswerRecord>(Queries.Answers, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
+                var answers = (await services.Records.QueryAsync<AnswerRecord>(Queries.Answers, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
                 var people = PendingAnswers(wait, answers).Where(a => a.Actor != caller.Actor && SameWay(a.Answer, args))
                     .Select(a => (a.Actor, a.Reason)).Append((caller.Actor, args.Reason)).ToList();
                 if (people.Count < minCount)
                 {
                     var progress = $"{people.Count} of {minCount} people have answered this way ({rule.Source})";
-                    var recorded = await Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, JsonSerializer.Serialize(args, Stored),
+                    var recorded = await services.Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, JsonSerializer.Serialize(args, Stored),
                         "pending: " + progress, DateTimeOffset.UtcNow, args.Reason, DeliveryStates.Pending)]), ct);
                     if (!recorded.Ok)
                         return NotRecorded(run.RunId, recorded.Error!);
@@ -186,7 +186,7 @@ public static partial class ApiApp
                 var bytes = System.Text.Encoding.UTF8.GetBytes(text);
                 if (bytes.Length > AnswerArtifactBytes)
                     return (null, $"artifact {name} is {bytes.Length} bytes; an answer's artifacts are at most {AnswerArtifactBytes}");
-                stored[name] = (await Artifacts.PutAsync(new MemoryStream(bytes), ct)).Unwrap().Id;
+                stored[name] = (await services.Artifacts.PutAsync(new MemoryStream(bytes), ct)).Unwrap().Id;
             }
 
             return (stored, null);
@@ -215,7 +215,7 @@ public static partial class ApiApp
                 try
                 {
                     if (type.Validators.Count > 0)
-                        ledger ??= (await Records.QueryAsync<FindingRecord>(Queries.Findings, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
+                        ledger ??= (await services.Records.QueryAsync<FindingRecord>(Queries.Findings, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
                     errors.AddRange(await ArtifactTypeCheck.CheckAsync(type, name, declared.Text, name, text, stored[name], services.Providers, ledger ?? [], ct));
                 }
                 catch (ArtifactCheckException)
@@ -260,7 +260,7 @@ public static partial class ApiApp
 
         /// <summary>The findings of the run and its descendants with every finding's history, in one query.</summary>
         async Task<LedgerRecord> LedgerAsync(string runId, CancellationToken ct) =>
-            (await Records.QueryAsync<LedgerRecord>(Queries.Ledger, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap().Single();
+            (await services.Records.QueryAsync<LedgerRecord>(Queries.Ledger, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap().Single();
 
         /// <summary>
         /// What showing the findings of <paramref name="ledger"/> needs beyond them: a finding's history, from the ledger; and, each

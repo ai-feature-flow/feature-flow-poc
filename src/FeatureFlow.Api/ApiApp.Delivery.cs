@@ -21,7 +21,7 @@ public static partial class ApiApp
         async Task<IResult> DeliverAndRecordAsync<TResponse>(string runId, string update, object args, Func<string, string, RecordBatch> record,
             Func<string, TResponse> response, CancellationToken ct)
         {
-            var sent = await Records.AppendAsync(record(DeliveryStates.Sent, "sent"), ct);
+            var sent = await services.Records.AppendAsync(record(DeliveryStates.Sent, "sent"), ct);
             if (!sent.Ok)
                 return NotRecorded(runId, sent.Error!);
             string state, result;
@@ -40,7 +40,7 @@ public static partial class ApiApp
                 reply = Error(409, message, e.InnerException is ApplicationFailureException { ErrorType: RunWorkflowNames.Unconfirmed } asks ? asks.Details.ElementAt<Impact>(0) : null);
             }
 
-            var written = await Records.AppendAsync(record(state, result), CancellationToken.None);
+            var written = await services.Records.AppendAsync(record(state, result), CancellationToken.None);
             if (!written.Ok)
                 logger.LogError("Run {Run}: the result of the {Update} update, {Result}, could not be recorded: {Reason}: {Message}",
                     runId, update, result, written.Error!.Reason, written.Error.Message);

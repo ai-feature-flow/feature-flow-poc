@@ -48,9 +48,9 @@ public static partial class ApiApp
             if (Active(run))
                 return Error(400, $"run {id} has not ended");
             var p = new Dictionary<string, string> { ["run_id"] = id };
-            if (RestartedAs((await Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap()) is { } later)
+            if (RestartedAs((await services.Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap()) is { } later)
                 return AlreadyRestarted(id, later);
-            var kept = (await Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap().Where(a => a.RunId == id && a.StepId == "").ToList();
+            var kept = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap().Where(a => a.RunId == id && a.StepId == "").ToList();
             if (kept.FirstOrDefault(a => a.Name == ArtifactNames.RunStart) is not { } first || await LockOfAsync(run, ct) is not { } lockRef)
                 return Error(400, $"run {id} was started before runs could be restarted");
             var was = JsonSerializer.Deserialize<RunStart>(await ReadTextAsync(first.Ref, ct), Stored)!;

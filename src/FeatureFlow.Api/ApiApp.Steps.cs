@@ -45,13 +45,13 @@ public static partial class ApiApp
             if (await VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
             var p = new Dictionary<string, string> { ["run_id"] = id };
-            var timeline = (await Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
+            var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
             var plan = (await LoadPlanAsync(run, null, null, ct)).Plan?.Plan;
             var planned = plan?.StepById(step);
             if (planned is null && timeline.All(t => t.StepId != step))
                 return Error(404, $"no step {step} in run {id}");
 
-            var artifacts = (await Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap().Where(a => a.RunId == id && a.StepId == step).ToList();
+            var artifacts = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap().Where(a => a.RunId == id && a.StepId == step).ToList();
             var runs = RunsOf(timeline, step);
             var numbers = runs.Select(r => r.Number).Concat(artifacts.Select(a => a.Execution)).Distinct().Order().ToList();
             var agentEvents = new Dictionary<int, IReadOnlyList<AgentEventRecord>>();
@@ -59,9 +59,9 @@ public static partial class ApiApp
             foreach (var n in numbers)
             {
                 var key = new Dictionary<string, string> { ["step_key"] = $"{id}/{step}/{n.ToString(CultureInfo.InvariantCulture)}" };
-                agentEvents[n] = (await Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, key, ct)).Unwrap();
-                var reports = (await Records.QueryAsync<ReportRecord>(Queries.Reports, key, ct)).Unwrap();
-                var questions = (await Records.QueryAsync<QuestionRecord>(Queries.Questions, key, ct)).Unwrap();
+                agentEvents[n] = (await services.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, key, ct)).Unwrap();
+                var reports = (await services.Records.QueryAsync<ReportRecord>(Queries.Reports, key, ct)).Unwrap();
+                var questions = (await services.Records.QueryAsync<QuestionRecord>(Queries.Questions, key, ct)).Unwrap();
                 var ofExecution = artifacts.Where(a => a.Execution == n).ToList();
                 var sessions = ofExecution.Select(a => SessionOf(a, ArtifactNames.PromptType) ?? SessionOf(a, ArtifactNames.TranscriptType)).OfType<int>().Distinct().Order()
                     .Select(s => new AgentSessionView(s, ofExecution.LastOrDefault(a => SessionOf(a, ArtifactNames.PromptType) == s)?.Ref,
@@ -73,11 +73,11 @@ public static partial class ApiApp
                     questions.Select(q => new StepQuestionView(q.QuestionId, q.Text, q.Options, q.Status, q.Answer, q.At)).ToList()));
             }
 
-            var waitRecords = (await Records.QueryAsync<WaitRecord>(Queries.Waits, p, ct)).Unwrap().Where(w => w.Kind != "" && w.StepId == step)
+            var waitRecords = (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, p, ct)).Unwrap().Where(w => w.Kind != "" && w.StepId == step)
                 .OrderByDescending(w => w.Open).ThenByDescending(w => w.Open ? DateTimeOffset.MinValue : w.UpdatedAt).ToList();
-            var answers = (await Records.QueryAsync<AnswerRecord>(Queries.Answers, p, ct)).Unwrap();
+            var answers = (await services.Records.QueryAsync<AnswerRecord>(Queries.Answers, p, ct)).Unwrap();
             var waits = await WaitViewsAsync(caller, run, waitRecords, answers, ct);
-            var overrides = (await Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap()
+            var overrides = (await services.Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap()
                 .GroupBy(o => o.OverrideId).Select(g => g.Last()).Where(o => o.StepId == step).ToList();
 
             var findingSteps = FindingStepsOf(plan, step);

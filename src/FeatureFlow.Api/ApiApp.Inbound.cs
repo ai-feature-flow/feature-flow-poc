@@ -92,7 +92,7 @@ public static partial class ApiApp
             var woken = new List<string>();
             if (e.Repository is { } repository)
             {
-                var runs = (await Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string>(), context.RequestAborted)).Unwrap()
+                var runs = (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string>(), context.RequestAborted)).Unwrap()
                     .Where(r => r.Status is "starting" or "running" && r.Repositories.Contains(repository, StringComparer.OrdinalIgnoreCase));
                 foreach (var run in runs)
                 {
@@ -152,7 +152,7 @@ public static partial class ApiApp
         public async Task<IResult> AnswerFromChatAsync(HttpContext context, Caller caller, string source, ChatAnswer answer)
         {
             var run = await VisibleRunAsync(caller, answer.RunId, context.RequestAborted);
-            var wait = run is null ? null : (await Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = answer.RunId }, context.RequestAborted)).Unwrap()
+            var wait = run is null ? null : (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = answer.RunId }, context.RequestAborted)).Unwrap()
                 .FirstOrDefault(w => w.WaitId == answer.WaitId);
             if (run is null || wait is null || wait.Kind == "")
                 return Error(404, $"no wait {answer.WaitId} in run {answer.RunId}");

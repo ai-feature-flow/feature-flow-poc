@@ -44,8 +44,8 @@ public static partial class ApiApp
             if (await VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
             var p = new Dictionary<string, string> { ["run_id"] = id };
-            var timeline = (await Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
-            var artifacts = (await Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap().Where(a => a.RunId == id).ToList();
+            var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
+            var artifacts = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap().Where(a => a.RunId == id).ToList();
             var plan = (await LoadPlanAsync(run, null, null, ct)).Plan?.Plan;
             var reviews = plan is null ? [] : ReviewStepsOf(plan);
 

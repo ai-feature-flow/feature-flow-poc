@@ -52,7 +52,7 @@ public static partial class ApiApp
         {
             if (!await MayViewAsync(caller, id, context.RequestAborted))
                 return Error(404, $"no run {id}");
-            var sessions = (await Records.QueryAsync<SessionRecord>(Queries.Sessions, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap();
+            var sessions = (await services.Records.QueryAsync<SessionRecord>(Queries.Sessions, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap();
             return Results.Json(new SessionList(sessions.Select(SessionViewOf).ToList()), Json);
         }
 
@@ -79,7 +79,7 @@ public static partial class ApiApp
             var ct = context.RequestAborted;
             if (await SessionAsync(sid, ct) is not { } session || !await MayViewAsync(caller, session.RunId, ct))
                 return Error(404, $"no session {sid}");
-            var records = (await Records.QueryAsync<SessionCheckRecord>(Queries.SessionChecks, new Dictionary<string, string> { ["session_id"] = sid }, ct)).Unwrap();
+            var records = (await services.Records.QueryAsync<SessionCheckRecord>(Queries.SessionChecks, new Dictionary<string, string> { ["session_id"] = sid }, ct)).Unwrap();
             var checks = new List<SessionCheckView>();
             foreach (var check in records)
                 checks.Add(new SessionCheckView(check.CheckId, check.StepId, check.Revision, check.Inputs, check.Status, check.ResultRef, check.At,
@@ -157,7 +157,7 @@ public static partial class ApiApp
             var scope = ScopeOf(run);
             if (!RolesIn(caller, scope).Contains(PeopleRoles.Viewer))
                 return (null, null, null, Error(404, $"no session {sid}"));
-            var wait = (await Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = session.RunId }, ct)).Unwrap()
+            var wait = (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = session.RunId }, ct)).Unwrap()
                 .FirstOrDefault(w => w.WaitId == session.WaitId);
             if (session.Status != SessionStatuses.Prepared || wait is not { Open: true })
                 return (null, null, null, Error(409, $"session {sid} is {(session.Status == SessionStatuses.Prepared ? "no longer open" : session.Status)}"));
@@ -172,11 +172,11 @@ public static partial class ApiApp
             await RunAsync(runId, ct) is { } run && RolesIn(caller, ScopeOf(run)).Contains(PeopleRoles.Viewer);
 
         async Task<SessionRecord?> SessionAsync(string sid, CancellationToken ct) =>
-            (await Records.QueryAsync<SessionRecord>(Queries.Session, new Dictionary<string, string> { ["session_id"] = sid }, ct)).Unwrap().FirstOrDefault();
+            (await services.Records.QueryAsync<SessionRecord>(Queries.Session, new Dictionary<string, string> { ["session_id"] = sid }, ct)).Unwrap().FirstOrDefault();
 
         async Task<SessionDocument?> DocumentAsync(string sid, CancellationToken ct)
         {
-            var events = (await Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = SessionNames.EventKey(sid) }, ct)).Unwrap();
+            var events = (await services.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = SessionNames.EventKey(sid) }, ct)).Unwrap();
             return events.LastOrDefault(e => e.Kind == SessionNames.WorkspaceEvent)?.Data?.Reference is { } recorded
                 ? JsonSerializer.Deserialize<SessionDocument>(await TextAsync(recorded, ct), Stored)
                 : null;
@@ -184,7 +184,7 @@ public static partial class ApiApp
 
         async Task<string> TextAsync(string reference, CancellationToken ct)
         {
-            await using var stream = (await Artifacts.GetAsync(new ArtifactRef(reference), ct)).Unwrap();
+            await using var stream = (await services.Artifacts.GetAsync(new ArtifactRef(reference), ct)).Unwrap();
             using var reader = new StreamReader(stream, Encoding.UTF8);
             return await reader.ReadToEndAsync(ct);
         }

@@ -37,7 +37,7 @@ public static partial class ApiApp
         {
             if (await VisibleRunAsync(caller, id, context.RequestAborted) is null)
                 return Error(404, $"no run {id}");
-            var indexed = (await Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap();
+            var indexed = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap();
             return Results.Json(new ArtifactList(indexed.Where(a => a.RunId == id && !ArtifactNames.ForRestartOnly(a)).Select(ArtifactViewOf).ToList()), Json);
         }
 
@@ -52,7 +52,7 @@ public static partial class ApiApp
             var (_, refused) = await ReadableArtifactAsync(caller, id, reference, ct);
             if (refused is not null)
                 return refused;
-            var read = await Artifacts.GetAsync(new ArtifactRef(reference), ct);
+            var read = await services.Artifacts.GetAsync(new ArtifactRef(reference), ct);
             if (!read.Ok)
                 return Error(404, $"artifact {reference} cannot be read: {read.Error!.Message}");
             // Saved, never shown: a browser that navigates to an artifact neither renders nor sniffs it (review R1).
@@ -72,7 +72,7 @@ public static partial class ApiApp
             var (run, text, refused) = await ReadableTextAsync(caller, id, reference, ct);
             if (refused is not null)
                 return refused;
-            var declared = (await Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap()
+            var declared = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap()
                 .LastOrDefault(a => a.Ref == reference && a.Type is not null)?.Type;
             return Results.Json(DocumentOf(text!, await FormatOfAsync(run!, declared, ct)), Json);
         }
@@ -98,7 +98,7 @@ public static partial class ApiApp
             var (run, refused) = await ReadableArtifactAsync(caller, id, reference, ct);
             if (refused is not null)
                 return (null, null, refused);
-            var read = await Artifacts.GetAsync(new ArtifactRef(reference), ct);
+            var read = await services.Artifacts.GetAsync(new ArtifactRef(reference), ct);
             if (!read.Ok)
                 return (null, null, Error(404, $"artifact {reference} cannot be read: {read.Error!.Message}"));
             using var bytes = new MemoryStream();
@@ -116,9 +116,9 @@ public static partial class ApiApp
             var p = new Dictionary<string, string> { ["run_id"] = id };
             if (await VisibleRunAsync(caller, id, ct) is not { } run)
                 return (null, Error(404, $"no run {id}"));
-            var indexed = (await Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap();
+            var indexed = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap();
             if (!indexed.Any(a => a.RunId == id && a.Ref == reference)
-                && !(await Records.QueryAsync<WaitRecord>(Queries.Waits, p, ct)).Unwrap().Any(w => w.Consumed?.Any(c => c.Ref == reference) == true))
+                && !(await services.Records.QueryAsync<WaitRecord>(Queries.Waits, p, ct)).Unwrap().Any(w => w.Consumed?.Any(c => c.Ref == reference) == true))
                 return (null, Error(404, $"no artifact {reference} in run {id}"));
             return (run, null);
         }

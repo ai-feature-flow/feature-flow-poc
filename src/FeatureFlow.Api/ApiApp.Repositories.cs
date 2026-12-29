@@ -53,7 +53,7 @@ public static partial class ApiApp
         {
             var ct = context.RequestAborted;
             var registered = await RegisteredAsync(ct);
-            var runs = (await Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string>(), ct)).Unwrap()
+            var runs = (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string>(), ct)).Unwrap()
                 .Where(r => RolesIn(caller, ScopeOf(r)).Contains(PeopleRoles.Viewer));
             var named = runs.SelectMany(r => r.Repositories).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Where(name => !registered.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
@@ -86,11 +86,11 @@ public static partial class ApiApp
                     ? $"{name} was not found on GitHub, or the engine's GitHub App cannot see it"
                     : $"{name} cannot be checked with GitHub now ({error.Reason}: {error.Message})");
             var record = new RepositoryRecord(name, GitHubHost, $"https://github.com/{name}", branch.Value, caller.Actor, DateTimeOffset.UtcNow);
-            (await Records.AppendAsync(new RecordBatch(Repositories: [record]), ct)).Unwrap();
+            (await services.Records.AppendAsync(new RecordBatch(Repositories: [record]), ct)).Unwrap();
             return Results.Json(RepositoryViewOf(record), Json, statusCode: 201);
         }
 
         async Task<IReadOnlyList<RepositoryRecord>> RegisteredAsync(CancellationToken ct) =>
-            (await Records.QueryAsync<RepositoryRecord>(Queries.Repositories, new Dictionary<string, string>(), ct)).Unwrap();
+            (await services.Records.QueryAsync<RepositoryRecord>(Queries.Repositories, new Dictionary<string, string>(), ct)).Unwrap();
     }
 }

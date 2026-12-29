@@ -27,14 +27,14 @@ public static partial class ApiApp
 
         /// <summary>The roles a person is granted on single runs: the last grant or withdrawal of a role on a run decides.</summary>
         async Task<IReadOnlyList<RunGrant>> GrantsToAsync(string person, CancellationToken ct) =>
-            (await Records.QueryAsync<OverrideRecord>(Queries.OverridesByKey, new Dictionary<string, string> { ["key"] = GrantRole }, ct)).Unwrap()
+            (await services.Records.QueryAsync<OverrideRecord>(Queries.OverridesByKey, new Dictionary<string, string> { ["key"] = GrantRole }, ct)).Unwrap()
             .Where(o => o.Change["person"] == person)
             .GroupBy(o => new RunGrant(o.RunId, o.Change["role"])).Where(g => g.Last().Change["set"] == "true").Select(g => g.Key).ToList();
 
         TeamConfig? TeamOf(RoleScope scope) => scope.Team is { } team ? services.Organisation.Teams.GetValueOrDefault(team) : null;
 
         async Task<RunRecord?> RunAsync(string id, CancellationToken ct) =>
-            (await Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap().FirstOrDefault();
+            (await services.Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap().FirstOrDefault();
 
         /// <summary>Null when the caller holds one of <paramref name="needed"/> in the scope; else the refusal, naming what was refused and why.</summary>
         IResult? Refuse(Caller caller, RoleScope scope, IReadOnlyList<string> needed, string what) =>

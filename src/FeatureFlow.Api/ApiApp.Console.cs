@@ -135,7 +135,7 @@ public static partial class ApiApp
         {
             var latest = RunsOf(state.Timeline, step).LastOrDefault();
             var events = latest is { EndedAt: null }
-                ? (await Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents,
+                ? (await services.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents,
                     new Dictionary<string, string> { ["step_key"] = $"{run.RunId}/{step}/{latest.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)}" }, ct)).Unwrap()
                 : [];
             if (latest is null || StagedOf(latest.Number, events) is not { Target: "self" } patch)

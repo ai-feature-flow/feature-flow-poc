@@ -30,7 +30,7 @@ public static partial class ApiApp
             var ct = context.RequestAborted;
             if (await VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");
-            var artifacts = (await Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap()
+            var artifacts = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap()
                 .Where(a => a.RunId == id && a.StepId == step).ToList();
             var executions = artifacts.Where(a => SessionOf(a, ArtifactNames.PromptType) is not null).Select(a => a.Execution).Distinct().Order().ToList();
             if (executions.Count == 0 && !await KnownStepAsync(run, step, ct))
@@ -42,7 +42,7 @@ public static partial class ApiApp
             var shown = execution ?? executions[^1];
 
             var p = new Dictionary<string, string> { ["run_id"] = id, ["step_id"] = step, ["execution"] = shown.ToString(System.Globalization.CultureInfo.InvariantCulture) };
-            var records = (await Records.QueryAsync<ActivityRecord>(Queries.Activity, p, ct)).Unwrap().Where(a => a.Execution == shown).ToList();
+            var records = (await services.Records.QueryAsync<ActivityRecord>(Queries.Activity, p, ct)).Unwrap().Where(a => a.Execution == shown).ToList();
             var ofExecution = artifacts.Where(a => a.Execution == shown).ToList();
             var sessions = ofExecution.Select(a => SessionOf(a, ArtifactNames.PromptType) ?? SessionOf(a, ArtifactNames.TranscriptType)).OfType<int>()
                 .Concat(records.Select(a => a.Session)).Distinct().Order();
@@ -62,14 +62,14 @@ public static partial class ApiApp
 
         /// <summary>Whether the run has a timeline entry for the step, or its plan has the step.</summary>
         async Task<bool> KnownStepAsync(RunRecord run, string step, CancellationToken ct) =>
-            (await Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string> { ["run_id"] = run.RunId, ["after"] = "0" }, ct)).Unwrap()
+            (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string> { ["run_id"] = run.RunId, ["after"] = "0" }, ct)).Unwrap()
             .Any(t => t.StepId == step)
             || (await LoadPlanAsync(run, null, null, ct)).Plan?.Plan.AllSteps.Any(s => s.Id == step) == true;
 
         /// <summary>A stored transcript read as turns; null when it cannot be read or is not a transcript this API reads.</summary>
         async Task<TranscriptTurns?> TranscriptTurnsAsync(string reference, CancellationToken ct)
         {
-            var read = await Artifacts.GetAsync(new ArtifactRef(reference), ct);
+            var read = await services.Artifacts.GetAsync(new ArtifactRef(reference), ct);
             if (!read.Ok)
                 return null;
             using var bytes = new MemoryStream();
