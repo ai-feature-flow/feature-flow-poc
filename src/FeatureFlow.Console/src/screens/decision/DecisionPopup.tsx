@@ -1,3 +1,4 @@
+import type { ComponentType } from "preact";
 import { useMemo } from "preact/hooks";
 import { api, read, type Schema } from "../../api/client";
 import { runKey, useLive } from "../../api/live";
@@ -8,7 +9,7 @@ import { clock, stepPath } from "./AnswerBar";
 import { Breakpoint } from "./Breakpoint";
 import { Gate } from "./Gate";
 import { Intervention } from "./Intervention";
-import { type DecisionProps, kindOf, titleOf, wideOf } from "./kinds";
+import { type DecisionKind, type DecisionProps, kindOf, titleOf } from "./kinds";
 import { Merge } from "./Merge";
 import { PatchApproval } from "./PatchApproval";
 import { Session } from "./Session";
@@ -16,17 +17,18 @@ import { SpecApproval } from "./SpecApproval";
 import { Triage } from "./Triage";
 import "./decision.css";
 
-const bodies = {
-  intervention: Intervention,
-  triage: Triage,
-  spec: SpecApproval,
-  merge: Merge,
-  patch: PatchApproval,
-  breakpoint: Breakpoint,
-  question: AgentQuestion,
-  session: Session,
-  gate: Gate,
-} satisfies Record<ReturnType<typeof kindOf>, (props: DecisionProps) => unknown>;
+/** Every view a decision opens: its body, and whether its popup is the wide one, for tables of evidence. */
+const views: Record<DecisionKind, { Body: ComponentType<DecisionProps>; wide?: boolean }> = {
+  intervention: { Body: Intervention, wide: true },
+  triage: { Body: Triage, wide: true },
+  spec: { Body: SpecApproval, wide: true },
+  merge: { Body: Merge, wide: true },
+  patch: { Body: PatchApproval, wide: true },
+  breakpoint: { Body: Breakpoint },
+  question: { Body: AgentQuestion },
+  session: { Body: Session },
+  gate: { Body: Gate },
+};
 
 /** The run as a person names it: its tracker issue and title, else its id. */
 function runLabel(run: Schema<"RunView">): string {
@@ -36,7 +38,7 @@ function runLabel(run: Schema<"RunView">): string {
 }
 
 /**
- * A decision's popup body (design-v2 s4.5; plan s5.4), by the wait's kind and decision type. It reads the wait's run (and
+ * A decision's popup body (design-v2 s4.5; plan s5.4), by the wait's kind and view. It reads the wait's run (and
  * reads it again on every change of it), so the wait shown is the latest: once answered elsewhere it says it is closed.
  * Open it with useDecision().open(runId, wait, tree).
  */
@@ -52,7 +54,7 @@ export function DecisionPopup({ runId, wait, tree }: { runId: string; wait: Sche
   const { detail, plan } = live.data;
   const current = detail.waits.find(w => w.wait_id === wait.wait_id) ?? wait;
   const context = [runLabel(detail.run), stepPath(current.step_id), current.decision_type || current.kind, `opened ${clock(current.updated_at)}`].join(" · ");
-  const Body = bodies[kindOf(current)];
+  const { Body } = views[kindOf(current)];
   return <Body runId={runId} tree={tree} wait={current} detail={detail} plan={plan} context={context} />;
 }
 
@@ -66,7 +68,7 @@ export function useDecision(): Decisions {
   const popups = usePopup();
   return useMemo(
     () => ({
-      open: (runId, wait, tree) => popups.open(<DecisionPopup runId={runId} wait={wait} tree={tree} />, { label: titleOf(wait), wide: wideOf(wait) }),
+      open: (runId, wait, tree) => popups.open(<DecisionPopup runId={runId} wait={wait} tree={tree} />, { label: titleOf(wait), wide: views[kindOf(wait)].wide }),
     }),
     [popups],
   );

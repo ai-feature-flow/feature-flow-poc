@@ -219,6 +219,19 @@ public sealed class ApprovalTests
     }
 
     [Fact]
+    public async Task A_decision_keeps_its_librarys_view_where_an_organisation_rule_decides_who_answers()
+    {
+        await using var world = await WorldAsync(Organisation(Rule("*")), "ticket.merge_action");
+        await world.LockAsync(Run);
+
+        using var http = world.As("ann", "approver");
+
+        var run = JsonSerializer.Deserialize<RunDetail>(await http.GetStringAsync($"runs/{Run}", TestContext.Current.CancellationToken), ApiJson.Options)!;
+
+        Assert.Equal(Contracts.DecisionView.Merge, Assert.Single(run.Waits).View);
+    }
+
+    [Fact]
     public async Task A_rule_on_merge_action_restricts_who_may_answer_the_merge_steps_decision()
     {
         // scm.merge's <level>.merge_action is a decision like any other: its rule, not the catch-all, says who answers (docs/04 section 4.5).

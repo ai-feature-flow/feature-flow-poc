@@ -193,6 +193,7 @@ rules override by pattern (review finding 6.3).
 # In a library
 decision_types:
   - name: ticket.spec_approval
+    view: spec
     default_approval: { roles: [approver], min_count: 1, auto: true }
 ```
 
@@ -200,6 +201,7 @@ decision_types:
 |---|---|
 | Unknown type | A decision type no library declares is a validation error at load |
 | Precedence | An organisation rule that matches wins over the library's default |
+| View | `view` names the console screen a gate of the type is shown on, and with it the title the API gives the wait: `triage` (the findings that need a person, answered with the triage artifact the step produces), `spec` (the consumed requirements and delivery plan, and how each criterion is verified) or `merge` (the pull request, its checks and the evidence). Any library's type may use any of them; another value is refused at load. Without one, the general screen shows the prompt and the outcomes, and asks for the text of any artifact an outcome produces. The view comes from the libraries in the run's lock, so a run locked before its types named one keeps the general screen. A gate with a planning session always shows the session |
 | Engine-raised types | The engine raises decisions of type `<level>.escalation`, `<level>.question`, `<level>.patch_approval`, `<level>.breakpoint` and `<level>.merge_action`, with `<level>` the run's level. Every intervention, whatever raised it (an `escalate` route, a step that cannot answer, a timeout), has type `<level>.escalation`. The standard library declares them with patterns (`*.escalation` and so on). `<level>.merge_action` is raised by `scm.merge` when a person must decide the merge (`docs/04` section 4.5). A rule on it governs merges requested through Feature Flow, not a merge a person makes directly on the code host, which branch protection governs (LOG 341) |
 
 ---

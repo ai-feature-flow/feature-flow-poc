@@ -46,8 +46,10 @@ export function SpecApproval({ runId, wait, detail, plan, context }: DecisionPro
   const checks = detail.timeline.filter(t => t.kind === "completed" && /(^|\.)(validate|check_[a-z_]+)$/.test(t.step_id));
   const history = detail.timeline.filter(t => t.step_id.split(".").includes("plan") && t.step_id !== wait.step_id);
 
-  const route = routeOf(plan, wait.step_id, "rejected");
-  const rejectDoes = `The plan goes back to ${route?.replace(" (clean_up)", "") ?? "the planner"} with your reason${route?.includes("(clean_up)") ? ", and the work branch is reset to where planning started" : ""}.`;
+  const rejecting = (choice: string) => {
+    const route = routeOf(plan, wait.step_id, choice);
+    return `The plan goes back to ${route?.replace(" (clean_up)", "") ?? "the planner"} with your reason${route?.includes("(clean_up)") ? ", and the work branch is reset to where planning started" : ""}.`;
+  };
   const summary =
     reqs.length + criteria.length === 0
       ? null
@@ -58,7 +60,7 @@ export function SpecApproval({ runId, wait, detail, plan, context }: DecisionPro
       runId={runId}
       wait={wait}
       context={context}
-      answers={gateAnswers(wait, choice => (choice === "rejected" ? rejectDoes : "Implementation starts against these exact revisions."), {
+      answers={gateAnswers(wait, plan, choice => (wait.reason_required.includes(choice) ? rejecting(choice) : "Implementation starts against these exact revisions."), {
         approved: "Approve",
         rejected: "Reject",
       })}

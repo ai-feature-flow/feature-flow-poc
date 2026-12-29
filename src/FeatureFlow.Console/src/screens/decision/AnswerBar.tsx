@@ -153,12 +153,15 @@ export function AnswerBar({ runId, wait, context, answers, aside, note, initiall
 
 /**
  * A value form for an answer that asks for a reason (Reject…, End the run…, Escalate instead…): what it does, the reason,
- * and the answer's own button, disabled without a reason only where the API needs one (`required`).
+ * and the answer's own button, disabled without a reason only where the API needs one (`required`), or while what
+ * `children` ask for is not given (`incomplete`).
  */
-export function ReasonForm({ does, verb, required, busy, onSend, children }: {
+export function ReasonForm({ does, verb, tone = "danger", required, incomplete = false, busy, onSend, children }: {
   does: string;
   verb: string;
+  tone?: "primary" | "danger";
   required: boolean;
+  incomplete?: boolean;
   busy: boolean;
   onSend: (reason: string | null) => void;
   children?: ComponentChildren;
@@ -172,7 +175,7 @@ export function ReasonForm({ does, verb, required, busy, onSend, children }: {
         {reasonLabel(required)}
         <input value={reason} onInput={e => setReason(e.currentTarget.value)} />
       </label>
-      <button type="button" class="ff-btn ff-btn-danger" disabled={busy || (required && !hasReason(reason))} onClick={() => onSend(reasonOf(reason))}>
+      <button type="button" class={`ff-btn ff-btn-${tone}`} disabled={busy || incomplete || (required && !hasReason(reason))} onClick={() => onSend(reasonOf(reason))}>
         {verb}
       </button>
     </>

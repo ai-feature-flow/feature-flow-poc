@@ -14,7 +14,7 @@ export const kinds: readonly (readonly [Kind, string])[] = [
 ];
 
 /**
- * A wait's kind for a person: a findings triage gate is triage; any other gate and a patch approval are approvals; a step
+ * A wait's kind for a person: a gate on the triage view is triage; any other gate and a patch approval are approvals; a step
  * stopped for a person (an intervention, a breakpoint, a status wait) is an intervention; a question is a question.
  */
 export function kindOf(wait: Wait): Kind {
@@ -27,7 +27,7 @@ export function kindOf(wait: Wait): Kind {
     case "stuck":
       return "intervention";
     default:
-      return wait.decision_type === "findings.triage" ? "triage" : "approval";
+      return wait.view === "triage" ? "triage" : "approval";
   }
 }
 

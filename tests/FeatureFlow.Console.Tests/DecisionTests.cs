@@ -221,6 +221,114 @@ public sealed class DecisionTests(BrowserFixture browser) : BrowserTest(browser)
         Assert.Empty(Engine.Answers);
     }
 
+    /// <summary>Opens a run's wait at its own route.</summary>
+    async Task OpenAsync(ScenarioWait wait)
+    {
+        await OpenAsync($"#/runs/{wait.RunId}/waits/{wait.RunId}/{wait.WaitId}");
+        await Expect(Dialog.Locator(".ff-dec")).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task An_organisations_own_decision_type_on_the_triage_view_sends_its_own_artifact_and_offers_its_other_outcomes()
+    {
+        var wait = await Engine.OwnDecisionAsync("sort", "acme.sort_findings", ["sorted", "set_aside"]);
+        await Engine.FindingAsync(wait.RunId, "F-1", "missing_test", "No test", "high", true, ("triaged", "escalated", "triager", "Needs a person"));
+        await OpenAsync(wait);
+
+        await Expect(Dialog.GetByRole(AriaRole.Group, new() { Name = "Answers" }).GetByRole(AriaRole.Button))
+            .ToHaveTextAsync(["Send triage", "Set aside instead…", "next undecided ↓"]);
+        var card = Dialog.GetByRole(AriaRole.Article, new() { Name = "Finding F-1" });
+        await card.GetByRole(AriaRole.Radio, new() { Name = "Decline" }).ClickAsync();
+        await card.GetByLabel("Reason for F-1").FillAsync("not a defect");
+        await Answer("Send triage").ClickAsync();
+
+        await ClosedAsync();
+        var answer = Assert.Single(Engine.Answers);
+        Assert.Equal("sorted", answer.Outcome);
+        Assert.Contains("finding: F-1", await TextAsync(answer.Artifacts!["sorted_findings"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_organisations_own_decision_type_can_use_the_spec_view()
+    {
+        await OpenAsync(await Engine.OwnDecisionAsync("scope", "acme.scope_check", ["approved", "too_big"]));
+
+        await Expect(Dialog.GetByRole(AriaRole.Heading, new() { Name = "Acceptance criteria and how each is verified" })).ToBeVisibleAsync();
+        await Answer("too_big…").ClickAsync();
+        await Expect(Dialog.Locator(".ff-dec-param")).ToContainTextAsync("The plan goes back to sort");
+        await Dialog.GetByLabel("Reason (required)").FillAsync("split it");
+        await Button("too_big").ClickAsync();
+
+        await ClosedAsync();
+        Assert.Equal("too_big", Assert.Single(Engine.Answers).Outcome);
+    }
+
+    [Fact]
+    public async Task An_organisations_own_decision_type_can_use_the_merge_view_which_does_not_say_the_engine_merges()
+    {
+        await OpenAsync(await Engine.OwnDecisionAsync("ship", "acme.ship", ["shipped", "held"]));
+
+        await Expect(Dialog.GetByLabel("Ticks")).ToBeVisibleAsync();
+        await Expect(Dialog).Not.ToContainTextAsync("makes the engine merge");
+        await Answer("held…").ClickAsync();
+        await Expect(Dialog.Locator(".ff-dec-param")).ToContainTextAsync("The run goes on to scope.");
+        await Answer("shipped").ClickAsync();
+
+        await ClosedAsync();
+        Assert.Equal("shipped", Assert.Single(Engine.Answers).Outcome);
+    }
+
+    [Fact]
+    public async Task A_general_decision_asks_for_the_artifact_an_outcome_produces_and_only_a_reason_where_it_produces_none()
+    {
+        await OpenAsync(await Engine.OwnDecisionAsync("note", "acme.release_note", ["written", "refused"]));
+
+        // The step produces its note on success only: refusing asks for no text.
+        await Answer("refused…").ClickAsync();
+        await Expect(Dialog.GetByLabel("release_note")).ToHaveCountAsync(0);
+        await Answer("written…").ClickAsync();
+        await Expect(Button("written")).ToBeDisabledAsync();
+        await Dialog.GetByLabel("release_note").FillAsync("Widgets can be listed.");
+        await Button("written").ClickAsync();
+
+        await ClosedAsync();
+        var answer = Assert.Single(Engine.Answers);
+        Assert.Equal("written", answer.Outcome);
+        Assert.Equal("Widgets can be listed.", await TextAsync(answer.Artifacts!["release_note"]));
+    }
+
+    [Fact]
+    public async Task A_triage_of_a_run_locked_before_views_is_answered_on_the_general_screen()
+    {
+        var s = await Engine.DecisionsAsync();
+        await Engine.LockWithoutViewsAsync(s.Tree.Triage.RunId);
+        await OpenAsync(s, s.Tree.Triage);
+
+        await Expect(Dialog.GetByRole(AriaRole.Heading, new() { Name = "What each answer does" })).ToBeVisibleAsync();
+        await Answer("triaged…").ClickAsync();
+        await Dialog.GetByLabel("person_triage").FillAsync($"schema: 1\nentries:\n  - {{ finding: {s.Needing}, state: declined, reason: not a defect }}\n");
+        await Button("triaged").ClickAsync();
+
+        await ClosedAsync();
+        var answer = Assert.Single(Engine.Answers);
+        Assert.Equal("triaged", answer.Outcome);
+        Assert.Contains(s.Needing, await TextAsync(answer.Artifacts!["person_triage"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_merge_of_a_run_locked_before_views_is_answered_on_the_general_screen()
+    {
+        var s = await Engine.DecisionsAsync();
+        await Engine.LockWithoutViewsAsync(s.Tree.Merge.RunId);
+        await OpenAsync(s, s.Tree.Merge);
+
+        await Expect(Dialog.GetByRole(AriaRole.Heading, new() { Name = "What each answer does" })).ToBeVisibleAsync();
+        await Answer("approve").ClickAsync();
+
+        await ClosedAsync();
+        Assert.Equal("approve", Assert.Single(Engine.Answers).Outcome);
+    }
+
     [Fact]
     public async Task A_merge_shows_its_pull_request_with_files_and_checks_and_approve_merges()
     {

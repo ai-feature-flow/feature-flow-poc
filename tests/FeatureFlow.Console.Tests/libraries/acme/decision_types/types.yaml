@@ -1,0 +1,15 @@
+api_version: feature-flow/v1
+kind: decision_types
+
+decision_types:
+  - name: acme.sort_findings
+    view: triage
+    default_approval: { roles: [approver] }
+  - name: acme.scope_check
+    view: spec
+    default_approval: { roles: [approver] }
+  - name: acme.ship
+    view: merge
+    default_approval: { roles: [approver] }
+  - name: acme.release_note
+    default_approval: { roles: [approver] }
