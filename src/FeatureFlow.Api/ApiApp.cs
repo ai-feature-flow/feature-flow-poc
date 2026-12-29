@@ -97,7 +97,7 @@ public static partial class ApiApp
         app.MapOpenApi(OpenApiPath);
         // The document lists the routes in the order they are mapped.
         new RunEndpoints(services, logger, access, plans, decisions, waitReading).Map(app);
-        api.MapArtifacts(app);
+        new ArtifactEndpoints(services, access, plans).Map(app);
         api.MapActivity(app);
         api.MapSteps(app);
         api.MapReview(app);
