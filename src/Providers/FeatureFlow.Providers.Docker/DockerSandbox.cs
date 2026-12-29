@@ -102,7 +102,13 @@ public sealed class DockerSandbox(string image, string user, decimal cpu, string
         });
 
     public override Task<ProviderResult<Unit>> DisposeAsync(SandboxHandle sandbox, CancellationToken cancellationToken) =>
-        ProviderCall.RunAsync(async () => { (await cli.RunAsync(["rm", "-f", sandbox.Id], cancellationToken)).Unwrap(); });
+        ProviderCall.RunAsync(async () =>
+        {
+            var run = (await cli.RunAsync(["rm", "-f", sandbox.Id], cancellationToken)).Unwrap();
+            // Some versions of docker fail for a container that is already gone.
+            if (run.Exit != 0 && !run.Error.Contains("No such container", StringComparison.OrdinalIgnoreCase))
+                throw ProviderCall.Failure("server_error", $"docker rm failed: {run.Error.Trim()}");
+        });
 
     protected override async Task<ShellRun> ExecAsync(SandboxHandle sandbox, string script, Stream? input, CancellationToken cancellationToken)
     {

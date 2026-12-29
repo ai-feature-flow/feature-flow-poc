@@ -578,13 +578,17 @@ interface ISecretsProvider : IProvider {
   list, table (and `kind` value in a shared table), key and other columns,
   write rule and the change it makes. Every named query but `open_waits`,
   `ledger`, `changes` and `latest_change` is declared over its kind (`RecordQueries`): its
-  forms by the parameters given, filters, order and limit. The SQL stores have
-  one writer and one query builder that read the declarations, and keep only
-  their dialect (JSON extraction, the closing wait's body patch, `COLLATE "C"`,
-  Postgres's NUL escape) and the four store-native queries. A new kind is one
-  batch list and one declaration, with no store code. Text orders ordinally in
-  every store. The declarations name today's tables and columns, so existing
-  databases open unchanged. There is no in-memory record store; tests use
+  forms by the parameters given, filters, order and limit. There is
+  one SQL record store (`SqlRecordStore`, `Providers.Shared`): one writer, one
+  query builder that read the declarations, the four store-native queries and
+  one list of schema scripts (`SqlRecordSchema`). SQLite and Postgres each add
+  their dialect (`SqlDialect`: column types, JSON functions, the closing wait's
+  body patch, `COLLATE "C"`, Postgres's NUL escape and changes lock), how they
+  open, and which of their errors are expected. A new kind is one batch list, one
+  declaration and, for a new table, one schema script, with no code in either
+  store. Text orders ordinally in every store. Postgres applies each script once,
+  by number; SQLite runs them all when it opens, so a script only creates what is
+  missing. Existing databases open unchanged. There is no in-memory record store; tests use
   SQLite on a temporary file.
 
   | Write rule | Kinds |
@@ -621,8 +625,8 @@ interface ISecretsProvider : IProvider {
   (`docs/02` section 7). It joins waits to runs on the run's status, so a run
   that ended without closing its waits (a terminated workflow, set by
   `  reconcile`) shows none. SQLite and Postgres index the open waits by
-  organisation (`waits_open`, a partial index on `open`; Postgres schema script
-  2). The two stores have the same indexes. An existing SQLite database gains a
+  organisation (`waits_open`, a partial index on `open`; schema script
+  2). The two stores have the same indexes, from the same scripts. An existing SQLite database gains a
   missing one when the store opens it, which also refreshes the statistics SQLite
   needs to choose them (`PRAGMA optimize`). A wait that
   opened and closed between two records is never written (LOG 374), so it never
@@ -674,7 +678,7 @@ standard providers with its own.
 | Rule | Detail |
 |---|---|
 | Version 1 | Providers are in-process .NET packages, one per provider project, plus `FeatureFlow.Providers.Standard`, whose `StandardProviders.Factories` is every standard provider's factories in one list. A host composes factory lists; configuration selects instances by type and kind (section 1). The engine's three hosts compose `StandardProviders.Factories`, and a development build of them the test doubles' `TestingProviders.Factories` too (section 3) |
-| Interfaces and base classes | `Providers.Abstractions` holds only the interfaces, their records and constants, and the few helpers over them that the engine and the agent worker share (`RepositoryExtensions`, `ProviderError.ForStep`): no vendor's name and no provider's code, so a provider is added without editing it. The base classes providers may share are in `Providers.Shared`: `SandboxedAgentRuntime` and `TranscriptReader` for an agent runtime, `ShellSandbox` for a container sandbox; so is what they share for passing errors on: `ProviderCall` (throw inside, convert once, one retry with a fresh credential) and `ProviderHttp` (connection failures, timeouts and error statuses as section 1.1's reasons). A provider that needs none references `Providers.Abstractions` alone; the engine never references `Providers.Shared`. The architecture tests check all of this (`AbstractionsRuleTests`, `ReferenceRules`) |
+| Interfaces and base classes | `Providers.Abstractions` holds only the interfaces, their records and constants, and the few helpers over them that the engine and the agent worker share (`RepositoryExtensions`, `ProviderError.ForStep`): no vendor's name and no provider's code, so a provider is added without editing it. The base classes providers may share are in `Providers.Shared`: `SandboxedAgentRuntime` and `TranscriptReader` for an agent runtime, `ShellSandbox` for a container sandbox, `SqlRecordStore` for a record store in a SQL database (section 3.12); so is what they share for passing errors on: `ProviderCall` (throw inside, convert once, one retry with a fresh credential) and `ProviderHttp` (connection failures, timeouts and error statuses as section 1.1's reasons). A provider that needs none references `Providers.Abstractions` alone; the engine never references `Providers.Shared`. The architecture tests check all of this (`AbstractionsRuleTests`, `ReferenceRules`) |
 | Packages | Every library under `src/` is a package: the core, `Providers.Abstractions`, `Providers.Shared`, `Providers.Contracts` (an organisation's provider contract tests), the engine, the API, `Hosting`, `Testing.Workflows` and each provider. Not packed: the hosts, `ff` and `ff-sandbox`. One version for all (0.1.0; `-p:Version=` overrides). Packed to a folder only, never published to a feed: `dotnet pack FeatureFlow.slnx -c Release -o <folder>`; without Node, add `-p:ConsoleBuild=false`, which leaves the console out of the `FeatureFlow.Api` package, so a real distribution packs with Node |
 | Organisation customisation | A **distribution repository**, not a fork: the organisation's own providers, a small host project that composes `StandardProviders.Factories` with its own factories (and `TestingProviders.Factories` if it serves development installations) and builds its worker and API images, and its configuration. `samples/distribution` is a working example: Acme's own validator (`acme_line_limit`), an agent runtime for an imagined CLI (built and listed, never run), Acme's host, and a workflow test that runs a library step using that validator, built from the packages alone (`docs/09` section 4.2). A fork is needed only for core changes, and is acceptable for bespoke authentication handlers (`docs/00` P13) |
 | Not packaged yet | std, the library: a distribution names it as a `directory` or `git` library source (`docs/08` section 3). The sandbox client a distribution's agent image needs (`ff-sandbox`): with the published images (`docs/12` R4) |

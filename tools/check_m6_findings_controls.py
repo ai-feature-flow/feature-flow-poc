@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STORES = "src/Providers/FeatureFlow.Providers.Local/Stores.cs"
+STORES = "src/FeatureFlow.Providers.Shared/SqlRecordStore.cs"
 FINDINGS = "src/FeatureFlow.Engine/Actions/Findings.cs"
 LEDGER = "src/FeatureFlow.Providers.Abstractions/FindingsLedger.cs"
 SCOPE = "src/FeatureFlow.Engine/Actions/ActionScope.cs"
@@ -45,7 +45,7 @@ CONTROLS = [
     # ---- The SQLite ledger ----
     {
         "name": "ledger: a run's view leaves out its descendants",
-        "edits": [(STORES, "UNION SELECT runs.run_id FROM runs JOIN tree ON runs.parent_run_id = tree.id WHERE runs.org_id = $o)",
+        "edits": [(STORES, "UNION SELECT runs.run_id FROM runs JOIN tree ON runs.parent_run_id = tree.id WHERE runs.org_id = @o)",
                    "UNION SELECT runs.run_id FROM runs JOIN tree ON runs.parent_run_id = tree.id WHERE 0)")],
         "tests": [LOCAL, ENGINE],
         "expect": ["A_runs_view_holds_its_descendants_findings_and_not_its_parents_or_siblings",

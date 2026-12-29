@@ -531,8 +531,8 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             return library?.Files.TryGetValue("prompts/reporting_preamble.md", out var hash) == true ? await TextAsync(hash) : null;
         }
 
-        async Task<IReadOnlyList<AgentEventRecord>> EventsAsync() =>
-            Must(await owner.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = key }, ct));
+        async Task<IReadOnlyList<AgentEventRecord>> EventsAsync(CancellationToken? cancellationToken = null) =>
+            Must(await owner.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = key }, cancellationToken ?? ct));
 
         async Task<IReadOnlyList<ReportRecord>> ReportsAsync() =>
             Must(await owner.Records.QueryAsync<ReportRecord>(Queries.Reports, new Dictionary<string, string> { ["step_key"] = key }, ct));
@@ -748,9 +748,9 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         static string Trim(string text) => text.Length > 300 ? text[..300] + "..." : text;
 
         /// <summary>The current session from the record store: its number, and the message to continue it with when it ended resumably.</summary>
-        async Task<(string? Session, int Number, string? Message)> LatestSessionAsync()
+        async Task<(string? Session, int Number, string? Message)> LatestSessionAsync(CancellationToken? cancellationToken = null)
         {
-            if ((await EventsAsync()).LastOrDefault(e => e.Kind == "session")?.Data is not { Session: { } number } last)
+            if ((await EventsAsync(cancellationToken)).LastOrDefault(e => e.Kind == "session")?.Data is not { Session: { } number } last)
                 return (null, 0, null);
             // A session that stopped resumably is continued in a new one; one that runs, or ended otherwise, is collected again.
             return ($"{number}", number, last.End is { } end && Resumable(end) ? Interrupted : null);
@@ -949,11 +949,12 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
 
         async Task StopEverythingAsync()
         {
-            var (session, number, _) = await LatestSessionAsync();
-            if (session is not null && (await runtime.AttachAsync(sandbox, task with { Session = Math.Max(number, 1) }, CancellationToken.None)) is { Ok: true } running)
-                await runtime.StopAsync(running.Value!, CancellationToken.None);
+            // The step is cancelled already, so nothing here uses its token; and whatever fails, the sandbox is removed.
             try
             {
+                var (session, number, _) = await LatestSessionAsync(CancellationToken.None);
+                if (session is not null && (await runtime.AttachAsync(sandbox, task with { Session = Math.Max(number, 1) }, CancellationToken.None)) is { Ok: true } running)
+                    await runtime.StopAsync(running.Value!, CancellationToken.None);
                 var head = await vcs.GetRevisionAsync(copy, CancellationToken.None);
                 if (Writes && head.Ok && head.Value != lastPushed)
                 {
@@ -964,8 +965,11 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             }
             finally
             {
-                await sandboxes.DisposeAsync(sandbox, CancellationToken.None);
-                await EventAsync("cancelled", "the step was cancelled; its sandbox was removed");
+                var removed = await sandboxes.DisposeAsync(sandbox, CancellationToken.None);
+                if (!removed.Ok)
+                    context.Logger.LogWarning("Could not remove the sandbox {Sandbox} of the cancelled step {Step}: {Reason}: {Message}",
+                        sandbox.Id, key, removed.Error!.Reason, removed.Error.Message);
+                await EventAsync("cancelled", removed.Ok ? "the step was cancelled; its sandbox was removed" : "the step was cancelled; its sandbox could not be removed");
             }
         }
 
