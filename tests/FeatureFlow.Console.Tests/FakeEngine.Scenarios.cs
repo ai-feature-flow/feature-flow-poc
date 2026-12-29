@@ -162,15 +162,16 @@ public sealed partial class FakeEngine
         }
     }
 
-    /// <summary>The engine's libraries as a run's lock: every file stored by content, then the lock itself, as <c>POST /runs</c> writes it; returns its reference.</summary>
-    async Task<string> LockAsync()
+    /// <summary>The engine's libraries as a run's lock: every file stored by content, then the lock itself, as <c>POST /runs</c> writes it, each with <paramref name="edit"/> applied where given; returns its reference.</summary>
+    async Task<string> LockAsync(Func<string, string>? edit = null)
     {
         var locked = new List<LockedLibrary>();
         foreach (var library in Libraries.All)
         {
-            foreach (var (_, text) in library.Files.All)
-                (await Artifacts.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), Ct)).Unwrap();
-            locked.Add(LibraryLock.Pin(library));
+            var files = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (path, text) in library.Files.All)
+                files[path] = (await Artifacts.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(edit?.Invoke(text) ?? text)), Ct)).Unwrap().Id;
+            locked.Add(LibraryLock.Pin(library) with { Files = files });
         }
 
         var lockText = JsonSerializer.Serialize(new LibraryLock(locked), new JsonSerializerOptions(JsonSerializerDefaults.Web));

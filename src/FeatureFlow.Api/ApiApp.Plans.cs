@@ -136,7 +136,7 @@ public static partial class ApiApp
                 return new PlanStepView(s.Id, s.Scope.ContainerId, FormOf(s), ReadableForm.RoleOrAction(s),
                     s.Outcomes().Select(o => new PlanOutcomeView(o.Name, o.Class.Name(),
                         s.ResolvedRoutes.FirstOrDefault(r => r.Outcome == o.Name) is { } route ? ReadableForm.Show(route.Target) : null,
-                        s.Produces.Where(p => p.Outcome is null || p.Outcome == o.Name).Select(p => p.Name).ToList())).ToList(),
+                        s.Produces.Where(p => p.Outcome == o.Name || (p.Outcome is null && o.Class == OutcomeClass.Success)).Select(p => p.Name).ToList())).ToList(),
                     s.Protected, statuses.GetValueOrDefault(s.Id) ?? "pending", breakpoints.Contains(s.Id), skips.GetValueOrDefault(s.Id),
                     GroupIdOf(s.Scope), c?.Executions ?? 0, c?.AttemptsUsed, c?.AttemptsAllowed, c?.AttemptsGranted ?? 0, childRuns.GetValueOrDefault(s.Id),
                     changedAt.TryGetValue(s.Id, out var at) ? at : null, change,

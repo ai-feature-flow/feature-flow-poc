@@ -2,6 +2,7 @@ using FeatureFlow.Api.Contracts;
 using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
+using DecisionView = FeatureFlow.Api.Contracts.DecisionView;
 using WaitView = FeatureFlow.Api.Contracts.WaitView;
 using WaitKind = FeatureFlow.Api.Contracts.WaitKind;
 
@@ -36,7 +37,8 @@ public static partial class ApiApp
         /// <summary>
         /// What a wait's view shows beyond its record (A5, A7, A11, A15; design-v2 s4.5), from the run's other records, each read
         /// once and only when a wait needs it: its title and one-line summary; for an intervention, its cause with the attempts
-        /// people granted the step; for a patch approval, the patch; for a merge, the pull request; for a gate, the session on it;
+        /// people granted the step; for a patch approval, the patch; for a gate, the view its decision type
+        /// chose and the session on it; for the merge view, the pull request;
         /// and on an open gate, each consumed artifact's type and <c>changes</c>.
         /// </summary>
         sealed class WaitReads(Handlers api, RunRecord run, IReadOnlyList<AnswerRecord>? answers, CancellationToken ct)
@@ -47,6 +49,7 @@ public static partial class ApiApp
             IReadOnlyList<SessionRecord>? sessions;
             IReadOnlyList<ArtifactRecord>? artifacts;
             int? needPerson;
+            IReadOnlyList<DecisionTypeItem>? types;
             readonly Dictionary<string, IReadOnlyList<string>?> changes = new(StringComparer.Ordinal);
 
             async Task<IReadOnlyList<T>> QueryAsync<T>(string query, string runId) =>
@@ -57,10 +60,11 @@ public static partial class ApiApp
             public async Task<WaitView> DescribeAsync(WaitView view, WaitRecord wait)
             {
                 var cause = wait.Cause is { } c ? CauseViewOf(c, await GrantsAsync(c.StepId)) : null;
-                var pullRequest = wait.DecisionType.EndsWith(".merge_action", StringComparison.Ordinal) ? await PullRequestAsync(wait.StepId) : null;
+                var decisionView = wait.Kind == "gate" ? await DecisionViewAsync(wait.DecisionType) : null;
+                var pullRequest = decisionView == DecisionView.Merge ? await PullRequestAsync(wait.StepId) : null;
                 var session = wait.Kind == "gate" ? (sessions ??= await QueryAsync<SessionRecord>(Queries.Sessions, run.RunId))
                     .Where(s => s.WaitId == wait.WaitId).OrderBy(s => s.Status == SessionStatuses.Prepared).ThenBy(s => s.At).LastOrDefault()?.SessionId : null;
-                var triage = wait is { Open: true, Kind: "gate", DecisionType: FindingsTriage } ? await NeedPersonAsync() : (int?)null;
+                var triage = wait.Open && decisionView == DecisionView.Triage ? await NeedPersonAsync() : (int?)null;
                 var consumed = view.Consumed;
                 if (wait is { Open: true, Kind: "gate" })
                 {
@@ -73,12 +77,31 @@ public static partial class ApiApp
                 return view with
                 {
                     Consumed = consumed,
-                    Title = WaitTitleOf(wait, run, pullRequest, triage, session is not null),
+                    Title = WaitTitleOf(wait, run, decisionView, pullRequest, triage, session is not null),
                     Summary = WaitSummaryOf(wait),
                     Cause = cause,
                     Patch = wait.Patch is { } p ? PatchViewOf(p) : null,
                     PullRequest = pullRequest,
                     SessionId = session,
+                    View = decisionView,
+                };
+            }
+
+            /// <summary>
+            /// The view the decision type chose in the libraries the run is locked to, or null: it chose none, no locked library
+            /// declares it, or the run has no lock.
+            /// </summary>
+            async Task<DecisionView?> DecisionViewAsync(string type)
+            {
+                types ??= await api.LockOfAsync(run, ct) is { } lockRef
+                    ? [.. (await api.LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct)).Libraries.DecisionTypes]
+                    : [];
+                return Approval.Declared(type, types)?.View switch
+                {
+                    Model.DecisionView.Triage => DecisionView.Triage,
+                    Model.DecisionView.Spec => DecisionView.Spec,
+                    Model.DecisionView.Merge => DecisionView.Merge,
+                    _ => null,
                 };
             }
 
@@ -213,14 +236,11 @@ public static partial class ApiApp
     /// <summary>A pull request as a link: where, its URL and state.</summary>
     static PullRequestLink PullRequestLinkOf(PullRequestRecord r) => new(r.Repository, r.Number, r.State.Url, r.State.State);
 
-    /// <summary>The decision type of std's person triage of findings.</summary>
-    const string FindingsTriage = "findings.triage";
-
     /// <summary>
-    /// A wait's title (design-v2 s4.5): by kind, then for a gate by what it decides (a session, a triage of findings, a spec
-    /// approval, a merge), else the prompt's heading. <paramref name="triage"/> is how many findings need a person, where known.
+    /// A wait's title (design-v2 s4.5): by kind, then for a gate by its session or its decision type's view (a triage of
+    /// findings, a spec approval, a merge), else the prompt's heading. <paramref name="triage"/> is how many findings need a person, where known.
     /// </summary>
-    static string WaitTitleOf(WaitRecord w, RunRecord run, PullRequestView? pullRequest, int? triage, bool session)
+    static string WaitTitleOf(WaitRecord w, RunRecord run, DecisionView? view, PullRequestView? pullRequest, int? triage, bool session)
     {
         var step = w.StepId;
         return w.Kind switch
@@ -234,11 +254,11 @@ public static partial class ApiApp
             "stalled" => $"{step} has stalled",
             "stuck" => $"{step} is stuck",
             _ when session => $"Your planning session for {IssueOf(run) ?? run.RunId}",
-            _ when w.DecisionType == FindingsTriage => triage is { } n
+            _ when view == DecisionView.Triage => triage is { } n
                 ? $"Triage {n} finding{(n == 1 ? "" : "s")} the triager could not clear"
                 : "Triage the findings the triager could not clear",
-            _ when w.DecisionType.EndsWith(".spec_approval", StringComparison.Ordinal) && IssueOf(run) is { } issue => $"Approve the plan for {issue}",
-            _ when w.DecisionType.EndsWith(".merge_action", StringComparison.Ordinal) && pullRequest is { } pr => $"Merge {pr.Repository}#{pr.Number} into {pr.Base}?",
+            _ when view == DecisionView.Spec && IssueOf(run) is { } issue => $"Approve the plan for {issue}",
+            _ when view == DecisionView.Merge && pullRequest is { } pr => $"Merge {pr.Repository}#{pr.Number} into {pr.Base}?",
             _ => HeadingOf(w.Prompt) ?? $"{step} waits for your decision",
         };
     }

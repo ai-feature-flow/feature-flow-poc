@@ -33,7 +33,8 @@ public sealed class ConsoleWorld : IAsyncDisposable
 
     static readonly LibrarySet Libraries = new(
         Library.Library.Open(Path.Combine(Repository.Root, "library", "std"), new DiagnosticBag())!,
-        Library.Library.Open(Path.Combine(Repository.Root, "tests", "FeatureFlow.Integration.Tests", "libraries", "m7s"), new DiagnosticBag())!);
+        Library.Library.Open(Path.Combine(Repository.Root, "tests", "FeatureFlow.Integration.Tests", "libraries", "m7s"), new DiagnosticBag())!,
+        Library.Library.Open(Path.Combine(Repository.Root, "tests", "FeatureFlow.Console.Tests", "libraries", "acme"), new DiagnosticBag())!);
 
     readonly string folder = Path.Combine(Path.GetTempPath(), "ff-cw-" + Guid.NewGuid().ToString("N"));
     readonly ApiServices services;
