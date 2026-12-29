@@ -1,30 +1,20 @@
-"""Control runs for the M4 checks ("Verify, do not assert", CONTRIBUTING.md).
-
-Each control breaks one rule in the source, runs the tests that guard it, records which fail, restores the
-source, and runs the same tests again. A control holds when its named tests fail while the rule is broken and
-every test passes after the revert. A name matches a failing test when the failing test's name starts with it, so
-a theory is named once for all its cases; (name, n) asks for at least n of its cases.
+"""Control runs for the M4 checks ("Verify, do not assert", CONTRIBUTING.md; tools/controls.py says what a control is).
 
 The integration controls need a Temporal dev server (FF_TEMPORAL_ADDRESS, default localhost:7233) and Docker; they
 build the sandbox image and publish the sandbox client on first use. No control calls a real model or GitHub.
-Run in the working tree with no clone inside it: a stray clone breaks the layout tests.
 
 Usage, from anywhere:  FF_TEMPORAL_ADDRESS=localhost:8033 python3 tools/check_m4_controls.py [name ...]
-Exit status 1 if any control does not hold. Takes about forty minutes.
+Takes about forty minutes.
 """
-import os
-import re
-import subprocess
-import sys
+from controls import main
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SHELL = "src/FeatureFlow.Providers.Shared/ShellSandbox.cs"
 CLIENT = "src/FeatureFlow.SandboxClient/EngineClient.cs"
 MCP = "src/FeatureFlow.SandboxClient/McpServer.cs"
 HOOK = "src/FeatureFlow.SandboxClient/HookCommand.cs"
 ENDPOINT = "src/FeatureFlow.Engine.Agent/AgentEndpoint.cs"
 PROXY = "src/FeatureFlow.Engine.Agent/ModelProxy.cs"
 TOKENS = "src/FeatureFlow.Engine.Agent/StepTokens.cs"
-POLICY = "src/FeatureFlow.Engine.Agent/HookPolicy.cs"
 ACTIVITY = "src/FeatureFlow.Engine.Agent/AgentActivities.cs"
 WORKSPACE = "src/FeatureFlow.Engine.Agent/StepWorkspace.cs"
 SESSION = "src/FeatureFlow.Engine.Agent/StepSession.cs"
@@ -33,8 +23,6 @@ WORKFLOW = "src/FeatureFlow.Engine/RunWorkflow.cs"
 RUNTIME = "src/Providers/FeatureFlow.Providers.ClaudeCode/ClaudeCodeRuntime.cs"
 RUNTIMES = "src/FeatureFlow.Providers.Shared/AgentRuntimes.cs"
 BROKER = "src/Providers/FeatureFlow.Providers.GitHub/AppCredentialBroker.cs"
-CONFIG = "src/FeatureFlow.Model/Configuration.cs"
-DOCKER = "src/Providers/FeatureFlow.Providers.Docker/DockerSandbox.cs"
 
 INTEGRATION = "tests/FeatureFlow.Integration.Tests"
 AGENT = "tests/FeatureFlow.Engine.Agent.Tests"
@@ -77,8 +65,10 @@ CONTROLS = [
     },
     {
         "name": "no correction turns: the first rejected report fails the attempt",
-        "edits": [(ENDPOINT, "        if (rejected > step.CorrectionTurns)", "        if (rejected > 0)"),
-                  (ENDPOINT, "        return rejected + 1 > step.CorrectionTurns", "        return rejected + 1 > 0")],
+        "edits": [(ENDPOINT, "        if (rejected > step.Limits.CorrectionTurns)",
+                   "        if (rejected > 0)"),
+                  (ENDPOINT, "        return rejected + 1 > step.Limits.CorrectionTurns",
+                   "        return rejected + 1 > 0")],
         "tests": [(AGENT, None), it("A_rejected_report_is_corrected_within_the_correction_turns")],
         "expect": ["Two_rejected_reports_get_correction_turns_and_a_third_fails_the_attempt", "A_corrected_report_is_accepted",
                    "A_rejected_report_is_corrected_within_the_correction_turns"],
@@ -111,8 +101,8 @@ CONTROLS = [
     },
     {
         "name": "DR16: the runtime's MCP tool timeout is shorter than the question timeout",
-        "edits": [(RUNTIMES, "public static TimeSpan McpToolTimeout(AgentLimits limits) => (limits.QuestionsTimeout ?? AgentLimits.DefaultQuestionsTimeout) + TimeSpan.FromMinutes(15);",
-                   "public static TimeSpan McpToolTimeout(AgentLimits limits) => TimeSpan.FromMinutes(1);")],
+        "edits": [(RUNTIMES, "(limits.QuestionsTimeout ?? AgentStepLimits.DefaultQuestionsTimeout)\n        + TimeSpan.FromMinutes(15);",
+                   "TimeSpan.FromMinutes(1);")],
         "tests": [(RUNTIME_TESTS, None)],
         "expect": ["The_settings_are_written_read_only_and_call_the_sandbox_client_for_every_hook"],
     },
@@ -144,15 +134,15 @@ CONTROLS = [
     },
     {
         "name": "M3 follow-up 9: a cancelled step's activity is not waited for",
-        "edits": [(WORKFLOW, "Workflow.Patched(WaitCancellationPatch) ? ActivityCancellationType.WaitCancellationCompleted : ActivityCancellationType.TryCancel",
-                   "ActivityCancellationType.TryCancel")],
+        "edits": [(WORKFLOW, "StepCancellation() => ActivityCancellationType.WaitCancellationCompleted;",
+                   "StepCancellation() => ActivityCancellationType.TryCancel;")],
         "tests": [it("An_aborted_run_waits_for_its_agent_step_to_stop")],
         "expect": ["An_aborted_run_waits_for_its_agent_step_to_stop"],
     },
     {
         "name": "a read-only role's checkout is left writable (docs/04 section 3.7)",
-        "edits": [(WORKSPACE, "            if (spec.WriteAccess == \"none\")\n                Must(await sandboxes.MakeReadOnlyAsync(",
-                   "            if (spec.WriteAccess == \"never\")\n                Must(await sandboxes.MakeReadOnlyAsync(")],
+        "edits": [(WORKSPACE, '        if (settings.WriteAccess == "none")\n            Must(await sandboxes.MakeReadOnlyAsync(',
+                   '        if (settings.WriteAccess == "never")\n            Must(await sandboxes.MakeReadOnlyAsync(')],
         "tests": [it("A_role_with_no_write_access_cannot_change_its_checkout")],
         "expect": ["A_role_with_no_write_access_cannot_change_its_checkout"],
     },
@@ -173,8 +163,8 @@ CONTROLS = [
     # Added after the review of M4 (docs/build/m4-results.md section 10).
     {
         "name": "review 1: the model proxy forwards any path, to any host",
-        "edits": [(PROXY, "        if (method != \"POST\" || !AllowedPaths.Contains(path))\n            return null;\n", ""),
-                  (PROXY, "target.Port == upstream.Port ? target : null;", "target.Port == upstream.Port || true ? target : null;")],
+        "edits": [(PROXY, 'Allowed(auth).Contains($"{method} {path}") ?',
+                   "method.Length > 0 ?")],
         "tests": [(AGENT, None), it("The_agent_cannot_forge_engine_state")],
         "expect": [("The_model_proxy_refuses_any_request_but_the_messages_api_and_never_sends_the_credential", 6),
                    "The_proxy_s_target_keeps_the_upstream_s_scheme_host_and_port", "The_agent_cannot_forge_engine_state_change_its_hooks_or_redirect_the_proxy"],
@@ -199,7 +189,8 @@ CONTROLS = [
     },
     {
         "name": "review 4: the step's timeout is not enforced during supervision",
-        "edits": [(SESSION, "                if (DateTimeOffset.UtcNow >= deadline)\n                {", "                if (DateTimeOffset.UtcNow < DateTimeOffset.MinValue.AddYears(1))\n                {")],
+        "edits": [(SESSION, "            if (await PastDeadlineAsync())\n            {\n                await FlushAsync();",
+                   "            if (await PastDeadlineAsync() && deadline == default)\n            {\n                await FlushAsync();")],
         "tests": [it("A_step_past_its_timeout")],
         "expect": ["A_step_past_its_timeout_is_stopped_and_fails_as_out_of_time"],
     },
@@ -262,7 +253,8 @@ CONTROLS = [
     },
     {
         "name": "re-check N1b: a command's transcript and exit code are the agent's to write",
-        "edits": [(DOCKER, "chown -R root {dir} && chmod 700 {dir}", "chown -R {user} {dir} && chmod 755 {dir}")],
+        "edits": [(SHELL, "chown -R root {dir} && chmod 700 {dir}",
+                   "chown -R {User} {dir} && chmod 755 {dir}")],
         "tests": [it("The_agent_cannot_forge_engine_state")],
         "expect": ["The_agent_cannot_forge_engine_state_change_its_hooks_or_redirect_the_proxy"],
     },
@@ -282,59 +274,5 @@ CONTROLS = [
 ]
 
 
-def run_tests(tests):
-    failing = set()
-    for project, test_filter in tests:
-        command = ["dotnet", "test", project]
-        if test_filter:
-            command += ["--filter", test_filter]
-        run = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
-        failing.update(re.findall(r"^\s+Failed [\w.]+\.(\w+(?:\([^)]*\))?) \[", run.stdout, re.M))
-        if run.returncode != 0 and not failing:
-            failing.add("(build or run failed)")
-            print(run.stdout[-3000:], flush=True)
-    return failing
-
-
-def matches(expected, failing):
-    """A name, or (name, n): at least n failing cases of that theory."""
-    name, count = expected if isinstance(expected, tuple) else (expected, 1)
-    return sum(1 for f in failing if f == name or f.startswith(name + "(")) >= count
-
-
-def main():
-    wanted = sys.argv[1:]
-    ok = True
-    for control in CONTROLS:
-        if wanted and not any(w in control["name"] for w in wanted):
-            continue
-        originals = {}
-        for path, old, new in control["edits"]:
-            full = os.path.join(ROOT, path)
-            current = open(full).read()
-            originals.setdefault(full, current)
-            if current.count(old) != 1:
-                print(f"{control['name']}: the text to replace occurs {current.count(old)} times in {path}", flush=True)
-                for f, text in originals.items():
-                    open(f, "w").write(text)
-                sys.exit(1)
-            open(full, "w").write(current.replace(old, new))
-        try:
-            broken = run_tests(control["tests"])
-        finally:
-            for full, text in originals.items():
-                open(full, "w").write(text)
-        reverted = run_tests(control["tests"])
-        missing = [t for t in control["expect"] if not matches(t, broken)]
-        holds = not missing and not reverted
-        ok = ok and holds
-        print(f"{'ok' if holds else 'DOES NOT HOLD'}: {control['name']}", flush=True)
-        print(f"  failing while broken: {sorted(broken)}", flush=True)
-        if missing:
-            print(f"  expected to fail but passed: {missing}", flush=True)
-        print(f"  failing after revert: {sorted(reverted) or 'none'}", flush=True)
-    sys.exit(0 if ok else 1)
-
-
 if __name__ == "__main__":
-    main()
+    main(CONTROLS)

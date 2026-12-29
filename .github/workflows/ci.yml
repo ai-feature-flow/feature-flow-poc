@@ -58,6 +58,8 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('Directory.Packages.props') }}
+      - name: Check that no control script is stale
+        run: python3 tools/controls.py
       - run: dotnet build FeatureFlow.slnx -c Release
       # --with-deps installs the libraries Chromium needs on Linux. The script is built with FeatureFlow.Console.Tests.
       - name: Install Playwright's Chromium
