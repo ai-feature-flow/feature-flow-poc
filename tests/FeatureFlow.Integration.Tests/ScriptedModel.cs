@@ -15,8 +15,8 @@ namespace FeatureFlow.Integration.Tests;
 
 /// <summary>
 /// A stand-in for the model's API, so the integration tests run the real Claude Code, the real sandbox, the
-/// real proxy and the real engine tools without spending model tokens, as Spike 2's mock router did
-/// (<c>spikes/02-real-run/tools/mock-model-router.py</c>). It answers the Messages API, streaming or not. Each
+/// real proxy and the real engine tools without spending model tokens, as Spike 2's mock router did.
+/// It answers the Messages API, streaming or not. Each
 /// main-loop request gets the next action of a script: a tool call or text. It accepts only requests carrying
 /// <see cref="Credential"/>, so a request that reached it with any other credential (the step's token, say) is
 /// refused, as the real API would. With <c>https</c> it stands for the Copilot API (<c>auth: github</c>, LOG 496): it

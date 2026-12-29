@@ -4,7 +4,7 @@ Status: draft, 2026-10-31.
 
 This document owns the provider interfaces: the rules every provider follows,
 error classification, and each interface's methods. It merges
-the first design's interfaces and contracts (`archive/docs/04`, `05`), with the
+the first design's interfaces and contracts, with the
 changes listed in section 2. Which steps call which provider is in `docs/04`;
 how providers are selected and configured is in `docs/07`.
 
@@ -21,7 +21,7 @@ Signatures are C#, abbreviated: every method is async, takes a
 | Configured providers | A run checks, when it starts, that a provider of every type its plan needs is configured (P9, check 21), asking for the instance that serves each step: an agent step's runtime is the one its role maps to (`role_mapping`), a dry run's the `dry_run` instance. Providers declare no capabilities: each implements its whole interface, and a flag is added when a real provider lacks something |
 | Short and bounded | No method waits on human or external time. Long work is started and polled; waiting is the engine's (`docs/02` section 2.3) |
 | Classified results | Expected failures are `ProviderError` values with a class and a reason (section 1.1). Inside a provider they are thrown as a `ProviderException` and converted once, by the public method (`ProviderCall.RunAsync`, section 4); no provider throws one to its caller. Any other exception is a programming error or the caller's cancellation. The engine's decorator records one on the call's span and re-throws it, so the caller decides: an engine action stops for a person (an intervention), and only network faults are retried (LOG 303) |
-| Every success mapped | Every documented success response of the remote system maps to a result, including empty ones such as GitHub's 204 for a merge with nothing to merge. An unmapped success is `unexpected_response`, a **work** error, so it is never retried forever (Spike 3, `archive/docs/18` section 4) |
+| Every success mapped | Every documented success response of the remote system maps to a result, including empty ones such as GitHub's 204 for a merge with nothing to merge. An unmapped success is `unexpected_response`, a **work** error, so it is never retried forever (Spike 3) |
 | Idempotent creates | A create method takes an idempotency key and writes a hidden marker into the object. On a retry the provider finds an object carrying the key's marker and adopts it rather than create another, because a timed-out create may already have happened. A tracker's search can miss a very recent ticket, so a rare duplicate ticket is accepted (section 3.6) |
 | Credentials | From the credential broker (section 3.13) where one serves the system (GitHub), else from the secrets provider by a `*_ref` setting. No configuration holds a credential's value (F2) |
 | Transport-neutral | Plain serialisable records only; no third-party SDK types. A remote provider adapter (gRPC or HTTP, for providers in other languages) stays possible; it is not built in version 1 |
@@ -152,7 +152,7 @@ abbreviated: every method also takes a cancellation token, and `..X` stands for
 - Read-only checkouts are enforced by the sandbox (`MakeReadOnlyAsync`), not the
   agent.
 - Commands are started and polled; `AttachCommandAsync` re-attaches to a running
-  command after a worker restart (Spike 1, `archive/docs/15` section 3.4).
+  command after a worker restart (Spike 1).
   A read of a running command's output never ends inside a character: the cursor
   stops before one that is not yet fully written, and the next read returns it whole.
 - Every sandbox has the engine's hook client and MCP endpoint configured, with
@@ -212,7 +212,7 @@ interface IAgentRuntimeProvider : IProvider {
   fresh worker process.
 - Files opened are recorded from hooks. A workflow may require coverage of
   changed files; the engine only records it.
-- Measured (`archive/docs/16` sections 4 and 12): Claude Code supports hooks on
+- Measured (Spike 2): Claude Code supports hooks on
   Windows and macOS but only the Anthropic API; Copilot CLI works through an
   OpenAI-compatible router but its tool-call hooks did not fire with a
   third-party model.
@@ -379,8 +379,7 @@ interface ICiProvider : IProvider {
 ```
 
 - Tiers that need Docker or Windows run in CI by default, so this provider is on
-  the main path. Spike 2 dispatched such a tier and polled it to green
-  (`archive/docs/16` section 2).
+  the main path. Spike 2 dispatched such a tier and polled it to green.
 - A trigger is not idempotent. The dispatch returns the run's id, which the
   engine records as the step's own event, so the activity's retries poll that
   run. A trigger retried after a lost answer dispatches again; the rare
@@ -673,7 +672,7 @@ interface ICredentialBroker : IProvider {
 
 The broker refuses a request wider than it may grant; it never silently narrows
 one. Spike 2 issued a 60-minute, one-repository token and refused wider
-requests (`archive/docs/16` section 2).
+requests.
 
 ---
 

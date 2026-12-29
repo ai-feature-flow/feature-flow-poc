@@ -246,7 +246,7 @@ Expressions are written in CEL (Common Expression Language) and evaluated by
 Cel.NET. CEL is side-effect free, has no loops or I/O, and has a static type
 checker, so every expression is type-checked when the template loads. Spike 1
 verified Cel.NET's restriction, determinism under replay, cost estimation and
-speed (`archive/docs/15` section 9.2).
+speed.
 
 | Place | Form |
 |---|---|
@@ -300,7 +300,7 @@ outputs:
 | Rule | Value |
 |---|---|
 | Types | `string`, `number`, `boolean`, and lists of those. A `number` is a whole number; a fractional value is refused (LOG 76) |
-| Size | 16 entries, 256 bytes each. Spike 2 measured at most 5 entries and 71 bytes (`archive/docs/16` section 2) |
+| Size | 16 entries, 256 bytes each. Spike 2 measured at most 5 entries and 71 bytes |
 | Written by | The step's activity: an action's contract, or an agent through its reporting contract (`docs/04`). Never by workflow code |
 | Required | A declared output not reported with a `success` outcome is an output contract error, corrected in correction turns (LOG 79) |
 
@@ -444,7 +444,7 @@ section 6.1).
 | Join `all` | Completes when every branch has ended. `completed` if every branch's outcome is class `success`, otherwise `any_failed` |
 | Join `any` | Completes when the first branch ends with class `success`; the others are cancelled |
 | Join `<n>` | Completes when `n` branches end with class `success` |
-| Concurrency | A waiting branch starts as soon as a running one ends (Spike 3, `archive/docs/18` section 4) |
+| Concurrency | A waiting branch starts as soon as a running one ends (Spike 3) |
 | Order | A branch with `depends_on: [<name>, ...]` starts only once every branch it names (by the step's `name`) has ended with class `success`; branches that do not depend on each other run side by side. A name must be one branch's, and the dependencies form no cycle (check 39) |
 | A dependency that does not succeed | A branch whose dependency ended with any other class, or was itself held back, does not start and counts as not succeeded. A dependency a person skips counts by the outcome they chose. A dependency that waits for a person has not ended, so its dependents wait too. When a person runs the dependency again and it succeeds, the branches it held back run |
 | Failure isolation | A failed branch does not cancel or stall its siblings, except those that depend on it |
@@ -667,7 +667,7 @@ The fragment document (LOG 62):
 ## 12. Example: a ticket
 
 The standard single-ticket template, written with defaults and fragments. It
-replaces the first design's 270-line example (`archive/docs/13` section 1).
+replaces the first design's 270-line example.
 It is illustrative: the shipped `std` template uses the `plan_and_validate`
 fragment where this example has an inline planner, and routes `verify`'s
 `ready` to an informational `trace` step before `deliver` (`docs/08`

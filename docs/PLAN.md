@@ -18,7 +18,7 @@ A clean, comprehensive design for Feature Flow that:
 - fixes the shortcomings found in FF during the hackathon and in the first
   Feature Flow design;
 - applies the recommendations of the design review
-  (`archive/review-vs-feature-factory.md`).
+  (section 5).
 
 ## 2. Principles the rewrite applies
 
@@ -40,7 +40,7 @@ them.
 
 | # | Decision |
 |---|---|
-| RW1 | Rewrite the design. The first design moves to `archive/docs/` (with `git mv`, so history is kept). Spike code stays in `spikes/` |
+| RW1 | Rewrite the design. The first design is archived and the spike code kept. Changed by the product owner, 2026-12-29: both are deleted from `main` (section 5) |
 | RW2 | Write the principles document and the full outline first, for review, before any other document |
 | RW3 | Agent and human steps declare their own outcome names. Each declared outcome may carry an optional `class` (`success`, `failure`, `blocked`) for reporting and default routing. The engine still produces `attempts_exhausted` itself. Engine actions keep fixed outcome sets |
 | RW4 | Review and findings policy moves from the engine to library defaults: the regression test per fix, escalation after repeated fixes, the merge bar, "demonstrated bugs block". Standard templates mark those steps protected |
@@ -97,21 +97,31 @@ Each document owns the facts listed and does not restate another's.
 | 11 | `11-build-plan.md` | Version 1 build: code location and layout, build order, milestones M0 to M8, carry-over from spikes |
 | 12 | `12-build-plan-phase-2.md` | Phase 2 build: release stages, alpha and first full release milestones, and where each design review finding and console gap is built |
 
-Reviews from the product owner go in `docs/reviews/`, as before.
-
 ## 5. Sources
 
 Paths in all design documents are relative to the repository root.
 
 | Source | Use |
 |---|---|
-| `archive/docs/01` to `20` | The first design. Engine architecture is carried over; workflow surface is redesigned |
-| `archive/docs/15`, `16`, `18` | Spike results: the evidence. Cited, not restated |
-| `archive/docs/reviews/` | Earlier product owner answers. Folded into the decision register |
-| `archive/review-vs-feature-factory.md` | The review this rewrite applies |
+| The first design | Engine architecture is carried over; workflow surface is redesigned |
+| The results of Spikes 1 to 3, part of the first design's documents | The evidence. Cited, not restated |
+| Product owner reviews of the first design | Folded into the decision register |
+| The design review of the first design against FF | The review this rewrite applies |
 | `brief.md` | The original brief. Still the requirements input |
 | `../feature-factory/docs/` | FF user guide: `concepts.md`, `step-types.md`, `verification.md`, `artifacts.md`, `validators.md`, `workflow-templates.md`, `running-and-controlling.md`, `planning.md` |
 | `../feature-factory/docs/design/` | FF design notes, especially `engine-flexibility.md` and `engine-flexibility-2.md` |
+
+The spike code and the first design were deleted from `main` on 2026-12-29
+(issue #126). Their last state is commit `f145dbfc`:
+
+- [Spikes](https://github.com/ai-feature-flow/feature-flow-poc/tree/f145dbfca61fbc3230999c329a3c870c1b9dda27/spikes): the code and raw
+  results of Spikes 1 to 3 and SP1 to SP5.
+- [Archive](https://github.com/ai-feature-flow/feature-flow-poc/tree/f145dbfca61fbc3230999c329a3c870c1b9dda27/archive): the first
+  design's documents, with the results of Spikes 1 to 3 and the product owner's
+  reviews, and the design review.
+
+Paths under `spikes/` and `archive/` in records of the past (`docs/LOG.md`,
+`docs/build/` and `docs/spikes/`) mean that commit.
 
 ## 6. Status
 
@@ -156,11 +166,12 @@ Paths in all design documents are relative to the repository root.
 ## 7. How to resume
 
 1. Read this file, then `docs/00-principles.md`.
-2. Read the latest file in `docs/reviews/`, if any, and apply it.
+2. Read the latest product owner review, if any (`CONTRIBUTING.md` says where
+   they are), and apply it.
 3. Continue from the first step in section 6 that is not done. Update section 6
    when a step finishes.
 4. For spikes, follow `CONTRIBUTING.md` ("Spikes", "Verify, do not assert",
-   local setup). The earlier spikes' code is in `spikes/01` to `spikes/03`;
+   local setup). Section 5 links to the earlier spikes' code;
    reuse it where it fits. Write each spike's plan and pre-registered checks
    before running it, and its results as a new document, for example
    `docs/spikes/sp1-results.md`. A result that changes the design updates the

@@ -297,8 +297,7 @@ matched against what the children already found and fixed.
 The standard library's defaults reproduce the positions the first design
 evidenced: a fixed or declined finding stays so while its code is unchanged;
 new findings on unchanged code are kept, not voted away; a fix needs a
-regression test unless the triage records why not (`archive/docs/17` section
-6.5).
+regression test unless the triage records why not (Spike 3).
 
 ---
 

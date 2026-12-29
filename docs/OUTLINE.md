@@ -4,7 +4,7 @@ Status: accepted 2026-10-31 and used to write `01` to `10`. The written document
 and `00-principles.md` (principles P1 to P13).
 
 For each document: what it owns, its sections, what it takes from the first
-design (`archive/docs/`) and from Feature Factory (FF, `../feature-factory/docs/`),
+design and from Feature Factory (FF, `../feature-factory/docs/`),
 and what changes. Section 3 maps every FF facility and every review finding to
 the document that handles it, so nothing is lost. Section 4 lists the questions
 the outline raises.
@@ -34,8 +34,8 @@ Owns the domain model. Every other document uses these terms as defined here.
 | 8 Requirements and traceability | Requirements, acceptance criteria, verification methods, evidence claims, the trace. The engine supplies the mechanism; the shapes are library content (RW7) |
 | 9 Repositories and branches | Repositories in a run, the repository manifest, branch levels, parent branch, the hidden work-in-progress reference |
 
-Sources: FF `concepts.md`, `artifacts.md`, `verification.md`; first design
-`docs/01` sections 2 and 7.2, `docs/09` sections 2 and 4.
+Sources: FF `concepts.md`, `artifacts.md`, `verification.md`; the first
+design.
 
 ### 02 Engine architecture
 
@@ -55,8 +55,7 @@ design, which the spikes evidenced.
 | 9 Observability and cost | OpenTelemetry; cost recorded per step |
 | 10 Data flows | One ticket run; an epic with a child's re-plan signal; a project delivering to the default branch |
 
-Sources: first design `docs/01` sections 1 to 3, 4.8, 5.4, 5.5, 6; `docs/03`;
-spike results `docs/15`, `16`, `18`.
+Sources: the first design, with the results of Spikes 1 to 3.
 
 ### 03 Workflow language
 
@@ -76,7 +75,7 @@ Owns the plan schema and its semantics.
 | 10 Patches | Operations, `base_revision`, `resume_at`, who may propose what; deterministic expansion of a list into steps |
 | 11 Fragments | Reusable step groups from the library (for example "standard review"), expanded at load so validation sees the result (RW5) |
 
-Sources: first design `docs/09`, `docs/10`, `docs/13`, `docs/14`; FF
+Sources: the first design; FF
 `step-types.md` (outcomes, routing, `on_exhausted`, consumes), `workflow-templates.md`
 (inputs, child workflows), `engine-flexibility.md` item 1 (input precedence).
 
@@ -100,7 +99,7 @@ contract. Target: about 15 to 20 entries, down from 40.
 | 11 Tracker and notifications | Declarative tracker transitions on any step (from FF) plus one tracker action; notify |
 | 12 Artifacts | Compose, import, publish |
 
-Sources: first design `docs/06`; FF `step-types.md`, `validators.md`,
+Sources: the first design; FF `step-types.md`, `validators.md`,
 `verification.md`.
 
 ### 05 Guardrails and policy
@@ -118,8 +117,7 @@ Owns every engine guardrail and the policy model.
 | 7 Decision types | Declared by the library with a default approval rule; organisation overrides by pattern (review section 6, item 3) |
 | 8 Effective policy view | How validation shows an author the resolved policy for each merge and decision |
 
-Sources: first design `docs/01` sections 4.6, 5.1, 5.2; `docs/07` sections 2,
-4, 7; `docs/09` sections 11.0, 14, 15.4, 15.5; FF `running-and-controlling.md`.
+Sources: the first design; FF `running-and-controlling.md`.
 
 ### 06 Providers
 
@@ -134,7 +132,7 @@ validator interface.
 | 2 to 15 | One section per provider: sandbox, agent runtime, VCS, code host, CI, tracker, findings source, validator, toolset, artifact store, record store, secrets, notifications, credential broker |
 | 16 Packaging | In-process packages; distribution repository instead of a fork |
 
-Sources: first design `docs/04`, `docs/05`.
+Sources: the first design.
 
 ### 07 Configuration
 
@@ -151,7 +149,7 @@ only; their meaning is in the owning document (P12).
 | 6 Profiles | Solo, small company, enterprise |
 | 7 Validation at startup and run start | — |
 
-Sources: first design `docs/07`; FF `configuration-reference.md`.
+Sources: the first design; FF `configuration-reference.md`.
 
 ### 08 Library
 
@@ -166,7 +164,7 @@ Owns library content, its sources, and the standard library.
 | 5 The lock and mid-run override | Pinned by hash at run start; override for future steps, audited |
 | 6 The standard library | Templates (ticket, epic, project), fragments (standard review, fix loop, catch-up and merge, delivery), roles, the traceability artifact types and validator, the default policies moved out of the engine (RW4) |
 
-Sources: first design `docs/11`; FF `concepts.md` (the library),
+Sources: the first design; FF `concepts.md` (the library),
 `engine-flexibility.md` items 2 and 3, `engine-flexibility-2.md` item 6.
 
 ### 09 Validation and testing
@@ -179,14 +177,14 @@ Sources: first design `docs/11`; FF `concepts.md` (the library),
 | 4 Interpreter tests | Replay of recorded histories; determinism rules for workflow code |
 | 5 Provider contract tests | — |
 
-Sources: first design `docs/12`.
+Sources: the first design.
 
 ### 10 Decisions and risks
 
 | Section | Content |
 |---|---|
-| 1 Decision register | Every decision: choice, reason, evidence, status. Folds in the first design's records (`archive/docs/02`, `03`, `14`), the review answers (`archive/docs/reviews/`) and RW1 to RW9 |
-| 2 Risk register | Carried over from `archive/docs/08`, updated |
+| 1 Decision register | Every decision: choice, reason, evidence, status. Folds in the first design's records, the review answers and RW1 to RW9 |
+| 2 Risk register | Carried over from the first design, updated |
 | 3 Evidence index | Which spike evidenced which claim |
 | 4 Spike plan | What still needs a spike: the lock-free merge, the new continue-as-new safe point, `ask_human` across a worker restart, Windows |
 
@@ -253,7 +251,7 @@ documents, which differ in places from the plan in section 1.
 
 ### 3.2 Review findings
 
-From `archive/review-vs-feature-factory.md`.
+From the design review this rewrite applies (`PLAN.md` section 5).
 
 | Finding | Where it is now |
 |---|---|

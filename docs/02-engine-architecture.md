@@ -4,12 +4,10 @@ Status: draft, 2026-10-31.
 
 This document owns the engine's components and how they run: the interpreter
 on Temporal, workers, sandboxes, the agent pattern, stores, the control plane
-and observability. Most of it is carried over from the first design
-(`archive/docs/01`), which the three spikes evidenced; where it changes, the
-section says so. Measurements are cited from the spike results
-(`archive/docs/15`, `16`, `18`), not repeated.
+and observability. Most of it is carried over from the first design,
+which the three spikes evidenced; where it changes, the section says so.
 
-Implementation language: .NET (`archive/docs/03` Q1).
+Implementation language: .NET (`docs/10` section 1.1, Q1).
 
 ---
 
@@ -38,7 +36,7 @@ share no process state.
 
 There is one agent queue (LOG 318); pools by sandbox capability are not in
 version 1 (`docs/07` section 2). Pool sizing: at least one activity slot per
-concurrent long step, plus headroom (`archive/docs/15` section 6.3).
+concurrent long step, plus headroom (Spike 1).
 
 ---
 
@@ -107,7 +105,7 @@ checks names, so it does not prove the shell holds no routing decision (LOG
 
 | Rule | Detail |
 |---|---|
-| Start on first completion | A ready step starts as soon as a slot frees, not when a batch finishes (`archive/docs/18` section 4) |
+| Start on first completion | A ready step starts as soon as a slot frees, not when a batch finishes (Spike 3) |
 | Decisions do not block | An open decision is a durable wait alongside running steps |
 | Every execution is checked | The allowance and the run ceiling are checked before every start, including loop re-entry (F4) |
 | How a run ends | By an `end` route; otherwise `incomplete` (F9) |
@@ -136,7 +134,7 @@ confirm**: an event is a hint; a read of the remote system decides.
 Temporal histories have hard limits, so a long run periodically restarts its
 workflow with its state carried over (continue-as-new).
 
-| Measure | Value (Spike 1, `archive/docs/15` section 6.1) |
+| Measure | Value (Spike 1) |
 |---|---|
 | History events per step | 6.28 |
 | Carried state | About 500 bytes per plan step |
@@ -177,7 +175,7 @@ The agent runtime (Claude Code, GitHub Copilot CLI, or another) runs **inside
 the sandbox** with its own tools. The agent worker starts and supervises it but
 does not relay its tool calls. Building the engine's own agent loop was rejected:
 vendor harnesses are better and improve monthly, and hundreds of tool calls as
-activities would flood history (`archive/docs/01` section 1.4).
+activities would flood history.
 
 The workflow gives the agent worker the step's specification as the core
 computed it: the rendered task, the role's tools and write access, the consumed
@@ -197,7 +195,7 @@ Nothing essential depends on hooks. A runtime without them gets sandbox-enforced
 write access, a post-step check of what changed, and cost from its own usage
 output; the run records the coarser control. Spike 2 measured: Claude Code fired
 all hooks on Windows and macOS; Copilot CLI's tool-call hooks did not fire with
-a third-party model (`archive/docs/16` sections 4 and 12). SP3 measured Copilot
+a third-party model. SP3 measured Copilot
 CLI with a first-party model: `PreToolUse` fired on every tool call, including
 MCP tools (`docs/spikes/sp3-results.md` section 5.3).
 
@@ -225,7 +223,7 @@ Not inside the sandbox, where the agent could reach and alter it.
 | Commit detection | About every 30 seconds, the worker asks the VCS provider whether the working copy moved; if so it fetches the commits (as a bundle copied out of the sandbox), unpacks the bundle into a temporary bare repository on the agent worker, and pushes from it with the engine's identity to the hidden work-in-progress reference. No working tree and no cached clone are needed |
 | Branch moves once | On success, the work branch moves to the final commit |
 | Sandbox lost | A new sandbox from the hidden reference, with a fresh session |
-| Graceful shutdown | A worker stopping deliberately finishes its heartbeat and releases its slots, so only a crash costs a heartbeat timeout. Spike 1 measured 87.4 seconds from a kill to progress, almost all of it detection (`archive/docs/15` section 6.4) |
+| Graceful shutdown | A worker stopping deliberately finishes its heartbeat and releases its slots, so only a crash costs a heartbeat timeout. Spike 1 measured 87.4 seconds from a kill to progress, almost all of it detection |
 
 ### 4.4 Windows
 

@@ -27,7 +27,7 @@ It succeeds two prototypes:
 | Prototype | What it proved | What it lacked |
 |---|---|---|
 | Feature Factory (FF): a local TypeScript process with Git-backed state | The delivery model: workflow templates in a library, free outcomes and routing, re-planning, requirement traceability, engine-verified evidence. It delivered a real feature across 3 repositories | Durability, server deployment, pluggable systems, review at every level, a single policy model |
-| Feature Flow first design (`archive/docs/`) and its three spikes | The engine: a Temporal interpreter for plans held as data, resumable agent steps, error classification, lock-free merging | A small workflow surface: policy had moved into the engine, and several FF facilities were missing (`archive/review-vs-feature-factory.md`) |
+| Feature Flow first design and its three spikes | The engine: a Temporal interpreter for plans held as data, resumable agent steps, error classification, lock-free merging | A small workflow surface: policy had moved into the engine, and several FF facilities were missing |
 
 ## 2. The principles
 
@@ -136,7 +136,7 @@ checked against that evidence, never taken as proof.
 
 Why: FF's verification model rested on this, and the first Feature Flow design
 did not carry it over. In Spike 2 an agent's claimed output turned out to be
-canned content (`archive/docs/16`, introduction and section 9).
+canned content.
 
 ### P7. Everything a step used is recorded
 
@@ -159,7 +159,7 @@ start.
 
 Why: otherwise an agent could grant itself access by editing its own plan, and
 Spike 2's merge check read the default branch from a file the agent could
-change (`archive/docs/16`).
+change.
 
 ### P9. Every external system is a provider
 
@@ -190,8 +190,7 @@ Warnings are cosmetic only. An unexpected condition stops the run with an
 intervention; the engine never guesses.
 
 Why: in FF, warnings about workflow logic were easy to ignore. In Spike 2 a
-guessed success (an unrouted merge failure) looked like a completed run
-(`archive/docs/16` section 5).
+guessed success (an unrouted merge failure) looked like a completed run.
 
 ### P12. One fact, one place
 

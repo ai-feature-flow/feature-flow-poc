@@ -1,3 +1,0 @@
-<Project>
-  <!-- Spike code keeps its own settings and package versions; this stops the root Directory.Build.props applying here. -->
-</Project>

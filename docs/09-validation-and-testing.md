@@ -4,8 +4,8 @@ Status: draft, 2026-10-31.
 
 This document owns the checks run on templates, plans and patches, the rules
 the engine enforces as a run executes, and how workflows, the interpreter and
-providers are tested. It carries the first design's approach
-(`archive/docs/12`), with the check list rewritten for the new language.
+providers are tested. It carries the first design's approach,
+with the check list rewritten for the new language.
 
 ---
 
@@ -74,8 +74,8 @@ Checks 23, 24 and 36 at run start, and 31 to 33 at step start, are as built in M
 
 ### 2.1 Plan size
 
-Spike 1 measured carried state at about 500 bytes per plan step
-(`archive/docs/15` section 6.1). Continue-as-new carries state as one payload,
+Spike 1 measured carried state at about 500 bytes per plan step.
+Continue-as-new carries state as one payload,
 bounded by Temporal's 2 MB payload limit, so a plan is limited to 1 MB of
 carried state: about 2,000 steps. The check runs at load and at every patch. A
 plan near the limit should be split into child runs, not given a higher limit.
@@ -122,11 +122,11 @@ test tests/FeatureFlow.Validation.Tests --filter "FullyQualifiedName~SchemaTests
 
 | Rule | What the engine does | Why |
 |---|---|---|
-| Attempt ceilings on every execution (F4) | Checks the step allowance and run ceiling before each start, including loop re-entry | Without it, a Spike 3 loop ran its fix step 213 times in 15 seconds (`archive/docs/18` section 4) |
-| Re-entry runs a step again | Clears the step's current outcome, outputs and artifacts; keeps the previous execution readable | Loops depend on it (`archive/docs/16` section 12) |
-| No success without an end route (F9) | A run that stops otherwise is `incomplete` | Spike 2's silent success after an unrouted merge failure (`archive/docs/16` section 5) |
+| Attempt ceilings on every execution (F4) | Checks the step allowance and run ceiling before each start, including loop re-entry | Without it, a Spike 3 loop ran its fix step 213 times in 15 seconds |
+| Re-entry runs a step again | Clears the step's current outcome, outputs and artifacts; keeps the previous execution readable | Loops depend on it (Spike 2) |
+| No success without an end route (F9) | A run that stops otherwise is `incomplete` | Spike 2's silent success after an unrouted merge failure |
 | F1 at merge time | `scm.merge` re-reads the default branch from the code host | A plan could name a branch that later becomes the default |
-| Unmapped success is a work error | `unexpected_response`, never retried forever | GitHub's 204 for a no-op merge (`archive/docs/18` section 4) |
+| Unmapped success is a work error | `unexpected_response`, never retried forever | GitHub's 204 for a no-op merge (Spike 3) |
 | Output contracts | An agent's outcome, artifacts, outputs and patches are validated when it reports, with correction turns | Malformed output is fixed in place, not by a re-run |
 | Evidence integrity (F7) | Evidence artifacts are written only by engine actions | — |
 | Actor from identity (F8) | The API derives the actor and roles from the authenticated session | A caller cannot assert it is a person or an approver |
@@ -146,7 +146,7 @@ test tests/FeatureFlow.Validation.Tests --filter "FullyQualifiedName~SchemaTests
 
 Replay works: Spike 1's nine recorded histories replay cleanly, and removing a
 version guard from Spike 3's interpreter change made a Spike 1 history fail
-replay (`archive/docs/15` section 7; `archive/docs/18` section 4). From version
+replay. From version
 1, every behaviour change to the interpreter is versioned with a Temporal patch
 marker. Before version 1 there is no backward compatibility (LOG 263): a change
 that breaks a recorded history re-records it instead of adding a marker.
