@@ -599,40 +599,4 @@ public sealed partial class RunCore
     };
 
     // ---- Re-running a branch of a decided join -----------------------------------------------------
-
-    /// <summary>
-    /// A step inside a <c>parallel</c> or chain whose join has decided is entered from outside (a recovery's go to, a
-    /// skip): its branch runs again and the join decides again when it ends, so the run continues from the join's routes
-    /// rather than ending incomplete (m6-results follow-up 3). What its failure held back waits again: a chain's later items,
-    /// and the branches of a <c>parallel</c> that depend on it.
-    /// </summary>
-    void Reopen(Step step)
-    {
-        for (var lane = step.Lane; lane.Length > 0;)
-        {
-            var owner = lane[..lane.LastIndexOf('#')];
-            if (StepById(owner) is { Container: not null } container && State.Containers.TryGetValue(owner, out var state) && !state.Active
-                && BranchOf(step, owner) is { } index and >= 0)
-            {
-                state.Active = true;
-                state.Branches[index] = BranchStatus.Running;
-                var open = new HashSet<int> { index };
-                for (var before = 0; before < open.Count;)
-                {
-                    before = open.Count;
-                    for (var i = 0; i < state.Branches.Count; i++)
-                        if (state.Branches[i] == BranchStatus.Cancelled
-                            && (container.Form == StepForm.Chain ? i > index : container.Container.DependenciesOf(i).Any(open.Contains)))
-                        {
-                            state.Branches[i] = BranchStatus.Waiting;
-                            open.Add(i);
-                        }
-                }
-
-                Trace("reopened", owner, $"branch {index} runs again from {step.Id}; the join decides again");
-            }
-
-            lane = StepById(owner)?.Lane ?? "";
-        }
-    }
 }

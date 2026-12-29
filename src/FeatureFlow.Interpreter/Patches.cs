@@ -103,30 +103,6 @@ public sealed partial class RunCore
     }
 
     /// <summary>
-    /// Resumes a parallel an expansion changed, or a parallel or chain a restart enters, as a go to its branches does
-    /// (<see cref="Reopen"/>): only the branches that have not ended with class <c>success</c> run, new ones included; a
-    /// succeeded branch keeps its outcome for the join, which decides again. A parallel still running goes on: its join
-    /// decides as it would have.
-    /// </summary>
-    void ResumeUnfinished(Step container, string why)
-    {
-        var before = State.Containers[container.Id];
-        if (before.Active)
-            return;
-        var succeeded = new HashSet<int>(before.BranchIndexes.Where((_, i) => before.Branches[i] == BranchStatus.Succeeded));
-        var branches = container.Container!.Branches;
-        var state = new ContainerRecord
-        {
-            BranchIndexes = branches.Select(b => b.Index).ToList(),
-            Branches = branches.Select(b => succeeded.Contains(b.Index) ? BranchStatus.Succeeded : BranchStatus.Waiting).ToList(),
-        };
-        State.Containers[container.Id] = state;
-        Trace("reopened", container.Id,
-            $"{why}: {state.Branches.Count(b => b == BranchStatus.Waiting)} branch(es) run, {state.Branches.Count(b => b == BranchStatus.Succeeded)} succeeded kept; the join decides again");
-        DecideJoin(container, state);
-    }
-
-    /// <summary>
     /// The one path every patch takes. A person's patch (<c>amend</c>) is not bound by F3 but touches protected content only
     /// when <paramref name="mayTouchProtected"/>, may omit <c>resume_at</c> (the run continues where it was), and changes a
     /// role only as <c>change_role</c> (<paramref name="roleChange"/>).
