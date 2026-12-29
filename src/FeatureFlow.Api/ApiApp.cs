@@ -41,10 +41,11 @@ public sealed record ApiServices(ProviderSet Providers, InstallationConfig Insta
 /// <summary>
 /// The API service (docs/02 sections 1 and 7): start, query, answer and abort, behind authentication. Queries read the
 /// record store, never Temporal (docs/02 section 5). An answer is authorised, recorded with the authenticated actor, then
-/// delivered as a Temporal Update (docs/04 section 4.1). Handlers are split by area, each file mapping its own routes:
-/// runs, decisions, overrides, sessions, inbound events, the console and change events; authentication is in its own file.
+/// delivered as a Temporal Update (docs/04 section 4.1). Each area's routes are a class of their own
+/// (<c>RunEndpoints</c>, <c>PlanEndpoints</c> and so on), over the services they share: <see cref="RunAccess"/>,
+/// <see cref="PlanReading"/>, <see cref="Decisions"/> and <see cref="WaitReading"/>. This class builds and starts the API.
 /// </summary>
-public static partial class ApiApp
+public static class ApiApp
 {
     /// <summary>Where the OpenAPI document is served, unauthenticated (docs/02 section 7).</summary>
     public const string OpenApiPath = "/openapi.json";
@@ -92,7 +93,6 @@ public static partial class ApiApp
         var plans = new PlanReading(services);
         var decisions = new Decisions(services, logger, access, plans);
         var waitReading = new WaitReading(services, plans, decisions);
-        var api = new Handlers();
 
         app.MapOpenApi(OpenApiPath);
         // The document lists the routes in the order they are mapped.
@@ -198,8 +198,6 @@ public static partial class ApiApp
     /// <summary>The first provider instance of any type that is a <typeparamref name="T"/> and matches.</summary>
     public static T? Find<T>(ApiServices services, Func<T, bool> match) where T : class =>
         services.Providers.Types.SelectMany(services.Providers.Instances).Select(i => i.Provider).OfType<T>().FirstOrDefault(match);
-
-    sealed partial class Handlers();
 
     /// <summary>The most a person's reason may be, in UTF-8 bytes (LOG 432).</summary>
     public const int MaxReasonBytes = 4 * 1024;
