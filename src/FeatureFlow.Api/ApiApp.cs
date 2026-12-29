@@ -104,7 +104,7 @@ public static partial class ApiApp
         new TreeEndpoints(services, access, plans, waitReading).Map(app);
         new DecisionEndpoints(services, access, plans, decisions).Map(app);
         new FindingEndpoints(services, access, plans).Map(app);
-        api.MapOverrides(app);
+        new OverrideEndpoints(services, access, decisions).Map(app);
         api.MapGrants(app);
         api.MapSessions(app);
         api.MapAttention(app);
