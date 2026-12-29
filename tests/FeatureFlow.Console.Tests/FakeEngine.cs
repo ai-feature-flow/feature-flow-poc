@@ -317,15 +317,15 @@ public sealed partial class FakeEngine : IClientInterceptor
             throw new Refusal($"the run has ended ({run.Status})");
         lock (Aborts)
             Aborts.Add(abort);
-        foreach (var wait in await OpenWaitsAsync(update.RunId))
-            await CloseWaitAsync(update.RunId, wait.WaitId);
         if (cores.TryRemove(update.RunId, out var core))
         {
-            // The run's state goes with the record that ends it, for a restart.
+            // The run's state, for a restart. Written before the waits close, so nothing slow comes between that and the run's end.
             core.Apply(new RunAborted(abort.Reason));
             await ProduceAsync(run.RunId, "", ArtifactNames.RunState, RunCore.WriteState(core.Snapshot()), execution: 0);
         }
 
+        foreach (var wait in await OpenWaitsAsync(update.RunId))
+            await CloseWaitAsync(update.RunId, wait.WaitId);
         await RunAsync(run.RunId, run.Template, "aborted", run.Requester, run.Repositories, run.ParentRunId, abort.Reason);
         // The abort update's reply (RunWorkflow.AbortAsync); closing the pull requests is the shell's.
         return "aborted";

@@ -65,6 +65,10 @@ public sealed class RunPageTests(BrowserFixture browser) : BrowserTest(browser)
         await RunActions.ClickAsync();
         await Expect(Item(item)).ToBeDisabledAsync();
         await Expect(Item(item)).ToContainTextAsync("the run has not ended");
+        await Page.Keyboard.PressAsync("Escape");
+        // While an abort is under way the step whose wait it closed counts as the latest change, so Follow current would select
+        // that step, and a reload would open its page, which has no Run actions.
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Follow current" }).ClickAsync();
         await PostAsync($"runs/{runId}/abort", new AbortRequest("wrong ticket"));
 
         await Page.ReloadAsync();
