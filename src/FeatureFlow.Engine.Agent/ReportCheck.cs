@@ -7,9 +7,9 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Engine.Agent;
 
 /// <summary>
-/// Checks an agent's report against its step's contract (docs/04 section 3.3): one declared outcome; a summary
+/// Checks an agent's report against its step's contract: one declared outcome; a summary
 /// of at most 2 KB; for a success outcome every output the step reports, each of its declared type (a
-/// <c>number</c> is whole, LOG 76); exactly the artifacts the outcome promises, each a file the agent wrote to its
+/// <c>number</c> is whole); exactly the artifacts the outcome promises, each a file the agent wrote to its
 /// output folder. The errors go back to the agent as a correction turn. The report's artifacts are still paths
 /// relative to the output folder; the activity copies them out at the end of the step.
 /// </summary>
@@ -22,7 +22,8 @@ public static class ReportCheck
     /// <c>artifacts</c> (an object of name to path, or a list of paths named by their file name). <paramref name="missing"/>
     /// lists the paths the sandbox client found absent or empty.
     /// </summary>
-    public static (StepReport? Report, IReadOnlyList<string> Errors) Check(JsonElement report, StepContract contract, IReadOnlyCollection<string>? missing = null)
+    public static (StepReport? Report, IReadOnlyList<string> Errors) Check(JsonElement report, StepContract contract,
+        IReadOnlyCollection<string>? missing = null)
     {
         var errors = new List<string>();
         if (report.ValueKind != JsonValueKind.Object)
@@ -75,7 +76,8 @@ public static class ReportCheck
         {
             var promised = contract.ArtifactsFor(declared.Name).ToHashSet(StringComparer.Ordinal);
             foreach (var name in artifacts.Keys.Where(n => !promised.Contains(n)).Order(StringComparer.Ordinal))
-                errors.Add($"artifact '{name}' is not one outcome '{declared.Name}' produces" + (promised.Count > 0 ? $" ({string.Join(", ", promised)})" : ""));
+                errors.Add($"artifact '{name}' is not one outcome '{declared.Name}' produces"
+                    + (promised.Count > 0 ? $" ({string.Join(", ", promised)})" : ""));
             foreach (var name in promised.Where(n => !artifacts.ContainsKey(n)).Order(StringComparer.Ordinal))
                 errors.Add($"outcome '{declared.Name}' must give artifact '{name}': its path in your output folder");
         }

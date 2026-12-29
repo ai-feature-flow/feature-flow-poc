@@ -59,33 +59,34 @@ internal sealed class StepWorkspace(AgentStep step, Func<CancellationToken, Task
         var parent = parentBranch = spec.ParentBranches.GetValueOrDefault(repo.FullName) ?? await DefaultBranchAsync();
         var parentHead = Must(await vcs.ResolveAsync(repo, $"refs/heads/{parent}", ct), "read the parent branch")
                          ?? throw new StepCannotAnswerException($"{repo.FullName} has no branch {parent}");
-        // The engine creates the run's work branch the first time a step touches the repository (docs/04 section 2).
+        // The engine creates the run's work branch the first time a step touches the repository.
         var branch = Must(await vcs.EnsureBranchAsync(repo, workBranch, () => Task.FromResult(parentHead), ct), "create the work branch");
         if (branch.Created)
             events.Add($"created branch {workBranch} at {Revisions.Short(parentHead)}");
 
         // The run's change is what the work branch adds to its parent: from where they part, which is the parent's head
-        // only until a sibling merges into it (LOG 193). The work branch's history always holds it, so the checkout does.
+        // only until a sibling merges into it. The work branch's history always holds it, so the checkout does.
         baseline = Must(await vcs.MergeBaseAsync(repo, branch.Head, parentHead, ct), "find where the work branch parts from its parent")
                    ?? throw new StepCannotAnswerException($"{workBranch} shares no history with {parent} in {repo.FullName}");
 
         startRevision = branch.Head;
-        // Where the step started, for a later clean_up route's reset (docs/03 section 4.1).
+        // Where the step started, for a later clean_up route's reset.
         await step.EventAsync("start", $"{repo.FullName} {startRevision}", new() { Repository = repo.FullName, Revision = startRevision });
         manifest = await ManifestAsync();
         hiddenRevision = Must(await vcs.ResolveAsync(repo, hiddenRef, ct), "read the hidden reference");
         // An earlier attempt's commits are used only when they build on the branch as it is now. A hidden
-        // reference behind the branch (the branch moved on, say by a catch-up) would rewind it (LOG 96).
+        // reference behind the branch (the branch moved on, say by a catch-up) would rewind it.
         var useHidden = hiddenRevision is not null && hiddenRevision != startRevision
                         && Must(await vcs.DescendsFromAsync(repo, hiddenRevision, startRevision, ct), "compare the hidden reference with the work branch");
         if (hiddenRevision is not null && hiddenRevision != startRevision && !useHidden)
         {
-            // The earlier attempt's commits are kept for a person (docs/04 section 3.7) under a reference of their own
-            // before this attempt's pushes replace the hidden reference (LOG 96).
+            // The earlier attempt's commits are kept for a person under a reference of their own
+            // before this attempt's pushes replace the hidden reference.
             var kept = WorkRefs.Superseded(call.Step.RunId, call.Step.StepId, hiddenRevision);
             if (Must(await vcs.ResolveAsync(repo, kept, ct), "read the superseded reference") is null)
                 Must(await vcs.PushAsync(repo, kept, hiddenRevision, null, null, ct), "keep the superseded commits");
-            events.Add($"hidden reference at {Revisions.Short(hiddenRevision)} does not build on {workBranch} at {Revisions.Short(startRevision)}: not used; kept as {kept}");
+            events.Add($"hidden reference at {Revisions.Short(hiddenRevision)} does not build on {workBranch} at {Revisions.Short(startRevision)}: "
+                + $"not used; kept as {kept}");
             await step.EventAsync("superseded", $"{hiddenRevision} as {kept}");
         }
         lastPushed = useHidden ? hiddenRevision! : startRevision;
@@ -114,14 +115,14 @@ internal sealed class StepWorkspace(AgentStep step, Func<CancellationToken, Task
             [paths.Checkout, paths.Output, "/ff/inputs", "/ff/state", "/ff/tmp"], manifest?.Image), ct), "create the sandbox");
         copy = copy with { Sandbox = sandbox };
         // Root-owned and read-only. It runs as the agent's user, so its marker and log in /ff/state are hints the
-        // agent could write: the engine decides "engine unreachable" from its own records (LOG 98).
+        // agent could write: the engine decides "engine unreachable" from its own records.
         Must(await sandboxes.CopyInAsync(sandbox, await client(ct), paths.Client, readOnly: true, ct), "copy in the sandbox client");
         await AgentShellAsync("git config --global user.name 'Feature Flow agent' && git config --global user.email agent@feature-flow.invalid"
                               + " && git config --global safe.directory '*' && git config --global init.defaultBranch main", "configure git");
 
         var source = useHidden ? hiddenRevision! : startRevision;
-        // The parent branch at its head too, as a local branch of its name: an agent has no remote (F5), and a
-        // conflict resolver merges it (LOG 193).
+        // The parent branch at its head too, as a local branch of its name: an agent has no remote, and a
+        // conflict resolver merges it.
         if (parent != workBranch)
             Must(await vcs.CheckOutAsync(repo, $"refs/heads/{parent}", parentHead, parent, copy, ct), "check out the parent branch");
         Must(await vcs.CheckOutAsync(repo, useHidden ? hiddenRef : $"refs/heads/{workBranch}", source, workBranch, copy, ct), "check out the work branch");
@@ -138,7 +139,7 @@ internal sealed class StepWorkspace(AgentStep step, Func<CancellationToken, Task
 
     /// <summary>
     /// The run's ticket (<c>run.tracker_issue</c>), read from the tracker now and staged read-only as
-    /// <c>/ff/inputs/ticket.md</c>, so the agent reads its input without a tracker identity of its own (F5). Null when the
+    /// <c>/ff/inputs/ticket.md</c>, so the agent reads its input without a tracker identity of its own. Null when the
     /// run has no tracker issue. An issue the tracker does not have stops the step for a person: its input cannot be trusted.
     /// </summary>
     async Task<object?> StageTicketAsync()
@@ -151,14 +152,18 @@ internal sealed class StepWorkspace(AgentStep step, Func<CancellationToken, Task
         if (read is { Ok: false, Error.Reason: "not_found" })
             throw new StepCannotAnswerException($"the run's tracker issue {key} does not exist: {read.Error.Message}");
         var issue = Must(read, $"read the run's tracker issue {key}");
-        var text = $"# {issue.Title}\n\n{issue.Body}\n\n---\n\nTracker issue {issue.Ref.Key}, status {issue.Status}" + (issue.Url is null ? "" : $", {issue.Url}") + "\n";
+        var text = $"# {issue.Title}\n\n{issue.Body}\n\n---\n\nTracker issue {issue.Ref.Key}, status {issue.Status}"
+            + (issue.Url is null ? "" : $", {issue.Url}") + "\n";
         const string path = "/ff/inputs/ticket.md";
-        Must(await sandboxes.CopyInAsync(sandbox!, Must(await step.Store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ct)), path, readOnly: true, ct),
+        Must(await sandboxes.CopyInAsync(sandbox!,
+                Must(await step.Store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ct)), path, readOnly: true, ct),
             "stage the ticket");
         return new { key = issue.Ref.Key, path };
     }
 
-    /// <summary>The inputs manifest (docs/04 section 3.1): inputs, consumed artifacts and skills staged read-only, the baseline, branches and output folder.</summary>
+    /// <summary>
+    /// The inputs manifest: inputs, consumed artifacts and skills staged read-only, the baseline, branches and output folder.
+    /// </summary>
     async Task StageInputsAsync()
     {
         var staged = new List<object>();
@@ -238,7 +243,7 @@ internal sealed class StepWorkspace(AgentStep step, Func<CancellationToken, Task
     }
 
     /// <summary>
-    /// The run's ledger view as the step starts (LOG 63): every finding of this run and its children, with its ledger id
+    /// The run's ledger view as the step starts: every finding of this run and its children, with its ledger id
     /// and state, in the <c>findings_report</c> shape. Recorded as an event, so the timeline says what the agent was shown.
     /// </summary>
     async Task<ArtifactRef> LedgerViewAsync()
@@ -309,13 +314,14 @@ internal sealed class StepWorkspace(AgentStep step, Func<CancellationToken, Task
             if (!removed.Ok)
                 step.Context.Logger.LogWarning("Could not remove the sandbox {Sandbox} of the cancelled step {Step}: {Reason}: {Message}",
                     sandbox!.Id, key, removed.Error!.Reason, removed.Error.Message);
-            await step.EventAsync("cancelled", removed.Ok ? "the step was cancelled; its sandbox was removed" : "the step was cancelled; its sandbox could not be removed");
+            await step.EventAsync("cancelled",
+                removed.Ok ? "the step was cancelled; its sandbox was removed" : "the step was cancelled; its sandbox could not be removed");
         }
     }
 
     /// <summary>
-    /// The parent branch of a run that is not a child: the repository's default branch, read from the code host
-    /// (M4 follow-up 3). An installation with no code host provider keeps M4's <c>main</c>.
+    /// The parent branch of a run that is not a child: the repository's default branch, read from the code host. An
+    /// installation with no code host provider takes <c>main</c>.
     /// </summary>
     async Task<string> DefaultBranchAsync()
     {
@@ -328,7 +334,7 @@ internal sealed class StepWorkspace(AgentStep step, Func<CancellationToken, Task
         return Must(await host.GetDefaultBranchAsync(repo, ct), "read the default branch");
     }
 
-    /// <summary>The repository manifest at the work branch as the step found it, read through the code host and recorded by hash (RW11).</summary>
+    /// <summary>The repository manifest at the work branch as the step found it, read through the code host and recorded by hash.</summary>
     async Task<RepositoryManifest?> ManifestAsync()
     {
         if (step.Providers.ForRun("code_host", call.DryRun) is not ICodeHostProvider host)
