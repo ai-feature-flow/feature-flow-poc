@@ -20,7 +20,7 @@ Signatures are C#, abbreviated: every method is async, takes a
 | Base interface | `Describe()` returns type, name and version. Each provider's factory lists the settings it accepts; any other key is refused when the providers are composed. `CheckAsync()` is called at startup and run start |
 | Configured providers | A run checks, when it starts, that a provider of every type its plan needs is configured (P9, check 21), asking for the instance that serves each step: an agent step's runtime is the one its role maps to (`role_mapping`), a dry run's the `dry_run` instance. Providers declare no capabilities: each implements its whole interface, and a flag is added when a real provider lacks something |
 | Short and bounded | No method waits on human or external time. Long work is started and polled; waiting is the engine's (`docs/02` section 2.3) |
-| Classified results | Expected failures are `ProviderError` values with a class and a reason (section 1.1). Exceptions are programming errors. The engine's decorator records one on the call's span and re-throws it, so the caller decides: an engine action stops for a person (an intervention), and only network faults are retried (LOG 303) |
+| Classified results | Expected failures are `ProviderError` values with a class and a reason (section 1.1). Inside a provider they are thrown as a `ProviderException` and converted once, by the public method (`ProviderCall.RunAsync`, section 4); no provider throws one to its caller. Any other exception is a programming error or the caller's cancellation. The engine's decorator records one on the call's span and re-throws it, so the caller decides: an engine action stops for a person (an intervention), and only network faults are retried (LOG 303) |
 | Every success mapped | Every documented success response of the remote system maps to a result, including empty ones such as GitHub's 204 for a merge with nothing to merge. An unmapped success is `unexpected_response`, a **work** error, so it is never retried forever (Spike 3, `archive/docs/18` section 4) |
 | Idempotent creates | A create method takes an idempotency key and writes a hidden marker into the object. On a retry the provider finds an object carrying the key's marker and adopts it rather than create another, because a timed-out create may already have happened. A tracker's search can miss a very recent ticket, so a rare duplicate ticket is accepted (section 3.6) |
 | Credentials | From the credential broker (section 3.13) where one serves the system (GitHub), else from the secrets provider by a `*_ref` setting. No configuration holds a credential's value (F2) |
@@ -571,11 +571,11 @@ interface ISecretsProvider : IProvider {
   `FeatureFlow.Providers.Abstractions/RecordKinds.cs`; F17): its `RecordBatch`
   list, table (and `kind` value in a shared table), key and other columns,
   write rule and the change it makes. Every named query but `open_waits`,
-  `changes` and `latest_change` is declared over its kind (`RecordQueries`): its
+  `ledger`, `changes` and `latest_change` is declared over its kind (`RecordQueries`): its
   forms by the parameters given, filters, order and limit. The SQL stores have
   one writer and one query builder that read the declarations, and keep only
   their dialect (JSON extraction, the closing wait's body patch, `COLLATE "C"`,
-  Postgres's NUL escape) and the three store-native queries. A new kind is one
+  Postgres's NUL escape) and the four store-native queries. A new kind is one
   batch list and one declaration, with no store code. Text orders ordinally in
   every store. The declarations name today's tables and columns, so existing
   databases open unchanged. There is no in-memory record store; tests use
@@ -606,6 +606,10 @@ interface ISecretsProvider : IProvider {
   its place misses nothing: SQLite has one writer; Postgres takes a
   transaction-scoped advisory lock before writing the changes, held to the
   commit, since identity order alone is not commit order. Rows are not pruned.
+- `ledger` answers a run's findings ledger, its descendants' included, with
+  every event of it, in one statement, so both are of one moment. The findings
+  actions take a finding's history, the counts and the ledger's version (the
+  number of events) from it, so their queries do not grow with the findings.
 - `open_waits` answers across runs: every open wait of a `starting` or
   `running` run, with its run, oldest first, at most 500, for `GET /attention`
   (`docs/02` section 7). It joins waits to runs on the run's status, so a run
@@ -664,7 +668,7 @@ standard providers with its own.
 | Rule | Detail |
 |---|---|
 | Version 1 | Providers are in-process .NET packages, one per provider project, plus `FeatureFlow.Providers.Standard`, whose `StandardProviders.Factories` is every standard provider's factories in one list. A host composes factory lists; configuration selects instances by type and kind (section 1). The engine's three hosts compose `StandardProviders.Factories`, and a development build of them the test doubles' `TestingProviders.Factories` too (section 3) |
-| Interfaces and base classes | `Providers.Abstractions` holds only the interfaces, their records and constants, and the few helpers over them that the engine and the agent worker share (`RepositoryExtensions`, `ProviderError.ForStep`): no vendor's name and no provider's code, so a provider is added without editing it. The base classes providers may share are in `Providers.Shared`: `SandboxedAgentRuntime` and `TranscriptReader` for an agent runtime, `ShellSandbox` for a container sandbox. A provider that needs none references `Providers.Abstractions` alone; the engine never references `Providers.Shared`. The architecture tests check all of this (`AbstractionsRuleTests`, `ReferenceRules`) |
+| Interfaces and base classes | `Providers.Abstractions` holds only the interfaces, their records and constants, and the few helpers over them that the engine and the agent worker share (`RepositoryExtensions`, `ProviderError.ForStep`): no vendor's name and no provider's code, so a provider is added without editing it. The base classes providers may share are in `Providers.Shared`: `SandboxedAgentRuntime` and `TranscriptReader` for an agent runtime, `ShellSandbox` for a container sandbox; so is what they share for passing errors on: `ProviderCall` (throw inside, convert once, one retry with a fresh credential) and `ProviderHttp` (connection failures, timeouts and error statuses as section 1.1's reasons). A provider that needs none references `Providers.Abstractions` alone; the engine never references `Providers.Shared`. The architecture tests check all of this (`AbstractionsRuleTests`, `ReferenceRules`) |
 | Packages | Every library under `src/` is a package: the core, `Providers.Abstractions`, `Providers.Shared`, `Providers.Contracts` (an organisation's provider contract tests), the engine, the API, `Hosting`, `Testing.Workflows` and each provider. Not packed: the hosts, `ff` and `ff-sandbox`. One version for all (0.1.0; `-p:Version=` overrides). Packed to a folder only, never published to a feed: `dotnet pack FeatureFlow.slnx -c Release -o <folder>`; without Node, add `-p:ConsoleBuild=false`, which leaves the console out of the `FeatureFlow.Api` package, so a real distribution packs with Node |
 | Organisation customisation | A **distribution repository**, not a fork: the organisation's own providers, a small host project that composes `StandardProviders.Factories` with its own factories (and `TestingProviders.Factories` if it serves development installations) and builds its worker and API images, and its configuration. `samples/distribution` is a working example: Acme's own validator (`acme_line_limit`), an agent runtime for an imagined CLI (built and listed, never run), Acme's host, and a workflow test that runs a library step using that validator, built from the packages alone (`docs/09` section 4.2). A fork is needed only for core changes, and is acceptable for bespoke authentication handlers (`docs/00` P13) |
 | Not packaged yet | std, the library: a distribution names it as a `directory` or `git` library source (`docs/08` section 3). The sandbox client a distribution's agent image needs (`ff-sandbox`): with the published images (`docs/12` R4) |

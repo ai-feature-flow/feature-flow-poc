@@ -1,4 +1,6 @@
+using System.Text.Json;
 using FeatureFlow.Interpreter;
+using FeatureFlow.Interpreter.Wire;
 
 namespace FeatureFlow.Interpreter.Tests;
 
@@ -22,7 +24,28 @@ public class SessionAnswerTests
             routes: { submitted: { end: completed }, abandoned: { end: rejected } }
         """;
 
-    static readonly Probe Lib = new("sessions", ("session", Template));
+    /// <summary>A person's triage given with their answer, applied by an action that sends it back to them.</summary>
+    const string Triage = """
+        api_version: feature-flow/v1
+        kind: template
+        metadata: { name: triage, level: ticket }
+        artifact_types: [std:artifact_types/triage]
+        steps:
+          - id: person_triage
+            decision: { type: findings.triage, prompt: std:prompts/findings_triage }
+            produces: { triaged: [{ name: person_triage, type: std:artifact_types/triage }] }
+            outcomes: { triaged: success, wait: failure }
+            routes: { wait: { end: rejected } }
+          - id: apply
+            action: findings.triage
+            with: { from: person_triage, complete: true }
+            consumes: [{ name: person_triage }]
+            routes:
+              applied: { end: completed }
+              invalid: person_triage
+        """;
+
+    static readonly Probe Lib = new("sessions", ("session", Template), ("triage", Triage));
 
     static RunCore Opened()
     {
@@ -40,6 +63,32 @@ public class SessionAnswerTests
         Assert.True(core.Apply(answer).Accepted);
         Assert.Equal("sha256:r", core.State.Steps["define"].Current!.Artifacts["requirements"]);
         Assert.Empty(core.State.Waits);
+    }
+
+    [Fact]
+    public void An_action_sees_who_gave_each_artifact_of_an_answer_also_after_a_hand_over()
+    {
+        var core = Lib.Start("triage");
+        core.Advance();
+        Dictionary<string, string> Given(string reference) => new() { ["person_triage"] = reference };
+        HeldArtifact Held() => Assert.Single(core.ScopeFacts("apply").Artifacts);
+
+        // A refused answer names no one.
+        var first = Assert.Single(core.State.Waits).Id;
+        Assert.False(core.Answer(new AnswerArgs(first, "mallory", "triaged")).Accepted);
+        Assert.True(core.Answer(new AnswerArgs(first, "alice", "triaged", Artifacts: Given("sha256:1"))).Accepted);
+        Assert.Contains(new StartStep("apply", 1), core.Advance());
+        Assert.Equal(("sha256:1", "alice"), (Held().Reference, Held().AnsweredBy));
+
+        core = RunCore.Resume(Lib.Libraries, Probe.Ref("triage"), JsonSerializer.Deserialize<CarriedCore>(JsonSerializer.Serialize(core.Snapshot()))!);
+        Assert.Equal("alice", Held().AnsweredBy);
+
+        // Sent back, another person answers: the new triage is theirs.
+        Assert.True(core.Apply(new StepCompleted("apply", "invalid", RunCore.ZeroOutputs(core.StepById("apply")!))).Accepted);
+        core.Advance();
+        Assert.True(core.Answer(new AnswerArgs(Assert.Single(core.State.Waits).Id, "bob", "triaged", Artifacts: Given("sha256:2"))).Accepted);
+        Assert.Contains(new StartStep("apply", 2), core.Advance());
+        Assert.Equal(("sha256:2", "bob"), (Held().Reference, Held().AnsweredBy));
     }
 
     [Theory]

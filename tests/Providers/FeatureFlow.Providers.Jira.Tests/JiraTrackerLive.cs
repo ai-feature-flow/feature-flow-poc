@@ -38,7 +38,7 @@ public sealed class JiraTrackerLiveContract : TrackerContract, IAsyncLifetime
 
         Ok(await Tracker.LinkAsync(from, to, "blocks", Ct));
 
-        var links = Ok(await api.SendAsync(HttpMethod.Get, $"/rest/api/3/issue/{from.Key}?fields=issuelinks", null, Ct)).Json!["fields"]!["issuelinks"]!.AsArray();
+        var links = (await api.SendAsync(HttpMethod.Get, $"/rest/api/3/issue/{from.Key}?fields=issuelinks", null, Ct)).Json!["fields"]!["issuelinks"]!.AsArray();
         var link = Assert.Single(links);
         Assert.Equal(("blocks", to.Key), (link!["type"]!["outward"]!.GetValue<string>(), link["outwardIssue"]?["key"]?.GetValue<string>()));
     }
@@ -54,7 +54,7 @@ public sealed class JiraTrackerLiveContract : TrackerContract, IAsyncLifetime
     {
         for (var tries = 0; tries < 60; tries++)
         {
-            var found = Ok(await api.SendAsync(HttpMethod.Post, "/rest/api/3/search/jql", $$"""{ "jql": "key = {{issue.Key}}", "maxResults": 1 }""", Ct));
+            var found = await api.SendAsync(HttpMethod.Post, "/rest/api/3/search/jql", $$"""{ "jql": "key = {{issue.Key}}", "maxResults": 1 }""", Ct);
             if (found.Json?["issues"] is System.Text.Json.Nodes.JsonArray { Count: > 0 })
                 return;
             await Task.Delay(TimeSpan.FromSeconds(1), Ct);

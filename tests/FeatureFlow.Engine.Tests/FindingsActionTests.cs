@@ -20,17 +20,38 @@ public sealed class FindingsActionTests : IAsyncDisposable
 
     readonly ActionWorld world;
     readonly InMemoryFindingsSource source;
+    readonly CountingRecords records;
 
     public FindingsActionTests()
     {
         InMemoryFindingsSource? made = null;
+        CountingRecords? counting = null;
         world = new ActionWorld(new Dictionary<string, string> { ["README.md"] = "# api\n", [File] = "class Orders { void Add() { if (x) { } } }\n", ["src/Other.cs"] = "class Other {}\n" },
-            findingsSource: store => made = new InMemoryFindingsSource(store));
+            findingsSource: store => made = new InMemoryFindingsSource(store), recordStore: inner => counting = new CountingRecords(inner));
         source = made!;
+        records = counting!;
         world.CommitWork("notes.md", "work starts");
     }
 
     public ValueTask DisposeAsync() => world.DisposeAsync();
+
+    /// <summary>The engine's record store, counting the queries the actions make; the tests' own reads go past it.</summary>
+    sealed class CountingRecords(IRecordStoreProvider inner) : IRecordStoreProvider
+    {
+        int queries;
+
+        public int Queries => queries;
+
+        public ProviderDescription Describe() => inner.Describe();
+        public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => inner.CheckAsync(cancellationToken);
+        public Task<ProviderResult<Unit>> AppendAsync(RecordBatch records, CancellationToken cancellationToken) => inner.AppendAsync(records, cancellationToken);
+
+        public Task<ProviderResult<IReadOnlyList<T>>> QueryAsync<T>(string queryName, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref queries);
+            return inner.QueryAsync<T>(queryName, parameters, cancellationToken);
+        }
+    }
 
     static ReportedFinding Finding(string rule = "null-check", bool blocking = true, string basis = FindingBases.Reasoned, string file = File, string snippet = "if (x) { }") =>
         new(rule, $"Title {rule}", "Description", "high", blocking, basis, new FindingLocation("acme/api", file, "Orders.Add", snippet), "Check x");
@@ -708,6 +729,51 @@ public sealed class FindingsActionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Parallel_recorders_each_return_the_counts_of_the_ledger_at_their_version()
+    {
+        const int reviewers = 8;
+        for (var i = 0; i < reviewers; i++)
+            await Produced($"review_{i}", $"report_{i}", ArtifactShapes.WriteLibrary(new FindingsReport(1, [Finding($"rule-{i}", snippet: $"line {i}")])));
+        // Calls are made up front: the world's own bookkeeping is not for several threads.
+        var calls = Enumerable.Range(0, reviewers).Select(i => world.Call("findings.record", $"review_{i}.record", 1, $"{{ source: report_{i} }}")).ToList();
+        var scope = world.Scope;
+
+        var results = await Task.WhenAll(calls.Select(c => Task.Run(() => world.Actions.RunAsync(c, scope, () => { }, Ct), Ct)));
+
+        // Each recorder raised one finding with one event, so the counts belong to the version when the two are equal; the
+        // workflow keeps the highest version's (FindingsNamespaceTests), which holds every recorder's finding.
+        Assert.All(results, r => Assert.Equal(r.FindingsVersion, r.Findings!["open"]));
+        Assert.Equal(reviewers, results.MaxBy(r => r.FindingsVersion)!.Findings!["open"]);
+    }
+
+    /// <summary>The queries each step makes, over a ledger of <paramref name="count"/> findings that every step reads or changes.</summary>
+    static async Task<IReadOnlyList<(string Step, int Queries)>> QueriesWith(int count)
+    {
+        await using var t = new FindingsActionTests();
+        var made = new List<(string, int)>();
+        async Task Step(string name, string outcome, Func<Task<ActionResult>> run)
+        {
+            var before = t.records.Queries;
+            Outcome(await run(), outcome);
+            made.Add((name, t.records.Queries - before));
+        }
+
+        await t.Reviewed("review", [.. Enumerable.Range(0, count).Select(i => Finding($"rule-{i}", snippet: $"line {i}"))]);
+        await Step("raise", "recorded", () => t.Record());
+        await Step("re-raise", "recorded", () => t.Record());
+        await t.Triaged("fix.triage", [.. (await t.Ledger()).Select(f => new TriageEntry(f.FindingId, FindingStates.Declined, "by design"))]);
+        await Step("triage", "applied", () => t.Triage());
+        await t.PersonTriaged("fix.person_triage");
+        await Step("incomplete person's triage", "invalid", () => t.world.RunAsync("findings.triage", "{ from: person_triage, complete: true }", "fix.apply_person_triage"));
+        await Step("post the declines", "ready", () => t.world.RunAsync("scm.pull_request", "{ title: T-1 }", "deliver.open_pr"));
+        Assert.Equal(count, t.world.Forge.Comments(ActionRunAccess.Pr(t.world.PullRequests.Single())).Count(c => c.Contains("by design", StringComparison.Ordinal)));
+        return made;
+    }
+
+    [Fact]
+    public async Task The_number_of_queries_does_not_grow_with_the_number_of_findings() => Assert.Equal(await QueriesWith(1), await QueriesWith(7));
+
+    [Fact]
     public async Task Two_problems_of_one_rule_in_one_file_with_no_symbol_or_snippet_stay_two_and_a_true_duplicate_is_noted()
     {
         ReportedFinding Bare(string title) => Finding() with { Title = title, Location = new FindingLocation("acme/api", File) };
@@ -888,26 +954,19 @@ public sealed class FindingsActionTests : IAsyncDisposable
     // ---- a person's triage through a decision (LOG 248; F8) ----
 
     /// <summary>
-    /// A decision step's answer as the API records it before delivering it: the authenticated actor, and the answer's
-    /// artifacts by reference. <paramref name="waitStep"/> is the step whose wait the answer is to.
+    /// A person's answer that gave the artifact <paramref name="name"/>: the workflow's scope names them on it, and the API's
+    /// record of the answer makes them one of the run's people.
     /// </summary>
-    async Task Answered(string actor, string waitStep, string artifactRef, string result = "sent", bool refusedToo = false, string? waitId = null)
+    async Task Answered(string actor, string name = "person_triage")
     {
-        waitId ??= "w-" + Guid.NewGuid().ToString("N")[..6];
-        var args = new FeatureFlow.Interpreter.Wire.AnswerArgs(waitId, actor, "triaged", Artifacts: new Dictionary<string, string> { ["person_triage"] = artifactRef });
+        var at = world.Artifacts.FindIndex(a => a.Name == name);
+        var given = world.Artifacts[at] = world.Artifacts[at] with { AnsweredBy = actor };
+        var args = new FeatureFlow.Interpreter.Wire.AnswerArgs("w-1", actor, "triaged", Artifacts: new Dictionary<string, string> { [name] = given.Ref });
         var text = System.Text.Json.JsonSerializer.Serialize(args, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
-        (await world.Records.AppendAsync(new RecordBatch(
-            Waits: [new WaitRecord(world.RunId, waitId, "gate", waitStep, "findings.triage", "", ["triaged", "escalate"], true, DateTimeOffset.UtcNow)],
-            Answers: [new AnswerRecord(world.RunId, waitId, actor, text, result, DateTimeOffset.UtcNow),
-                .. refusedToo ? [new AnswerRecord(world.RunId, waitId, actor, text, "refused: not allowed", DateTimeOffset.UtcNow)] : Array.Empty<AnswerRecord>()]),
-            Ct)).Unwrap();
+        (await world.Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(world.RunId, "w-1", actor, text, "recorded", DateTimeOffset.UtcNow)]), Ct)).Unwrap();
     }
 
-    async Task<string> PersonTriaged(string stepId, params TriageEntry[] entries)
-    {
-        await Produced(stepId, "person_triage", ArtifactShapes.WriteLibrary(new Triage(1, entries)));
-        return world.Artifacts.Single(a => a.Name == "person_triage").Ref;
-    }
+    async Task PersonTriaged(string stepId, params TriageEntry[] entries) => await Produced(stepId, "person_triage", ArtifactShapes.WriteLibrary(new Triage(1, entries)));
 
     [Fact]
     public async Task A_person_s_triage_through_a_decision_is_recorded_as_the_authenticated_person()
@@ -915,8 +974,8 @@ public sealed class FindingsActionTests : IAsyncDisposable
         await Reviewed("review", Finding(basis: FindingBases.Demonstrated));
         Outcome(await Record(), "recorded");
         var finding = Assert.Single(await Ledger());
-        var reference = await PersonTriaged("fix.person_triage", new TriageEntry(finding.FindingId, FindingStates.Declined, "a known limitation, accepted"));
-        await Answered("alice", "fix.person_triage", reference);
+        await PersonTriaged("fix.person_triage", new TriageEntry(finding.FindingId, FindingStates.Declined, "a known limitation, accepted"));
+        await Answered("alice");
 
         var result = await Triage(from: "person_triage", stepId: "fix.apply_person_triage");
 
@@ -928,57 +987,21 @@ public sealed class FindingsActionTests : IAsyncDisposable
         Assert.Contains(result.Events, e => e.Contains("by alice", StringComparison.Ordinal));
     }
 
-    [Theory]
-    [InlineData("an agent step", false)]
-    [InlineData("another decision", true)]
-    public async Task An_answer_names_the_actor_only_of_the_decision_it_answered(string producer, bool decision)
-    {
-        await Reviewed("review", Finding());
-        Outcome(await Record(), "recorded");
-        var finding = Assert.Single(await Ledger());
-        // The same triage content (so the same reference) produced by another step: an agent's, or another decision's.
-        var reference = await PersonTriaged(producer == "an agent step" ? "fix.triage" : "fix.other_decision",
-            new TriageEntry(finding.FindingId, FindingStates.Declined, "not a bug"));
-        await Answered("alice", "fix.person_triage", reference);
-        if (decision)
-            await Answered("bob", "fix.elsewhere", "sha256:" + new string('0', 64));
-
-        Outcome(await Triage(from: "person_triage", stepId: "fix.apply_person_triage"), "applied");
-
-        var expected = producer == "an agent step" ? "fix.triage" : "fix.other_decision";
-        Assert.Equal(expected, (await History(finding)).Last().Actor);
-    }
-
     [Fact]
-    public async Task An_answer_refused_by_the_run_does_not_name_the_actor()
+    public async Task A_triage_no_person_gave_is_recorded_as_its_step_though_a_person_answered_with_the_same_content()
     {
+        // Which artifact an answer gave is the workflow's to say (SessionAnswerTests); equal content does not take a person's name.
         await Reviewed("review", Finding());
         Outcome(await Record(), "recorded");
         var finding = Assert.Single(await Ledger());
-        var reference = await PersonTriaged("fix.person_triage", new TriageEntry(finding.FindingId, FindingStates.Declined, "not a bug"));
-        // As the API writes it: sent before delivery, then the run's refusal of the same answer (review F3).
-        await Answered("mallory", "fix.person_triage", reference, result: "sent", refusedToo: true);
+        var entry = new TriageEntry(finding.FindingId, FindingStates.Declined, "not a bug");
+        await PersonTriaged("fix.person_triage", entry);
+        await Answered("alice");
+        await Triaged("fix.triage", entry);
 
-        Outcome(await Triage(from: "person_triage", stepId: "fix.apply_person_triage"), "applied");
+        Outcome(await Triage(stepId: "fix.apply_triage"), "applied");
 
-        Assert.Equal("fix.person_triage", (await History(finding)).Last().Actor);
-    }
-
-    [Fact]
-    public async Task Each_answer_names_its_actor_only_for_the_triage_it_gave()
-    {
-        // Two answers to two waits of the same decision step, each with its own triage (review F4): the actor is the one whose
-        // answer carried the artifact applied, not the latest answerer.
-        await Reviewed("review", Finding());
-        Outcome(await Record(), "recorded");
-        var finding = Assert.Single(await Ledger());
-        var alices = await PersonTriaged("fix.person_triage", new TriageEntry(finding.FindingId, FindingStates.Open, "fix it"));
-        await Answered("alice", "fix.person_triage", alices);
-        await Answered("bob", "fix.person_triage", "sha256:" + new string('1', 64));
-
-        Outcome(await Triage(from: "person_triage", stepId: "fix.apply_person_triage"), "applied");
-
-        Assert.Equal("alice", (await History(finding)).Last().Actor);
+        Assert.Equal("fix.triage", (await History(finding)).Last().Actor);
     }
 
     [Theory]
@@ -1016,13 +1039,15 @@ public sealed class FindingsActionTests : IAsyncDisposable
         var (first, second) = (ledger[0].FindingId, ledger[1].FindingId);
         await Triaged("fix.triage", new TriageEntry(first, FindingStates.Declined, "agent"));
         Outcome(await Triage(stepId: "fix.apply_triage"), "applied");
-        await Answered("alice", "fix.person_triage", await PersonTriaged("fix.person_triage", new TriageEntry(first, FindingStates.Declined, "accepted")));
+        await PersonTriaged("fix.person_triage", new TriageEntry(first, FindingStates.Declined, "accepted"));
+        await Answered("alice");
         Outcome(await world.RunAsync("findings.triage", "{ from: person_triage, complete: true }", "fix.apply_person_triage"), "applied");
         // The next pass: an agent restates the person's decline and declines another blocking finding.
         await Triaged("fix.triage", new TriageEntry(first, FindingStates.Declined, "as before"), new TriageEntry(second, FindingStates.Declined, "agent"));
         Assert.Equal(1L, Output(await Triage(stepId: "fix.apply_triage_2"), "declined_blocking"));
 
-        await Answered("alice", "fix.person_triage", await PersonTriaged("fix.person_triage", new TriageEntry(second, FindingStates.Declined, "accepted too")));
+        await PersonTriaged("fix.person_triage", new TriageEntry(second, FindingStates.Declined, "accepted too"));
+        await Answered("alice");
         var result = await world.RunAsync("findings.triage", "{ from: person_triage, complete: true }", "fix.apply_person_triage_2");
 
         Outcome(result, "applied");

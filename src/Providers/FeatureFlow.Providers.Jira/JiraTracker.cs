@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.Jira;
 
@@ -37,13 +38,12 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
 
     public ProviderDescription Describe() => new("tracker", "jira", "0.1.0");
 
-    public async Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken)
-    {
-        var me = await api.SendAsync(HttpMethod.Get, "/rest/api/3/myself", null, cancellationToken);
-        if (!me.Ok)
-            return new ProviderResult<Unit>(default, me.Error);
-        return me.Value!.Code == 200 ? ProviderResult<Unit>.Success(default) : JiraApi.Unexpected<Unit>(me.Value, "GET myself");
-    }
+    public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            var me = await api.SendAsync(HttpMethod.Get, "/rest/api/3/myself", null, cancellationToken);
+            me.Expect(200, "GET myself");
+        });
 
     // ---- Keys, markers and text ----
 
@@ -55,9 +55,7 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
 
     static string Path(string key) => $"/rest/api/3/issue/{Uri.EscapeDataString(key)}";
 
-    static ProviderResult<T> NotFound<T>(IssueRef issue) => ProviderResult<T>.Failure("not_found", $"no issue {issue.Key}");
-
-    static ProviderResult<T> Failed<T, TFrom>(ProviderResult<TFrom> failed) => new(default, failed.Error);
+    static ProviderException NotFound(IssueRef issue) => ProviderCall.Failure("not_found", $"no issue {issue.Key}");
 
     /// <summary>The label that marks an issue created with <paramref name="key"/>: labels hold no spaces and at most 255 characters, so the key is hashed.</summary>
     public static string MarkerLabel(string key) => MarkerPrefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..20];
@@ -117,36 +115,32 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
 
     // ---- Reading ----
 
-    async Task<ProviderResult<JsonNode>> ReadAsync(string key, CancellationToken cancellationToken, string fields = Fields)
+    async Task<JsonNode> ReadAsync(string key, CancellationToken cancellationToken, string fields = Fields)
     {
         var read = await api.SendAsync(HttpMethod.Get, $"{Path(key)}?fields={fields}", null, cancellationToken);
-        if (!read.Ok)
-            return Failed<JsonNode, JiraResponse>(read);
-        return read.Value!.Code == 200 && read.Value.Json is { } json ? ProviderResult<JsonNode>.Success(json) : JiraApi.Unexpected<JsonNode>(read.Value, "GET the issue");
+        return read.Code == 200 && read.Json is { } json ? json : throw read.Unexpected("GET the issue");
     }
 
-    public async Task<ProviderResult<Issue>> GetIssueAsync(IssueRef issue, CancellationToken cancellationToken)
-    {
-        if (Parse(issue) is null)
-            return NotFound<Issue>(issue);
-        var json = await ReadAsync(issue.Key, cancellationToken);
-        return json.Ok ? ProviderResult<Issue>.Success(View(json.Value!)) : Failed<Issue, JsonNode>(json);
-    }
+    public Task<ProviderResult<Issue>> GetIssueAsync(IssueRef issue, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (Parse(issue) is null)
+                throw NotFound(issue);
+            return View(await ReadAsync(issue.Key, cancellationToken));
+        });
 
     /// <summary>
     /// The project's newest issue that an earlier create with <paramref name="key"/> made, by its key label
     /// (<c>POST /search/jql</c>, 200); null when the search shows none. Jira's search index lags a create by seconds.
     /// </summary>
-    async Task<ProviderResult<IssueRef?>> CreatedWithAsync(string inProject, string key, CancellationToken cancellationToken)
+    async Task<IssueRef?> CreatedWithAsync(string inProject, string key, CancellationToken cancellationToken)
     {
         var jql = $"project = {Quote(inProject)} AND labels = {Quote(MarkerLabel(key))} ORDER BY created DESC";
         var body = new JsonObject { ["jql"] = jql, ["maxResults"] = 1, ["fields"] = new JsonArray("summary") };
         var response = await api.SendAsync(HttpMethod.Post, "/rest/api/3/search/jql", body.ToJsonString(), cancellationToken);
-        if (!response.Ok)
-            return Failed<IssueRef?, JiraResponse>(response);
-        if (response.Value!.Code != 200 || response.Value.Json is not { } json)
-            return JiraApi.Unexpected<IssueRef?>(response.Value, "POST search/jql");
-        return ProviderResult<IssueRef?>.Success((json["issues"] as JsonArray)?.FirstOrDefault()?["key"]?.GetValue<string>() is { } found ? new IssueRef(found) : null);
+        if (response.Code != 200 || response.Json is not { } json)
+            throw response.Unexpected("POST search/jql");
+        return (json["issues"] as JsonArray)?.FirstOrDefault()?["key"]?.GetValue<string>() is { } found ? new IssueRef(found) : null;
     }
 
     static string Quote(string value) => "\"" + value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
@@ -158,241 +152,206 @@ public sealed partial class JiraTracker(JiraApi api, string? project, IReadOnlyD
     /// is not an epic. A missing parent is <c>not_found</c> and nothing is created. A retry whose search does not show the
     /// first issue makes a duplicate, a rare one that is accepted (docs/06 section 3.6).
     /// </summary>
-    public async Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(spec.Title))
-            return ProviderResult<IssueRef>.Failure("validation_failed", "an issue needs a title");
-        if (spec.Fields is { Count: > 0 })
-            return ProviderResult<IssueRef>.Failure("validation_failed", "the Jira tracker maps no custom fields");
-        if ((spec.Project ?? project) is not { } inProject)
-            return ProviderResult<IssueRef>.Failure("validation_failed", "the issue names no project and no project is configured");
-        var type = issueType;
-        if (spec.Parent is { } parent)
+    public Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            if (Parse(parent) is null)
-                return NotFound<IssueRef>(parent);
-            var read = await ReadAsync(parent.Key, cancellationToken, "issuetype");
-            if (!read.Ok)
-                return Failed<IssueRef, JsonNode>(read);
-            var level = read.Value!["fields"]?["issuetype"]?["hierarchyLevel"]?.GetValue<int>() ?? 0;
-            if (level < 0)
-                return ProviderResult<IssueRef>.Failure("validation_failed", $"{parent.Key} is a subtask, which cannot have children in Jira");
-            if (level == 0)
+            if (string.IsNullOrWhiteSpace(spec.Title))
+                throw ProviderCall.Failure("validation_failed", "an issue needs a title");
+            if (spec.Fields is { Count: > 0 })
+                throw ProviderCall.Failure("validation_failed", "the Jira tracker maps no custom fields");
+            if ((spec.Project ?? project) is not { } inProject)
+                throw ProviderCall.Failure("validation_failed", "the issue names no project and no project is configured");
+            var type = issueType;
+            if (spec.Parent is { } parent)
             {
-                var subtask = await SubtaskTypeAsync(inProject, cancellationToken);
-                if (!subtask.Ok)
-                    return Failed<IssueRef, string>(subtask);
-                type = subtask.Value!;
+                if (Parse(parent) is null)
+                    throw NotFound(parent);
+                var read = await ReadAsync(parent.Key, cancellationToken, "issuetype");
+                var level = read["fields"]?["issuetype"]?["hierarchyLevel"]?.GetValue<int>() ?? 0;
+                if (level < 0)
+                    throw ProviderCall.Failure("validation_failed", $"{parent.Key} is a subtask, which cannot have children in Jira");
+                if (level == 0)
+                    type = await SubtaskTypeAsync(inProject, cancellationToken);
             }
-        }
 
-        var existing = await CreatedWithAsync(inProject, key, cancellationToken);
-        if (!existing.Ok)
-            return Failed<IssueRef, IssueRef?>(existing);
-        if (existing.Value is { } adopted)
-            return ProviderResult<IssueRef>.Success(adopted);
+            var existing = await CreatedWithAsync(inProject, key, cancellationToken);
+            if (existing is { } adopted)
+                return adopted;
 
-        var fields = new JsonObject
-        {
-            ["project"] = new JsonObject { ["key"] = inProject },
-            ["summary"] = spec.Title,
-            ["issuetype"] = new JsonObject { ["name"] = type },
-            ["description"] = Document(spec.Body ?? ""),
-            ["labels"] = new JsonArray((spec.Labels ?? []).Append(MarkerLabel(key)).Distinct().Select(l => (JsonNode)l).ToArray()),
-        };
-        if (spec.Parent is { } p2)
-            fields["parent"] = new JsonObject { ["key"] = p2.Key };
-        var created = await api.SendAsync(HttpMethod.Post, "/rest/api/3/issue", new JsonObject { ["fields"] = fields }.ToJsonString(), cancellationToken);
-        if (!created.Ok)
-            return Failed<IssueRef, JiraResponse>(created);
-        return created.Value!.Code == 201 && created.Value.Json?["key"]?.GetValue<string>() is { } newKey
-            ? ProviderResult<IssueRef>.Success(new IssueRef(newKey))
-            : JiraApi.Unexpected<IssueRef>(created.Value, "POST an issue");
-    }
+            var fields = new JsonObject
+            {
+                ["project"] = new JsonObject { ["key"] = inProject },
+                ["summary"] = spec.Title,
+                ["issuetype"] = new JsonObject { ["name"] = type },
+                ["description"] = Document(spec.Body ?? ""),
+                ["labels"] = new JsonArray((spec.Labels ?? []).Append(MarkerLabel(key)).Distinct().Select(l => (JsonNode)l).ToArray()),
+            };
+            if (spec.Parent is { } p2)
+                fields["parent"] = new JsonObject { ["key"] = p2.Key };
+            var created = await api.SendAsync(HttpMethod.Post, "/rest/api/3/issue", new JsonObject { ["fields"] = fields }.ToJsonString(), cancellationToken);
+            return created.Code == 201 && created.Json?["key"]?.GetValue<string>() is { } newKey
+                ? new IssueRef(newKey)
+                : throw created.Unexpected("POST an issue");
+        });
 
     /// <summary>The project's subtask issue type (200 from the project), read once per project.</summary>
-    async Task<ProviderResult<string>> SubtaskTypeAsync(string inProject, CancellationToken cancellationToken)
+    async Task<string> SubtaskTypeAsync(string inProject, CancellationToken cancellationToken)
     {
         if (subtaskTypes.TryGetValue(inProject, out var known))
-            return ProviderResult<string>.Success(known);
+            return known;
         var read = await api.SendAsync(HttpMethod.Get, $"/rest/api/3/project/{Uri.EscapeDataString(inProject)}", null, cancellationToken);
-        if (!read.Ok)
-            return Failed<string, JiraResponse>(read);
-        if (read.Value!.Code != 200)
-            return JiraApi.Unexpected<string>(read.Value, "GET the project");
-        var name = (read.Value.Json?["issueTypes"] as JsonArray ?? []).FirstOrDefault(t => t?["subtask"]?.GetValue<bool>() == true)?["name"]?.GetValue<string>();
+        read.Expect(200, "GET the project");
+        var name = (read.Json?["issueTypes"] as JsonArray ?? []).FirstOrDefault(t => t?["subtask"]?.GetValue<bool>() == true)?["name"]?.GetValue<string>();
         if (name is null)
-            return ProviderResult<string>.Failure("validation_failed", $"project {inProject} has no subtask issue type, so an issue that is not an epic cannot have children");
+            throw ProviderCall.Failure("validation_failed", $"project {inProject} has no subtask issue type, so an issue that is not an epic cannot have children");
         subtaskTypes[inProject] = name;
-        return ProviderResult<string>.Success(name);
+        return name;
     }
 
     /// <summary>Sets what <paramref name="spec"/> gives (204); given labels keep the issue's key label.</summary>
-    public async Task<ProviderResult<IssueRef>> UpdateAsync(IssueRef issue, IssueSpec spec, CancellationToken cancellationToken)
-    {
-        if (Parse(issue) is not { } parsed)
-            return NotFound<IssueRef>(issue);
-        if (spec.Fields is { Count: > 0 })
-            return ProviderResult<IssueRef>.Failure("validation_failed", "the Jira tracker maps no custom fields");
-        if (spec.Project is { } other && other != parsed.Project)
-            return ProviderResult<IssueRef>.Failure("validation_failed", "this provider cannot move an issue to another project");
-        var read = await ReadAsync(issue.Key, cancellationToken);
-        if (!read.Ok)
-            return Failed<IssueRef, JsonNode>(read);
-        var fields = new JsonObject();
-        if (spec.Title is { } title)
-            fields["summary"] = title;
-        if (spec.Body is { } body)
-            fields["description"] = Document(body);
-        if (spec.Labels is { } labels)
-            fields["labels"] = new JsonArray(labels.Concat(Labels(read.Value!).Where(l => l.StartsWith(MarkerPrefix, StringComparison.Ordinal)))
-                .Distinct().Select(l => (JsonNode)l).ToArray());
-        if (spec.Parent is { } parent && read.Value!["fields"]?["parent"]?["key"]?.GetValue<string>() != parent.Key)
+    public Task<ProviderResult<IssueRef>> UpdateAsync(IssueRef issue, IssueSpec spec, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            var parentRead = Parse(parent) is null ? NotFound<JsonNode>(parent) : await ReadAsync(parent.Key, cancellationToken, "issuetype");
-            if (!parentRead.Ok)
-                return Failed<IssueRef, JsonNode>(parentRead);
-            fields["parent"] = new JsonObject { ["key"] = parent.Key };
-        }
+            if (Parse(issue) is not { } parsed)
+                throw NotFound(issue);
+            if (spec.Fields is { Count: > 0 })
+                throw ProviderCall.Failure("validation_failed", "the Jira tracker maps no custom fields");
+            if (spec.Project is { } other && other != parsed.Project)
+                throw ProviderCall.Failure("validation_failed", "this provider cannot move an issue to another project");
+            var read = await ReadAsync(issue.Key, cancellationToken);
+            var fields = new JsonObject();
+            if (spec.Title is { } title)
+                fields["summary"] = title;
+            if (spec.Body is { } body)
+                fields["description"] = Document(body);
+            if (spec.Labels is { } labels)
+                fields["labels"] = new JsonArray(labels.Concat(Labels(read).Where(l => l.StartsWith(MarkerPrefix, StringComparison.Ordinal)))
+                    .Distinct().Select(l => (JsonNode)l).ToArray());
+            if (spec.Parent is { } parent && read["fields"]?["parent"]?["key"]?.GetValue<string>() != parent.Key)
+            {
+                if (Parse(parent) is null)
+                    throw NotFound(parent);
+                await ReadAsync(parent.Key, cancellationToken, "issuetype");
+                fields["parent"] = new JsonObject { ["key"] = parent.Key };
+            }
 
-        if (fields.Count == 0)
-            return ProviderResult<IssueRef>.Success(issue);
-        var put = await api.SendAsync(HttpMethod.Put, Path(issue.Key), new JsonObject { ["fields"] = fields }.ToJsonString(), cancellationToken);
-        if (!put.Ok)
-            return Failed<IssueRef, JiraResponse>(put);
-        return put.Value!.Code == 204 ? ProviderResult<IssueRef>.Success(issue) : JiraApi.Unexpected<IssueRef>(put.Value, "PUT the issue");
-    }
+            if (fields.Count == 0)
+                return issue;
+            var put = await api.SendAsync(HttpMethod.Put, Path(issue.Key), new JsonObject { ["fields"] = fields }.ToJsonString(), cancellationToken);
+            return put.Code == 204 ? issue : throw put.Unexpected("PUT the issue");
+        });
 
     /// <summary>
     /// The workflow's transition into the Jira status the configuration maps the status to, else the one of the same name
     /// (204). An issue already in it is left as it is. One the workflow offers no transition to from here is <c>validation_failed</c>.
     /// </summary>
-    public async Task<ProviderResult<Unit>> TransitionAsync(IssueRef issue, string status, CancellationToken cancellationToken)
-    {
-        var target = map.GetValueOrDefault(status, status);
-        if (Parse(issue) is null)
-            return NotFound<Unit>(issue);
-        var read = await ReadAsync(issue.Key, cancellationToken, "status");
-        if (!read.Ok)
-            return Failed<Unit, JsonNode>(read);
-        var current = read.Value!["fields"]?["status"]?["name"]?.GetValue<string>() ?? "";
-        if (string.Equals(current, target, StringComparison.OrdinalIgnoreCase))
-            return ProviderResult<Unit>.Success(default);
-        var transitions = await api.SendAsync(HttpMethod.Get, Path(issue.Key) + "/transitions", null, cancellationToken);
-        if (!transitions.Ok)
-            return Failed<Unit, JiraResponse>(transitions);
-        if (transitions.Value!.Code != 200)
-            return JiraApi.Unexpected<Unit>(transitions.Value, "GET the transitions");
-        var list = transitions.Value.Json?["transitions"] as JsonArray ?? [];
-        var chosen = list.FirstOrDefault(t => string.Equals(t?["to"]?["name"]?.GetValue<string>(), target, StringComparison.OrdinalIgnoreCase))
-                     ?? list.FirstOrDefault(t => string.Equals(t?["name"]?.GetValue<string>(), target, StringComparison.OrdinalIgnoreCase));
-        if (chosen?["id"]?.GetValue<string>() is not { } id)
-            return ProviderResult<Unit>.Failure("validation_failed",
-                $"Jira's workflow offers no transition from '{current}' to '{target}' for {issue.Key} (it offers {string.Join(", ", list.Select(t => t?["to"]?["name"]?.GetValue<string>()))})");
-        var moved = await api.SendAsync(HttpMethod.Post, Path(issue.Key) + "/transitions", new JsonObject { ["transition"] = new JsonObject { ["id"] = id } }.ToJsonString(),
-            cancellationToken);
-        if (!moved.Ok)
-            return Failed<Unit, JiraResponse>(moved);
-        return moved.Value!.Code == 204 ? ProviderResult<Unit>.Success(default) : JiraApi.Unexpected<Unit>(moved.Value, "POST a transition");
-    }
+    public Task<ProviderResult<Unit>> TransitionAsync(IssueRef issue, string status, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            var target = map.GetValueOrDefault(status, status);
+            if (Parse(issue) is null)
+                throw NotFound(issue);
+            var read = await ReadAsync(issue.Key, cancellationToken, "status");
+            var current = read["fields"]?["status"]?["name"]?.GetValue<string>() ?? "";
+            if (string.Equals(current, target, StringComparison.OrdinalIgnoreCase))
+                return;
+            var transitions = await api.SendAsync(HttpMethod.Get, Path(issue.Key) + "/transitions", null, cancellationToken);
+            transitions.Expect(200, "GET the transitions");
+            var list = transitions.Json?["transitions"] as JsonArray ?? [];
+            var chosen = list.FirstOrDefault(t => string.Equals(t?["to"]?["name"]?.GetValue<string>(), target, StringComparison.OrdinalIgnoreCase))
+                         ?? list.FirstOrDefault(t => string.Equals(t?["name"]?.GetValue<string>(), target, StringComparison.OrdinalIgnoreCase));
+            if (chosen?["id"]?.GetValue<string>() is not { } id)
+                throw ProviderCall.Failure("validation_failed",
+                    $"Jira's workflow offers no transition from '{current}' to '{target}' for {issue.Key} (it offers {string.Join(", ", list.Select(t => t?["to"]?["name"]?.GetValue<string>()))})");
+            var moved = await api.SendAsync(HttpMethod.Post, Path(issue.Key) + "/transitions", new JsonObject { ["transition"] = new JsonObject { ["id"] = id } }.ToJsonString(),
+                cancellationToken);
+            moved.Expect(204, "POST a transition");
+        });
 
     /// <summary>
     /// A Jira issue link (201) of the link type whose name, outward or inward description is <paramref name="linkType"/>
     /// (<c>relates</c> is <c>Relates</c>, <c>blocks</c> is <c>Blocks</c>), reading as <paramref name="from"/> blocks
     /// <paramref name="to"/>. A link of that type between the two already there is left as it is.
     /// </summary>
-    public async Task<ProviderResult<Unit>> LinkAsync(IssueRef from, IssueRef to, string linkType, CancellationToken cancellationToken)
-    {
-        if (Parse(from) is null)
-            return NotFound<Unit>(from);
-        if (Parse(to) is null)
-            return NotFound<Unit>(to);
-        var types = await LinkTypesAsync(cancellationToken);
-        if (!types.Ok)
-            return Failed<Unit, JsonArray>(types);
-        bool Named(JsonNode? t, string field) => string.Equals(t?[field]?.GetValue<string>(), linkType, StringComparison.OrdinalIgnoreCase);
-        var type = types.Value!.FirstOrDefault(t => Named(t, "name")) ?? types.Value!.FirstOrDefault(t => Named(t, "outward") || Named(t, "inward"));
-        if (type?["name"]?.GetValue<string>() is not { } typeName)
-            return ProviderResult<Unit>.Failure("validation_failed",
-                $"Jira has no link type '{linkType}' ({string.Join(", ", types.Value!.Select(t => t?["name"]?.GetValue<string>()))})");
-        var target = await ReadAsync(to.Key, cancellationToken, "summary");
-        if (!target.Ok)
-            return Failed<Unit, JsonNode>(target);
-        var source = await ReadAsync(from.Key, cancellationToken, "issuelinks");
-        if (!source.Ok)
-            return Failed<Unit, JsonNode>(source);
-        if ((source.Value!["fields"]?["issuelinks"] as JsonArray ?? []).Any(l => l?["type"]?["name"]?.GetValue<string>() == typeName
-                && (l["inwardIssue"]?["key"]?.GetValue<string>() ?? l["outwardIssue"]?["key"]?.GetValue<string>()) == to.Key))
-            return ProviderResult<Unit>.Success(default);
-        // Jira reads a link as "inwardIssue <outward description> outwardIssue": sent so, from blocks to.
-        var body = new JsonObject
+    public Task<ProviderResult<Unit>> LinkAsync(IssueRef from, IssueRef to, string linkType, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            ["type"] = new JsonObject { ["name"] = typeName },
-            ["inwardIssue"] = new JsonObject { ["key"] = from.Key },
-            ["outwardIssue"] = new JsonObject { ["key"] = to.Key },
-        };
-        var linked = await api.SendAsync(HttpMethod.Post, "/rest/api/3/issueLink", body.ToJsonString(), cancellationToken);
-        if (!linked.Ok)
-            return Failed<Unit, JiraResponse>(linked);
-        return linked.Value!.Code == 201 ? ProviderResult<Unit>.Success(default) : JiraApi.Unexpected<Unit>(linked.Value, "POST an issue link");
-    }
+            if (Parse(from) is null)
+                throw NotFound(from);
+            if (Parse(to) is null)
+                throw NotFound(to);
+            var types = await LinkTypesAsync(cancellationToken);
+            bool Named(JsonNode? t, string field) => string.Equals(t?[field]?.GetValue<string>(), linkType, StringComparison.OrdinalIgnoreCase);
+            var type = types.FirstOrDefault(t => Named(t, "name")) ?? types.FirstOrDefault(t => Named(t, "outward") || Named(t, "inward"));
+            if (type?["name"]?.GetValue<string>() is not { } typeName)
+                throw ProviderCall.Failure("validation_failed",
+                    $"Jira has no link type '{linkType}' ({string.Join(", ", types.Select(t => t?["name"]?.GetValue<string>()))})");
+            await ReadAsync(to.Key, cancellationToken, "summary");
+            var source = await ReadAsync(from.Key, cancellationToken, "issuelinks");
+            if ((source["fields"]?["issuelinks"] as JsonArray ?? []).Any(l => l?["type"]?["name"]?.GetValue<string>() == typeName
+                    && (l["inwardIssue"]?["key"]?.GetValue<string>() ?? l["outwardIssue"]?["key"]?.GetValue<string>()) == to.Key))
+                return;
+            // Jira reads a link as "inwardIssue <outward description> outwardIssue": sent so, from blocks to.
+            var body = new JsonObject
+            {
+                ["type"] = new JsonObject { ["name"] = typeName },
+                ["inwardIssue"] = new JsonObject { ["key"] = from.Key },
+                ["outwardIssue"] = new JsonObject { ["key"] = to.Key },
+            };
+            var linked = await api.SendAsync(HttpMethod.Post, "/rest/api/3/issueLink", body.ToJsonString(), cancellationToken);
+            linked.Expect(201, "POST an issue link");
+        });
 
-    async Task<ProviderResult<JsonArray>> LinkTypesAsync(CancellationToken cancellationToken)
+    async Task<JsonArray> LinkTypesAsync(CancellationToken cancellationToken)
     {
         if (linkTypes is not null)
-            return ProviderResult<JsonArray>.Success(linkTypes);
+            return linkTypes;
         var read = await api.SendAsync(HttpMethod.Get, "/rest/api/3/issueLinkType", null, cancellationToken);
-        if (!read.Ok)
-            return Failed<JsonArray, JiraResponse>(read);
-        if (read.Value!.Code != 200 || read.Value.Json?["issueLinkTypes"] is not JsonArray types)
-            return JiraApi.Unexpected<JsonArray>(read.Value, "GET the issue link types");
+        if (read.Code != 200 || read.Json?["issueLinkTypes"] is not JsonArray types)
+            throw read.Unexpected("GET the issue link types");
         linkTypes = types;
-        return ProviderResult<JsonArray>.Success(types);
+        return types;
     }
 
     /// <summary>A comment (201) carrying the key in a hidden comment property; the issue's comments are searched for it first.</summary>
-    public async Task<ProviderResult<CommentRef>> CommentAsync(IssueRef issue, string body, string key, CancellationToken cancellationToken)
-    {
-        if (Parse(issue) is null)
-            return NotFound<CommentRef>(issue);
-        var comments = await CommentsAsync(issue.Key, cancellationToken);
-        if (!comments.Ok)
-            return Failed<CommentRef, List<JsonNode>>(comments);
-        if (comments.Value!.FirstOrDefault(c => KeyOf(c) == key)?["id"]?.GetValue<string>() is { } existing)
-            return ProviderResult<CommentRef>.Success(new CommentRef(existing));
-        var payload = new JsonObject
+    public Task<ProviderResult<CommentRef>> CommentAsync(IssueRef issue, string body, string key, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            ["body"] = Document(body),
-            ["properties"] = new JsonArray(new JsonObject { ["key"] = CommentProperty, ["value"] = new JsonObject { ["key"] = key } }),
-        };
-        var posted = await api.SendAsync(HttpMethod.Post, Path(issue.Key) + "/comment", payload.ToJsonString(), cancellationToken);
-        if (!posted.Ok)
-            return Failed<CommentRef, JiraResponse>(posted);
-        return posted.Value!.Code == 201 && posted.Value.Json?["id"]?.GetValue<string>() is { } id
-            ? ProviderResult<CommentRef>.Success(new CommentRef(id))
-            : JiraApi.Unexpected<CommentRef>(posted.Value, "POST a comment");
-    }
+            if (Parse(issue) is null)
+                throw NotFound(issue);
+            var comments = (await CommentsAsync(issue.Key, cancellationToken)).Unwrap();
+            if (comments.FirstOrDefault(c => KeyOf(c) == key)?["id"]?.GetValue<string>() is { } existing)
+                return new CommentRef(existing);
+            var payload = new JsonObject
+            {
+                ["body"] = Document(body),
+                ["properties"] = new JsonArray(new JsonObject { ["key"] = CommentProperty, ["value"] = new JsonObject { ["key"] = key } }),
+            };
+            var posted = await api.SendAsync(HttpMethod.Post, Path(issue.Key) + "/comment", payload.ToJsonString(), cancellationToken);
+            return posted.Code == 201 && posted.Json?["id"]?.GetValue<string>() is { } id
+                ? new CommentRef(id)
+                : throw posted.Unexpected("POST a comment");
+        });
 
     static string? KeyOf(JsonNode? comment) =>
         (comment?["properties"] as JsonArray ?? []).FirstOrDefault(p => p?["key"]?.GetValue<string>() == CommentProperty)?["value"]?["key"]?.GetValue<string>();
 
     /// <summary>Every comment on the issue with its properties (200), a hundred a page; a missing issue is <c>not_found</c>.</summary>
-    public async Task<ProviderResult<List<JsonNode>>> CommentsAsync(string issueKey, CancellationToken cancellationToken)
-    {
-        var all = new List<JsonNode>();
-        for (var page = 0; page < 10; page++)
+    public Task<ProviderResult<List<JsonNode>>> CommentsAsync(string issueKey, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            var read = await api.SendAsync(HttpMethod.Get, $"{Path(issueKey)}/comment?expand=properties&maxResults=100&startAt={all.Count}", null, cancellationToken);
-            if (!read.Ok)
-                return Failed<List<JsonNode>, JiraResponse>(read);
-            if (read.Value!.Code != 200 || read.Value.Json is not { } json)
-                return JiraApi.Unexpected<List<JsonNode>>(read.Value, "GET the comments");
-            var items = (json["comments"] as JsonArray ?? []).Where(c => c is not null).ToList();
-            all.AddRange(items!);
-            if (items.Count == 0 || all.Count >= (json["total"]?.GetValue<int>() ?? 0))
-                break;
-        }
+            var all = new List<JsonNode>();
+            for (var page = 0; page < 10; page++)
+            {
+                var read = await api.SendAsync(HttpMethod.Get, $"{Path(issueKey)}/comment?expand=properties&maxResults=100&startAt={all.Count}", null, cancellationToken);
+                if (read.Code != 200 || read.Json is not { } json)
+                    throw read.Unexpected("GET the comments");
+                var items = (json["comments"] as JsonArray ?? []).Where(c => c is not null).ToList();
+                all.AddRange(items!);
+                if (items.Count == 0 || all.Count >= (json["total"]?.GetValue<int>() ?? 0))
+                    break;
+            }
 
-        return ProviderResult<List<JsonNode>>.Success(all);
-    }
+            return all;
+        });
 }

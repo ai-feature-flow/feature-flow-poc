@@ -1,4 +1,5 @@
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.Git.Tests;
 
@@ -40,10 +41,10 @@ public sealed class GitCredentialRetryTests
         var calls = new List<bool>();
         var started = System.Diagnostics.Stopwatch.StartNew();
 
-        var result = await vcs.WithFreshCredentialOnFaultAsync(fresh =>
+        var result = await vcs.RunWithCredentialAsync(fresh =>
         {
             calls.Add(fresh);
-            return Task.FromResult(calls.Count <= refusals ? ProviderResult<string>.Failure(fault, "refused") : ProviderResult<string>.Success("done"));
+            return calls.Count <= refusals ? throw ProviderCall.Failure(fault, "refused") : Task.FromResult("done");
         }, Ct);
 
         Assert.Equal([false, true], calls);
@@ -58,10 +59,10 @@ public sealed class GitCredentialRetryTests
     public async Task Other_errors_are_not_retried_here(string reason)
     {
         var calls = 0;
-        var result = await Vcs(new CountingBroker()).WithFreshCredentialOnFaultAsync(_ =>
+        var result = await Vcs(new CountingBroker()).RunWithCredentialAsync<string>(_ =>
         {
             calls++;
-            return Task.FromResult(ProviderResult<string>.Failure(reason, "no"));
+            throw ProviderCall.Failure(reason, "no");
         }, Ct);
 
         Assert.Equal((1, reason), (calls, result.Error!.Reason));
@@ -73,11 +74,11 @@ public sealed class GitCredentialRetryTests
         var broker = new CountingBroker();
         var vcs = Vcs(broker);
 
-        var first = (await vcs.EnvironmentAsync(Repo, write: false, fresh: false, Ct)).Unwrap();
-        (await vcs.EnvironmentAsync(Repo, write: false, fresh: false, Ct)).Unwrap();
+        var first = await vcs.EnvironmentAsync(Repo, write: false, fresh: false, Ct);
+        await vcs.EnvironmentAsync(Repo, write: false, fresh: false, Ct);
         Assert.Equal(1, broker.Issued);
 
-        var fresh = (await vcs.EnvironmentAsync(Repo, write: false, fresh: true, Ct)).Unwrap();
+        var fresh = await vcs.EnvironmentAsync(Repo, write: false, fresh: true, Ct);
         Assert.Equal(2, broker.Issued);
         Assert.NotEqual(first.Values.Single(v => v.StartsWith("AUTHORIZATION", StringComparison.Ordinal)),
             fresh.Values.Single(v => v.StartsWith("AUTHORIZATION", StringComparison.Ordinal)));

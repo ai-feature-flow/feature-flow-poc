@@ -33,7 +33,7 @@ public sealed class GitHubIssuesTrackerLiveContract : TrackerContract, IAsyncLif
     protected override async Task<IReadOnlyList<string>> CommentsAsync(IssueRef issue)
     {
         var number = issue.Key[(issue.Key.IndexOf('#') + 1)..];
-        var comments = (await api.ListAsync(LiveFixture.Repo, Write, $"/repos/{LiveFixture.Repo.FullName}/issues/{number}/comments", j => j as JsonArray, Ct)).Unwrap();
+        var comments = await api.ListAsync(LiveFixture.Repo, Write, $"/repos/{LiveFixture.Repo.FullName}/issues/{number}/comments", j => j as JsonArray, Ct);
         return comments.Select(c => c["body"]!.GetValue<string>()).ToList();
     }
 
@@ -41,7 +41,7 @@ public sealed class GitHubIssuesTrackerLiveContract : TrackerContract, IAsyncLif
     {
         for (var tries = 0; tries < 60; tries++)
         {
-            var listed = (await api.ListAsync(LiveFixture.Repo, Write, $"/repos/{LiveFixture.Repo.FullName}/issues?state=all&sort=created&direction=desc", j => j as JsonArray, Ct, maxPages: 1)).Unwrap();
+            var listed = await api.ListAsync(LiveFixture.Repo, Write, $"/repos/{LiveFixture.Repo.FullName}/issues?state=all&sort=created&direction=desc", j => j as JsonArray, Ct, maxPages: 1);
             if (listed.Any(i => issue.Key.EndsWith($"#{i["number"]}", StringComparison.Ordinal)))
                 return;
             await Task.Delay(TimeSpan.FromSeconds(1), Ct);

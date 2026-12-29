@@ -5,6 +5,7 @@ using System.Text.Json;
 using FeatureFlow.Model;
 using FeatureFlow.Model.Yaml;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.Testing;
 
@@ -112,14 +113,14 @@ public sealed class FakeScript
 /// </summary>
 sealed partial class Reporter(Func<IArtifactStoreProvider> store)
 {
-    public async Task<ProviderResult<StepReport>> ReportAsync(StepIdentity step, StepContract contract, IReadOnlyDictionary<string, string> inputs,
+    public async Task<StepReport> ReportAsync(StepIdentity step, StepContract contract, IReadOnlyDictionary<string, string> inputs,
         ScriptVisit? visit, CancellationToken cancellationToken)
     {
         var outcome = visit?.Outcome
                       ?? (visit?.OutcomeFrom is { } from && inputs.TryGetValue(from, out var given) ? YamlWriter.ReadPlain(given) as string : null)
                       ?? contract.FirstSuccess;
         if (outcome is null)
-            return ProviderResult<StepReport>.Failure("validation_failed", $"{step.StepId} has no success outcome to report; script it");
+            throw ProviderCall.Failure("validation_failed", $"{step.StepId} has no success outcome to report; script it");
 
         var outputs = new Dictionary<string, string>(contract.ZeroOutputs, StringComparer.Ordinal);
         foreach (var (key, value) in visit?.Outputs?.Entries ?? [])
@@ -134,19 +135,16 @@ sealed partial class Reporter(Func<IArtifactStoreProvider> store)
             var content = visit?.Artifacts?[name] is { } node
                 ? Fill(node is YScalar { Plain: false } text ? text.Text : YamlWriter.Write(node), step, inputs)
                 : JsonSerializer.Serialize(new { fake = $"{step.RunId}/{step.StepId}/{step.Execution}/{name}" });
-            var put = await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(content)), cancellationToken);
-            if (!put.Ok)
-                return new ProviderResult<StepReport>(null, put.Error);
-            artifacts[name] = put.Value!.Id;
+            artifacts[name] = (await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(content)), cancellationToken)).Unwrap().Id;
         }
 
-        return ProviderResult<StepReport>.Success(new StepReport(outcome, outputs, artifacts, visit?.Summary ?? $"{step.StepId}: {outcome}",
+        return new StepReport(outcome, outputs, artifacts, visit?.Summary ?? $"{step.StepId}: {outcome}",
             visit?.Patch is { } patch ? YamlWriter.Write(patch) : null, visit?.ToParent ?? false)
         {
             LibraryOverride = visit?.LibraryOverride is { } proposed
                 ? proposed.Entries.ToDictionary(e => e.Key.Text, e => e.Value.ScalarText() ?? YamlWriter.Write(e.Value))
                 : null,
-        });
+        };
     }
 
     /// <summary>
@@ -219,82 +217,65 @@ sealed class SandboxActing(InMemoryForge forge, MemorySandbox memory, Func<ISand
         task.Paths is null || sandbox == SandboxHandle.None ? null : memory.Holds(sandbox) ? memory : installed();
 
     /// <summary>The agent's edit and reads, at the start of a session.</summary>
-    public async Task<ProviderError?> StartAsync(SandboxHandle sandbox, AgentTask task, CancellationToken cancellationToken)
+    public async Task StartAsync(SandboxHandle sandbox, AgentTask task, CancellationToken cancellationToken)
     {
         if (SandboxOf(sandbox, task) is not { } sandboxes)
-            return null;
+            return;
         var checkout = task.Paths!.Checkout;
         if (task.WriteAccess != "none" && !noEdits.Contains(task.Step.StepId))
         {
-            var edit = await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes($"{task.Step.StepId} execution {task.Step.Execution}, session {task.Session}\n")),
-                cancellationToken);
-            if (!edit.Ok)
-                return edit.Error;
-            if ((await sandboxes.CopyInAsync(sandbox, edit.Value!, $"{checkout}/work/{task.Step.RunId}/{task.Step.StepId}.txt", readOnly: false, cancellationToken)).Error is { } failed)
-                return failed;
+            var edit = (await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes($"{task.Step.StepId} execution {task.Step.Execution}, session {task.Session}\n")),
+                cancellationToken)).Unwrap();
+            (await sandboxes.CopyInAsync(sandbox, edit, $"{checkout}/work/{task.Step.RunId}/{task.Step.StepId}.txt", readOnly: false, cancellationToken)).Unwrap();
         }
 
         var read = await FilesAsync(sandboxes, sandbox, task, cancellationToken);
-        if (!read.Ok)
-            return read.Error;
         if (records() is not { } recordStore)
-            return null;
+            return;
         var at = DateTimeOffset.UtcNow;
-        var hooks = read.Value!.Select(p => new AgentEventRecord(task.Step.IdempotencyKey, "hook_post_tool_use", $"Read {checkout}/{p}", at))
+        var hooks = read.Select(p => new AgentEventRecord(task.Step.IdempotencyKey, "hook_post_tool_use", $"Read {checkout}/{p}", at))
             .Prepend(new AgentEventRecord(task.Step.IdempotencyKey, "hook_pre_tool_use", "Read", at)).ToList();
-        return (await recordStore.AppendAsync(new RecordBatch(AgentEvents: hooks), cancellationToken)).Error;
+        (await recordStore.AppendAsync(new RecordBatch(AgentEvents: hooks), cancellationToken)).Unwrap();
     }
 
     /// <summary>The checkout's files: the in-memory working copy's, else what git lists in the sandbox (tracked and new).</summary>
-    async Task<ProviderResult<IReadOnlyList<string>>> FilesAsync(ISandboxProvider sandboxes, SandboxHandle sandbox, AgentTask task, CancellationToken cancellationToken)
+    async Task<IReadOnlyList<string>> FilesAsync(ISandboxProvider sandboxes, SandboxHandle sandbox, AgentTask task, CancellationToken cancellationToken)
     {
         if (sandboxes == memory)
         {
             if (forge.WorkingFiles(new WorkingCopyRef(sandbox, task.Paths!.Checkout)) is not { } files)
-                return ProviderResult<IReadOnlyList<string>>.Success([]);
+                return [];
             lock (forge.Gate)
-                return ProviderResult<IReadOnlyList<string>>.Success(files.Keys.ToList());
+                return files.Keys.ToList();
         }
 
-        var listed = await sandboxes.RunAsync(sandbox, new SandboxCommand(["git", "ls-files", "--cached", "--others", "--exclude-standard"], WorkingDirectory: task.Paths!.Checkout),
-            $"scripted-files/{Guid.NewGuid():N}", cancellationToken);
-        if (!listed.Ok)
-            return new ProviderResult<IReadOnlyList<string>>(null, listed.Error);
-        return listed.Value.Exit == 0
-            ? ProviderResult<IReadOnlyList<string>>.Success(listed.Value.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            : ProviderResult<IReadOnlyList<string>>.Failure("internal_error", $"git ls-files in {task.Paths.Checkout} exited {listed.Value.Exit}: {listed.Value.Output}");
+        var (exit, output) = (await sandboxes.RunAsync(sandbox, new SandboxCommand(["git", "ls-files", "--cached", "--others", "--exclude-standard"], WorkingDirectory: task.Paths!.Checkout),
+            $"scripted-files/{Guid.NewGuid():N}", cancellationToken)).Unwrap();
+        return exit == 0
+            ? output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : throw ProviderCall.Failure("internal_error", $"git ls-files in {task.Paths.Checkout} exited {exit}: {output}");
     }
 
     /// <summary>The report with its artifacts copied into the sandbox's output folder, named by their paths there.</summary>
-    public async Task<ProviderResult<StepReport>> PlaceAsync(SandboxHandle sandbox, AgentTask task, StepReport report, CancellationToken cancellationToken)
+    public async Task<StepReport> PlaceAsync(SandboxHandle sandbox, AgentTask task, StepReport report, CancellationToken cancellationToken)
     {
         if (SandboxOf(sandbox, task) is not { } sandboxes)
-            return ProviderResult<StepReport>.Success(report);
+            return report;
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, reference) in report.Artifacts)
         {
             var source = new ArtifactRef(reference);
-            var got = await store().GetAsync(source, cancellationToken);
-            if (!got.Ok)
-                return new ProviderResult<StepReport>(null, got.Error);
             string content;
-            await using (var stream = got.Value!)
+            await using (var stream = (await store().GetAsync(source, cancellationToken)).Unwrap())
                 content = await new StreamReader(stream).ReadToEndAsync(cancellationToken);
             var triaged = await TriageEachOpenAsync(sandboxes, sandbox, task, content, cancellationToken);
             if (triaged != content)
-            {
-                var put = await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(triaged)), cancellationToken);
-                if (!put.Ok)
-                    return new ProviderResult<StepReport>(null, put.Error);
-                source = put.Value!;
-            }
-
-            if ((await sandboxes.CopyInAsync(sandbox, source, $"{task.Paths!.Output}/{name}.json", readOnly: false, cancellationToken)).Error is { } failed)
-                return new ProviderResult<StepReport>(null, failed);
+                source = (await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(triaged)), cancellationToken)).Unwrap();
+            (await sandboxes.CopyInAsync(sandbox, source, $"{task.Paths!.Output}/{name}.json", readOnly: false, cancellationToken)).Unwrap();
             paths[name] = $"{name}.json";
         }
 
-        return ProviderResult<StepReport>.Success(report with { Artifacts = paths });
+        return report with { Artifacts = paths };
     }
 
     /// <summary>
@@ -337,36 +318,36 @@ public sealed class ScriptedAgentRuntime(FakeScript script, Func<IArtifactStoreP
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
-    public async Task<ProviderResult<AgentSession>> StartAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, CancellationToken cancellationToken)
-    {
-        var visit = script.Visit(task.Step);
-        if (reporter.ScriptedError(task.Step, visit) is { } error && error.Reason != "validation_failed")
-            return new ProviderResult<AgentSession>(null, error);
-        if (Acting is not null && await Acting.StartAsync(sandbox, task, cancellationToken) is { } failed)
-            return new ProviderResult<AgentSession>(null, failed);
-        var delay = Reporter.Delay(visit, task.Inputs);
-        sessions.TryAdd(task.Step.IdempotencyKey, (task, DateTimeOffset.UtcNow, delay, visit, sandbox));
-        return ProviderResult<AgentSession>.Success(new AgentSession(task.Step.IdempotencyKey, "scripted"));
-    }
+    public Task<ProviderResult<AgentSession>> StartAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            var visit = script.Visit(task.Step);
+            if (reporter.ScriptedError(task.Step, visit) is { } error && error.Reason != "validation_failed")
+                throw new ProviderException(error);
+            if (Acting is not null)
+                await Acting.StartAsync(sandbox, task, cancellationToken);
+            var delay = Reporter.Delay(visit, task.Inputs);
+            sessions.TryAdd(task.Step.IdempotencyKey, (task, DateTimeOffset.UtcNow, delay, visit, sandbox));
+            return new AgentSession(task.Step.IdempotencyKey, "scripted");
+        });
 
     public Task<ProviderResult<AgentProgress>> GetProgressAsync(AgentSession session, CancellationToken cancellationToken) =>
         Task.FromResult(sessions.TryGetValue(session.Id, out var s)
             ? ProviderResult<AgentProgress>.Success(new AgentProgress(DateTimeOffset.UtcNow - s.Started >= s.Delay, 1))
             : ProviderResult<AgentProgress>.Failure("not_found", $"no session {session.Id}"));
 
-    public async Task<ProviderResult<AgentResult>> GetResultAsync(AgentSession session, CancellationToken cancellationToken)
-    {
-        if (!sessions.TryGetValue(session.Id, out var s))
-            return ProviderResult<AgentResult>.Failure("not_found", $"no session {session.Id}");
-        if (reporter.ScriptedError(s.Task.Step, s.Visit) is { Reason: "validation_failed" } work)
-            return new ProviderResult<AgentResult>(null, work);
-        var report = await reporter.ReportAsync(s.Task.Step, s.Task.Contract, s.Task.Inputs, s.Visit, cancellationToken);
-        if (report.Ok && Acting is not null)
-            report = await Acting.PlaceAsync(s.Sandbox, s.Task, report.Value!, cancellationToken);
-        return report.Ok
-            ? ProviderResult<AgentResult>.Success(new AgentResult(report.Value, SessionEnd.Completed))
-            : new ProviderResult<AgentResult>(null, report.Error);
-    }
+    public Task<ProviderResult<AgentResult>> GetResultAsync(AgentSession session, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (!sessions.TryGetValue(session.Id, out var s))
+                throw ProviderCall.Failure("not_found", $"no session {session.Id}");
+            if (reporter.ScriptedError(s.Task.Step, s.Visit) is { Reason: "validation_failed" } work)
+                throw new ProviderException(work);
+            var report = await reporter.ReportAsync(s.Task.Step, s.Task.Contract, s.Task.Inputs, s.Visit, cancellationToken);
+            if (Acting is not null)
+                report = await Acting.PlaceAsync(s.Sandbox, s.Task, report, cancellationToken);
+            return new AgentResult(report, SessionEnd.Completed);
+        });
 
     public Task<ProviderResult<Unit>> StopAsync(AgentSession session, CancellationToken cancellationToken)
     {
@@ -387,7 +368,7 @@ public sealed class Recorder(string folder, Func<IArtifactStoreProvider> store, 
 
     public string Folder { get; } = folder;
 
-    public async Task<ProviderResult<StepReport>> RecordAsync(string kind, StepIdentity step, string what, IReadOnlyDictionary<string, string> inputs,
+    public async Task<StepReport> RecordAsync(string kind, StepIdentity step, string what, IReadOnlyDictionary<string, string> inputs,
         StepContract contract, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Folder);
@@ -415,33 +396,31 @@ public sealed class RecordingAgentRuntime(Recorder recorder) : IAgentRuntimeProv
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
-    public async Task<ProviderResult<AgentSession>> StartAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, CancellationToken cancellationToken)
-    {
-        if (!results.ContainsKey(task.Step.IdempotencyKey))
+    public Task<ProviderResult<AgentSession>> StartAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            if (Acting is not null && await Acting.StartAsync(sandbox, task, cancellationToken) is { } failed)
-                return new ProviderResult<AgentSession>(null, failed);
-            var report = await recorder.RecordAsync("agent", task.Step, task.Role, task.Inputs, task.Contract, cancellationToken);
-            if (!report.Ok)
-                return new ProviderResult<AgentSession>(null, report.Error);
-            results[task.Step.IdempotencyKey] = (report.Value!, sandbox, task);
-        }
+            if (!results.ContainsKey(task.Step.IdempotencyKey))
+            {
+                if (Acting is not null)
+                    await Acting.StartAsync(sandbox, task, cancellationToken);
+                var report = await recorder.RecordAsync("agent", task.Step, task.Role, task.Inputs, task.Contract, cancellationToken);
+                results[task.Step.IdempotencyKey] = (report, sandbox, task);
+            }
 
-        return ProviderResult<AgentSession>.Success(new AgentSession(task.Step.IdempotencyKey, "recording"));
-    }
+            return new AgentSession(task.Step.IdempotencyKey, "recording");
+        });
 
     public Task<ProviderResult<AgentProgress>> GetProgressAsync(AgentSession session, CancellationToken cancellationToken) =>
         Task.FromResult(ProviderResult<AgentProgress>.Success(new AgentProgress(true, 0)));
 
-    public async Task<ProviderResult<AgentResult>> GetResultAsync(AgentSession session, CancellationToken cancellationToken)
-    {
-        if (!results.TryGetValue(session.Id, out var s))
-            return ProviderResult<AgentResult>.Failure("not_found", $"no session {session.Id}");
-        var report = Acting is null ? ProviderResult<StepReport>.Success(s.Report) : await Acting.PlaceAsync(s.Sandbox, s.Task, s.Report, cancellationToken);
-        return report.Ok
-            ? ProviderResult<AgentResult>.Success(new AgentResult(report.Value, SessionEnd.Completed))
-            : new ProviderResult<AgentResult>(null, report.Error);
-    }
+    public Task<ProviderResult<AgentResult>> GetResultAsync(AgentSession session, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (!results.TryGetValue(session.Id, out var s))
+                throw ProviderCall.Failure("not_found", $"no session {session.Id}");
+            var report = Acting is null ? s.Report : await Acting.PlaceAsync(s.Sandbox, s.Task, s.Report, cancellationToken);
+            return new AgentResult(report, SessionEnd.Completed);
+        });
 
     public Task<ProviderResult<Unit>> StopAsync(AgentSession session, CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 }
