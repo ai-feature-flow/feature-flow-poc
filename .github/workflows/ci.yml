@@ -119,7 +119,9 @@ jobs:
           cache: npm
           cache-dependency-path: src/FeatureFlow.Console/package-lock.json
       - name: Install k3d
-        run: curl -sSf https://raw.githubusercontent.com/k3d-io/k3d/v5.9.0/install.sh | TAG=v5.9.0 bash
+        # bash, for pipefail: a download that fails must fail this step.
+        shell: bash
+        run: curl -sSf --retry 5 --retry-all-errors https://raw.githubusercontent.com/k3d-io/k3d/v5.9.0/install.sh | TAG=v5.9.0 bash
       # The k3d profile with the smoke configuration: Temporal, Postgres and MinIO in the cluster, the three host images
       # built here, and a trial Git server serving the smoke repository and library (deploy/README.md).
       - name: Bring up the k3d deployment
