@@ -209,6 +209,8 @@ def holds(control, root):
 
 
 def main(controls):
+    # Test output holds characters a Windows console's encoding lacks.
+    sys.stdout.reconfigure(errors="replace")
     wanted = sys.argv[1:]
     chosen = [c for c in controls if not wanted or any(w in c["name"] for w in wanted)]
     if not chosen:
