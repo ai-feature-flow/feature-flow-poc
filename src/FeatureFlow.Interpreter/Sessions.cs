@@ -23,7 +23,7 @@ public sealed record SessionImport(string ImportAction, string Outcome, string R
 
 /// <summary>
 /// Interactive sessions on a decision step's gate (docs/04 section 4.4): the shell opens the session and says so
-/// (<see cref="GateSessionOpened"/>); answers to that gate then follow the session's rules (<see cref="Route"/>).
+/// (<see cref="GateSessionOpened"/>); answers to that gate then follow the session's rules (<see cref="Answers.Route"/>).
 /// </summary>
 internal sealed class Sessions(RunData run, ArtifactLookup lookup, StepSpecs specs)
 {

@@ -23,7 +23,7 @@ public sealed partial class RunCore
     /// The core of the run <paramref name="runId"/> that restarts an <paramref name="ended"/> one, or why it cannot. It keeps the
     /// plan with its patches, every step's executions, outputs and artifacts, the findings counts, the run context and the
     /// work branch. Attempts are counted afresh, and breakpoints and skips not yet reached stay with the ended run. It enters
-    /// the step as a go to does, with the same refusals (<see cref="MoveError"/>): not past a protected step that was still to
+    /// the step as a go to does, with the same refusals (<see cref="RunOverrides.MoveError"/>): not past a protected step that was still to
     /// run unless the person confirmed it, and not into a parallel that was still running its branches. With no step, or the plan's first, nothing is
     /// refused: the plan runs from its start. A parallel or chain that had not completed keeps its succeeded branches.
     /// </summary>

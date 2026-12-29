@@ -348,7 +348,7 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
         _ => "engine",
     };
 
-    /// <summary>Why a step may not propose to its parent's plan, as <see cref="Completed"/> refuses it, or null.</summary>
+    /// <summary>Why a step may not propose to its parent's plan, as <c>RunCore.Completed</c> refuses it, or null.</summary>
     public string? ParentRefusal(Step step) =>
         step.Agent?.Planning?.Targets.Contains("parent") != true ? $"{step.Id}: the step has no planning authority over its parent's plan (planning.targets)"
         : run.Info.ParentId is null ? $"{step.Id}: this run has no parent to send a patch to"

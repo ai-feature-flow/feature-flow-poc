@@ -74,7 +74,7 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
     /// <summary>
     /// Where an override goes, without changing anything: a duplicate of the one applied with its id (with its first result),
     /// refused with the reason, the input to apply, or a library override whose content the shell stores first. The update
-    /// validator calls this alone; <see cref="Override"/> routes the same way, so the two cannot disagree.
+    /// validator calls this alone; <see cref="RunCore.Override"/> routes the same way, so the two cannot disagree.
     /// </summary>
     public AnswerRoute RouteOverride(OverrideArgs o)
     {
@@ -238,10 +238,10 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
     // ---- Go to and re-plan on a live run ----------------------------------------------------------
 
     /// <summary>
-    /// The recovery answers' checks (<see cref="RecoveryError"/>), for a run that may be doing anything: the target is in the
+    /// The recovery answers' checks (<see cref="Answers.RecoveryError"/>), for a run that may be doing anything: the target is in the
     /// plan, re-plan's has planning authority, <c>clean_up</c> does not aim at a decision, and the person confirmed the steps
     /// it cancels (<paramref name="stopping"/>) and the protected steps left unrun by moving every position to the target. A target inside a parallel or chain is entered only when every
-    /// container round it has decided its join, so that its branch runs again as a recovery's go to does (<see cref="Reopen"/>).
+    /// container round it has decided its join, so that its branch runs again as a recovery's go to does (<see cref="Joins.Reopen"/>).
     /// </summary>
     public Refused? MoveError(RunMoved m, IReadOnlyList<string> stopping)
     {
@@ -274,7 +274,7 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
         return null;
     }
 
-    /// <summary>Moves the run (<see cref="MoveTo"/>); an agent target is told who sent it there and why, as a retry cause (LOG 513). Returns what it skipped and stopped.</summary>
+    /// <summary>Moves the run (<see cref="RunPosition.MoveTo"/>); an agent target is told who sent it there and why, as a retry cause (LOG 513). Returns what it skipped and stopped.</summary>
     public (List<string> Skipped, List<string> Stopped) Move(RunMoved m)
     {
         var target = run.FindIn(m.StepId)!;
@@ -339,7 +339,7 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
 
     /// <summary>
     /// A running step is cancelled and skipped at once, as is one at a decision, breakpoint or intervention; otherwise it is skipped when the run next
-    /// reaches it (<see cref="Enter"/>).
+    /// reaches it (<c>RunCore.Enter</c>).
     /// </summary>
     void Skip(StepSkipped s)
     {

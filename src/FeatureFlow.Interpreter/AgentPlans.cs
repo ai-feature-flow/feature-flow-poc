@@ -1,7 +1,6 @@
 using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 using FeatureFlow.Model.Plans;
-using FeatureFlow.Model.Yaml;
 using FeatureFlow.Validation;
 
 namespace FeatureFlow.Interpreter;
@@ -9,7 +8,7 @@ namespace FeatureFlow.Interpreter;
 /// <summary>
 /// The plan as an agent with planning authority sees it, and what the core would do with its patch now (design note s1, s3):
 /// the answers to the workflow's <c>agent_plan</c>, <c>patch_preview</c> and <c>child_patch_preview</c> queries. Each is pure: a
-/// preview runs the patch path's checks (<see cref="CheckPatch"/>) and none of its effects, so nothing enters the run's history.
+/// preview runs the patch path's checks (<see cref="PlanPatches.CheckPatch"/>) and none of its effects, so nothing enters the run's history.
 /// </summary>
 internal sealed class AgentPlans(RunData run, RunPosition position, PlanPatches patches)
 {
@@ -46,7 +45,7 @@ internal sealed class AgentPlans(RunData run, RunPosition position, PlanPatches 
         new(AgentPlanView.Forward, null, parentWorkflowId, runId, "", 0, null, null, "", [], []);
 
     /// <summary>
-    /// What the core would do now with an agent step's patch (YAML), as <see cref="Completed"/> would when the step reports it.
+    /// What the core would do now with an agent step's patch (YAML), as <c>RunCore.Completed</c> would when the step reports it.
     /// To the parent, only the authority is checked here and the answer is <c>forward</c>: the parent's core decides.
     /// </summary>
     public PatchPreview PreviewPatch(PatchPreviewQuery query)
@@ -65,7 +64,7 @@ internal sealed class AgentPlans(RunData run, RunPosition position, PlanPatches 
         return Preview(d, pending);
     }
 
-    /// <summary>What this run's core would do now with a patch from a running child's agent step, as <see cref="ProposeFromChild"/> would.</summary>
+    /// <summary>What this run's core would do now with a patch from a running child's agent step, as <c>RunCore.ProposeFromChild</c> would.</summary>
     public PatchPreview PreviewChildPatch(ChildPatchPreviewQuery query)
     {
         if (run.State.Status != RunStatus.Running)

@@ -324,7 +324,7 @@ public sealed class StepDetailTests : IAsyncDisposable
 
         var (_, detail) = await GetAsync<StepDetail>($"runs/{run}/steps/implement");
 
-        // Execution 1 read the first and succeeded; the second came while it ran, so execution 2 reads it (RunCore.CausesOf).
+        // Execution 1 read the first and succeeded; the second came while it ran, so execution 2 reads it (StepSpecs.CausesOf).
         Assert.Equal(["o-during"], detail!.Instructions.Select(i => i.OverrideId));
     }
 
