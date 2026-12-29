@@ -15,6 +15,17 @@ type Run = Schema<"RunSummary">;
 type Who = "mine" | "everyone";
 type When = "active" | "finished" | "all";
 
+/** At most one read of the list in this time (milliseconds): a busy run changes many times a second, and each change concerns the list. */
+const listThrottle = 2000;
+
+/** The first pages of GET /runs as one list: a tree that moved from one page to the next between the reads is taken once. */
+async function readPages(pages: number): Promise<Schema<"RunList">> {
+  const lists = await Promise.all(Array.from({ length: pages }, (_, i) => read(api.GET("/runs", { params: { query: { page: i + 1 } } }))));
+  const byId = new Map<string, Run>();
+  for (const run of lists.flatMap(l => l.runs)) if (!byId.has(run.run_id)) byId.set(run.run_id, run);
+  return { runs: [...byId.values()], more: lists[lists.length - 1].more };
+}
+
 /** The statuses a run ends with (Interpreter RunStatus); any other is active. */
 const finished = new Set(["completed", "failed", "rejected", "aborted", "partial", "incomplete"]);
 const isFinished = (run: Run): boolean => finished.has(run.status);
@@ -148,10 +159,12 @@ function TreeTable({ trees, active, withChildren, byId }: { trees: Tree[]; activ
 
 /**
  * Runs (#/runs; design-v2 s4.3, mock-up 06): a row per run tree (a top-level run), its children inside it, with search,
- * Mine / Everyone, Active / Finished / All and "list child runs too", all over GET /runs. A row opens the tree's workspace.
+ * Mine / Everyone, Active / Finished / All and "list child runs too", all over the pages of GET /runs read so far: every
+ * active tree and the latest finished ones, with older ones on request. A row opens the tree's workspace.
  */
 export function RunList() {
-  const runs = useLive(["runs"], () => read(api.GET("/runs")));
+  const [pages, setPages] = useState(1);
+  const runs = useLive(["runs", `runs:${pages}`], () => readPages(pages), listThrottle);
   const session = useSession();
   const [search, setSearch] = useState("");
   const [who, setWho] = useState<Who>("mine");
@@ -199,7 +212,14 @@ export function RunList() {
           {ended.length > 0 ? (
             <TreeTable trees={ended} active={false} withChildren={withChildren} byId={byId} />
           ) : (
-            <p>No finished runs{text ? " match" : ""}.</p>
+            <p>No finished runs{text ? " match" : ""}{runs.data.more ? " among the latest" : ""}.</p>
+          )}
+          {runs.data.more && (
+            <p>
+              <button type="button" class="ff-btn" disabled={runs.loading} onClick={() => setPages(pages + 1)}>
+                Show older runs
+              </button>
+            </p>
           )}
         </>
       )}

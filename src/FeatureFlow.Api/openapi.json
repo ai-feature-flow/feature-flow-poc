@@ -90,6 +90,16 @@
           "FeatureFlow.Api.Tests"
         ],
         "operationId": "listRuns",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -103,6 +113,16 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
             "content": {
               "application/json": {
                 "schema": {
@@ -4072,7 +4092,8 @@
       },
       "RunList": {
         "required": [
-          "runs"
+          "runs",
+          "more"
         ],
         "type": "object",
         "properties": {
@@ -4081,6 +4102,9 @@
             "items": {
               "$ref": "#/components/schemas/RunSummary"
             }
+          },
+          "more": {
+            "type": "boolean"
           }
         }
       },

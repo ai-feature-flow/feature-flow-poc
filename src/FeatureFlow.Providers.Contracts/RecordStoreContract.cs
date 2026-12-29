@@ -262,6 +262,38 @@ public abstract class RecordStoreContract : ContractBase
     }
 
     [Fact]
+    public async Task Run_trees_are_whole_split_by_whether_their_root_is_active_and_finished_ones_are_paged()
+    {
+        var finished = Enumerable.Range(1, 5).Select(n => $"done-{n}").ToList();
+        Ok(await Append(new RecordBatch(Runs:
+        [
+            Run("going", "running", minutes: 1), Run("going.a", "completed", "going", 3), Run("going.a.b", "running", "going.a", 2), Run("new", "starting", minutes: 4),
+            // Two updated at the same moment page by id; a child follows its root, whatever its own status and time.
+            .. finished.Select((id, i) => Run(id, i == 0 ? "failed" : "completed", minutes: 10 + i / 2)),
+            Run("done-1.a", "running", "done-1", 20),
+        ])));
+        List<string> Ours(IEnumerable<RunRecord> runs) => [.. runs.Where(r => r.RunId.StartsWith(unique, StringComparison.Ordinal)).Select(r => r.RunId[(unique.Length + 1)..])];
+
+        Assert.Equal(["new", "going.a", "going.a.b", "going"], Ours(await Query<RunRecord>(Queries.ActiveTrees)));
+        Assert.Equal(["done-1.a", "done-5", "done-3", "done-4", "done-1", "done-2"], Ours(await Query<RunRecord>(Queries.FinishedTrees)));
+
+        // A shared database gains other tests' trees between the pages, which may repeat a tree but never skip one.
+        var roots = new List<string>();
+        for (var offset = 0; ; offset += 2)
+        {
+            var page = await Query<RunRecord>(Queries.FinishedTrees, ("limit", "2"), ("offset", offset.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            if (page.Count == 0)
+                break;
+            Assert.InRange(page.Count(r => r.ParentRunId is null), 1, 2);
+            var ours = Ours(page);
+            Assert.Equal(ours.Contains("done-1"), ours.Contains("done-1.a"));
+            roots.AddRange(ours.Where(finished.Contains));
+        }
+
+        Assert.Equal(["done-5", "done-3", "done-4", "done-1", "done-2"], roots.Distinct());
+    }
+
+    [Fact]
     public async Task Open_waits_lists_only_open_waits_of_running_runs()
     {
         // Older than any other test's records, so a shared database's limit of 500 cannot leave these out.
