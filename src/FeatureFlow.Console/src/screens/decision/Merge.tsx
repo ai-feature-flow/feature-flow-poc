@@ -3,7 +3,7 @@ import { runKey, useLive } from "../../api/live";
 import * as links from "../../app/links";
 import { AnswerBar, clock } from "./AnswerBar";
 import { listOf, textOf, useDocument } from "./documents";
-import { gateAnswers, routeOf } from "./Gate";
+import { effectOf, gateAnswers, routeOf } from "./Gate";
 import type { DecisionProps } from "./kinds";
 
 type Artifact = Schema<"ArtifactView">;
@@ -118,6 +118,8 @@ export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProp
   const traced = listOf(trace.doc?.data, "requirements");
   const criteria = listOf(delivery.doc?.data, "acceptance_criteria");
   const engineChecks = detail.timeline.filter(t => t.kind === "completed" && t.step_id.startsWith("verify."));
+  // The engine merges on the answer to its own merge step; a workflow's decision step on this view only routes the run.
+  const routes = plan?.steps.find(s => s.id === wait.step_id)?.form === "decision";
   const merged = routeOf(plan, wait.step_id, "merged");
   const again = routeOf(plan, wait.step_id, "checks_failed");
 
@@ -135,8 +137,9 @@ export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProp
       context={context}
       answers={gateAnswers(
         wait,
-        choice => (choice === "reject" ? "The merge is declined." : "The engine merges it without the evidence listed below."),
-        { approve: "Approve merge", reject: "Reject", merge_anyway: MERGE_ANYWAY, check_again: "Check again" },
+        plan,
+        choice => (routes ? effectOf(plan, wait.step_id, choice) : choice === "reject" ? "The merge is declined." : "The engine merges it without the evidence listed below."),
+        routes ? {} : { approve: "Approve merge", reject: "Reject", merge_anyway: MERGE_ANYWAY, check_again: "Check again" },
       ).map(a => (a.label === `${MERGE_ANYWAY}…` && !mayMergeAnyway ? { ...a, disabled: "Merging without evidence needs merge_anyway (admin)" } : a))}
       aside={
         <>
@@ -155,7 +158,7 @@ export function Merge({ runId, tree, wait, detail, plan, context }: DecisionProp
         </>
       }
       note={
-        <p>
+        !routes && <p>
           {anyway ? (
             <>
               This commit lacks evidence the merge needs. <b>Check again</b> sends the run where its workflow sends failed checks{again ? ` (${again})` : ""}.{" "}

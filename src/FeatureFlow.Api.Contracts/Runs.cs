@@ -139,6 +139,14 @@ public enum WaitKind
     Stuck,
 }
 
+/// <summary>The screen a gate's decision type chooses in its library (<c>view</c>, docs/05 section 4).</summary>
+public enum DecisionView
+{
+    Triage,
+    Spec,
+    Merge,
+}
+
 /// <summary>
 /// A wait: its kind, step and decision type, the text to show (<see cref="Prompt"/>) and the choices that answer it, with
 /// those a person must give a reason for (<see cref="ReasonRequired"/>, the choices that route the step as a failure or end the run; any
@@ -146,6 +154,7 @@ public enum WaitKind
 /// must answer it the same way
 /// (<see cref="MinCount"/>: 1 where the approval rule sets none, and for a closed wait or one whose rule cannot be read
 /// now); for a decision several people must answer, who has answered each way; and once closed, the answer that closed it.
+/// <see cref="View"/> is the screen its decision type chose, or null for the general one.
 /// </summary>
 public sealed record WaitView(
     string WaitId,
@@ -167,7 +176,8 @@ public sealed record WaitView(
     WaitCauseView? Cause = null,
     PatchView? Patch = null,
     PullRequestView? PullRequest = null,
-    string? SessionId = null);
+    string? SessionId = null,
+    DecisionView? View = null);
 
 /// <summary>
 /// An artifact a gate's step consumed: its key as staged (<c>name</c>, <c>parent/name</c>, <c>child/&lt;step&gt;/name</c>), its

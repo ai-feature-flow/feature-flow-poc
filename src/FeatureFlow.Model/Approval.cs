@@ -129,6 +129,7 @@ public static class Approval
         return list;
     }
 
-    static DecisionTypeItem? Declared(string type, IReadOnlyList<DecisionTypeItem> declared) =>
+    /// <summary>The declared item that covers <paramref name="type"/>: an exact name before a pattern.</summary>
+    public static DecisionTypeItem? Declared(string type, IReadOnlyList<DecisionTypeItem> declared) =>
         declared.FirstOrDefault(t => t.Name == type) ?? declared.FirstOrDefault(t => t.Matches(type));
 }

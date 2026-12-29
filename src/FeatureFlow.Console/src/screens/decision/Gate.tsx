@@ -1,3 +1,4 @@
+import { useState } from "preact/hooks";
 import type { Schema } from "../../api/client";
 import { ArtifactLink } from "../../app/viewer";
 import { type Answer, AnswerBar, ReasonForm } from "./AnswerBar";
@@ -7,23 +8,87 @@ import type { DecisionProps } from "./kinds";
 export const routeOf = (plan: Schema<"PlanView"> | null, stepId: string, choice: string): string | null =>
   plan?.steps.find(s => s.id === stepId)?.outcomes.find(o => o.name === choice)?.route ?? null;
 
+/** What a decision step's choice does: where the plan routes it, else how the step ends. */
+export function effectOf(plan: Schema<"PlanView"> | null, stepId: string, choice: string): string {
+  const route = routeOf(plan, stepId, choice);
+  return route ? `The run goes on to ${route}.` : `${stepId} ends ${choice}.`;
+}
+
+/** The artifacts an answer with `choice` must give: those the waiting step produces on that outcome, as its plan declares. */
+export const producedOn = (plan: Schema<"PlanView"> | null, stepId: string, choice: string): readonly string[] =>
+  plan?.steps.find(s => s.id === stepId)?.outcomes.find(o => o.name === choice)?.produces ?? [];
+
+/** An outcome's form: the text of each artifact it must give, and its reason. */
+function OutcomeForm({ does, verb, failure, busy, artifacts, onSend }: {
+  does: string;
+  verb: string;
+  failure: boolean;
+  busy: boolean;
+  artifacts: readonly string[];
+  onSend: (reason: string | null, texts: Record<string, string>) => void;
+}) {
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  return (
+    <ReasonForm
+      does={does}
+      verb={verb}
+      tone={failure ? "danger" : "primary"}
+      required={failure}
+      incomplete={artifacts.some(name => !texts[name]?.trim())}
+      busy={busy}
+      onSend={reason => onSend(reason, texts)}
+    >
+      {artifacts.map(name => (
+        <textarea
+          key={name}
+          class="ff-mono"
+          aria-label={name}
+          rows={8}
+          placeholder={`${name}, as text (required)`}
+          value={texts[name] ?? ""}
+          onInput={e => {
+            const text = e.currentTarget.value;
+            setTexts(t => ({ ...t, [name]: text }));
+          }}
+        />
+      ))}
+    </ReasonForm>
+  );
+}
+
 /**
- * A gate's outcomes as answers: one that routes the step as a failure (the wait's `reason_required`) opens a form that
- * needs a reason; the rest are sent at once. `labels` renames choices ("approved" → "Approve").
+ * A gate's outcomes as answers: one that routes the step as a failure (the wait's `reason_required`), or on which the step
+ * produces artifacts, opens a form for the reason and their text; the rest are sent at once. `labels` renames choices ("approved" → "Approve").
  */
-export function gateAnswers(wait: Schema<"WaitView">, does: (choice: string) => string, labels: Record<string, string> = {}): Answer[] {
+export function gateAnswers(
+  wait: Schema<"WaitView">,
+  plan: Schema<"PlanView"> | null,
+  does: (choice: string) => string,
+  labels: Record<string, string> = {},
+): Answer[] {
   let primary = false;
   return wait.choices.map(choice => {
     const label = labels[choice] ?? choice;
-    if (wait.reason_required.includes(choice))
-      return {
-        label: `${label}…`,
-        tone: "danger" as const,
-        form: (send, busy) => <ReasonForm does={does(choice)} verb={label} required busy={busy} onSend={reason => send({ outcome: choice, reason })} />,
-      };
-    const tone = primary ? undefined : ("primary" as const);
-    primary = true;
-    return { label, tone, body: { outcome: choice } };
+    const failure = wait.reason_required.includes(choice);
+    const artifacts = producedOn(plan, wait.step_id, choice);
+    const tone = failure ? ("danger" as const) : primary ? undefined : ("primary" as const);
+    if (!failure) primary = true;
+    if (!failure && artifacts.length === 0) return { label, tone, body: { outcome: choice } };
+    return {
+      label: `${label}…`,
+      tone,
+      form: (send, busy) => (
+        <OutcomeForm
+          key={choice}
+          does={does(choice)}
+          verb={label}
+          failure={failure}
+          busy={busy}
+          artifacts={artifacts}
+          onSend={(reason, texts) => send({ outcome: choice, reason, ...(artifacts.length > 0 && { artifacts: texts }) })}
+        />
+      ),
+    };
   });
 }
 
@@ -41,12 +106,9 @@ export function Consumed({ runId, wait }: { runId: string; wait: Schema<"WaitVie
 
 /** Any other gate: its outcomes, each beside where the plan routes it; the prompt and what the step consumed. */
 export function Gate({ runId, wait, plan, context }: DecisionProps) {
-  const does = (choice: string) => {
-    const route = routeOf(plan, wait.step_id, choice);
-    return route ? `The run goes on to ${route}.` : `${wait.step_id} ends ${choice}.`;
-  };
+  const does = (choice: string) => effectOf(plan, wait.step_id, choice);
   return (
-    <AnswerBar runId={runId} wait={wait} context={context} answers={gateAnswers(wait, does)}>
+    <AnswerBar runId={runId} wait={wait} context={context} answers={gateAnswers(wait, plan, does)}>
       <p class="ff-dec-text">{wait.prompt}</p>
       <h3>What each answer does</h3>
       <table class="ff-dec-effects">

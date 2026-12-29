@@ -1,3 +1,4 @@
+using FeatureFlow.Engine.Actions;
 using FeatureFlow.Interpreter;
 using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
@@ -41,10 +42,10 @@ public sealed partial class RunActivities
         var result = await tracker.TransitionAsync(new IssueRef(call.Issue), call.Status, ActivityExecutionContext.Current.CancellationToken);
         if (result.Ok)
             return $"moved {call.Issue} to {call.Status}";
-        var error = result.Error!;
-        if (error.Class == ProviderErrorClass.Infrastructure && !error.IsConfigurationFault)
-            throw new ApplicationFailureException($"tracker: {error.Reason}: {error.Message}", errorType: "infrastructure");
-        return $"could not move {call.Issue} to {call.Status}: {(error.IsConfigurationFault ? error.DescribeFault() : $"{error.Reason}: {error.Message}")}";
+        var (kind, reason) = result.Error!.ForStep();
+        if (kind is null)
+            throw new ApplicationFailureException($"tracker: {reason}", errorType: "infrastructure");
+        return $"could not move {call.Issue} to {call.Status}: {reason}";
     }
 
     /// <summary>
@@ -59,53 +60,29 @@ public sealed partial class RunActivities
         if (services.Providers.ForRun("vcs", call.DryRun) is not IVcsProvider vcs || services.Providers.ForRun("code_host", call.DryRun) is not ICodeHostProvider host)
             return new WorkBranchesResult([], null);
         var events = new List<string>();
-        string? Fails<T>(ProviderResult<T> result, string what)
+        try
         {
-            if (result.Ok)
-                return null;
-            var error = result.Error!;
-            if (error.Class == ProviderErrorClass.Infrastructure && !error.IsConfigurationFault)
-                throw new ApplicationFailureException($"{what}: {error.Reason}: {error.Message}", errorType: "infrastructure");
-            return $"could not {what}: {(error.IsConfigurationFault ? error.DescribeFault() : $"{error.Reason}: {error.Message}")}";
+            foreach (var repository in call.Repositories)
+            {
+                var repo = new RepoRef(repository);
+                var parent = "";
+                var branch = EngineActions.Must(await vcs.EnsureBranchAsync(repo, call.WorkBranch, async () =>
+                {
+                    parent = call.ParentBranch ?? EngineActions.Must(await host.GetDefaultBranchAsync(repo, ct), $"could not read {repository}'s default branch");
+                    return EngineActions.Must(await vcs.ResolveAsync(repo, "refs/heads/" + parent, ct), $"could not read {parent} in {repository}")
+                           ?? throw ActionStop.CannotAnswer($"{repository} has no branch {parent} to start {call.WorkBranch} from");
+                }, ct), $"could not create {call.WorkBranch} in {repository}");
+                if (branch.Created)
+                    events.Add($"created branch {call.WorkBranch} in {repository} at {Revisions.Short(branch.Head)} from {parent}, for a child run");
+            }
         }
-
-        foreach (var repository in call.Repositories)
+        catch (ActionStop stop)
         {
-            var repo = new RepoRef(repository);
-            var work = await vcs.ResolveAsync(repo, "refs/heads/" + call.WorkBranch, ct);
-            if (Fails(work, $"read {call.WorkBranch} in {repository}") is { } readFailed)
-                return new WorkBranchesResult(events, readFailed);
-            if (work.Value is not null)
-                continue;
-            var parent = call.ParentBranch;
-            if (parent is null)
-            {
-                var named = await host.GetDefaultBranchAsync(repo, ct);
-                if (Fails(named, $"read {repository}'s default branch") is { } defaultFailed)
-                    return new WorkBranchesResult(events, defaultFailed);
-                parent = named.Value!;
-            }
-
-            var start = await vcs.ResolveAsync(repo, "refs/heads/" + parent, ct);
-            if (Fails(start, $"read {parent} in {repository}") is { } parentFailed)
-                return new WorkBranchesResult(events, parentFailed);
-            if (start.Value is null)
-                return new WorkBranchesResult(events, $"{repository} has no branch {parent} to start {call.WorkBranch} from");
-            var pushed = await vcs.PushAsync(repo, "refs/heads/" + call.WorkBranch, start.Value, null, null, ct);
-            if (pushed is { Ok: false, Error.Reason: "base_moved" })
-            {
-                // Made meanwhile, by a step of this run or a retry: confirmed by reading it again, as WorkHeadAsync does (review F6).
-                var made = await vcs.ResolveAsync(repo, "refs/heads/" + call.WorkBranch, ct);
-                if (Fails(made, $"read {call.WorkBranch} in {repository}") is { } rereadFailed)
-                    return new WorkBranchesResult(events, rereadFailed);
-                if (made.Value is null)
-                    throw new ApplicationFailureException($"{call.WorkBranch} in {repository} was refused as moved, yet does not exist: retried", errorType: "infrastructure");
-                continue;
-            }
-
-            if (Fails(pushed, $"create {call.WorkBranch} in {repository}") is { } pushFailed)
-                return new WorkBranchesResult(events, pushFailed);
-            events.Add($"created branch {call.WorkBranch} in {repository} at {start.Value[..Math.Min(10, start.Value.Length)]} from {parent}, for a child run");
+            return new WorkBranchesResult(events, stop.Message);
+        }
+        catch (ActionInfrastructureException e)
+        {
+            throw new ApplicationFailureException(e.Message, errorType: "infrastructure");
         }
 
         return new WorkBranchesResult(events, null);

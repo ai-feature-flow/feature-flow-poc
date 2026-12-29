@@ -376,6 +376,29 @@ public class OrganisationTests
     }
 
     [Theory]
+    [InlineData("triage", DecisionView.Triage)]
+    [InlineData("spec", DecisionView.Spec)]
+    [InlineData("merge", DecisionView.Merge)]
+    [InlineData("Merge", null)]
+    [InlineData("popup", null)]
+    public void A_decision_types_view_is_one_the_console_has(string view, DecisionView? expected)
+    {
+        var d = new DiagnosticBag();
+        var types = LibraryItemReader.ReadDecisionTypes(Yaml.YamlText.Parse($$"""
+            api_version: feature-flow/v1
+            kind: decision_types
+            decision_types:
+              - { name: a.b, view: {{view}} }
+            """, "t.yaml", d)!, d);
+
+        Assert.Equal(expected, Assert.Single(types).View);
+        if (expected is null)
+            Assert.Contains("view must be one of triage, spec, merge", Assert.Single(d).Message, StringComparison.Ordinal);
+        else
+            Assert.Empty(d);
+    }
+
+    [Theory]
     [InlineData("auth: { mode: oidc, issuer: \"https://idp.example\", audience: feature-flow, role_claim: grp, actor_claim: email }", null)]
     [InlineData("auth: { mode: oidc, issuer: \"http://127.0.0.1:9000\", audience: feature-flow }", null)]
     [InlineData("auth: { mode: oidc, issuer: \"http://idp.example\", audience: feature-flow }", "must be an https URL")]

@@ -1,0 +1,6 @@
+api_version: feature-flow/v1
+kind: artifact_type
+metadata:
+  name: release_note
+  description: What the change means to its users
+format: markdown

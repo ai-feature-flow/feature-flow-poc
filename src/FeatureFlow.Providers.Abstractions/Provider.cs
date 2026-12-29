@@ -38,6 +38,16 @@ public sealed record ProviderError(string Reason, string Message, TimeSpan? Retr
     public string DescribeFault() =>
         $"a configuration fault ({Reason}: {Message}). {Hint ?? DefaultHint}. Retry once it is fixed";
 
+    /// <summary>
+    /// What this error means for the step that met it (docs/06 section 1.1): how the step ends, and the reason a person reads.
+    /// A configuration fault stops for a person; any other infrastructure error ends nothing (null) and is retried; any
+    /// other error is a work failure, unless the provider says it cannot answer.
+    /// </summary>
+    public (string? Kind, string Reason) ForStep() =>
+        IsConfigurationFault ? (StepOutcome.CannotAnswer, DescribeFault())
+        : (Class == ProviderErrorClass.Infrastructure ? null : Reason == StepOutcome.CannotAnswer ? StepOutcome.CannotAnswer : StepOutcome.WorkFailed,
+            $"{Reason}: {Message}");
+
     /// <summary>This error with the provider's configuration-fault hint, unless it is not such a fault or already has one.</summary>
     public ProviderError WithFaultHint(string hint) => IsConfigurationFault && Hint is null ? this with { Hint = hint } : this;
 }
