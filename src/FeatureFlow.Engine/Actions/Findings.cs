@@ -356,8 +356,7 @@ static class FindingsActions
     /// </summary>
     static async Task<HashSet<string>> PeopleAsync(ActionRun run)
     {
-        var answers = ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store").QueryAsync<AnswerRecord>(Queries.Answers,
-            new Dictionary<string, string> { ["run_id"] = run.Call.Step.RunId }, run.Ct), "read the run's answers");
+        var answers = await run.OfLineAsync<AnswerRecord>(Queries.Answers, "read the run's answers");
         return answers.Select(a => Args(a.Answer)?.Actor).OfType<string>().ToHashSet(StringComparer.Ordinal);
     }
 

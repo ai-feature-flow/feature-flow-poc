@@ -350,7 +350,7 @@ public static partial class ApiApp
                 if (t.Kind switch
                     {
                         "started" or "resumed" => "running",
-                        "completed" => $"done({t.Outcome ?? "completed"})",
+                        "completed" or "kept" => $"done({t.Outcome ?? "completed"})",
                         "auto_resolved" => "done(auto)",
                         "retried" or "attempt_failed" => "retrying",
                         "interrupted" or "escalated" or "cancelled" or "exhausted" => t.Kind,

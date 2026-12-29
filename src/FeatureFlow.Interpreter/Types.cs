@@ -37,7 +37,8 @@ public static class RunStatuses
 /// What the core needs to know about the run, fixed at run start. <see cref="Parameters"/> are the request's
 /// values; declared defaults fill the rest. A child holds its parent's and its root's artifacts as they were when it
 /// started, by name (docs/03 section 7.2: consumed <c>from: parent</c> or <c>from: root</c>), and its parent's rendered run
-/// context (<see cref="ParentContext"/>; docs/04 section 3.5).
+/// context (<see cref="ParentContext"/>; docs/04 section 3.5). A restarted run goes on with the ended run's work branch
+/// (<see cref="WorkBranch"/>); any other run's is null, and <see cref="RunCore.WorkBranch"/> works it out.
 /// </summary>
 public sealed record RunInfo(
     string Id,
@@ -49,7 +50,8 @@ public sealed record RunInfo(
     IReadOnlyDictionary<string, string>? DefaultBranches = null,
     IReadOnlyDictionary<string, string>? ParentArtifacts = null,
     IReadOnlyDictionary<string, string>? RootArtifacts = null,
-    string? ParentContext = null);
+    string? ParentContext = null,
+    string? WorkBranch = null);
 
 /// <summary>
 /// Limits and policy the core enforces, carried in the run's state because workflow code cannot read

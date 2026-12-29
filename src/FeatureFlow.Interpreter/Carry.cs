@@ -19,17 +19,18 @@ public sealed record CarriedRunInfo(
     IReadOnlyDictionary<string, string>? DefaultBranches,
     IReadOnlyDictionary<string, string>? ParentArtifacts,
     IReadOnlyDictionary<string, string>? RootArtifacts,
-    string? ParentContext = null)
+    string? ParentContext = null,
+    string? WorkBranch = null)
 {
     public static CarriedRunInfo From(RunInfo run) =>
         new(run.Id, run.Repositories.ToList(),
             new SortedDictionary<string, string>(run.Parameters.ToDictionary(kv => kv.Key, kv => YamlWriter.Write(kv.Value)), StringComparer.Ordinal),
-            run.ParentId, run.TrackerIssue, run.ParentBranch, Sorted(run.DefaultBranches), Sorted(run.ParentArtifacts), Sorted(run.RootArtifacts), run.ParentContext);
+            run.ParentId, run.TrackerIssue, run.ParentBranch, Sorted(run.DefaultBranches), Sorted(run.ParentArtifacts), Sorted(run.RootArtifacts), run.ParentContext, run.WorkBranch);
 
     public RunInfo ToRunInfo() =>
         new(Id, Repositories.ToList(),
             Parameters.ToDictionary(kv => kv.Key, kv => YamlWriter.Read(kv.Value, $"params.{kv.Key}")),
-            ParentId, TrackerIssue, ParentBranch, DefaultBranches, ParentArtifacts, RootArtifacts, ParentContext);
+            ParentId, TrackerIssue, ParentBranch, DefaultBranches, ParentArtifacts, RootArtifacts, ParentContext, WorkBranch);
 
     static SortedDictionary<string, string>? Sorted(IReadOnlyDictionary<string, string>? map) =>
         map is null ? null : new SortedDictionary<string, string>(map.ToDictionary(), StringComparer.Ordinal);
@@ -129,17 +130,21 @@ public sealed record CarriedCore(
 
     /// <summary><see cref="RunState.ArtifactsProduced"/>.</summary>
     public long ArtifactsProduced { get; init; }
+
+    /// <summary><see cref="RunState.StoppedAt"/>. Null when empty.</summary>
+    public IReadOnlyList<string>? StoppedAt { get; init; }
 }
 
 public sealed partial class RunCore
 {
     /// <summary>
     /// The state to carry. Commands not yet taken would be lost, so the shell takes them first
-    /// (<see cref="Flush"/>); a snapshot with commands outstanding is refused.
+    /// (<see cref="Flush"/>); a snapshot of a running run with commands outstanding is refused. An ended run's are only
+    /// cancellations, which its state does not need (<see cref="Restart"/>).
     /// </summary>
     public CarriedCore Snapshot()
     {
-        if (outbox.Count > 0)
+        if (outbox.Count > 0 && State.Status == RunStatus.Running)
             throw new InvalidOperationException("take the outstanding commands before taking a snapshot");
         static CarriedExecution? Exec(Execution? e) => e is null
             ? null
@@ -191,6 +196,7 @@ public sealed partial class RunCore
             Context = s.Context.Count == 0 ? null : s.Context.ToList(),
             RevisionsTaken = revisionsTaken,
             ArtifactsProduced = s.ArtifactsProduced,
+            StoppedAt = s.StoppedAt.Count == 0 ? null : s.StoppedAt.ToList(),
         };
     }
 
@@ -272,6 +278,7 @@ public sealed partial class RunCore
         s.Context.AddRange(carried.Context ?? []);
         core.revisionsTaken = carried.RevisionsTaken;
         s.ArtifactsProduced = carried.ArtifactsProduced;
+        s.StoppedAt.AddRange(carried.StoppedAt ?? []);
         return core;
 
         static Execution? Exec(CarriedExecution? e)

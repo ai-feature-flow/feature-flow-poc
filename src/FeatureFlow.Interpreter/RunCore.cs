@@ -987,6 +987,7 @@ public sealed partial class RunCore
     void End(RunStatus status, string stepId, string detail)
     {
         State.Status = status;
+        State.StoppedAt.AddRange(Positions().Concat(State.Waits.Select(w => w.StepId)).Append(stepId).Where(id => id.Length > 0).Distinct());
         foreach (var id in State.InFlight.ToList())
         {
             Trace("cancelled", id);

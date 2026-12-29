@@ -146,7 +146,7 @@ static class Artifacts
         var baseHead = ActionRun.Must(await run.Vcs.ResolveAsync(repo, "refs/heads/" + baseBranch, run.Ct), $"read {baseBranch}")
                        ?? throw ActionStop.CannotAnswer($"{repo.FullName} has no branch {baseBranch}");
 
-        var branch = $"ff/publish/{WorkRefs.Safe(run.Call.Step.RunId)}/{WorkRefs.Safe(run.Call.Step.StepId)}";
+        var branch = $"ff/publish/{WorkRefs.Safe(run.WorkRunId)}/{WorkRefs.Safe(run.Call.Step.StepId)}";
         var branchHead = ActionRun.Must(await run.Vcs.ResolveAsync(repo, "refs/heads/" + branch, run.Ct), $"read {branch}");
         var published = sources.Select(s => new PublishedFile(s.Path, s.Artifact, s.Ref)).ToList();
         async Task<ActionResult> ConflictAsync(string why)
@@ -186,7 +186,7 @@ static class Artifacts
         var spec = new PullRequestSpec(run.String("title") ?? $"Publish {string.Join(", ", sources.Select(s => s.Artifact))} from {run.Call.Step.RunId}",
             run.String("body") ?? $"Published by Feature Flow: {string.Join(", ", sources.Select(s => $"`{s.Path}` from {s.Artifact}"))}.", branch, baseBranch);
         // Keyed by run and branch: the step's open pull request is updated; a closed or merged one is not found, so another opens.
-        var pr = ActionRun.Format(ActionRun.Must(await run.CodeHost.OpenPullRequestAsync(repo, spec, $"{run.Call.Step.RunId}/{branch}", run.Ct), "open the pull request"));
+        var pr = ActionRun.Format(ActionRun.Must(await run.CodeHost.OpenPullRequestAsync(repo, spec, $"{run.WorkRunId}/{branch}", run.Ct), "open the pull request"));
         run.Events.Add($"published {sources.Count} file(s) to {repo.FullName} {branch} at {Revisions.Short(commit)}, pull request {pr}");
         return run.Report("published", new Dictionary<string, object?> { ["pull_request"] = pr, ["commit"] = commit },
             await run.PutJsonAsync(new Publication(repo.FullName, baseBranch, branch, commit, pr, published)));
