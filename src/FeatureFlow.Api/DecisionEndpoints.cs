@@ -26,7 +26,8 @@ sealed class DecisionEndpoints(ApiServices services, RunAccess access, PlanReadi
             return malformed!;
         var waitId = body.WaitId;
         var run = await access.VisibleRunAsync(caller, id, context.RequestAborted);
-        var wait = run is null ? null : (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap()
+        var wait = run is null ? null : (await services.Records.QueryAsync<WaitRecord>(Queries.Waits,
+            new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap()
             .FirstOrDefault(w => w.WaitId == waitId);
         if (run is null || wait is null || wait.Kind == "")
             return Error(404, $"no wait {waitId} in run {id}");
@@ -35,20 +36,24 @@ sealed class DecisionEndpoints(ApiServices services, RunAccess access, PlanReadi
         var action = body.Action;
         if (wait.Kind == "patch_approval" && action is null && outcome is "approve" or "reject")
             (action, outcome) = (outcome, null);
-        // F8: the actor is the authenticated caller; the body cannot name one.
-        var args = new AnswerArgs(waitId, caller.Actor, outcome, action, body.StepId, body.CleanUp, body.Attempts, body.Status, Reason: body.Reason, Skips: body.Skips);
+        // The actor is the authenticated caller; the body cannot name one.
+        var args = new AnswerArgs(waitId, caller.Actor, outcome, action, body.StepId, body.CleanUp, body.Attempts, body.Status,
+            Reason: body.Reason, Skips: body.Skips);
         if (body.Artifacts is { } given)
         {
-            // The caller may answer before anything they sent is stored or checked (A10's validators may call providers).
+            // The caller may answer before anything they sent is stored or checked (checking an artifact may call
+            // providers).
             if (await decisions.DecisionTypesAsync(run, wait, context.RequestAborted) is not { } types)
                 return Decisions.NoLibraryRules(run, wait);
             if (decisions.CheckAnswer(caller, run, wait, types, outcome ?? action).Refusal is { } refused)
                 return refused;
-            // What the person produced, such as a triage of findings (LOG 248), stored and sent by reference on the one answer path.
+            // What the person produced, such as a triage of findings, stored and sent by reference on the one answer
+            // path.
             var (stored, problem) = await StoreAnswerArtifactsAsync(given, context.RequestAborted);
             if (problem is not null)
                 return Error(400, problem);
-            if (wait.Kind == "gate" && outcome is not null && await AnswerArtifactErrorsAsync(run, wait, outcome, given, stored!, context.RequestAborted) is { Count: > 0 } errors)
+            if (wait.Kind == "gate" && outcome is not null
+                && await AnswerArtifactErrorsAsync(run, wait, outcome, given, stored!, context.RequestAborted) is { Count: > 0 } errors)
                 return Results.Json(new ErrorResponse($"the answer's artifacts do not fit their types ({errors.Count} errors)", errors), Json, statusCode: 400);
             args = args with { Artifacts = stored };
         }
@@ -60,11 +65,12 @@ sealed class DecisionEndpoints(ApiServices services, RunAccess access, PlanReadi
     const int AnswerArtifacts = 16, AnswerArtifactBytes = 1 << 20;
 
     /// <summary>
-    /// What a person produced in answering, such as a triage of findings (LOG 202, 248): each artifact by declared name,
-    /// given as text, stored now so the answer carries references. The decision's outcome must promise each name (the run
+    /// What a person produced in answering, such as a triage of findings: each artifact by declared name, given as
+    /// text, stored now so the answer carries references. The decision's outcome must promise each name (the run
     /// refuses others); its content is checked by the step that reads it.
     /// </summary>
-    async Task<(IReadOnlyDictionary<string, string>? Stored, string? Problem)> StoreAnswerArtifactsAsync(IReadOnlyDictionary<string, string> artifacts, CancellationToken ct)
+    async Task<(IReadOnlyDictionary<string, string>? Stored, string? Problem)> StoreAnswerArtifactsAsync(
+        IReadOnlyDictionary<string, string> artifacts, CancellationToken ct)
     {
         if (artifacts.Count > AnswerArtifacts)
             return (null, $"artifacts is a map of at most {AnswerArtifacts} artifact names to their content");
@@ -83,11 +89,11 @@ sealed class DecisionEndpoints(ApiServices services, RunAccess access, PlanReadi
     }
 
     /// <summary>
-    /// Each artifact of a gate's answer checked against the type the wait's step declares for it under <paramref name="outcome"/>
-    /// (A10), as the engine checks what an agent reports (LOG 246): it reads in its format, fits its schema or Markdown
-    /// structure, and passes the type's validators, with the run's ledger. A validator this API's providers do not offer, or
-    /// one that fails, is left to the engine: the content is still checked against the type. An artifact with no declared
-    /// type, or a plan that does not load, is not checked here.
+    /// Each artifact of a gate's answer checked against the type the wait's step declares for it under
+    /// <paramref name="outcome"/>, as the engine checks what an agent reports: it reads in its format, fits its schema
+    /// or Markdown structure, and passes the type's validators, with the run's ledger. A validator this API's providers
+    /// do not offer, or one that fails, is left to the engine: the content is still checked against the type. An
+    /// artifact with no declared type, or a plan that does not load, is not checked here.
     /// </summary>
     async Task<IReadOnlyList<string>> AnswerArtifactErrorsAsync(RunRecord run, WaitRecord wait, string outcome, IReadOnlyDictionary<string, string> texts,
         IReadOnlyDictionary<string, string> stored, CancellationToken ct)
@@ -99,13 +105,15 @@ sealed class DecisionEndpoints(ApiServices services, RunAccess access, PlanReadi
         var errors = new List<string>();
         foreach (var (name, text) in texts)
         {
-            if (step.Produces.FirstOrDefault(p => p.Name == name && (p.Outcome == outcome || (p.Outcome is null && success)))?.Type is not { Reference: { } reference } declared
+            if (step.Produces.FirstOrDefault(p => p.Name == name && (p.Outcome == outcome || (p.Outcome is null && success)))?.Type
+                is not { Reference: { } reference } declared
                 || loaded.Libraries.Resolve(reference)?.ArtifactType(reference.Name) is not { } type)
                 continue;
             try
             {
                 if (type.Validators.Count > 0)
-                    ledger ??= (await services.Records.QueryAsync<FindingRecord>(Queries.Findings, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
+                    ledger ??= (await services.Records.QueryAsync<FindingRecord>(Queries.Findings,
+                        new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
                 errors.AddRange(await ArtifactTypeCheck.CheckAsync(type, name, declared.Text, name, text, stored[name], services.Providers, ledger ?? [], ct));
             }
             catch (ArtifactCheckException)

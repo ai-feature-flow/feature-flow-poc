@@ -12,19 +12,22 @@ using Temporalio.Client;
 
 namespace FeatureFlow.Api;
 
-/// <summary>What the API service uses: providers, configuration and the Temporal client. It keeps no state of its own (docs/02 section 1).</summary>
+/// <summary>What the API service uses: providers, configuration and the Temporal client. It keeps no state of its own.</summary>
 public sealed record ApiServices(ProviderSet Providers, InstallationConfig Installation, OrganisationConfig Organisation, ITemporalClient Client)
 {
     /// <summary>How requests are authenticated, tried in order; the first that knows the credential decides. Empty: the local token.</summary>
     public IReadOnlyList<IAuthenticator> Authenticators { get; init; } = [];
 
-    /// <summary>A caller's people roles in a run's scope (docs/05 section 3.3). Default: the roles the credential carries.</summary>
+    /// <summary>A caller's people roles in a run's scope. Default: the roles the credential carries.</summary>
     public IPeopleRoles PeopleRoles { get; init; } = new CredentialRoles();
 
-    /// <summary>The host's runtimes' readers of stored transcripts (<see cref="Transcripts.Readers"/>). Default: none, so no transcript is read as turns.</summary>
+    /// <summary>
+    /// The host's runtimes' readers of stored transcripts (<see cref="Transcripts.Readers"/>). Default: none, so no
+    /// transcript is read as turns.
+    /// </summary>
     public IReadOnlyList<Func<string, AgentTurns?>> TranscriptReaders { get; init; } = [];
 
-    /// <summary>How often the change feed reads the record store's changes for <c>GET /events</c> (docs/02 section 7).</summary>
+    /// <summary>How often the change feed reads the record store's changes for <c>GET /events</c>.</summary>
     public TimeSpan EventPoll { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>How often <c>GET /events</c> sends a heartbeat (<c>: ping</c>), so idle connections stay open through proxies.</summary>
@@ -39,15 +42,15 @@ public sealed record ApiServices(ProviderSet Providers, InstallationConfig Insta
 }
 
 /// <summary>
-/// The API service (docs/02 sections 1 and 7): start, query, answer and abort, behind authentication. Queries read the
-/// record store, never Temporal (docs/02 section 5). An answer is authorised, recorded with the authenticated actor, then
-/// delivered as a Temporal Update (docs/04 section 4.1). Each area's routes are a class of their own
-/// (<c>RunEndpoints</c>, <c>PlanEndpoints</c> and so on), over the services they share: <see cref="RunAccess"/>,
-/// <see cref="PlanReading"/>, <see cref="Decisions"/> and <see cref="WaitReading"/>. This class builds and starts the API.
+/// The API service (docs/02 section 7): start, query, answer and abort, behind authentication. Queries read the record
+/// store, never Temporal. An answer is authorised, recorded with the authenticated actor, then delivered as a Temporal
+/// Update. Each area's routes are a class of their own (<c>RunEndpoints</c>, <c>PlanEndpoints</c> and so on), over the
+/// services they share: <see cref="RunAccess"/>, <see cref="PlanReading"/>, <see cref="Decisions"/> and
+/// <see cref="WaitReading"/>. This class builds and starts the API.
 /// </summary>
 public static class ApiApp
 {
-    /// <summary>Where the OpenAPI document is served, unauthenticated (docs/02 section 7).</summary>
+    /// <summary>Where the OpenAPI document is served, unauthenticated.</summary>
     public const string OpenApiPath = "/openapi.json";
 
     /// <summary>The OpenAPI security scheme every described route takes: <c>Authorization: Bearer &lt;token&gt;</c>.</summary>
@@ -68,10 +71,11 @@ public static class ApiApp
             o.OpenApiVersion = Microsoft.OpenApi.OpenApiSpecVersion.OpenApi3_1;
             o.AddDocumentTransformer((document, _, _) =>
             {
-                document.Info = new() { Title = "Feature Flow API", Version = "1", Description = "The engine's API (docs/02 section 7). Generated; see OpenApiTests." };
+                document.Info = new() { Title = "Feature Flow API", Version = "1",
+                    Description = "The engine's API. This document is generated from the API's routes." };
                 document.Servers = [];
-                // Every route the document describes takes the bearer token (docs/02 section 7); the document itself, which it
-                // does not describe, is served without one.
+                // Every route the document describes takes the bearer token; the document itself, which it does not
+                // describe, is served without one.
                 document.Components ??= new();
                 document.Components.SecuritySchemes = new Dictionary<string, Microsoft.OpenApi.IOpenApiSecurityScheme>
                 {
@@ -120,7 +124,7 @@ public static class ApiApp
     /// <summary>
     /// Starts the API and returns the addresses it listens on. Under <c>api.auth.mode: none</c> every bound address must be
     /// loopback, not only the configured ones: Kestrel's own configuration (<c>Kestrel__Endpoints__…</c>,
-    /// <c>ASPNETCORE_URLS</c>) can bind others. If one is not, the API is stopped and this throws (LOG 457).
+    /// <c>ASPNETCORE_URLS</c>) can bind others. If one is not, the API is stopped and this throws.
     /// </summary>
     public static async Task<IReadOnlyList<string>> StartCheckedAsync(WebApplication app, ApiAuthConfig auth)
     {
@@ -139,7 +143,7 @@ public static class ApiApp
         return bound;
     }
 
-    /// <summary>Under <c>api.auth.mode: none</c>, refuses an API address that is not loopback (<see cref="LoopbackOnly"/>; LOG 457).</summary>
+    /// <summary>Under <c>api.auth.mode: none</c>, refuses an API address that is not loopback (<see cref="LoopbackOnly"/>).</summary>
     public static void RefuseUnlessLoopback(ApiAuthConfig auth, IEnumerable<string> urls)
     {
         if (auth.Mode == "none" && LoopbackOnly(urls) is { } refused)
@@ -172,7 +176,10 @@ public static class ApiApp
         return IsLoopbackHost(host);
     }
 
-    /// <summary>A host name or address, without its port, that is loopback: <c>localhost</c> (any case), 127.0.0.0/8 or <c>::1</c> (bracketed or not).</summary>
+    /// <summary>
+    /// A host name or address, without its port, that is loopback: <c>localhost</c> (any case), 127.0.0.0/8 or
+    /// <c>::1</c> (bracketed or not).
+    /// </summary>
     internal static bool IsLoopbackHost(string host)
     {
         if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
@@ -185,9 +192,10 @@ public static class ApiApp
     }
 
     /// <summary>
-    /// The approval rule's roles for a wait (docs/05 sections 3.2 to 4), as <see cref="Approval.For"/> finds the rule: the
-    /// team's, the organisation's, the declaring library's default, else the engine's, with <c>admin</c> where
-    /// an administrator holds one of them (docs/05 section 3.3). An intervention is answered as the <c>recover</c> override instead (LOG 218).
+    /// The approval rule's roles for a wait, as <see cref="Approval.For"/> finds the rule: the team's, the
+    /// organisation's, the declaring library's default, else the engine's, with <c>admin</c> where an administrator
+    /// holds one of them. An intervention is answered as the <c>recover</c> override instead, so that an organisation's
+    /// catch-all rule cannot leave steerers unable to recover.
     /// </summary>
     public static IReadOnlyList<string> RolesToAnswer(PolicyConfig policy, IReadOnlyList<DecisionTypeItem> types, WaitRecord wait, TeamConfig? team = null) =>
         PeopleRoles.WithAdmin(Approval.For(wait.DecisionType, policy, team, types, wait.Kind).Rule.Roles, policy);
@@ -199,6 +207,6 @@ public static class ApiApp
     public static T? Find<T>(ApiServices services, Func<T, bool> match) where T : class =>
         services.Providers.Types.SelectMany(services.Providers.Instances).Select(i => i.Provider).OfType<T>().FirstOrDefault(match);
 
-    /// <summary>The most a person's reason may be, in UTF-8 bytes (LOG 432).</summary>
+    /// <summary>The most a person's reason may be, in UTF-8 bytes: it is carried in the run's state and context.</summary>
     public const int MaxReasonBytes = 4 * 1024;
 }

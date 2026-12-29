@@ -1,6 +1,9 @@
 namespace FeatureFlow.Providers.Abstractions;
 
-/// <summary>What a turn is: the prompt, a message from the agent, its reasoning, a tool call, a notice or error from the runtime, or the session's result.</summary>
+/// <summary>
+/// What a turn is: the prompt, a message from the agent, its reasoning, a tool call, a notice or error from the
+/// runtime, or the session's result.
+/// </summary>
 public enum AgentTurnKind
 {
     Prompt,
@@ -15,7 +18,10 @@ public enum AgentTurnKind
 /// <summary>A tool call: the tool's name, the agent's summary of it, its arguments as indented JSON text, and its result or output as text.</summary>
 public sealed record AgentTool(string Name, string? Summary, string? Arguments, string? Output);
 
-/// <summary>One turn: its kind, when it happened (null where the runtime records no times), its text, the tool call for a tool turn, and whether it failed.</summary>
+/// <summary>
+/// One turn: its kind, when it happened (null where the runtime records no times), its text, the tool call for a tool
+/// turn, and whether it failed.
+/// </summary>
 public sealed record AgentTurn(AgentTurnKind Kind, DateTimeOffset? At, string? Text, AgentTool? Tool, bool Failed);
 
 /// <summary>An event type a transcript holds that is not shown, and how many; unreadable lines are counted as <c>(unreadable line)</c>.</summary>

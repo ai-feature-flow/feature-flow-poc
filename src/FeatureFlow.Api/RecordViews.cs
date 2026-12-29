@@ -7,13 +7,17 @@ using RunView = FeatureFlow.Api.Contracts.RunView;
 
 namespace FeatureFlow.Api;
 
-/// <summary>Store records are not responses: each is mapped here to the view the API answers with (docs/02 section 7).</summary>
+/// <summary>Store records are not responses: each is mapped here to the view the API answers with.</summary>
 static class RecordViews
 {
     public static RunSummary SummaryOf(RunRecord r) => SummaryOf(r, null);
 
-    /// <summary>A run in a list, with its pull requests and, for the root of an active tree, the tree's current steps, waits needing the caller and running steps.</summary>
-    public static RunSummary SummaryOf(RunRecord r, IReadOnlyList<PullRequestLink>? pullRequests, IReadOnlyList<CurrentStep>? current = null, int needsYou = 0, int running = 0) =>
+    /// <summary>
+    /// A run in a list, with its pull requests and, for the root of an active tree, the tree's current steps, waits
+    /// needing the caller and running steps.
+    /// </summary>
+    public static RunSummary SummaryOf(RunRecord r, IReadOnlyList<PullRequestLink>? pullRequests, IReadOnlyList<CurrentStep>? current = null,
+        int needsYou = 0, int running = 0) =>
         new(r.RunId, r.ParentRunId, r.Template, r.Status, r.Requester, r.Repositories, r.DryRun, r.UpdatedAt,
             r.Level, r.ParentStepId, TrackerIssueOf(r), r.TrackerTitle, r.StartedAt, pullRequests, current, needsYou, running);
 
@@ -58,7 +62,8 @@ static class RecordViews
         var s = r.State;
         return new PullRequestView(r.Repository, r.Number, s.Url, s.Title, s.State, s.Draft, s.Mergeable, s.MergeableState, s.Head, s.HeadRevision, s.Base,
             s.Additions, s.Deletions, s.ChangedFiles, (r.Files ?? []).Select(f => new PullRequestFileView(f.Path, f.Status, f.Additions, f.Deletions)).ToList(),
-            (r.Checks?.Checks ?? []).Select(c => new CheckView(c.Name, c.State, c.Conclusion, c.Url)).ToList(), s.ApprovedBy, s.ChangesRequestedBy, r.StepId, r.ReadAt);
+            (r.Checks?.Checks ?? []).Select(c => new CheckView(c.Name, c.State, c.Conclusion, c.Url)).ToList(), s.ApprovedBy,
+            s.ChangesRequestedBy, r.StepId, r.ReadAt);
     }
 
     /// <summary>A pull request as a link: where, its URL and state.</summary>

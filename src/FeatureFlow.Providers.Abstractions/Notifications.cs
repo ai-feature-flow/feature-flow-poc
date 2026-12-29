@@ -4,8 +4,8 @@ namespace FeatureFlow.Providers.Abstractions;
 public sealed record MessageRef(string Channel, string Id);
 
 /// <summary>
-/// The notification events of docs/06 section 3.10, by the names organisation configuration routes and filters
-/// (<c>notifications.routing</c>, <c>notifications.events</c>, docs/07 section 3).
+/// The notification events, by the names organisation configuration routes and filters (<c>notifications.routing</c>,
+/// <c>notifications.events</c>).
 /// </summary>
 public static class NotificationEvents
 {
@@ -27,8 +27,8 @@ public static class NotificationEvents
     public static readonly IReadOnlyList<string> All = [DecisionNeeded, Reminder, Resumed, Completed, Failed, Stalled, Stuck];
 
     /// <summary>
-    /// The de-duplication key (docs/06 section 3.10): one message per run, step, attempt and event, so a restart does not
-    /// repeat it. A run-level event has no step and attempt 0. The engine keeps it in a <see cref="NotificationRecord"/>.
+    /// The de-duplication key: one message per run, step, attempt and event, so a restart does not repeat it. A
+    /// run-level event has no step and attempt 0. The engine keeps it in a <see cref="NotificationRecord"/>.
     /// </summary>
     public static string Key(string runId, string? stepId, long attempt, string notificationEvent) =>
         $"{runId}|{stepId ?? ""}|{attempt.ToString(System.Globalization.CultureInfo.InvariantCulture)}|{notificationEvent}";
@@ -56,8 +56,8 @@ public sealed record DecisionRequest(
     int Reminder = 0);
 
 /// <summary>
-/// The notifications provider (docs/06 section 3.10). Slack first; no chat-specific type outside its provider. A post
-/// in <c>thread</c> replies in it (one thread per root run; children reply in it). <see cref="PostDecisionAsync"/> does
+/// The notifications provider (docs/06 section 3.10). No chat-specific type appears outside its provider. A post in
+/// <c>thread</c> replies in it (one thread per root run; children reply in it). <see cref="PostDecisionAsync"/> does
 /// not wait for the answer. A channel the provider cannot post to is <c>not_found</c>. De-duplication is the engine's,
 /// by <see cref="NotificationEvents.Key"/> and the record store, and a failed send never affects the run.
 /// </summary>

@@ -8,7 +8,7 @@ using static FeatureFlow.Api.ApiHttp;
 
 namespace FeatureFlow.Api;
 
-/// <summary>A run's review report (A14): its review passes and angles, findings, external review and trace.</summary>
+/// <summary>A run's review report: its review passes and angles, findings, external review and trace.</summary>
 sealed class ReviewEndpoints(ApiServices services, RunAccess access, PlanReading plans)
 {
     public void Map(WebApplication app)
@@ -27,15 +27,19 @@ sealed class ReviewEndpoints(ApiServices services, RunAccess access, PlanReading
 
     sealed record TraceRequirement(string Id, bool Traced, IReadOnlyList<string>? Tests, IReadOnlyList<string>? Gaps);
 
-    /// <summary>A review step of a plan: the <c>for_each</c> step, and per branch its angle and its reviewer (the agent step producing a findings report).</summary>
+    /// <summary>
+    /// A review step of a plan: the <c>for_each</c> step, and per branch its angle and its reviewer (the agent step
+    /// producing a findings report).
+    /// </summary>
     sealed record ReviewStepPlan(string StepId, IReadOnlyList<(string Angle, string Reviewer)> Angles);
 
     /// <summary>
-    /// The run's review report (A14, plan s1.5), for a viewer of the run. Each pass is an <c>entered</c> entry of a review
-    /// step (<see cref="ReviewStepsOf"/>), ended by the step's next end; each angle shows the latest findings report of a
-    /// reviewer execution started within the pass, with the report's summary (E2) where it has one. The findings are the run's own
-    /// ledger, each with the pass it was raised in and its latest triage's reason; those an external source raised are
-    /// listed apart. The trace is the run's latest <c>trace_report</c>. A run with no review answers empty lists and a note.
+    /// The run's review report, for a viewer of the run. Each pass is an <c>entered</c> entry of a review step
+    /// (<see cref="ReviewStepsOf"/>), ended by the step's next end; each angle shows the latest findings report of a
+    /// reviewer execution started within the pass, with the report's summary where it has one. The findings are the
+    /// run's own ledger, each with the pass it was raised in and its latest triage's reason; those an external source
+    /// raised are listed apart. The trace is the run's latest <c>trace_report</c>. A run with no review answers empty
+    /// lists and a note.
     /// </summary>
     public async Task<IResult> ReviewReportAsync(HttpContext context, Caller caller, string id)
     {
@@ -43,7 +47,8 @@ sealed class ReviewEndpoints(ApiServices services, RunAccess access, PlanReading
         if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
             return Error(404, $"no run {id}");
         var p = new Dictionary<string, string> { ["run_id"] = id };
-        var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
+        var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline,
+            new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
         var artifacts = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap().Where(a => a.RunId == id).ToList();
         var plan = (await plans.LoadPlanAsync(run, null, null, ct)).Plan?.Plan;
         var reviews = plan is null ? [] : ReviewStepsOf(plan);
@@ -56,11 +61,13 @@ sealed class ReviewEndpoints(ApiServices services, RunAccess access, PlanReading
             for (var i = 0; i < starts.Count; i++)
             {
                 var (start, next) = (starts[i], i + 1 < starts.Count ? starts[i + 1] : null);
-                var ended = entries.FirstOrDefault(t => t.Sequence > start.Sequence && (next is null || t.Sequence < next.Sequence) && StepExecutions.ExecutionEnds.Contains(t.Kind))?.At;
+                var ended = entries.FirstOrDefault(t => t.Sequence > start.Sequence && (next is null || t.Sequence < next.Sequence)
+                    && StepExecutions.ExecutionEnds.Contains(t.Kind))?.At;
                 var angles = new List<ReviewAngleView>();
                 foreach (var (angle, reviewer) in review.Angles)
                 {
-                    var executions = timeline.Where(t => t.StepId == reviewer && t.Kind == "started" && t.Sequence > start.Sequence && (next is null || t.Sequence < next.Sequence))
+                    var executions = timeline.Where(t => t.StepId == reviewer && t.Kind == "started" && t.Sequence > start.Sequence
+                        && (next is null || t.Sequence < next.Sequence))
                         .Select(t => t.Execution).OfType<int>().ToHashSet();
                     var report = artifacts.LastOrDefault(a => a.StepId == reviewer && a.Name == FindingsReportName && executions.Contains(a.Execution));
                     angles.Add(await AngleViewAsync(angle, reviewer, report, ct));
@@ -126,7 +133,8 @@ sealed class ReviewEndpoints(ApiServices services, RunAccess access, PlanReading
         try
         {
             return JsonSerializer.Deserialize<TraceDocument>(await plans.ReadTextAsync(trace.Ref, ct), Stored) is { } read
-                ? new TraceView(trace.Ref, read.Traced, (read.Requirements ?? []).Select(r => new TracedRequirementView(r.Id, r.Traced, r.Tests ?? [], r.Gaps ?? [])).ToList())
+                ? new TraceView(trace.Ref, read.Traced, (read.Requirements ?? [])
+                    .Select(r => new TracedRequirementView(r.Id, r.Traced, r.Tests ?? [], r.Gaps ?? [])).ToList())
                 : null;
         }
         catch (JsonException)

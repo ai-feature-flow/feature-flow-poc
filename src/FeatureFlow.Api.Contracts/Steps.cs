@@ -1,11 +1,11 @@
 namespace FeatureFlow.Api.Contracts;
 
 /// <summary>
-/// <c>GET /runs/{id}/steps/{step}</c> (A3): one step of a run as its page shows it. Its executions, oldest first, each with its
-/// artifacts, agent sessions, reports and questions; its waits as <c>GET /runs/{id}</c> gives them, open first; its findings, in
-/// ledger order, and <see cref="FindingSteps"/>, the step and the steps that record its findings (a <c>step_changed</c> for any
-/// of them concerns the page); its events, oldest first; the patch its agent has staged, only while the latest execution
-/// runs; and the instructions people gave for its next attempt that are still pending.
+/// <c>GET /runs/{id}/steps/{step}</c>: one step of a run as its page shows it. Its executions, oldest first, each with
+/// its artifacts, agent sessions, reports and questions; its waits as <c>GET /runs/{id}</c> gives them, open first; its
+/// findings, in ledger order, and <see cref="FindingSteps"/>, the step and the steps that record its findings (a
+/// <c>step_changed</c> for any of them concerns the page); its events, oldest first; the patch its agent has staged,
+/// only while the latest execution runs; and the instructions people gave for its next attempt that are still pending.
 /// </summary>
 public sealed record StepDetail(
     string RunId,
@@ -37,10 +37,16 @@ public sealed record StepExecutionView(
 /// <summary>An agent session of an execution: its number, and its prompt and transcript where they are stored.</summary>
 public sealed record AgentSessionView(int Session, string? PromptRef, string? TranscriptRef);
 
-/// <summary>A report tool call of an execution's agent: its order, whether the engine accepted it, the outcome and summary it gave, and why it was refused.</summary>
+/// <summary>
+/// A report tool call of an execution's agent: its order, whether the engine accepted it, the outcome and summary it
+/// gave, and why it was refused.
+/// </summary>
 public sealed record StepReportView(int Sequence, bool Accepted, string? Outcome, string? Summary, IReadOnlyList<string> Errors, DateTimeOffset At);
 
-/// <summary>A question an execution's agent asked: its id, text and options, its status (<c>open</c>, <c>answered</c>, <c>timed_out</c>) and the answer.</summary>
+/// <summary>
+/// A question an execution's agent asked: its id, text and options, its status (<c>open</c>, <c>answered</c>,
+/// <c>timed_out</c>) and the answer.
+/// </summary>
 public sealed record StepQuestionView(string QuestionId, string Text, IReadOnlyList<string> Options, string Status, string? Answer, DateTimeOffset At);
 
 /// <summary>Where a step's event comes from.</summary>
@@ -68,7 +74,7 @@ public sealed record StepEventView(
     string? FindingId = null);
 
 /// <summary>
-/// The plan patch a running step's agent has staged (A8): the execution, its target (<c>self</c>, this run's plan, or
+/// The plan patch a running step's agent has staged: the execution, its target (<c>self</c>, this run's plan, or
 /// <c>parent</c>), the plan revision it was checked against, the patch document's text, and when it was staged.
 /// </summary>
 public sealed record StagedPatchView(int Execution, string Target, int Revision, string Patch, DateTimeOffset At);

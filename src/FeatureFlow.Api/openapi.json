@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Feature Flow API",
-    "description": "The engine\u0027s API (docs/02 section 7). Generated; see OpenApiTests.",
+    "description": "The engine\u0027s API. This document is generated from the API\u0027s routes.",
     "version": "1"
   },
   "paths": {

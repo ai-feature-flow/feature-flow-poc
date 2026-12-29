@@ -7,7 +7,7 @@ public static class Revisions
     public static string Short(string revision) => revision.Length > 10 ? revision[..10] : revision;
 }
 
-/// <summary>The references the engine keeps in a repository beside its branches (docs/04 section 3.7, LOG 96).</summary>
+/// <summary>The references the engine keeps in a repository beside its branches.</summary>
 public static class WorkRefs
 {
     /// <summary>An agent step's hidden reference: the commits of its latest attempt, kept between attempts.</summary>
@@ -15,7 +15,7 @@ public static class WorkRefs
 
     /// <summary>
     /// Where commits a reset or a later attempt discards are kept: by run, step and the first twelve characters of the
-    /// discarded revision (LOG 96).
+    /// discarded revision.
     /// </summary>
     public static string Superseded(string runId, string stepId, string revision) =>
         $"refs/feature-flow/superseded/{Safe(runId)}/{Safe(stepId)}/{revision[..Math.Min(12, revision.Length)]}";

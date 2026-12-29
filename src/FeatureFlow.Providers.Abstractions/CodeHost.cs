@@ -18,9 +18,9 @@ public static class PullRequestStates
 }
 
 /// <summary>
-/// A pull request as the code host reports it now (docs/06 section 3.4). <see cref="MergedBy"/> is the identity that
-/// merged it, so <c>scm.merge</c> can see a person's merge; <see cref="Mergeable"/> is null while the host has not
-/// decided. Approvals and change requests are each reviewer's latest review.
+/// A pull request as the code host reports it now. <see cref="MergedBy"/> is the identity that merged it, so
+/// <c>scm.merge</c> can see a person's merge; <see cref="Mergeable"/> is null while the host has not decided. Approvals
+/// and change requests are each reviewer's latest review.
 /// </summary>
 public sealed record PullRequestState(
     PullRequestRef PullRequest,
@@ -46,10 +46,10 @@ public sealed record PullRequestState(
 public sealed record PullRequestFile(string Path, string Status, int Additions, int Deletions);
 
 /// <summary>
-/// Whether a branch is protected, and how (check 24; <c>ci.checks</c> waits for its required checks). The engine only
-/// reads it; its identity has no permission to change it (F5). <see cref="RequiresPullRequest"/> and
-/// <see cref="RequiredApprovals"/> describe what the code host shows the engine (on GitHub, not classic protection's
-/// review rules, which only an administrator can read).
+/// Whether a branch is protected, and how (a run asks before it starts on an unprotected default branch;
+/// <c>ci.checks</c> waits for the required checks). The engine only reads it; its identity has no permission to change
+/// it. <see cref="RequiresPullRequest"/> and <see cref="RequiredApprovals"/> describe what the code host shows the
+/// engine (on GitHub, not classic protection's review rules, which only an administrator can read).
 /// </summary>
 public sealed record BranchProtection(string Branch, bool Protected, bool RequiresPullRequest, int RequiredApprovals,
     IReadOnlyList<string> RequiredChecks);
@@ -83,14 +83,15 @@ public sealed record CheckRun(string Name, string State, string? Conclusion, str
 /// <summary>Every check reported on a commit so far, including late ones.</summary>
 public sealed record CheckStatus(string Revision, IReadOnlyList<CheckRun> Checks);
 
-/// <summary>A file read from the code host at a reference: its content, and the revision and content hash it was read at (RW11).</summary>
+/// <summary>A file read from the code host at a reference: its content, and the revision and content hash it was read at.</summary>
 public sealed record RepoFile(string Path, string Revision, string Content, string Hash);
 
 /// <summary>
-/// The code host provider (docs/06 section 3.4), as far as M5 and M6 need it: the default branch and its protection, a
-/// file at a reference (the repository manifest), pull requests, their reverts and comments, and the checks on a commit.
-/// The default branch is always read from here, never from configuration or the plan (F1, F10). Creates take an
-/// idempotency key and write it as a hidden marker; a create retried with the same key adopts the object it made.
+/// The code host provider (docs/06 section 3.4): the default branch and its protection, a file at a reference (the
+/// repository manifest), pull requests, their reverts and comments, and the checks on a commit. The default branch is
+/// always read from here, never from configuration or the plan, since whether a merge needs a person depends on it.
+/// Creates take an idempotency key and write it as a hidden marker; a create retried with the same key adopts the
+/// object it made.
 /// </summary>
 public interface ICodeHostProvider : IProvider
 {
@@ -99,7 +100,10 @@ public interface ICodeHostProvider : IProvider
     /// <summary>A branch's protection; an unprotected branch is <see cref="BranchProtection.Protected"/> false, not an error.</summary>
     Task<ProviderResult<BranchProtection>> GetBranchProtectionAsync(RepoRef repo, string branch, CancellationToken cancellationToken);
 
-    /// <summary>The file at <paramref name="path"/> as of <paramref name="reference"/> (a branch name or a revision), or null when it does not exist there.</summary>
+    /// <summary>
+    /// The file at <paramref name="path"/> as of <paramref name="reference"/> (a branch name or a revision), or null
+    /// when it does not exist there.
+    /// </summary>
     Task<ProviderResult<RepoFile?>> ReadFileAsync(RepoRef repo, string path, string reference, CancellationToken cancellationToken);
 
     /// <summary>
@@ -129,8 +133,8 @@ public interface ICodeHostProvider : IProvider
     Task<ProviderResult<CheckStatus>> GetCheckStatusAsync(RepoRef repo, string revision, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Adds a comment to a pull request (<c>findings.triage</c> posts each decline reason, docs/04 section 11.2), with
-    /// <paramref name="key"/> as a hidden marker. A comment added earlier with the same key is returned instead.
+    /// Adds a comment to a pull request (<c>findings.triage</c> posts each decline reason), with <paramref name="key"/>
+    /// as a hidden marker. A comment added earlier with the same key is returned instead.
     /// </summary>
     Task<ProviderResult<CommentRef>> AddCommentAsync(PullRequestRef pullRequest, string body, string key, CancellationToken cancellationToken);
 }

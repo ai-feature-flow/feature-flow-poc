@@ -4,8 +4,8 @@ namespace FeatureFlow.Api.Contracts;
 public sealed record SessionList(IReadOnlyList<SessionView> Sessions);
 
 /// <summary>
-/// An interactive session (docs/04 section 4.4) on a decision's wait: for whom, where to work, its status, and once
-/// submitted the commit imported and the artifacts it produced by name; and the command that fetches its workspace.
+/// An interactive session on a decision's wait: for whom, where to work, its status, and once submitted the commit
+/// imported and the artifacts it produced by name; and the command that fetches its workspace.
 /// </summary>
 public sealed record SessionView(
     string SessionId,
@@ -80,5 +80,8 @@ public sealed record SessionCheckResponse(string CheckId, string Result);
 /// <summary><c>POST /sessions/{sid}/submit</c>: submit the session's files at <see cref="Revision"/>, a full commit id pushed to its branch.</summary>
 public sealed record SessionSubmitRequest(string Revision, string? Reason = null);
 
-/// <summary><c>POST /sessions/{sid}/abandon</c>: answer the session's decision with its abandon outcome; a reason is needed only if that outcome routes the step as a failure.</summary>
+/// <summary>
+/// <c>POST /sessions/{sid}/abandon</c>: answer the session's decision with its abandon outcome; a reason is needed only
+/// if that outcome routes the step as a failure.
+/// </summary>
 public sealed record SessionAbandonRequest(string? Reason = null);

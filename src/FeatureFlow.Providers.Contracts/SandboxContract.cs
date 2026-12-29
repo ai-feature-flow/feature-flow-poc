@@ -4,16 +4,17 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The sandbox provider's contract (docs/06 section 3.1), lifted from the Docker sandbox's behaviour: a sandbox is found
-/// again by its key and gone once disposed; commands run as the agent's unprivileged user, are polled, found again by key
-/// and cancelled, and their records cannot be forged by the agent; copies round-trip; a read-only path cannot be changed
-/// by the agent; the home is the engine's (DR19).
+/// The sandbox provider's contract, lifted from the Docker sandbox's behaviour: a sandbox is found again by its key and
+/// gone once disposed; commands run as the agent's unprivileged user, are polled, found again by key and cancelled, and
+/// their records cannot be forged by the agent; copies round-trip; a read-only path cannot be changed by the agent; the
+/// home is the engine's.
 /// <para>
-/// The network checks (M4 follow-up 12): a sandbox reaches the engine's endpoint (<see cref="Reachable"/>, standing for
-/// the agent worker's <c>urls</c> and model proxy) and the public internet, and never <see cref="Forbidden"/>: the
-/// worker's host's other ports, the stores, Temporal and other services of its host or cluster. With <c>network_access</c>
-/// <c>allowlist</c> it reaches only <see cref="Listed"/> of the internet, with <c>none</c> nothing. The agent cannot lift
-/// the restriction. A sandbox provider's test project subclasses it; each test creates and disposes of its own sandbox.
+/// The network checks: a sandbox reaches the engine's endpoint (<see cref="Reachable"/>, standing for the agent
+/// worker's <c>urls</c> and model proxy) and the public internet, and never <see cref="Forbidden"/>: the worker's
+/// host's other ports, the stores, Temporal and other services of its host or cluster. With <c>network_access</c>
+/// <c>allowlist</c> it reaches only <see cref="Listed"/> of the internet, with <c>none</c> nothing. The agent cannot
+/// lift the restriction. A sandbox provider's test project subclasses it; each test creates and disposes of its own
+/// sandbox.
 /// </para>
 /// </summary>
 public abstract class SandboxContract : ContractBase, IAsyncLifetime
@@ -46,7 +47,8 @@ public abstract class SandboxContract : ContractBase, IAsyncLifetime
     protected SandboxHandle Sandbox { get; private set; } = null!;
 
     public virtual async ValueTask InitializeAsync() =>
-        Sandbox = Ok(await Sandboxes.CreateAsync(new SandboxSpec(Key, Home, new Dictionary<string, string> { ["FF_CONTRACT"] = "yes" }, ["/ff/work", "/ff/out"]), Ct));
+        Sandbox = Ok(await Sandboxes.CreateAsync(new SandboxSpec(Key, Home, new Dictionary<string, string> { ["FF_CONTRACT"] = "yes" },
+            ["/ff/work", "/ff/out"]), Ct));
 
     public virtual async ValueTask DisposeAsync()
     {
@@ -58,7 +60,8 @@ public abstract class SandboxContract : ContractBase, IAsyncLifetime
 
     /// <summary>Runs a command to its end, as the agent's user unless <paramref name="root"/>.</summary>
     protected async Task<(int Exit, string Output)> RunAsync(string script, bool root = false, SandboxHandle? sandbox = null) =>
-        Ok(await Sandboxes.RunAsync(sandbox ?? Sandbox, new SandboxCommand(["sh", "-c", script], AsRoot: root), $"{Key}/cmd-{++commands}", Ct, TimeSpan.FromMinutes(2)));
+        Ok(await Sandboxes.RunAsync(sandbox ?? Sandbox, new SandboxCommand(["sh", "-c", script], AsRoot: root), $"{Key}/cmd-{++commands}", Ct,
+            TimeSpan.FromMinutes(2)));
 
     /// <summary>Whether the agent's user opens a TCP connection to the endpoint within a few seconds.</summary>
     protected async Task<bool> ConnectsAsync(Uri endpoint, SandboxHandle? sandbox = null)
@@ -82,14 +85,15 @@ public abstract class SandboxContract : ContractBase, IAsyncLifetime
 
     /// <summary>
     /// A repository's <c>environment.image</c> that the installation does not allow (neither the sandbox's own image nor one
-    /// of its <c>allowed_images</c>) is refused for a person, and no sandbox is made from it (LOG 441).
+    /// of its <c>allowed_images</c>) is refused for a person, and no sandbox is made from it.
     /// </summary>
     [Fact]
     public async Task An_image_the_installation_does_not_allow_is_refused_and_no_sandbox_is_made()
     {
         var key = Key + "-image";
 
-        Refused(await Sandboxes.CreateAsync(new SandboxSpec(key, Home, new Dictionary<string, string>(), [], "feature-flow-contract/not-allowed:1"), Ct), "cannot_answer");
+        Refused(await Sandboxes.CreateAsync(
+            new SandboxSpec(key, Home, new Dictionary<string, string>(), [], "feature-flow-contract/not-allowed:1"), Ct), "cannot_answer");
         Refused(await Sandboxes.AttachAsync(key, Ct), "not_found");
     }
 
@@ -159,7 +163,7 @@ public abstract class SandboxContract : ContractBase, IAsyncLifetime
     public async Task A_command_whose_process_has_gone_reads_as_running_until_its_code_is_written()
     {
         // The moment between a command's process ending and its exit code being written, held open by hand: the recorded
-        // process id now names no process, while the process waiting on the command lives (review R5's race guard).
+        // process id now names no process, while the process waiting on the command lives.
         var marker = "late-" + Guid.NewGuid().ToString("N");
         var handle = Ok(await Sandboxes.StartCommandAsync(Sandbox, new SandboxCommand(["sh", "-c", $"echo {marker}; sleep 3"]), $"{Key}/late", Ct));
         await RunAsync($"e=echo; d=$(dirname \"$(grep -l \"$e {marker}\" /ff/cmd/*/run.sh)\"); echo 4194300 > \"$d/pid\"", root: true);
@@ -199,7 +203,7 @@ public abstract class SandboxContract : ContractBase, IAsyncLifetime
         Assert.Equal("cdef", Ok(await Sandboxes.GetCommandStatusAsync(handle, 2, Ct)).Output);
     }
 
-    /// <summary>Review R2, F4: the agent's processes run under a seccomp filter and cannot gain privileges (no setuid escalation).</summary>
+    /// <summary>The agent's processes run under a seccomp filter and cannot gain privileges (no setuid escalation).</summary>
     [Fact]
     public async Task The_agent_cannot_gain_privileges_and_runs_under_seccomp()
     {
@@ -251,7 +255,8 @@ public abstract class SandboxContract : ContractBase, IAsyncLifetime
     [Fact]
     public async Task The_home_is_the_engines_with_empty_startup_files_and_the_given_environment()
     {
-        var (exit, output) = await RunAsync($"echo \"$HOME|$FF_CONTRACT\"; for f in .profile .bashrc .bash_profile .zshenv .zshrc; do [ -f {Home}/$f ] && [ ! -s {Home}/$f ] || echo bad $f; done; touch {Home}/x /ff/out/x");
+        var (exit, output) = await RunAsync($"echo \"$HOME|$FF_CONTRACT\"; for f in .profile .bashrc .bash_profile .zshenv .zshrc; " +
+            $"do [ -f {Home}/$f ] && [ ! -s {Home}/$f ] || echo bad $f; done; touch {Home}/x /ff/out/x");
 
         Assert.Equal((0, $"{Home}|yes"), (exit, output.Trim()));
     }

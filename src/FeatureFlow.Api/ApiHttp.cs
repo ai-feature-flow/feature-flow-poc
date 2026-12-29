@@ -11,7 +11,7 @@ namespace FeatureFlow.Api;
 /// <summary>What every route shares: the JSON it answers with, its refusals, reading its body, and its description in the OpenAPI document.</summary>
 static class ApiHttp
 {
-    /// <summary>The API's JSON: snake_case, as the OpenAPI document describes it (LOG 388).</summary>
+    /// <summary>The API's JSON: snake_case, as the OpenAPI document describes it.</summary>
     public static readonly JsonSerializerOptions Json = ApiJson.Options;
 
     /// <summary>
@@ -44,8 +44,8 @@ static class ApiHttp
 
     /// <summary>
     /// A route's request body, read by <see cref="BodyAsync{T}"/> inside the guard, declared for the document. It names
-    /// no content type, so routing does not refuse a request (415) before the guard has authenticated it (LOG 407); the
-    /// document then describes the body as JSON.
+    /// no content type, so routing does not refuse a request (415) before the guard has authenticated it; the document
+    /// then describes the body as JSON.
     /// </summary>
     public static RouteHandlerBuilder Taking<TRequest>(this RouteHandlerBuilder route) where TRequest : notnull =>
         route.WithMetadata(new JsonBody(typeof(TRequest)));
@@ -61,9 +61,9 @@ static class ApiHttp
         Results.Json(new ErrorResponse(message, Confirm: confirm is null ? null : new ImpactView(confirm.Skips, confirm.Cancels)), Json, statusCode: status);
 
     /// <summary>
-    /// The request's body as <typeparamref name="T"/>, read after authentication (LOG 407), or a 400 naming what is
-    /// wrong: not JSON, a required property missing or null, a value of the wrong type, or a property the record does not
-    /// name (an <c>actor</c> included: the actor is the authenticated caller, F8).
+    /// The request's body as <typeparamref name="T"/>, read after authentication, or a 400 naming what is wrong: not
+    /// JSON, a required property missing or null, a value of the wrong type, or a property the record does not name (an
+    /// <c>actor</c> included: the actor is the authenticated caller).
     /// </summary>
     public static async Task<(T? Body, IResult? Refused)> BodyAsync<T>(HttpContext context) where T : class
     {

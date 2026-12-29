@@ -1,6 +1,6 @@
 namespace FeatureFlow.Providers.Abstractions;
 
-/// <summary>Who a credential is for (docs/06 section 3.13): the engine, an agent step, or a model proxy.</summary>
+/// <summary>Who a credential is for: the engine, an agent step, or a model proxy.</summary>
 public sealed record Actor(string Kind, string Id)
 {
     public static readonly Actor Engine = new("engine", "engine");

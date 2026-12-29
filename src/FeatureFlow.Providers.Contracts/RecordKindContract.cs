@@ -4,11 +4,11 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Contracts;
 
 /// <summary>
-/// The record store's contract generated from the declarations (docs/06 section 3.12, F17): every declared kind
-/// (<see cref="RecordKinds"/>) keeps the write rule <see cref="RecordSamples"/> expects of it, and every declared query
-/// (<see cref="RecordQueries"/>) answers each of its forms as its cases expect, text ordered ordinally. A kind or query
-/// declared without a sample or a case fails. A record store's test project subclasses it; each test uses its own ids, so
-/// it can run against a shared database.
+/// The record store's contract generated from the declarations: every declared kind (<see cref="RecordKinds"/>) keeps
+/// the write rule <see cref="RecordSamples"/> expects of it, and every declared query (<see cref="RecordQueries"/>)
+/// answers each of its forms as its cases expect, text ordered ordinally. A kind or query declared without a sample or
+/// a case fails. A record store's test project subclasses it; each test uses its own ids, so it can run against a
+/// shared database.
 /// </summary>
 public abstract class RecordKindContract : ContractBase
 {
@@ -37,7 +37,8 @@ public abstract class RecordKindContract : ContractBase
         Assert.Empty(RecordKinds.All.Where(k => !RecordSamples.Kinds.ContainsKey(k.Record)).Select(k => k.Name));
         Assert.Empty(RecordQueries.All.Values
             .SelectMany(q => q.Variants.Select((v, i) => (Query: q, Variant: v, Form: i + 1)))
-            .Where(x => !RecordSamples.QueryCases.GetValueOrDefault(x.Query.Name, []).Any(c => ReferenceEquals(x.Query.VariantFor(c.For(run).Parameters), x.Variant)))
+            .Where(x => !RecordSamples.QueryCases.GetValueOrDefault(x.Query.Name, [])
+                .Any(c => ReferenceEquals(x.Query.VariantFor(c.For(run).Parameters), x.Variant)))
             .Select(x => $"{x.Query.Name}, form {x.Form}"));
     }
 
@@ -136,7 +137,8 @@ public abstract class RecordKindContract : ContractBase
     async Task<List<string>> Read(string query, Dictionary<string, string> parameters, bool mine)
     {
         var type = RecordQueries.All[query].Kind.Record;
-        var read = (Task<List<string>>)typeof(RecordKindContract).GetMethod(nameof(ReadAs), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+        var read = (Task<List<string>>)typeof(RecordKindContract).GetMethod(nameof(ReadAs),
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .MakeGenericMethod(type).Invoke(this, [query, parameters])!;
         return [.. (await read).Where(r => !mine || r.Contains(run, StringComparison.Ordinal))];
     }

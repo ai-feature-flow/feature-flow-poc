@@ -1,11 +1,11 @@
 namespace FeatureFlow.Providers.Abstractions;
 
 /// <summary>
-/// The names the engine indexes beside declared artifacts (LOG 393, 404): an agent session's transcript and prompt,
-/// <c>transcript:&lt;n&gt;</c> and <c>prompt:&lt;n&gt;</c> (the <c>kind:</c> form of evidence's <c>evidence:&lt;type&gt;</c>, which no
-/// declared artifact can take), and each accepted plan revision, under no step with its revision as the execution. Under no
-/// step too, for a restart (docs/05 section 5): what a root run was started with (<see cref="RunStart"/>) and its state when
-/// it ended (<see cref="RunState"/>).
+/// The names the engine indexes beside declared artifacts: an agent session's transcript and prompt,
+/// <c>transcript:&lt;n&gt;</c> and <c>prompt:&lt;n&gt;</c> (the <c>kind:</c> form of evidence's
+/// <c>evidence:&lt;type&gt;</c>, which no declared artifact can take), and each accepted plan revision, under no step
+/// with its revision as the execution. Under no step too, for a restart: what a root run was started with
+/// (<see cref="RunStart"/>) and its state when it ended (<see cref="RunState"/>).
 /// </summary>
 public static class ArtifactNames
 {

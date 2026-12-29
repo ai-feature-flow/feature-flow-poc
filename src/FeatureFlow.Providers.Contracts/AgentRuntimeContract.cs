@@ -26,16 +26,16 @@ public sealed record CliInvocation(IReadOnlyList<string> Arguments, string? Stdi
 public sealed record HookSetting(string Command, int TimeoutSeconds);
 
 /// <summary>
-/// The agent runtime's contract (docs/06 section 3.2; F12, LOG 447), for a runtime whose CLI runs in a sandbox. It drives
-/// the real runtime against a scripted sandbox and a stand-in for its CLI, with no model, credential or container: the
-/// runtime writes its files and starts its command line as it would in a real sandbox, and the stand-in plays the CLI
-/// from them, reading its settings as the CLI would, and printing the CLI's output and sending its hook input for a
-/// <see cref="CliScript"/>. The suite checks what the engine relies on: settings only the engine controls, calling the
-/// sandbox client for every hook; no credential and no task text in the command; only the role's tool classes offered;
-/// every tool name the CLI's hooks can report read as the class of the CLI's tool, by the stand-in's own table, so any
-/// tool mapped to the wrong class fails; a denial the CLI blocks with the reason shown; the runtime's reply for an
-/// unreachable engine, which the CLI blocks; and the session lifecycle: start, turns, the result, a continuation of the same session, re-attach, stop, and
-/// how an API error, the engine unreachable, a lost process and a failed exit end the session.
+/// The agent runtime's contract, for a runtime whose CLI runs in a sandbox. It drives the real runtime against a
+/// scripted sandbox and a stand-in for its CLI, with no model, credential or container: the runtime writes its files
+/// and starts its command line as it would in a real sandbox, and the stand-in plays the CLI from them, reading its
+/// settings as the CLI would, and printing the CLI's output and sending its hook input for a <see cref="CliScript"/>.
+/// The suite checks what the engine relies on: settings only the engine controls, calling the sandbox client for every
+/// hook; no credential and no task text in the command; only the role's tool classes offered; every tool name the CLI's
+/// hooks can report read as the class of the CLI's tool, by the stand-in's own table, so any tool mapped to the wrong
+/// class fails; a denial the CLI blocks with the reason shown; the runtime's reply for an unreachable engine, which the
+/// CLI blocks; and the session lifecycle: start, turns, the result, a continuation of the same session, re-attach,
+/// stop, and how an API error, the engine unreachable, a lost process and a failed exit end the session.
 /// <para>
 /// A runtime's test project subclasses it with its stand-in. The stand-in's output and hook shapes are those its CLI was
 /// seen to produce (Claude Code 2.1, Copilot CLI 1.0.105), so a runtime whose parser or hook mapping drifts from them fails.
@@ -132,15 +132,19 @@ public abstract class AgentRuntimeContract : ContractBase
         Assert.All(sandboxes.Written, f => Assert.True(f.ReadOnly, $"{f.Path} is not read-only"));
         var hooks = Hooks(cli);
         Assert.Equal(["post_tool_use", "pre_tool_use", "session_start", "stop"],
-            hooks.Select(h => h.Command).Order(StringComparer.Ordinal).Select(c => c.Replace(SandboxedAgentRuntime.HookCommand(""), "", StringComparison.Ordinal)));
+            hooks.Select(h => h.Command).Order(StringComparer.Ordinal).Select(c =>
+                c.Replace(SandboxedAgentRuntime.HookCommand(""), "", StringComparison.Ordinal)));
         Assert.All(hooks, h => Assert.StartsWith(SandboxedAgentRuntime.HookCommand(""), h.Command, StringComparison.Ordinal));
-        // DR16: the hook's timeout exceeds the client's hold; the MCP tool timeout exceeds the longest a question waits.
+        // The hook's timeout exceeds the client's hold; the MCP tool timeout exceeds the longest a question waits.
         var hold = int.Parse(cli.Environment["FF_HOOK_HOLD_SECONDS"], System.Globalization.CultureInfo.InvariantCulture);
         Assert.All(hooks, h => Assert.True(h.TimeoutSeconds > hold, $"{h.Command}: timeout {h.TimeoutSeconds} s is not over the hold {hold} s"));
         Assert.True(McpToolTimeout(cli) > Limits.QuestionsTimeout);
     }
 
-    /// <summary>F6, DR19: the step's token and the proxy's URL, no model or code host credential, the engine's home; the task only in the prompt file.</summary>
+    /// <summary>
+    /// The CLI gets the step's token and the proxy's URL, no model or code host credential, and the engine's home; the
+    /// task is only in the prompt file.
+    /// </summary>
     [Fact]
     public async Task The_cli_runs_in_the_checkout_with_the_step_token_and_no_credential_and_reads_the_task_from_a_file()
     {
@@ -157,7 +161,7 @@ public abstract class AgentRuntimeContract : ContractBase
     }
 
     /// <summary>
-    /// LOG 65: the command line offers the role's tool classes and no others; a role with no write access, no editing tool.
+    /// The command line offers the role's tool classes and no others; a role with no write access, no editing tool.
     /// Each offered tool is one the CLI has, and its class is the CLI's, by the stand-in's own table.
     /// </summary>
     [Theory]
@@ -174,8 +178,8 @@ public abstract class AgentRuntimeContract : ContractBase
     }
 
     /// <summary>
-    /// LOG 444, 445: the runtime reads every tool name its CLI's hooks can report, offered or not, as the class of the CLI's
-    /// tool, so a tool mapped to the wrong class, or not mapped, fails here, one tool at a time.
+    /// The runtime reads every tool name its CLI's hooks can report, offered or not, as the class of the CLI's tool, so
+    /// a tool mapped to the wrong class, or not mapped, fails here, one tool at a time.
     /// </summary>
     [Fact]
     public void Every_tool_the_cli_reports_is_read_as_its_class()
@@ -209,23 +213,26 @@ public abstract class AgentRuntimeContract : ContractBase
 
     [Fact]
     public void A_tool_the_runtime_does_not_map_has_no_class() =>
-        Assert.Null(HookReader.Classify(Element(new JsonObject { ["tool_name"] = "WebFetch", ["tool_input"] = new JsonObject { ["url"] = "https://example.com" } })).Class);
+        Assert.Null(HookReader.Classify(Element(new JsonObject { ["tool_name"] = "WebFetch",
+            ["tool_input"] = new JsonObject { ["url"] = "https://example.com" } })).Class);
 
-    /// <summary>The CLI blocks a denied call and shows the agent the engine's reason (LOG 293: Copilot shows nothing for an exit 2).</summary>
+    /// <summary>The CLI blocks a denied call and shows the agent the engine's reason (Copilot shows nothing for an exit 2).</summary>
     [Fact]
     public void A_denial_blocks_the_call_and_shows_the_agent_the_reason() =>
-        Assert.Equal((true, "never push: commit your work and the engine pushes it"), ReadReply(HookReader.Deny("never push: commit your work and the engine pushes it")));
+        Assert.Equal((true, "never push: commit your work and the engine pushes it"),
+            ReadReply(HookReader.Deny("never push: commit your work and the engine pushes it")));
 
     /// <summary>
-    /// LOG 444, R19: when no replica answers, the hook command applies the reply the runtime gave it in the CLI's
-    /// environment, and the CLI blocks the call or stops the session: the hook fails closed.
+    /// When no replica answers, the hook command applies the reply the runtime gave it in the CLI's environment, and
+    /// the CLI blocks the call or stops the session: the hook fails closed.
     /// </summary>
     [Fact]
     public async Task The_engine_unreachable_reply_blocks_the_call()
     {
         var (_, cli) = await StartAsync(Simple);
 
-        Assert.True(cli.Environment.TryGetValue(SandboxedAgentRuntime.UnreachableVariable, out var text), $"the CLI's environment has no {SandboxedAgentRuntime.UnreachableVariable}");
+        Assert.True(cli.Environment.TryGetValue(SandboxedAgentRuntime.UnreachableVariable, out var text),
+            $"the CLI's environment has no {SandboxedAgentRuntime.UnreachableVariable}");
         var reply = JsonSerializer.Deserialize<HookReply>(text!, JsonSerializerOptions.Web)!;
         Assert.True(ReadReply(reply).Blocked, $"the CLI does not block a call on the unreachable reply {text}");
     }
@@ -245,7 +252,8 @@ public abstract class AgentRuntimeContract : ContractBase
         Assert.Equal([ActivityKinds.ToolStarted, ActivityKinds.ToolFinished, ActivityKinds.ToolStarted, ActivityKinds.ToolFinished,
             ActivityKinds.ToolStarted, ActivityKinds.ToolFinished, ActivityKinds.Message], progress.Activity.Select(e => e.Kind));
         Assert.Equal(Enumerable.Range(1, 7), progress.Activity.Select(e => e.Sequence));
-        Assert.All(progress.Activity.Where(e => e.Kind != ActivityKinds.Message), e => Assert.False(string.IsNullOrEmpty(e.CallId) || string.IsNullOrEmpty(e.Name)));
+        Assert.All(progress.Activity.Where(e => e.Kind != ActivityKinds.Message),
+            e => Assert.False(string.IsNullOrEmpty(e.CallId) || string.IsNullOrEmpty(e.Name)));
         Assert.Equal(("Finished the work.", false), (progress.Activity[^1].Text, progress.Activity.Any(e => e.Failed)));
         Assert.Equal((SessionEnd.Completed, "Finished the work."), (result.End, result.Detail));
         Assert.NotNull(result.Transcript);
@@ -268,8 +276,9 @@ public abstract class AgentRuntimeContract : ContractBase
     }
 
     /// <summary>
-    /// A new worker finds a running session again by the step's key (R18), reading its output from the start with its
-    /// activity numbered as the first worker read it, so recording it again adds nothing; stopping it cancels the command.
+    /// A new worker finds a running session again by the step's key, reading its output from the start with its
+    /// activity numbered as the first worker read it, so recording it again adds nothing; stopping it cancels the
+    /// command.
     /// </summary>
     [Fact]
     public async Task A_running_session_is_found_again_by_a_new_worker_and_stopped()
@@ -317,7 +326,7 @@ public abstract class AgentRuntimeContract : ContractBase
         Refused(await Runtime.GetProgressAsync(stopped, Ct), "not_found");
     }
 
-    /// <summary>LOG 98: no status, 429 and 5xx are transient; 401 and 403 a configuration fault; any other 4xx a failure.</summary>
+    /// <summary>No status, 429 and 5xx are transient; 401 and 403 a configuration fault; any other 4xx a failure.</summary>
     [Theory]
     [InlineData(null, SessionEnd.ModelUnreachable)]
     [InlineData(429, SessionEnd.ModelUnreachable)]
@@ -435,9 +444,11 @@ public abstract class AgentRuntimeContract : ContractBase
         public Task<ProviderResult<SandboxHandle>> AttachAsync(string key, CancellationToken cancellationToken) =>
             Done(ProviderResult<SandboxHandle>.Success(new SandboxHandle(key, "contract")));
 
-        public Task<ProviderResult<CommandHandle>> StartCommandAsync(SandboxHandle sandbox, SandboxCommand command, string key, CancellationToken cancellationToken)
+        public Task<ProviderResult<CommandHandle>> StartCommandAsync(SandboxHandle sandbox, SandboxCommand command, string key,
+            CancellationToken cancellationToken)
         {
-            var script = command.Arguments.Count == 3 && command.Arguments[0] == "sh" && command.Arguments[1] == "-c" ? command.Arguments[2] : string.Join(" ", command.Arguments);
+            var script = command.Arguments.Count == 3 && command.Arguments[0] == "sh" && command.Arguments[1] == "-c"
+                ? command.Arguments[2] : string.Join(" ", command.Arguments);
             if (script.StartsWith("exec ", StringComparison.Ordinal))
             {
                 var (arguments, stdin) = Words(script);
@@ -485,7 +496,8 @@ public abstract class AgentRuntimeContract : ContractBase
             return Done(ProviderResult<Unit>.Success(default));
         }
 
-        public async Task<ProviderResult<Unit>> CopyInAsync(SandboxHandle sandbox, ArtifactRef source, string path, bool readOnly, CancellationToken cancellationToken)
+        public async Task<ProviderResult<Unit>> CopyInAsync(SandboxHandle sandbox, ArtifactRef source, string path, bool readOnly,
+            CancellationToken cancellationToken)
         {
             var got = await store.GetAsync(source, cancellationToken);
             if (!got.Ok)
@@ -499,9 +511,11 @@ public abstract class AgentRuntimeContract : ContractBase
         public Task<ProviderResult<ArtifactRef>> CopyOutAsync(SandboxHandle sandbox, string path, CancellationToken cancellationToken) =>
             Done(ProviderResult<ArtifactRef>.Failure("capability_missing", "not in the contract's sandbox"));
 
-        public Task<ProviderResult<Unit>> MakeReadOnlyAsync(SandboxHandle sandbox, string path, CancellationToken cancellationToken) => Done(ProviderResult<Unit>.Success(default));
+        public Task<ProviderResult<Unit>> MakeReadOnlyAsync(SandboxHandle sandbox, string path, CancellationToken cancellationToken) =>
+            Done(ProviderResult<Unit>.Success(default));
 
-        public Task<ProviderResult<Unit>> DisposeAsync(SandboxHandle sandbox, CancellationToken cancellationToken) => Done(ProviderResult<Unit>.Success(default));
+        public Task<ProviderResult<Unit>> DisposeAsync(SandboxHandle sandbox, CancellationToken cancellationToken) =>
+            Done(ProviderResult<Unit>.Success(default));
 
         static Task<T> Done<T>(T value) => System.Threading.Tasks.Task.FromResult(value);
     }
@@ -512,7 +526,8 @@ public abstract class AgentRuntimeContract : ContractBase
 
         public ProviderDescription Describe() => new("artifact_store", "contract", "0");
 
-        public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => System.Threading.Tasks.Task.FromResult(ProviderResult<Unit>.Success(default));
+        public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) =>
+            System.Threading.Tasks.Task.FromResult(ProviderResult<Unit>.Success(default));
 
         public async Task<ProviderResult<ArtifactRef>> PutAsync(Stream content, CancellationToken cancellationToken)
         {

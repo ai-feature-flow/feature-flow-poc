@@ -9,10 +9,11 @@ public sealed record EnsuredBranch(string Head, bool Created);
 public static class RepositoryExtensions
 {
     /// <summary>
-    /// A branch's head, creating the branch at <paramref name="start"/> (called only then) if it does not exist (docs/04
-    /// section 7). When someone else creates it first, theirs is used, as it is now.
+    /// A branch's head, creating the branch at <paramref name="start"/> (called only then) if it does not exist. When
+    /// someone else creates it first, theirs is used, as it is now.
     /// </summary>
-    public static async Task<ProviderResult<EnsuredBranch>> EnsureBranchAsync(this IVcsProvider vcs, RepoRef repo, string branch, Func<Task<string>> start, CancellationToken ct)
+    public static async Task<ProviderResult<EnsuredBranch>> EnsureBranchAsync(this IVcsProvider vcs, RepoRef repo, string branch,
+        Func<Task<string>> start, CancellationToken ct)
     {
         var reference = "refs/heads/" + branch;
         var found = await vcs.ResolveAsync(repo, reference, ct);
@@ -38,10 +39,11 @@ public static class RepositoryExtensions
     }
 
     /// <summary>
-    /// The repository manifest at a revision, read through the code host (RW11). Null when the repository has none; one that
+    /// The repository manifest at a revision, read through the code host. Null when the repository has none; one that
     /// does not read is <c>cannot_answer</c>, so the step stops for a person.
     /// </summary>
-    public static async Task<ProviderResult<RepositoryManifest?>> ReadManifestAsync(this ICodeHostProvider host, RepoRef repo, string revision, CancellationToken ct)
+    public static async Task<ProviderResult<RepositoryManifest?>> ReadManifestAsync(this ICodeHostProvider host, RepoRef repo,
+        string revision, CancellationToken ct)
     {
         var read = await host.ReadFileAsync(repo, RepositoryManifest.FileName, revision, ct);
         if (read.Value is not { } file)

@@ -11,10 +11,10 @@ using static FeatureFlow.Api.ApiHttp;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// The inbound chat gateway's authenticator (LOG 204): a chat client's signed request, verified by the provider that
-/// posted the message (<see cref="IChatInbound"/>), is the person the provider maps the chat user to, with channel
-/// <c>chat</c>, so approval rules' <c>from_chat</c> applies. An unmapped user is no one: the gateway never answers as
-/// itself. It accepts only the gateway's own route, so a signed chat request cannot reach another endpoint.
+/// The inbound chat gateway's authenticator: a chat client's signed request, verified by the provider that posted the
+/// message (<see cref="IChatInbound"/>), is the person the provider maps the chat user to, with channel <c>chat</c>, so
+/// approval rules' <c>from_chat</c> applies. An unmapped user is no one: the gateway never answers as itself. It
+/// accepts only the gateway's own route, so a signed chat request cannot reach another endpoint.
 /// </summary>
 public sealed class ChatGatewayAuthenticator : IAuthenticator
 {
@@ -33,7 +33,7 @@ public sealed class ChatGatewayAuthenticator : IAuthenticator
     }
 }
 
-/// <summary>Inbound events: webhooks that wake waits, and chat answers through the gateway as the mapped person. M7, W3.</summary>
+/// <summary>Inbound events: webhooks that wake waits, and chat answers through the gateway as the mapped person.</summary>
 sealed class InboundEndpoints(ApiServices services, ILogger logger, RunAccess access, Decisions decisions)
 {
     public void Map(WebApplication app)
@@ -44,7 +44,7 @@ sealed class InboundEndpoints(ApiServices services, ILogger logger, RunAccess ac
 
     /// <summary>
     /// Deliveries already handled, bounded. Held in memory: a wake is only a hint, so a delivery repeated after a
-    /// restart costs one read in each waiting run and changes no outcome (LOG 228).
+    /// restart costs one read in each waiting run and changes no outcome.
     /// </summary>
     readonly DeliveryLog deliveries = new(10_000);
 
@@ -59,9 +59,9 @@ sealed class InboundEndpoints(ApiServices services, ILogger logger, RunAccess ac
     }
 
     /// <summary>
-    /// A code host's or CI's webhook (docs/02 sections 2.3 and 7): verified by its provider, then a <c>wake</c> to every
-    /// run still going that names the event's repository (LOG 205). The wake is a hint; each wait reads again, so the
-    /// event decides nothing. Idempotent on the delivery id, which is remembered only once every wake is sent.
+    /// A code host's or CI's webhook: verified by its provider, then a <c>wake</c> to every run still going that names
+    /// the event's repository. The wake is a hint; each wait reads again, so the event decides nothing. Idempotent on
+    /// the delivery id, which is remembered only once every wake is sent.
     /// </summary>
     public async Task<IResult> InboundEventAsync(HttpContext context, string source)
     {
@@ -105,10 +105,10 @@ sealed class InboundEndpoints(ApiServices services, ILogger logger, RunAccess ac
     }
 
     /// <summary>
-    /// A person's answer from a chat client (docs/02 section 7, docs/06 section 3.10): authenticated by
-    /// <see cref="ChatGatewayAuthenticator"/> as the mapped person, then made the ordinary API decision call as that
-    /// person, so approval rules, <c>from_chat</c> and <c>min_count</c> apply unchanged. Refused before anything is
-    /// recorded when the request does not verify or the chat user is no one.
+    /// A person's answer from a chat client: authenticated by <see cref="ChatGatewayAuthenticator"/> as the mapped
+    /// person, then made the ordinary API decision call as that person, so approval rules, <c>from_chat</c> and
+    /// <c>min_count</c> apply unchanged. Refused before anything is recorded when the request does not verify or the
+    /// chat user is no one.
     /// </summary>
     public async Task<IResult> InboundChatAsync(HttpContext context, string source)
     {
@@ -137,13 +137,14 @@ sealed class InboundEndpoints(ApiServices services, ILogger logger, RunAccess ac
     /// <summary>
     /// The chat answer, for the wait the button named, on the one answer path (<see cref="Decisions.SubmitAnswerAsync"/>): a recovery
     /// action for an intervention, <c>approve</c> or <c>reject</c> for a patch approval, an outcome for anything else. A
-    /// button carries no words, so its reason is the engine's: <c>answered with a &lt;source&gt; button</c> (LOG 391).
+    /// button carries no words, so its reason is the engine's: <c>answered with a &lt;source&gt; button</c>.
     /// Transport-neutral: a socket-mode receiver would make the same call with the answers it receives.
     /// </summary>
     public async Task<IResult> AnswerFromChatAsync(HttpContext context, Caller caller, string source, ChatAnswer answer)
     {
         var run = await access.VisibleRunAsync(caller, answer.RunId, context.RequestAborted);
-        var wait = run is null ? null : (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = answer.RunId }, context.RequestAborted)).Unwrap()
+        var wait = run is null ? null : (await services.Records.QueryAsync<WaitRecord>(Queries.Waits,
+            new Dictionary<string, string> { ["run_id"] = answer.RunId }, context.RequestAborted)).Unwrap()
             .FirstOrDefault(w => w.WaitId == answer.WaitId);
         if (run is null || wait is null || wait.Kind == "")
             return Error(404, $"no wait {answer.WaitId} in run {answer.RunId}");

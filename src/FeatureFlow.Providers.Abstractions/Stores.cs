@@ -2,7 +2,7 @@ using FeatureFlow.Model.Plans;
 
 namespace FeatureFlow.Providers.Abstractions;
 
-/// <summary>A content-addressed artifact: <c>sha256:&lt;hex&gt;</c> (docs/06 section 3.12).</summary>
+/// <summary>A content-addressed artifact: <c>sha256:&lt;hex&gt;</c>.</summary>
 public sealed record ArtifactRef(string Id);
 
 public interface IArtifactStoreProvider : IProvider
@@ -17,13 +17,14 @@ public interface ISecretsProvider : IProvider
     Task<ProviderResult<string>> ResolveAsync(string reference, CancellationToken cancellationToken);
 }
 
-// Records the record store holds (docs/02 section 5). The API reads only these, never Temporal queries.
+// Records the record store holds. The API reads only these, never Temporal queries.
 
 /// <summary>
-/// A run: its status, template and parent. Written again whenever it changes; a write replaces a record no newer than itself (by <see cref="UpdatedAt"/>), so a late write never undoes a newer one.
-/// <see cref="Level"/> is its plan's level, <see cref="ParentStepId"/> the parent's step that started it, <see cref="TrackerIssue"/>
-/// the issue key it was started for with the issue's title and link where read, and <see cref="StartedAt"/> when it first
-/// started; all null on a run recorded before them. <see cref="RestartedFrom"/> is the ended run it restarts, else null.
+/// A run: its status, template and parent. Written again whenever it changes; a write replaces a record no newer than
+/// itself (by <see cref="UpdatedAt"/>), so a late write never undoes a newer one. <see cref="Level"/> is its plan's
+/// level, <see cref="ParentStepId"/> the parent's step that started it, <see cref="TrackerIssue"/> the issue key it was
+/// started for with the issue's title and link where read, and <see cref="StartedAt"/> when it first started; all null
+/// on a run recorded before them. <see cref="RestartedFrom"/> is the ended run it restarts, else null.
 /// </summary>
 public sealed record RunRecord(
     string RunId,
@@ -44,11 +45,13 @@ public sealed record RunRecord(
     string? RestartedFrom = null);
 
 /// <summary>
-/// A durable wait for a person: a decision, an intervention or a patch approval, open or answered. A record with <see cref="Open"/> false closes the wait and keeps the rest of what the opening record said.
-/// <see cref="Prompt"/> is the text to show (a gate's rendered prompt, a question's text, else the engine's reason); "reason" means only a person's (LOG 389).
-/// <see cref="Consumed"/> is what a gate's step consumed when it opened, by reference (LOG 394).
-/// <see cref="ReasonRequired"/> is the choices a person must give a reason for, those that route the step as a failure or end the run (LOG 502); null on a wait recorded before it.
-/// <see cref="Cause"/> is why an intervention stopped its step, and <see cref="Patch"/> the patch a patch approval waits on; null otherwise.
+/// A durable wait for a person: a decision, an intervention or a patch approval, open or answered. A record with
+/// <see cref="Open"/> false closes the wait and keeps the rest of what the opening record said. <see cref="Prompt"/> is
+/// the text to show (a gate's rendered prompt, a question's text, else the engine's reason); "reason" means only a
+/// person's. <see cref="Consumed"/> is what a gate's step consumed when it opened, by reference, so a person answers on
+/// those exact revisions. <see cref="ReasonRequired"/> is the choices a person must give a reason for, those that route
+/// the step as a failure or end the run; null on a wait recorded before it. <see cref="Cause"/> is why an intervention
+/// stopped its step, and <see cref="Patch"/> the patch a patch approval waits on; null otherwise.
 /// </summary>
 public sealed record WaitRecord(
     string RunId,
@@ -123,10 +126,16 @@ public sealed record PullRequestRecord(
     CheckStatus? Checks,
     DateTimeOffset ReadAt);
 
-/// <summary>A registered repository: its name (<c>owner/name</c>), host, link and default branch, and who registered it and when. The last write per name wins.</summary>
+/// <summary>
+/// A registered repository: its name (<c>owner/name</c>), host, link and default branch, and who registered it and
+/// when. The last write per name wins.
+/// </summary>
 public sealed record RepositoryRecord(string Name, string Host, string? Url, string? DefaultBranch, string RegisteredBy, DateTimeOffset At);
 
-/// <summary>An artifact a gate's step consumed: its key as staged (<c>name</c>, <c>parent/name</c>, <c>child/&lt;step&gt;/name</c>), its name and reference.</summary>
+/// <summary>
+/// An artifact a gate's step consumed: its key as staged (<c>name</c>, <c>parent/name</c>,
+/// <c>child/&lt;step&gt;/name</c>), its name and reference.
+/// </summary>
 public sealed record ConsumedRef(string Key, string Name, string? Ref);
 
 /// <summary>An open wait of a run still going, with its run: what <see cref="Queries.OpenWaits"/> returns.</summary>
@@ -168,9 +177,9 @@ public static class DeliveryStates
 }
 
 /// <summary>
-/// An answer or override from a person, recorded by the API with the authenticated actor before it is delivered (F8).
-/// <see cref="Reason"/> is the person's reason (docs/05 section 5). <see cref="State"/> is how far it got
-/// (<see cref="DeliveryStates"/>; null on a record written before it), and <see cref="Result"/> says so to people.
+/// An answer or override from a person, recorded by the API with the authenticated actor before it is delivered.
+/// <see cref="Reason"/> is the person's reason. <see cref="State"/> is how far it got (<see cref="DeliveryStates"/>;
+/// null on a record written before it), and <see cref="Result"/> says so to people.
 /// </summary>
 public sealed record AnswerRecord(string RunId, string WaitId, string Actor, string Answer, string Result, DateTimeOffset At, string? Reason = null,
     string? State = null);
@@ -184,7 +193,7 @@ public sealed record ChangeRecord(long Sequence, string RunId, string Kind, stri
 
 /// <summary>
 /// The kinds of <see cref="ChangeRecord"/>, and the changes a batch makes, which every record store writes in the same
-/// transaction as the batch (docs/06 section 3.12, LOG 397).
+/// transaction as the batch.
 /// </summary>
 public static class ChangeKinds
 {
@@ -218,11 +227,11 @@ public static class ChangeKinds
     }
 }
 
-/// <summary>A run's library lock, by artifact reference (docs/08 section 5.1).</summary>
+/// <summary>A run's library lock, by artifact reference.</summary>
 public sealed record LockRecord(string RunId, string LockRef, DateTimeOffset At);
 
-// Records of agent steps (docs/02 section 4.2). The hook endpoint and engine MCP server keep nothing in a
-// replica's memory: any replica serves any step from its token and these records.
+// Records of agent steps. The hook endpoint and engine MCP server keep nothing in a replica's memory: any replica
+// serves any step from its token and these records.
 
 /// <summary>
 /// An agent step attempt, written by the agent step activity before the agent starts, keyed by the step's
@@ -243,7 +252,7 @@ public sealed record AgentStepRecord(
 public sealed record ReportRecord(string StepKey, int Sequence, bool Accepted, StepReport? Report, IReadOnlyList<string> Errors, DateTimeOffset At);
 
 /// <summary>
-/// A question an agent asked (docs/04 section 3.4), by the id the sandbox client gave it (LOG 59). Written
+/// A question an agent asked, by the id the sandbox client gave it, so a retried call finds the same question. Written
 /// <c>open</c> by the endpoint and <c>answered</c> or <c>timed_out</c> by the run; the last write wins.
 /// </summary>
 public sealed record QuestionRecord(
@@ -297,7 +306,10 @@ public sealed record AgentEventData
     public StagedPatch? Patch { get; init; }
 }
 
-/// <summary>A plan patch an agent has staged: its target (<c>self</c> or <c>parent</c>), the patch document's text and the revision it was checked against.</summary>
+/// <summary>
+/// A plan patch an agent has staged: its target (<c>self</c> or <c>parent</c>), the patch document's text and the
+/// revision it was checked against.
+/// </summary>
 public sealed record StagedPatch(string Target, string Patch, int Revision);
 
 /// <summary>
@@ -335,8 +347,8 @@ public static class ActivityKinds
     public const string Truncated = "truncated";
 }
 
-// The findings ledger (docs/01 section 6, docs/02 section 5): one FindingRecord per finding, holding its current state,
-// and its history as FindingEventRecords. A parent's view includes its descendants' ledgers, never the reverse.
+// The findings ledger: one FindingRecord per finding, holding its current state, and its history as
+// FindingEventRecords. A parent's view includes its descendants' ledgers, never the reverse.
 
 /// <summary>
 /// A finding in a run's ledger, written again whenever it changes; the last write wins. <see cref="FindingId"/> is
@@ -376,8 +388,8 @@ public static class FindingEventKinds
 
 /// <summary>
 /// One entry of a finding's history, appended: what happened, the state after it, who did it (a step, an external
-/// source, or the authenticated person, F8) and why, at which work branch revision, and for a re-raise whether the code
-/// at the fingerprint had changed since the state last changed. <see cref="Key"/> makes the append idempotent: one entry
+/// source, or the authenticated person) and why, at which work branch revision, and for a re-raise whether the code at
+/// the fingerprint had changed since the state last changed. <see cref="Key"/> makes the append idempotent: one entry
 /// per run, finding and key, so a retried action adds nothing.
 /// </summary>
 public sealed record FindingEventRecord(
@@ -407,10 +419,10 @@ public sealed record LedgerRecord(IReadOnlyList<FindingRecord> Findings, IReadOn
 }
 
 /// <summary>
-/// An artifact a run's step produced (the evidence index, docs/02 section 5): the step and execution, the name and
-/// declared type, the reference, the engine action that made it (null for an agent step or decision), and whether its
-/// type is marked evidence. One per run, step, execution and name, so a retried append adds nothing. A parent reads its
-/// completed children's here (a trace across children, docs/04 section 10.2).
+/// An artifact a run's step produced (the evidence index): the step and execution, the name and declared type, the
+/// reference, the engine action that made it (null for an agent step or decision), and whether its type is marked
+/// evidence. One per run, step, execution and name, so a retried append adds nothing. A parent reads its completed
+/// children's here (a trace across children).
 /// </summary>
 public sealed record ArtifactRecord(
     string RunId,
@@ -423,15 +435,15 @@ public sealed record ArtifactRecord(
     bool Evidence,
     DateTimeOffset At);
 
-// M7: people and steering (docs/05 section 5, docs/06 sections 3.10 and 3.11).
+// People and steering.
 
 /// <summary>
-/// A run-time override (docs/05 section 5), recorded by the API with the authenticated actor (F8), its reason (null when
-/// none was given, LOG 502) and the
-/// change, before it is delivered and again with the result, as answers are: appended, never replaced. <see cref="Key"/> is
-/// the catalogue key the caller was authorised for (<c>Model.Overrides</c>), a <c>_protected</c> or <c>_beyond</c> variant
-/// included; <see cref="Result"/> is <c>sent</c>, then the workflow's reply or <c>refused: ...</c>, for people, and
-/// <see cref="State"/> how far it got (<see cref="DeliveryStates"/>; null on a record written before it).
+/// A run-time override, recorded by the API with the authenticated actor, its reason (null when none was given) and the
+/// change, before it is delivered and again with the result, as answers are: appended, never replaced.
+/// <see cref="Key"/> is the catalogue key the caller was authorised for (<c>Model.Overrides</c>), a <c>_protected</c>
+/// or <c>_beyond</c> variant included; <see cref="Result"/> is <c>sent</c>, then the workflow's reply or
+/// <c>refused: ...</c>, for people, and <see cref="State"/> how far it got (<see cref="DeliveryStates"/>; null on a
+/// record written before it).
 /// </summary>
 public sealed record OverrideRecord(
     string RunId,
@@ -446,9 +458,9 @@ public sealed record OverrideRecord(
     string? State = null);
 
 /// <summary>
-/// A notification sent (docs/06 section 3.10), once per <see cref="NotificationEvents.Key"/>: the first write is kept, so a
-/// restarted sender finds it and does not post again. <see cref="Thread"/> is the thread it was posted in; a root run's
-/// first message, posted with none, is the thread its children reply in.
+/// A notification sent, once per <see cref="NotificationEvents.Key"/>: the first write is kept, so a restarted sender
+/// finds it and does not post again. <see cref="Thread"/> is the thread it was posted in; a root run's first message,
+/// posted with none, is the thread its children reply in.
 /// </summary>
 public sealed record NotificationRecord(
     string Key,
@@ -468,8 +480,8 @@ public static class SessionStatuses
 }
 
 /// <summary>
-/// An interactive session (docs/04 section 4.4) on a decision's wait, written again whenever it changes; the last write
-/// wins. <see cref="Person"/> is the authenticated actor it is for. On submission, <see cref="SubmittedRevision"/> is the
+/// An interactive session on a decision's wait, written again whenever it changes; the last write wins.
+/// <see cref="Person"/> is the authenticated actor it is for. On submission, <see cref="SubmittedRevision"/> is the
 /// exact commit imported and <see cref="Artifacts"/> the declared artifacts it produced, by name.
 /// </summary>
 public sealed record SessionRecord(
@@ -487,11 +499,11 @@ public sealed record SessionRecord(
     DateTimeOffset At);
 
 /// <summary>
-/// A pre-submit check a session ran (docs/04 section 4.4), by session and check id, the last write winning: the later
-/// step it stands for, the commit, and <see cref="Inputs"/>, a digest of the task, tools and model it was given, which the
-/// later step's own run must match (parity, docs/09 section 4.2). <see cref="Status"/> is <c>running</c>, <c>passed</c> or
-/// <c>failed</c>; <see cref="ResultRef"/> the result artifact; <see cref="Detail"/> what the run's timeline says of its end,
-/// null while it runs and on a check recorded before it.
+/// A pre-submit check a session ran, by session and check id, the last write winning: the later step it stands for, the
+/// commit, and <see cref="Inputs"/>, a digest of the task, tools and model it was given, which the later step's own run
+/// must match. <see cref="Status"/> is <c>running</c>, <c>passed</c> or <c>failed</c>; <see cref="ResultRef"/> the
+/// result artifact; <see cref="Detail"/> what the run's timeline says of its end, null while it runs and on a check
+/// recorded before it.
 /// </summary>
 public sealed record SessionCheckRecord(
     string SessionId,
@@ -615,7 +627,10 @@ public static class Queries
     /// </summary>
     public const string Ledger = "ledger";
 
-    /// <summary><see cref="ArtifactRecord"/>: the artifacts of the run named by <c>run_id</c> and of every descendant run, in the order appended; <c>run_ids</c> gives those runs' own.</summary>
+    /// <summary>
+    /// <see cref="ArtifactRecord"/>: the artifacts of the run named by <c>run_id</c> and of every descendant run, in
+    /// the order appended; <c>run_ids</c> gives those runs' own.
+    /// </summary>
     public const string Artifacts = "artifacts";
 
     /// <summary><see cref="OverrideRecord"/>: a run's overrides in the order appended, by <c>run_id</c>.</summary>
@@ -654,12 +669,18 @@ public static class Queries
     /// <summary><see cref="StepStateRecord"/>: a run's step counters, by <c>run_id</c>, the last write per step, ordered by step id.</summary>
     public const string StepStates = "step_states";
 
-    /// <summary><see cref="PullRequestRecord"/>: a run's pull requests, by <c>run_id</c>, the last write per repository and number, ordered by repository, then number.</summary>
+    /// <summary>
+    /// <see cref="PullRequestRecord"/>: a run's pull requests, by <c>run_id</c>, the last write per repository and
+    /// number, ordered by repository, then number.
+    /// </summary>
     public const string PullRequests = "pull_requests";
 
     /// <summary><see cref="RepositoryRecord"/>: every registered repository, the last write per name, ordered by name. No parameters.</summary>
     public const string Repositories = "repositories";
 
-    /// <summary><see cref="AnswerRecord"/>: the answers recorded with the actor <c>actor</c> across runs, newest first, at most <c>limit</c> (up to 500).</summary>
+    /// <summary>
+    /// <see cref="AnswerRecord"/>: the answers recorded with the actor <c>actor</c> across runs, newest first, at most
+    /// <c>limit</c> (up to 500).
+    /// </summary>
     public const string RecentAnswers = "recent_answers";
 }

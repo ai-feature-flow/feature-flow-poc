@@ -2,14 +2,14 @@ namespace FeatureFlow.Providers.Abstractions;
 
 /// <summary>
 /// A CI job to trigger: the workflow (for GitHub Actions, the workflow file) and its inputs, as the repository
-/// manifest declares them for a tier delegated to CI (docs/04 section 9.1).
+/// manifest declares them for a tier delegated to CI.
 /// </summary>
 public sealed record CiJobRef(string Workflow, IReadOnlyDictionary<string, string> Inputs);
 
 /// <summary>
 /// A CI run: its repository, the CI system's id for it, and the revision it builds. <paramref name="DispatchedAt"/> is when
 /// the run was triggered, for a run the engine triggered itself (null otherwise): a provider whose CI system answers
-/// a fresh run's lookup "not found" for a while may report it queued until a grace period after it (LOG 500).
+/// a fresh run's lookup "not found" for a while may report it queued until a grace period after it.
 /// </summary>
 public sealed record CiRunRef(RepoRef Repo, string Id, string Revision, string? Url = null, DateTimeOffset? DispatchedAt = null);
 
@@ -27,7 +27,7 @@ public static class ResultFormats
     public const string Sarif = "sarif";
 }
 
-/// <summary>A result file a run produced, copied into the artifact store, unparsed. The engine parses it (docs/04 section 9).</summary>
+/// <summary>A result file a run produced, copied into the artifact store, unparsed. The engine parses it.</summary>
 public sealed record CiResultFile(string Name, string Format, ArtifactRef Content);
 
 /// <summary>A completed run's conclusion, its jobs, and the result files it produced.</summary>
@@ -35,7 +35,7 @@ public sealed record CiRunResult(string Conclusion, IReadOnlyList<CiJobResult> J
 
 /// <summary>
 /// The CI provider (docs/06 section 3.5). Runs are triggered and polled, never awaited. A trigger is not idempotent:
-/// the engine records the run it returns, and a trigger retried after a lost answer may start a second run (LOG 147).
+/// the engine records the run it returns, and a trigger retried after a lost answer may start a second run.
 /// </summary>
 public interface ICiProvider : IProvider
 {
@@ -54,8 +54,8 @@ public interface ICiProvider : IProvider
 
     /// <summary>
     /// Whether CI is configured for <paramref name="revision"/> at all (for GitHub Actions, any workflow file), so
-    /// <c>ci.checks</c> knows to wait a while for a first check (docs/04 section 8.1). Which runs will report is not
-    /// predicted: the target branch's required checks say what must pass.
+    /// <c>ci.checks</c> knows to wait a while for a first check. Which runs will report is not predicted: the target
+    /// branch's required checks say what must pass.
     /// </summary>
     Task<ProviderResult<bool>> HasCiAsync(RepoRef repo, string revision, CancellationToken cancellationToken);
 }

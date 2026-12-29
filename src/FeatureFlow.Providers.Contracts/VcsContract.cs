@@ -23,9 +23,9 @@ public abstract class ContractBase
 }
 
 /// <summary>
-/// The VCS provider's contract (docs/06 section 3.3): expected-revision pushes, catch-up and merge on the remote.
-/// A provider's test project subclasses it with a fresh repository per test (xUnit makes an instance per test).
-/// Working-copy methods need a sandbox and are covered by the agent step's tests, not here.
+/// The VCS provider's contract: expected-revision pushes, catch-up and merge on the remote. A provider's test project
+/// subclasses it with a fresh repository per test (xUnit makes an instance per test). Working-copy methods need a
+/// sandbox and are covered by the agent step's tests, not here.
 /// </summary>
 public abstract class VcsContract : ContractBase
 {
@@ -47,7 +47,8 @@ public abstract class VcsContract : ContractBase
     /// <summary>The content of <paramref name="path"/> at <paramref name="revision"/> on the remote, or null.</summary>
     protected abstract Task<string?> ReadOnRemoteAsync(string revision, string path);
 
-    async Task<string> At(string reference) => Ok(await Vcs.ResolveAsync(Repo, reference, Ct)) ?? throw new InvalidOperationException($"{reference} does not exist");
+    async Task<string> At(string reference) => Ok(await Vcs.ResolveAsync(Repo, reference, Ct))
+        ?? throw new InvalidOperationException($"{reference} does not exist");
 
     Task<string> Change(string reference, string path, string content, string? from = null) =>
         CommitOnRemoteAsync(reference, new Dictionary<string, string?> { [path] = content }, from);
@@ -84,7 +85,7 @@ public abstract class VcsContract : ContractBase
     [Fact]
     public async Task A_push_may_move_a_reference_back_when_it_names_the_current_revision()
     {
-        // A clean_up route resets the work branch to where its target step started (docs/03 section 4.1).
+        // A clean_up route resets the work branch to where its target step started.
         var start = await Change(Work, "a.txt", "1", from: Main);
         var later = await Change(Work, "a.txt", "2");
 
@@ -133,7 +134,7 @@ public abstract class VcsContract : ContractBase
     [Fact]
     public async Task A_catch_up_with_nothing_to_merge_succeeds_unchanged()
     {
-        // GitHub's merge API answered this with 204 and no body, which Spike 3 misread as an error.
+        // GitHub's merge API answered this with 204 and no body, which is easily misread as an error.
         var work = await Change(Work, "a.txt", "1", from: Main);
 
         var result = Ok(await Vcs.CatchUpAsync(Repo, Main, Work, work, "catch up", Ct));
@@ -259,7 +260,7 @@ public abstract class VcsContract : ContractBase
     [InlineData(MergeMethods.Squash)]
     public async Task A_merge_retried_after_it_landed_reports_already_merged(string method)
     {
-        // DR18: the refused retry checks whether the merge already landed, even after the target moved on.
+        // The refused retry checks whether the merge already landed, even after the target moved on.
         var target = await At(Main);
         var tested = await Change(Work, "a.txt", "tested", from: Main);
         var landed = Ok(await Vcs.MergeAsync(Repo, tested, Main, target, method, "merge", "key-retry-" + method, Ct));

@@ -8,8 +8,8 @@ using static FeatureFlow.Api.ApiHttp;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// Who is calling, the run asked for, and what the caller may see and do there: authentication, and people roles in a run's scope
-/// (docs/05 section 3). Every route's permission checks come here.
+/// Who is calling, the run asked for, and what the caller may see and do there: authentication, and people roles in a
+/// run's scope. Every route's permission checks come here.
 /// </summary>
 sealed class RunAccess(ApiServices services, ILogger logger)
 {
@@ -23,7 +23,7 @@ sealed class RunAccess(ApiServices services, ILogger logger)
 
     /// <summary>
     /// Authenticates the request with the first authenticator that accepts its credential, then handles it as that caller.
-    /// Under mode <c>none</c> a request a page of another site could have made is refused with 403 first (LOG 469).
+    /// Under mode <c>none</c> a request a page of another site could have made is refused with 403 first.
     /// </summary>
     public async Task<IResult> Guard(HttpContext context, Func<Caller, Task<IResult>> handle)
     {
@@ -67,18 +67,20 @@ sealed class RunAccess(ApiServices services, ILogger logger)
     /// <summary>Whether a run is going: it may have current steps and waits that need someone.</summary>
     public static bool Active(RunRecord r) => r.Status is "starting" or "running";
 
-    /// <summary>A run's scope for people roles (docs/05 section 3.3): its repositories and the team that owns one of them.</summary>
-    public RoleScope ScopeOf(IReadOnlyList<string> repositories, string? runId = null) => new(Approval.TeamFor(services.Organisation, repositories)?.Name, repositories, runId);
+    /// <summary>A run's scope for people roles: its repositories and the team that owns one of them.</summary>
+    public RoleScope ScopeOf(IReadOnlyList<string> repositories, string? runId = null) =>
+        new(Approval.TeamFor(services.Organisation, repositories)?.Name, repositories, runId);
 
     /// <summary>The scope of a run that exists, where roles granted on it count too.</summary>
     public RoleScope ScopeOf(RunRecord run) => ScopeOf(run.Repositories, run.RunId);
 
     /// <summary>
-    /// The caller's people roles in a scope, read from the current configuration on every request (docs/05 section 8), with
-    /// those an administrator granted it on the scope's run (docs/05 section 3.4). Every permission check reads them here.
+    /// The caller's people roles in a scope, read from the current configuration on every request, with those an
+    /// administrator granted it on the scope's run. Every permission check reads them here.
     /// </summary>
     public IReadOnlyList<string> RolesIn(Caller caller, RoleScope scope) => PeopleRoles.Expand(
-        services.PeopleRoles.RolesFor(caller, scope).Concat(caller.Grants.Where(g => g.RunId == scope.RunId).Select(g => g.Role)), services.Organisation.Policy);
+        services.PeopleRoles.RolesFor(caller, scope).Concat(caller.Grants.Where(g => g.RunId == scope.RunId).Select(g => g.Role)),
+        services.Organisation.Policy);
 
     /// <summary>The caller with the roles granted to it by name on single runs, read now.</summary>
     public async Task<Caller> WithGrantsAsync(Caller caller, CancellationToken ct) => caller with { Grants = await GrantsToAsync(caller.Actor, ct) };
@@ -99,7 +101,7 @@ sealed class RunAccess(ApiServices services, ILogger logger)
     string? WhyNot(Caller caller, RoleScope scope, IReadOnlyList<string> needed, string what)
     {
         if (caller.Actor == PeopleRoles.PolicyActor)
-            return $"'{PeopleRoles.PolicyActor}' is the actor of automatic answers and may not act as a person (F8)";
+            return $"'{PeopleRoles.PolicyActor}' is the actor of automatic answers and may not act as a person";
         return needed.Intersect(RolesIn(caller, scope)).Any()
             ? null
             : $"{caller.Actor} may not {what}: it needs one of the roles {string.Join(", ", needed)}";

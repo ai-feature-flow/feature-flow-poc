@@ -13,7 +13,8 @@ sealed class ArtifactEndpoints(ApiServices services, RunAccess access, PlanReadi
     {
         app.MapGet("/runs/{id}/artifacts", (HttpContext c, string id) => access.Guard(c, caller => ListArtifactsAsync(c, caller, id)))
             .Described<ArtifactList>("listArtifacts", 200, 404);
-        app.MapGet("/runs/{id}/artifacts/{reference}", (HttpContext c, string id, string reference) => access.Guard(c, caller => ArtifactAsync(c, caller, id, reference)))
+        app.MapGet("/runs/{id}/artifacts/{reference}", (HttpContext c, string id, string reference) =>
+            access.Guard(c, caller => ArtifactAsync(c, caller, id, reference)))
             .WithName("getArtifact").Tagged().Produces<Stream>(200, "application/octet-stream").Produces<ErrorResponse>(401).Produces<ErrorResponse>(404);
         app.MapGet("/runs/{id}/artifacts/{reference}/document",
                 (HttpContext c, string id, string reference) => access.Guard(c, caller => ArtifactDocumentAsync(c, caller, id, reference)))
@@ -25,21 +26,23 @@ sealed class ArtifactEndpoints(ApiServices services, RunAccess access, PlanReadi
 
     /// <summary>
     /// The run's own artifact index, in the order recorded, for a viewer of the run: declared artifacts, evidence, agent
-    /// sessions' transcripts and prompts, and plan revisions (LOG 325 as amended by LOG 343 and 393). A child's are
-    /// listed through the child, whose scope may differ.
+    /// sessions' transcripts and prompts, and plan revisions. A child's are listed through the child, whose scope may
+    /// differ.
     /// </summary>
     public async Task<IResult> ListArtifactsAsync(HttpContext context, Caller caller, string id)
     {
         if (await access.VisibleRunAsync(caller, id, context.RequestAborted) is null)
             return Error(404, $"no run {id}");
-        var indexed = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, context.RequestAborted)).Unwrap();
-        return Results.Json(new ArtifactList(indexed.Where(a => a.RunId == id && !ArtifactNames.ForRestartOnly(a)).Select(RecordViews.ArtifactViewOf).ToList()), Json);
+        var indexed = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id },
+            context.RequestAborted)).Unwrap();
+        return Results.Json(new ArtifactList(indexed.Where(a => a.RunId == id && !ArtifactNames.ForRestartOnly(a))
+            .Select(RecordViews.ArtifactViewOf).ToList()), Json);
     }
 
     /// <summary>
     /// An artifact of the run, for a viewer of the run: one its own index holds (what its timeline shows, its transcripts
-    /// and prompts), or one a wait of the run names as consumed, such as the parent's contract a child's gate ratifies
-    /// (LOG 394). A child's own artifacts are read through the child, whose scope may differ (review R5, F1).
+    /// and prompts), or one a wait of the run names as consumed, such as the parent's contract a child's gate ratifies.
+    /// A child's own artifacts are read through the child, whose scope may differ.
     /// </summary>
     public async Task<IResult> ArtifactAsync(HttpContext context, Caller caller, string id, string reference)
     {
@@ -50,16 +53,16 @@ sealed class ArtifactEndpoints(ApiServices services, RunAccess access, PlanReadi
         var read = await services.Artifacts.GetAsync(new ArtifactRef(reference), ct);
         if (!read.Ok)
             return Error(404, $"artifact {reference} cannot be read: {read.Error!.Message}");
-        // Saved, never shown: a browser that navigates to an artifact neither renders nor sniffs it (review R1).
+        // Saved, never shown: a browser that navigates to an artifact neither renders nor sniffs it.
         context.Response.Headers.XContentTypeOptions = "nosniff";
         context.Response.Headers.ContentDisposition = "attachment";
         return Results.Stream(read.Value!, "application/octet-stream");
     }
 
     /// <summary>
-    /// An artifact of the run read as a document (A7), under the same rule as its bytes (<see cref="ArtifactAsync"/>): in the
-    /// format its declared type gives where the run indexed it with one, else as its text shows (JSON, Markdown with front
-    /// matter, or text). Bytes that are not UTF-8 text are 415: download them instead.
+    /// An artifact of the run read as a document, under the same rule as its bytes (<see cref="ArtifactAsync"/>): in
+    /// the format its declared type gives where the run indexed it with one, else as its text shows (JSON, Markdown
+    /// with front matter, or text). Bytes that are not UTF-8 text are 415: download them instead.
     /// </summary>
     public async Task<IResult> ArtifactDocumentAsync(HttpContext context, Caller caller, string id, string reference)
     {
@@ -73,8 +76,8 @@ sealed class ArtifactEndpoints(ApiServices services, RunAccess access, PlanReadi
     }
 
     /// <summary>
-    /// An agent session's transcript read as turns (console A4), under the same rule as its bytes (<see cref="ArtifactAsync"/>):
-    /// one shape for every runtime, read here so the runtimes' formats stay out of the console (<see cref="Transcripts"/>).
+    /// An agent session's transcript read as turns, under the same rule as its bytes (<see cref="ArtifactAsync"/>): one
+    /// shape for every runtime, read here so the runtimes' formats stay out of the console (<see cref="Transcripts"/>).
     /// Text that holds no runtime's events is 415: read it as a document instead.
     /// </summary>
     public async Task<IResult> ArtifactTurnsAsync(HttpContext context, Caller caller, string id, string reference)
@@ -87,7 +90,10 @@ sealed class ArtifactEndpoints(ApiServices services, RunAccess access, PlanReadi
             : Error(415, $"artifact {reference} is not a transcript this API reads; read it as a document instead");
     }
 
-    /// <summary>The run and the artifact's text, for a viewer of the run (<see cref="ReadableArtifactAsync"/>); 404 or, for bytes that are not text, 415.</summary>
+    /// <summary>
+    /// The run and the artifact's text, for a viewer of the run (<see cref="ReadableArtifactAsync"/>); 404 or, for
+    /// bytes that are not text, 415.
+    /// </summary>
     async Task<(RunRecord? Run, string? Text, IResult? Refused)> ReadableTextAsync(Caller caller, string id, string reference, CancellationToken ct)
     {
         var (run, refused) = await ReadableArtifactAsync(caller, id, reference, ct);
@@ -99,7 +105,8 @@ sealed class ArtifactEndpoints(ApiServices services, RunAccess access, PlanReadi
         using var bytes = new MemoryStream();
         await using (var stream = read.Value!)
             await stream.CopyToAsync(bytes, ct);
-        return ArtifactDocuments.TextOf(bytes.ToArray()) is { } text ? (run, text, null) : (null, null, Error(415, $"artifact {reference} is not text; download it instead"));
+        return ArtifactDocuments.TextOf(bytes.ToArray()) is { } text ? (run, text, null)
+            : (null, null, Error(415, $"artifact {reference} is not text; download it instead"));
     }
 
     /// <summary>

@@ -18,11 +18,11 @@ namespace FeatureFlow.Api;
 sealed class Decisions(ApiServices services, ILogger logger, RunAccess access, PlanReading plans)
 {
     /// <summary>
-    /// Every way a person answers a wait goes through here (docs/04 section 4.1), so approval applies to all of them: one
-    /// choice, an outcome or an action, a reason where the choice needs one (<see cref="WaitRecord.ReasonRequired"/>, LOG 502), then
+    /// Every way a person answers a wait goes through here, so approval applies to all of them: one choice, an outcome
+    /// or an action, a reason where the choice needs one (<see cref="WaitRecord.ReasonRequired"/>), then
     /// <see cref="CheckAnswer"/> (roles, <c>from_chat</c>, the local token and <c>min_count</c>), then <c>min_count</c>
-    /// itself, distinct people whose latest answers are the same before the answer is delivered, each recorded as given. The
-    /// answer is recorded with the authenticated actor, then delivered as the <c>answer</c> update.
+    /// itself, distinct people whose latest answers are the same before the answer is delivered, each recorded as
+    /// given. The answer is recorded with the authenticated actor, then delivered as the <c>answer</c> update.
     /// </summary>
     public async Task<IResult> SubmitAnswerAsync(HttpContext context, Caller caller, RunRecord run, WaitRecord wait, AnswerArgs args)
     {
@@ -52,13 +52,15 @@ sealed class Decisions(ApiServices services, ILogger logger, RunAccess access, P
         var minCount = check.MinCount;
         if (minCount > 1)
         {
-            var answers = (await services.Records.QueryAsync<AnswerRecord>(Queries.Answers, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
+            var answers = (await services.Records.QueryAsync<AnswerRecord>(Queries.Answers,
+                new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
             var people = PendingAnswers(wait, answers).Where(a => a.Actor != caller.Actor && SameWay(a.Answer, args))
                 .Select(a => (a.Actor, a.Reason)).Append((caller.Actor, args.Reason)).ToList();
             if (people.Count < minCount)
             {
                 var progress = $"{people.Count} of {minCount} people have answered this way ({rule.Source})";
-                var recorded = await services.Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, JsonSerializer.Serialize(args, Stored),
+                var recorded = await services.Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor,
+                    JsonSerializer.Serialize(args, Stored),
                     "pending: " + progress, DateTimeOffset.UtcNow, args.Reason, DeliveryStates.Pending)]), ct);
                 if (!recorded.Ok)
                     return NotRecorded(run.RunId, recorded.Error!);
@@ -76,7 +78,8 @@ sealed class Decisions(ApiServices services, ILogger logger, RunAccess access, P
 
         var answerText = JsonSerializer.Serialize(args, Stored);
         return await DeliverAndRecordAsync(run.RunId, RunWorkflowNames.Answer, args,
-            (state, result) => new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, answerText, result, DateTimeOffset.UtcNow, args.Reason, state)]),
+            (state, result) => new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, answerText, result,
+                DateTimeOffset.UtcNow, args.Reason, state)]),
             result => new AnswerResponse(result), ct);
     }
 
@@ -94,7 +97,8 @@ sealed class Decisions(ApiServices services, ILogger logger, RunAccess access, P
         try
         {
             return JsonSerializer.Deserialize<AnswerArgs>(recorded, Stored) is { } other
-                && JsonSerializer.Serialize(other with { Actor = "", Reason = null }, Stored) == JsonSerializer.Serialize(args with { Actor = "", Reason = null }, Stored);
+                && JsonSerializer.Serialize(other with { Actor = "", Reason = null }, Stored)
+                    == JsonSerializer.Serialize(args with { Actor = "", Reason = null }, Stored);
         }
         catch (JsonException)
         {
@@ -104,23 +108,27 @@ sealed class Decisions(ApiServices services, ILogger logger, RunAccess access, P
 
     /// <summary>
     /// A 400 when a person gives no reason where one is <paramref name="required"/> (a choice that routes the step as a
-    /// failure, merges without evidence or ends the run, an abort, a library override, raising a work-item limit, and granting or withdrawing a role;
-    /// docs/05 section 5; LOG 502), or a reason over <see cref="ApiApp.MaxReasonBytes"/>: it is carried in the run's state and its context for the next agent.
+    /// failure, merges without evidence or ends the run, an abort, a library override, raising a work-item limit, and
+    /// granting or withdrawing a role), or a reason over <see cref="ApiApp.MaxReasonBytes"/>: it is carried in the
+    /// run's state and its context for the next agent.
     /// </summary>
     public static IResult? ReasonRefused(string? reason, bool required) =>
-        required && string.IsNullOrWhiteSpace(reason) ? Error(400, "reason is required: a rejection, merging without evidence, ending a run, an abort, a library override, raising a work-item limit and granting or withdrawing a role are recorded with the person's reason (docs/05 section 5)")
-        : reason is not null && Encoding.UTF8.GetByteCount(reason) > ApiApp.MaxReasonBytes ? Error(400, $"reason may be at most {ApiApp.MaxReasonBytes} bytes of UTF-8 text")
+        required && string.IsNullOrWhiteSpace(reason)
+            ? Error(400, "reason is required: a rejection, merging without evidence, ending a run, an abort, a library override, " +
+                "raising a work-item limit and granting or withdrawing a role are recorded with the person's reason")
+        : reason is not null && Encoding.UTF8.GetByteCount(reason) > ApiApp.MaxReasonBytes
+            ? Error(400, $"reason may be at most {ApiApp.MaxReasonBytes} bytes of UTF-8 text")
         : null;
 
     /// <summary>
     /// Whether the caller may answer the wait now, and if not the refusal; the one rule for the answer path and for
-    /// <c>can_answer</c> on reads (docs/05 section 3.2). A gate, question, patch approval or breakpoint needs the approval
-    /// rule's roles in the run's scope; an intervention the <c>recover</c> override's, and <c>grant_attempts</c>'s as well
-    /// for a grant (<paramref name="choice"/>; reads pass none). Merging without evidence needs the <c>merge_anyway</c>
-    /// override's roles as well as the rule's, and is not given from chat, whose buttons carry no reason. Then
-    /// <c>from_chat</c>, and beside OIDC, a credential with
-    /// no identity-provider groups (the local token) is not a person who can be counted among several for <c>min_count</c>
-    /// (LOG 221). <c>stalled</c> and <c>stuck</c> are the engine's status, which no one answers.
+    /// <c>can_answer</c> on reads. A gate, question, patch approval or breakpoint needs the approval rule's roles in
+    /// the run's scope; an intervention the <c>recover</c> override's, and <c>grant_attempts</c>'s as well for a grant
+    /// (<paramref name="choice"/>; reads pass none). Merging without evidence needs the <c>merge_anyway</c> override's
+    /// roles as well as the rule's, and is not given from chat, whose buttons carry no reason. Then <c>from_chat</c>,
+    /// and beside OIDC, a credential with no identity-provider groups (the local token) is not a person who can be
+    /// counted among several for <c>min_count</c>. <c>stalled</c> and <c>stuck</c> are the engine's status, which no
+    /// one answers.
     /// </summary>
     public AnswerCheck CheckAnswer(Caller caller, RunRecord run, WaitRecord wait, IReadOnlyList<DecisionTypeItem> types, string? choice)
     {
@@ -136,21 +144,25 @@ sealed class Decisions(ApiServices services, ILogger logger, RunAccess access, P
         {
             if (wait.Kind is "stalled" or "stuck")
                 return Error(409, $"{wait.WaitId} is the run's status ({wait.Kind}), not a decision: no one answers it");
-            // A recovery needs recover, and a grant grant_attempts as well (coordinator decision C7).
+            // A recovery needs recover, and a grant grant_attempts as well.
             var needed = intervention ? access.RolesForKey(Overrides.Recover) : ApiApp.RolesToAnswer(services.Organisation.Policy, types, wait, team);
-            if (access.Refuse(caller, scope, needed, intervention ? $"recover at {wait.DecisionType} (recover)" : $"answer {wait.DecisionType} (approval: {approval.Source})") is { } refused)
+            if (access.Refuse(caller, scope, needed, intervention ? $"recover at {wait.DecisionType} (recover)"
+                : $"answer {wait.DecisionType} (approval: {approval.Source})") is { } refused)
                 return refused;
             if (intervention && choice == Overrides.GrantAttempts
-                && access.Refuse(caller, scope, access.RolesForKey(Overrides.GrantAttempts), $"grant attempts at {wait.DecisionType} (grant_attempts)") is { } refusedGrant)
+                && access.Refuse(caller, scope, access.RolesForKey(Overrides.GrantAttempts),
+                    $"grant attempts at {wait.DecisionType} (grant_attempts)") is { } refusedGrant)
                 return refusedGrant;
-            if (mergeAnyway && access.Refuse(caller, scope, access.RolesForKey(Overrides.MergeAnyway), $"merge without evidence at {wait.DecisionType} (merge_anyway)") is { } refusedMerge)
+            if (mergeAnyway && access.Refuse(caller, scope, access.RolesForKey(Overrides.MergeAnyway),
+                $"merge without evidence at {wait.DecisionType} (merge_anyway)") is { } refusedMerge)
                 return refusedMerge;
             if (mergeAnyway && caller.FromChat)
                 return Error(403, "merging without evidence needs a person's reason, so it may not be answered from chat; answer it in the console or the CLI");
             if (caller.FromChat && !approval.Rule.FromChat)
                 return Error(403, $"{wait.DecisionType} may not be answered from chat ({approval.Source}); answer it in the console or the CLI");
             if (minCount > 1 && caller.Groups is null && services.Installation.ApiAuth.Mode == "oidc")
-                return Error(403, $"{wait.DecisionType} needs {minCount} people ({approval.Source}); answer it as yourself through the identity provider, not with the local token");
+                return Error(403, $"{wait.DecisionType} needs {minCount} people ({approval.Source}); " +
+                    "answer it as yourself through the identity provider, not with the local token");
             return null;
         }
     }
@@ -158,9 +170,9 @@ sealed class Decisions(ApiServices services, ILogger logger, RunAccess access, P
     /// <summary>
     /// The decision types <see cref="CheckAnswer"/> needs for <paramref name="wait"/>, for answers and reads alike: none where
     /// the organisation's policy decides (an intervention, or a type with an organisation rule), else those of the libraries
-    /// the run is locked to, so a library's source is not contacted (docs/05 section 8). Null for a run with no lock,
-    /// or whose locked libraries' decision types do not all load: without their approval rules the engine's looser default
-    /// would decide. <paramref name="lockOf"/> gives the run's lock where it is already read.
+    /// the run is locked to, so a library's source is not contacted. Null for a run with no lock, or whose locked
+    /// libraries' decision types do not all load: without their approval rules the engine's looser default would
+    /// decide. <paramref name="lockOf"/> gives the run's lock where it is already read.
     /// </summary>
     public async Task<IReadOnlyList<DecisionTypeItem>?> DecisionTypesAsync(RunRecord run, WaitRecord wait, CancellationToken ct,
         Func<RunRecord, Task<string?>>? lockOf = null)
@@ -191,11 +203,11 @@ sealed class Decisions(ApiServices services, ILogger logger, RunAccess access, P
     }
 
     /// <summary>
-    /// Delivers an override, an answer or an abort as the run's <paramref name="update"/>, recorded before and after
-    /// (LOG 203). <paramref name="record"/> is the record in a given state (<see cref="DeliveryStates"/>), with its result as text. Nothing is delivered unless the first,
-    /// <c>sent</c>, can be written (503). Once delivered, the update has taken effect: its result is written whether or
-    /// not the caller is still connected, and is the reply even if that write fails, which leaves the record at
-    /// <c>sent</c> and is logged.
+    /// Delivers an override, an answer or an abort as the run's <paramref name="update"/>, recorded before and after.
+    /// <paramref name="record"/> is the record in a given state (<see cref="DeliveryStates"/>), with its result as
+    /// text. Nothing is delivered unless the first, <c>sent</c>, can be written (503). Once delivered, the update has
+    /// taken effect: its result is written whether or not the caller is still connected, and is the reply even if that
+    /// write fails, which leaves the record at <c>sent</c> and is logged.
     /// </summary>
     public async Task<IResult> DeliverAndRecordAsync<TResponse>(string runId, string update, object args, Func<string, string, RecordBatch> record,
         Func<string, TResponse> response, CancellationToken ct)
@@ -216,7 +228,8 @@ sealed class Decisions(ApiServices services, ILogger logger, RunAccess access, P
             var message = e is RpcException ? $"run {runId} has ended or cannot take updates: {e.Message}" : e.InnerException?.Message ?? e.Message;
             state = DeliveryStates.Refused;
             result = "refused: " + message;
-            reply = Error(409, message, e.InnerException is ApplicationFailureException { ErrorType: RunWorkflowNames.Unconfirmed } asks ? asks.Details.ElementAt<Impact>(0) : null);
+            reply = Error(409, message, e.InnerException is ApplicationFailureException { ErrorType: RunWorkflowNames.Unconfirmed } asks
+                ? asks.Details.ElementAt<Impact>(0) : null);
         }
 
         var written = await services.Records.AppendAsync(record(state, result), CancellationToken.None);
@@ -234,5 +247,8 @@ sealed class Decisions(ApiServices services, ILogger logger, RunAccess access, P
     }
 }
 
-/// <summary>What <see cref="Decisions.CheckAnswer"/> found: the refusal, or null where the caller may answer; the approval rule that applies and its <c>min_count</c>.</summary>
+/// <summary>
+/// What <see cref="Decisions.CheckAnswer"/> found: the refusal, or null where the caller may answer; the approval rule
+/// that applies and its <c>min_count</c>.
+/// </summary>
 sealed record AnswerCheck(IResult? Refusal, EffectiveApproval Approval, int MinCount);
