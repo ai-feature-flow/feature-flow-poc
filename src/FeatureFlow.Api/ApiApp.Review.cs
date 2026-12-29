@@ -74,7 +74,7 @@ public static partial class ApiApp
 
             passes = [.. passes.OrderBy(x => x.StartedAt).Select((x, i) => x with { Pass = i + 1 })];
 
-            var ledger = await LedgerAsync(services, id, ct);
+            var ledger = await FindingReads.LedgerAsync(services, id, ct);
             var reads = new FindingReads(services, access, plans, ledger, ct);
             var findings = new List<ReviewFindingView>();
             var external = new List<ReviewFindingView>();
@@ -154,7 +154,7 @@ public static partial class ApiApp
                     var group = $"{step.Id}#{branch.Index}";
                     if (plan.AllSteps.FirstOrDefault(s => s.Form == Model.Plans.StepForm.Agent && PlanReading.GroupIdOf(s.Scope) == group
                                                           && s.Produces.Any(a => a.Name == FindingsReportName)) is { } reviewer)
-                        angles.Add((AngleOf(reviewer) ?? labels.GetValueOrDefault(group) ?? group, reviewer.Id));
+                        angles.Add((FindingReads.AngleOf(reviewer) ?? labels.GetValueOrDefault(group) ?? group, reviewer.Id));
                 }
 
                 if (angles.Count > 0)

@@ -68,12 +68,12 @@ public static partial class ApiApp
             var waitRecords = (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, p, ct)).Unwrap().Where(w => w.Kind != "" && w.StepId == step)
                 .OrderByDescending(w => w.Open).ThenByDescending(w => w.Open ? DateTimeOffset.MinValue : w.UpdatedAt).ToList();
             var answers = (await services.Records.QueryAsync<AnswerRecord>(Queries.Answers, p, ct)).Unwrap();
-            var waits = await WaitViewsAsync(caller, run, waitRecords, answers, ct);
+            var waits = await waitReading.WaitViewsAsync(caller, run, waitRecords, answers, ct);
             var overrides = (await services.Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap()
                 .GroupBy(o => o.OverrideId).Select(g => g.Last()).Where(o => o.StepId == step).ToList();
 
             var findingSteps = FindingStepsOf(plan, step);
-            var ledger = await LedgerAsync(services, id, ct);
+            var ledger = await FindingReads.LedgerAsync(services, id, ct);
             var reads = new FindingReads(services, access, plans, ledger, ct);
             reads.Know(id, plan, answers);
             var findings = new List<FindingView>();

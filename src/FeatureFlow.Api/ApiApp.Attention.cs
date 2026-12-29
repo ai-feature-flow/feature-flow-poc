@@ -69,7 +69,7 @@ public static partial class ApiApp
                 if (!waits.TryGetValue(run.RunId, out var runWaits))
                     waits[run.RunId] = runWaits = (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
                 var wait = runWaits.LastOrDefault(w => w.WaitId == a.WaitId);
-                var title = wait is null ? null : (await WaitViewsAsync(caller, run, [wait], answers: null, ct))[0].Title;
+                var title = wait is null ? null : (await waitReading.WaitViewsAsync(caller, run, [wait], answers: null, ct))[0].Title;
                 var shown = RecordViews.AnswerViewOf(a);
                 recent.Add(new RecentAnswerView(RecordViews.SummaryOf(run), a.WaitId, wait?.StepId ?? "", title, shown.Choice, shown.Reason, a.Result, a.At));
             }
@@ -92,17 +92,13 @@ public static partial class ApiApp
             foreach (var run in open.GroupBy(o => o.Run.RunId, StringComparer.Ordinal))
             {
                 var waits = run.Select(o => o.Wait).ToList();
-                foreach (var (wait, view) in waits.Zip(await WaitViewsAsync(caller, run.First().Run, waits, answers: null, ct)))
+                foreach (var (wait, view) in waits.Zip(await waitReading.WaitViewsAsync(caller, run.First().Run, waits, answers: null, ct)))
                     views[(run.Key, wait.WaitId)] = view;
             }
 
             return open.Select(o => new AttentionItem(RecordViews.SummaryOf(o.Run), views[(o.Run.RunId, o.Wait.WaitId)]))
-                .Where(i => NeedsCaller(caller, i.Wait.CanAnswer, i.Wait.Progress)).ToList();
+                .Where(i => WaitReading.NeedsCaller(caller, i.Wait.CanAnswer, i.Wait.Progress)).ToList();
         }
-
-        /// <summary>A wait the caller may not answer, or a decision it has answered while it waits for others, does not need the caller.</summary>
-        static bool NeedsCaller(Caller caller, bool canAnswer, IReadOnlyList<AnswerProgress>? progress) =>
-            canAnswer && progress?.Any(p => p.Actors.Contains(caller.Actor, StringComparer.Ordinal)) != true;
 
         /// <summary>
         /// The authenticated caller: its actor and channel, its identity-provider groups (null for the local token), its

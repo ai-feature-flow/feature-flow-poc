@@ -271,7 +271,7 @@ public static partial class ApiApp
             return run => Task.FromResult(LockOf(run));
         }
 
-        /// <summary>How many of the runs' open waits need the caller, by run, for those with any (<see cref="NeedsCaller"/>).</summary>
+        /// <summary>How many of the runs' open waits need the caller, by run, for those with any (<see cref="WaitReading.NeedsCaller"/>).</summary>
         async Task<IReadOnlyDictionary<string, int>> NeedingAsync(Caller caller, IReadOnlyList<RunRecord> runs, ILookup<string, WaitRecord> waits,
             Func<RunRecord, Task<string?>> lockOf, CancellationToken ct)
         {
@@ -281,7 +281,7 @@ public static partial class ApiApp
                 foreach (var wait in waits[run.RunId])
                 {
                     var (canAnswer, minCount) = await decisions.MayAnswerAsync(caller, run, wait, ct, lockOf);
-                    if (NeedsCaller(caller, canAnswer, minCount > 1 ? ProgressOf(wait, [.. answers[run.RunId]], minCount) : null))
+                    if (WaitReading.NeedsCaller(caller, canAnswer, minCount > 1 ? WaitReading.ProgressOf(wait, [.. answers[run.RunId]], minCount) : null))
                         needing[run.RunId] = needing.GetValueOrDefault(run.RunId) + 1;
                 }
 
@@ -343,7 +343,7 @@ public static partial class ApiApp
             var children = (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = id }, ct)).Unwrap();
             var answers = (await services.Records.QueryAsync<AnswerRecord>(Queries.Answers, p, ct)).Unwrap();
             var overrides = (await services.Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap();
-            var views = await WaitViewsAsync(caller, run, waits, answers, ct);
+            var views = await waitReading.WaitViewsAsync(caller, run, waits, answers, ct);
             var pullRequests = (await services.Records.QueryAsync<PullRequestRecord>(Queries.PullRequests, p, ct)).Unwrap();
             var latest = (await plans.PlanRevisionsAsync(id, ct)).Where(a => a.RunId == id).MaxBy(a => a.Execution);
             var inputs = latest is null ? null : PlanSource.Read(await plans.ReadTextAsync(latest.Ref, ct)).Parameters;

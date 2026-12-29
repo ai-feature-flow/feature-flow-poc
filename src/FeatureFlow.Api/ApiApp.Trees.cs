@@ -47,7 +47,7 @@ public static partial class ApiApp
                 .ToList();
             var state = await plans.RunStateAsync(run.RunId, ct, children);
             var (loaded, refusal) = await plans.LoadPlanAsync(run, revision: null, extraPatch: null, ct, revisions);
-            var waits = await WaitViewsAsync(caller, run, state.OpenWaits.Where(w => w.Kind != "").ToList(), answers: null, ct);
+            var waits = await waitReading.WaitViewsAsync(caller, run, state.OpenWaits.Where(w => w.Kind != "").ToList(), answers: null, ct);
             var nodes = new List<RunTreeNode>();
             foreach (var child in children)
                 nodes.Add(await NodeAsync(caller, child, revisions, ct));
