@@ -6,13 +6,13 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.GitHub;
 
 /// <summary>
-/// The GitHub Issues tracker provider (docs/06 section 3.6), over GitHub's REST API. An issue's key is
-/// <c>owner/repo#12</c>; <see cref="IssueSpec.Project"/> is a repository, default the configured one. GitHub Issues has no
-/// statuses: the configuration's <c>status_map</c> maps a library status to a label, or to <c>closed</c>, which closes
-/// the issue, and a status it does not name is a label of its own name. A transition sets the issue's state and leaves
-/// exactly one mapped label on it; a read reports a mapped status only. Hierarchy is GitHub's
-/// sub-issues; a link is a comment on the first issue naming the second; there are no custom fields. Creates and comments
-/// write the key as a hidden marker in the body and adopt what a retry finds. Agents never hold this identity (F5).
+/// The GitHub Issues tracker provider, over GitHub's REST API. An issue's key is <c>owner/repo#12</c>;
+/// <see cref="IssueSpec.Project"/> is a repository, default the configured one. GitHub Issues has no statuses: the
+/// configuration's <c>status_map</c> maps a library status to a label, or to <c>closed</c>, which closes the issue, and a
+/// status it does not name is a label of its own name. A transition sets the issue's state and leaves exactly one mapped
+/// label on it; a read reports a mapped status only. Hierarchy is GitHub's sub-issues; a link is a comment on the first
+/// issue naming the second; there are no custom fields. Creates and comments write the key as a hidden marker in the body
+/// and adopt what a retry finds. Agents never hold this identity.
 /// </summary>
 public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IReadOnlyDictionary<string, string>? statusMap = null) : ITrackerProvider
 {
@@ -125,7 +125,7 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
     /// <summary>
     /// Adopts an issue in the project whose body carries the key's marker; otherwise creates one (201) and, with a parent,
     /// adds it as the parent's sub-issue (201). A missing parent is <c>not_found</c> and nothing is created. A retry whose
-    /// search does not show the first issue makes a duplicate, a rare one that is accepted (docs/06 section 3.6).
+    /// search does not show the first issue makes a duplicate, a rare one that is accepted.
     /// </summary>
     public Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken) =>
         ProviderCall.RunAsync(async () =>
@@ -170,7 +170,8 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
 
     async Task AddSubIssueAsync(Number parent, long childId, CancellationToken cancellationToken)
     {
-        var added = await Send(parent.Repo, HttpMethod.Post, parent.Path + "/sub_issues", new { sub_issue_id = childId, replace_parent = true }, cancellationToken);
+        var added = await Send(parent.Repo, HttpMethod.Post, parent.Path + "/sub_issues", new { sub_issue_id = childId, replace_parent = true },
+            cancellationToken);
         added.Expect(201, "POST a sub-issue");
     }
 
@@ -258,7 +259,8 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
             var comments = await api.ListAsync(number.Repo, ReadPermissions, number.Path + "/comments", j => j as JsonArray, cancellationToken);
             if (comments.FirstOrDefault(c => GitHubCodeHost.KeyOf(c["body"]?.GetValue<string>()) == key)?["id"]?.GetValue<long>() is { } existing)
                 return new CommentRef(existing.ToString(CultureInfo.InvariantCulture));
-            var posted = await Send(number.Repo, HttpMethod.Post, number.Path + "/comments", new { body = GitHubCodeHost.WithMarker(body, key) }, cancellationToken);
+            var posted = await Send(number.Repo, HttpMethod.Post, number.Path + "/comments", new { body = GitHubCodeHost.WithMarker(body, key) },
+                cancellationToken);
             return posted.Code == 201 && posted.Json?["id"]?.GetValue<long>() is { } id
                 ? new CommentRef(id.ToString(CultureInfo.InvariantCulture))
                 : throw posted.Unexpected("POST a comment");
