@@ -21,6 +21,7 @@ public sealed partial class RunCore
     readonly RunPosition position;
     readonly ProtectedSteps protectedSteps;
     readonly Joins joins;
+    readonly ArtifactLookup lookup;
     readonly Evaluator evaluator;
 
     RunCore(Plan plan, RunInfo info, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
@@ -30,6 +31,7 @@ public sealed partial class RunCore
         position = new RunPosition(run, waits);
         protectedSteps = new ProtectedSteps(run, position);
         joins = new Joins(run, position);
+        lookup = new ArtifactLookup(run);
         evaluator = new Evaluator(run, WorkBranch);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
@@ -43,6 +45,10 @@ public sealed partial class RunCore
     public int Executions(string stepId) => run.Executions(stepId);
     public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
     public long Allowance(Step step) => run.Allowance(step);
+    public IReadOnlyList<ConsumedArtifact> Consumed(string stepId) => lookup.Consumed(stepId);
+    public string? MissingConsumed(string stepId) => lookup.MissingConsumed(stepId);
+    public (string? Name, string? Reference) ExpandList(string stepId, IReadOnlyDictionary<string, object?> inputs) => lookup.ExpandList(stepId, inputs);
+    public IReadOnlyList<string> PullRequestsOpened() => lookup.PullRequestsOpened();
     public static string? OutputType(Step step, string name) => StepContracts.OutputType(step, name);
     public static Dictionary<string, object?> ZeroOutputs(Step step) => StepContracts.ZeroOutputs(step);
     public static IReadOnlyList<string> Promised(Step step, string outcome) => StepContracts.Promised(step, outcome);
@@ -437,7 +443,7 @@ public sealed partial class RunCore
             Summarise(step, recordParent, c);
             foreach (var (name, value) in outputs)
                 recordParent.Current!.Outputs[name] = value;
-            Hold(step, recordParent, c.Artifacts);
+            lookup.Hold(step, recordParent, c.Artifacts);
             run.Trace("patch_to_parent", step.Id, toParent.Reason);
             run.Outbox.Add(new SendPatchToParent(step.Id, toParent));
             Finish(step, recordParent, c.Outcome, c.Summary);
@@ -465,7 +471,7 @@ public sealed partial class RunCore
         CloseActionDecision(step.Id, c.Outcome);
         foreach (var (name, value) in outputs)
             record.Current!.Outputs[name] = value;
-        Hold(step, record, c.Artifacts);
+        lookup.Hold(step, record, c.Artifacts);
         if (CountsRaces(step))
         {
             // LOG 61: an execution that lost a race counts against the race allowance, any other against attempts.
@@ -550,7 +556,7 @@ public sealed partial class RunCore
         var record = run.Record(step.Id);
         record.Current ??= new Execution { Number = record.Executions };
         record.Current.AnsweredBy = a.Actor;
-        Hold(step, record, a.Artifacts);
+        lookup.Hold(step, record, a.Artifacts);
         Finish(step, record, a.Outcome);
         return ApplyResult.Ok;
     }

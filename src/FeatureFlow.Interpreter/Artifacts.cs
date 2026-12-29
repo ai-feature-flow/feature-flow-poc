@@ -37,7 +37,7 @@ public sealed record ScopeFacts(
     string? GateActor);
 
 /// <summary>The artifacts a run holds and produces, and what a step consumes of them (docs/03 section 7; check 32).</summary>
-public sealed partial class RunCore
+internal sealed class ArtifactLookup(RunData run)
 {
     /// <summary>Every artifact a step consumes, in the order it declares them, each resolved now.</summary>
     public IReadOnlyList<ConsumedArtifact> Consumed(string stepId)
@@ -80,9 +80,9 @@ public sealed partial class RunCore
         };
     }
 
-    static bool IsLedgerView(ArtifactIn consumed) => consumed.From == "current" && consumed.Name == PlanValidator.FindingsLedger;
+    public static bool IsLedgerView(ArtifactIn consumed) => consumed.From == "current" && consumed.Name == PlanValidator.FindingsLedger;
 
-    static string ConsumedKey(ArtifactIn consumed) =>
+    public static string ConsumedKey(ArtifactIn consumed) =>
         consumed.From == "current" ? consumed.Name : $"{consumed.From.Replace(':', '/')}/{consumed.Name}";
 
     /// <summary>
@@ -108,7 +108,7 @@ public sealed partial class RunCore
     /// scope (its branch or fragment, and what is nested in it) before the others, and of those the newest. Step ids only break
     /// the tie between artifacts with no order of production (state carried from before it was recorded).
     /// </summary>
-    IEnumerable<T> ByPrecedence<T>(Step? near, IEnumerable<T> artifacts, Func<T, string> stepId, Func<T, long> producedAt) =>
+    public IEnumerable<T> ByPrecedence<T>(Step? near, IEnumerable<T> artifacts, Func<T, string> stepId, Func<T, long> producedAt) =>
         artifacts.OrderByDescending(a => IsWithin(stepId(a), near?.Scope))
             .ThenByDescending(producedAt)
             .ThenBy(stepId, StringComparer.Ordinal);
@@ -124,7 +124,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>Adds what a step's execution or answer produced to it, stamped with the run's order of production, and indexes it.</summary>
-    void Hold(Step step, StepRecord record, IReadOnlyDictionary<string, string>? artifacts)
+    public void Hold(Step step, StepRecord record, IReadOnlyDictionary<string, string>? artifacts)
     {
         if (artifacts is not { Count: > 0 })
             return;
@@ -134,10 +134,10 @@ public sealed partial class RunCore
         Produce(step, record, artifacts);
     }
 
-    bool HoldsChildArtifacts(string stepId) => run.StepById(stepId)?.Descriptor?.Handling == ActionHandling.ChildRun;
+    public bool HoldsChildArtifacts(string stepId) => run.StepById(stepId)?.Descriptor?.Handling == ActionHandling.ChildRun;
 
     /// <summary>The latest artifact of every name this run holds, nearest a step: what a child it starts sees as its parent's.</summary>
-    SortedDictionary<string, string> RunArtifacts(string nearStepId)
+    public SortedDictionary<string, string> RunArtifacts(string nearStepId)
     {
         var near = run.StepById(nearStepId);
         // A run.child step's artifacts are its child's: LatestArtifact skips them, so a name only a child produced is left out.
@@ -160,7 +160,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>Whether an artifact type is marked <c>evidence: true</c> (F7).</summary>
-    bool IsEvidence(ItemRef? type) => type?.Reference is { } typeRef && run.Libraries?.Resolve(typeRef)?.ArtifactType(typeRef.Name)?.Evidence == true;
+    public bool IsEvidence(ItemRef? type) => type?.Reference is { } typeRef && run.Libraries?.Resolve(typeRef)?.ArtifactType(typeRef.Name)?.Evidence == true;
 
     /// <summary>Indexes the artifacts a step's execution produced (<see cref="RunState.Produced"/>); a child's are not this run's.</summary>
     void Produce(Step step, StepRecord record, IReadOnlyDictionary<string, string>? artifacts)

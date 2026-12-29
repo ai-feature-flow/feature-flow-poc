@@ -69,7 +69,7 @@ public sealed partial class RunCore
         var (repository, folder) = SessionWorkspace(stepId);
         var step = run.StepById(stepId)!;
         var previous = run.State.Steps.GetValueOrDefault(stepId)?.Previous;
-        var consumed = Consumed(stepId).Where(c => !c.LedgerView).ToList();
+        var consumed = lookup.Consumed(stepId).Where(c => !c.LedgerView).ToList();
         string? Seed(string name) => consumed.FirstOrDefault(c => c.Name == name) is { Reference: { } reference } ? reference : previous?.Artifacts.GetValueOrDefault(name);
         var context = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var c in consumed.Where(c => c.Reference is not null))

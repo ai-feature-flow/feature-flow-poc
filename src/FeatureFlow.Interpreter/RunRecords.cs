@@ -112,7 +112,7 @@ public sealed partial class RunCore
         var level = run.Plan.Document.Level ?? "run";
         var step = run.StepById(wait.StepId);
         var kind = wait.Kind.Name();
-        var consumed = wait.Kind == WaitKind.Gate && step is not null ? Consumed(step.Id).Where(c => !c.LedgerView).ToList() : null;
+        var consumed = wait.Kind == WaitKind.Gate && step is not null ? lookup.Consumed(step.Id).Where(c => !c.LedgerView).ToList() : null;
         return wait.Kind switch
         {
             WaitKind.Gate when step?.Form == StepForm.Action => new(kind, waits.ActionDecisionTypeOf(step.Id) ?? $"{level}.decision", Waits.ActionChoices(wait), wait.Reason, consumed,

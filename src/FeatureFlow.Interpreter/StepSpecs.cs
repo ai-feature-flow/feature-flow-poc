@@ -69,7 +69,7 @@ public sealed partial class RunCore
             return (null, inputError);
         var inputs = resolved!;
 
-        if (atStart && MissingConsumed(stepId) is { } missing)
+        if (atStart && lookup.MissingConsumed(stepId) is { } missing)
             return (null, missing);
 
         AgentStepSettings? agent = null;
@@ -110,7 +110,7 @@ public sealed partial class RunCore
         var (taskText, taskLibrary) = RenderTask(step.Id);
         var limits = step.Limits;
         var consumed = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var c in Consumed(step.Id))
+        foreach (var c in lookup.Consumed(step.Id))
             if (c.LedgerView)
                 // The ledger changes outside the run's artifacts: the agent worker stages its view when the step starts (LOG 63).
                 consumed[c.Key] = Validation.PlanValidator.FindingsLedger;
@@ -311,10 +311,10 @@ public sealed partial class RunCore
             if (run.State.Steps.GetValueOrDefault(other.Id)?.Current is not { } current)
                 continue;
             // A run.child step holds its child's artifacts, which are not this run's.
-            foreach (var (name, reference) in current.Artifacts.Where(_ => !HoldsChildArtifacts(other.Id)).OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            foreach (var (name, reference) in current.Artifacts.Where(_ => !lookup.HoldsChildArtifacts(other.Id)).OrderBy(kv => kv.Key, StringComparer.Ordinal))
             {
                 var type = other.Produces.FirstOrDefault(p => p.Name == name)?.Type;
-                artifacts.Add((new HeldArtifact(other.Id, name, type?.Text, reference, other.Form == StepForm.Action ? other.Action : null, IsEvidence(type),
+                artifacts.Add((new HeldArtifact(other.Id, name, type?.Text, reference, other.Form == StepForm.Action ? other.Action : null, lookup.IsEvidence(type),
                     AnsweredBy: current.AnsweredBy), current.ArtifactsAt));
             }
 
@@ -323,7 +323,7 @@ public sealed partial class RunCore
         }
 
         var consumed = new Dictionary<string, string>(StringComparer.Ordinal);
-        var all = Consumed(stepId).Where(c => !c.LedgerView).ToList();
+        var all = lookup.Consumed(stepId).Where(c => !c.LedgerView).ToList();
         foreach (var c in all.Where(c => c.Reference is not null))
             consumed.TryAdd(c.Key, c.Reference!);
 
@@ -334,22 +334,22 @@ public sealed partial class RunCore
             {
                 var type = session.Produces.FirstOrDefault(p => p.Name == name)?.Type;
                 // Submitted now, so newer than anything the run holds.
-                artifacts.Add((new HeldArtifact(session.Id, name, type?.Text, reference, null, IsEvidence(type)), long.MaxValue));
+                artifacts.Add((new HeldArtifact(session.Id, name, type?.Text, reference, null, lookup.IsEvidence(type)), long.MaxValue));
             }
         }
 
         // Ranked within each name, so that one name's rank does not depend on what else the run holds.
         var ranked = artifacts.GroupBy(a => a.Artifact.Name, StringComparer.Ordinal)
-            .SelectMany(named => ByPrecedence(step, named, a => a.Artifact.StepId, a => a.At).Select((a, rank) => a.Artifact with { Rank = rank }))
+            .SelectMany(named => lookup.ByPrecedence(step, named, a => a.Artifact.StepId, a => a.At).Select((a, rank) => a.Artifact with { Rank = rank }))
             .ToList();
         if (submitted is not null)
-            foreach (var c in step.Consumes.Where(c => c.From == "current" && !IsLedgerView(c)))
+            foreach (var c in step.Consumes.Where(c => c.From == "current" && !ArtifactLookup.IsLedgerView(c)))
             {
                 // As LatestArtifact picks; the step's own are cleared at its start.
                 if (ranked.FirstOrDefault(a => a.Name == c.Name) is { } latest)
-                    consumed[ConsumedKey(c)] = latest.Reference;
+                    consumed[ArtifactLookup.ConsumedKey(c)] = latest.Reference;
                 else
-                    consumed.Remove(ConsumedKey(c));
+                    consumed.Remove(ArtifactLookup.ConsumedKey(c));
             }
 
         string? repository;
@@ -385,7 +385,7 @@ public sealed partial class RunCore
         var parameters = ChildParameters(template, given)
             .Where(kv => kv.Value is not null)
             .ToDictionary(kv => kv.Key, kv => YamlWriter.WritePlain(kv.Value));
-        var artifacts = RunArtifacts(stepId);
+        var artifacts = lookup.RunArtifacts(stepId);
         var repositories = (inputs.GetValueOrDefault("repositories") as IEnumerable<object?> ?? run.Info.Repositories)
             .Select(r => RepositoryNames.As(r?.ToString() ?? "", run.Info.Repositories)).ToList();
         return (new ChildSpec($"{run.Info.Id}.{stepId}.{execution}", template, parameters, repositories, inputs.GetValueOrDefault("tracker_issue") as string,
