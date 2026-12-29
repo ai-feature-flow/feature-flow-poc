@@ -3,10 +3,10 @@ using System.Text;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// One thing the run has learned that the next agent should know (docs/04 section 3.5; LOG 405): an agent step's report
+/// One thing the run has learned that the next agent should know: an agent step's report
 /// <see cref="ContextKinds.Summary"/> or a person's <see cref="ContextKinds.Answer"/>, with the step and execution it came
-/// from; or a <see cref="ContextKinds.RetryCause"/>, with the step it is addressed to and that step's execution it follows
-/// (LOG 513), or a person's <see cref="ContextKinds.Instruction"/> for it, likewise. A summary, and a cause a step's failure
+/// from; or a <see cref="ContextKinds.RetryCause"/>, with the step it is addressed to and that step's execution it follows,
+/// or a person's <see cref="ContextKinds.Instruction"/> for it, likewise. A summary, and a cause a step's failure
 /// made, name that step and its outcome in <see cref="ByStep"/> and <see cref="Outcome"/>, and <see cref="Text"/> is what it
 /// said. <see cref="Line"/> reads on its own.
 /// </summary>
@@ -29,11 +29,14 @@ public static class ContextKinds
     public const string Answer = "answer";
     public const string RetryCause = "retry_cause";
 
-    /// <summary>A person's instructions for a step's next prompt (<c>instruct</c>): addressed to the step like a retry cause, and not part of the run context.</summary>
+    /// <summary>
+    /// A person's instructions for a step's next prompt (<c>instruct</c>): addressed to the step like a retry cause, and not
+    /// part of the run context.
+    /// </summary>
     public const string Instruction = "instruction";
 }
 
-/// <summary>The run context as an agent reads it (docs/04 section 3.5): one pure rendering, bounded.</summary>
+/// <summary>The run context as an agent reads it: one pure rendering, bounded.</summary>
 public static class RunContexts
 {
     /// <summary>The most the rendered context may be, in UTF-8 bytes; the oldest entries are dropped first.</summary>
@@ -42,12 +45,12 @@ public static class RunContexts
     /// <summary>The most entries a run keeps; the oldest goes first.</summary>
     public const int MaxEntries = 64;
 
-    /// <summary>The most a summary entry's report summary may be, in UTF-8 bytes (LOG 19).</summary>
+    /// <summary>The most a summary entry's report summary may be, in UTF-8 bytes.</summary>
     public const int MaxSummaryBytes = 2 * 1024;
 
     /// <summary>
     /// The most any one entry's text may be, in UTF-8 bytes, so that no single entry (several people's joined reasons, a long
-    /// failure) can fill <see cref="MaxBytes"/> and push every other entry out (LOG 433).
+    /// failure) can fill <see cref="MaxBytes"/> and push every other entry out.
     /// </summary>
     public const int MaxEntryBytes = 4 * 1024 + 512;
 
@@ -88,7 +91,7 @@ public static class RunContexts
     }
 
     /// <summary>
-    /// Why a step's execution runs (LOG 513): <c>## Why this step runs again</c>, then one bullet per retry cause addressed to
+    /// Why a step's execution runs: <c>## Why this step runs again</c>, then one bullet per retry cause addressed to
     /// it, in order. Null when there is none: a first execution, or one entered by a success.
     /// </summary>
     public static string? RenderCauses(IReadOnlyList<ContextEntry> causes)

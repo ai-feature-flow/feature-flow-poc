@@ -6,7 +6,7 @@ namespace FeatureFlow.Interpreter;
 public sealed record TrackerUpdate(string StepId, string Status, string Why);
 
 /// <summary>
-/// Declarative <c>tracker</c> updates (docs/03 section 2.5), worked out from what the run just did, as its timeline records
+/// Declarative <c>tracker</c> updates, worked out from what the run just did, as its timeline records
 /// it: a step's <c>on_start</c> when it starts, and <c>on.&lt;outcome&gt;</c> when it ends with that outcome. A fragment use's
 /// <c>on_start</c> applies when the fragment's first step starts, and its <c>on.&lt;exit&gt;</c> when a step inside it ends
 /// with an outcome routed straight to that exit. Pure, so the workflow derives the same updates on replay.

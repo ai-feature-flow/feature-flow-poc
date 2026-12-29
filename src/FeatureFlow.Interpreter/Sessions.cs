@@ -19,16 +19,17 @@ public sealed record SessionFacts(
 /// What a session's import reads (<see cref="RunCore.SessionImport"/>): the action that imports and the outcome it reports, the
 /// session's workspace and files, and the step's execution.
 /// </summary>
-public sealed record SessionImport(string ImportAction, string Outcome, string Repository, string Folder, IReadOnlyList<SessionDocumentFile> Files, int Execution);
+public sealed record SessionImport(
+    string ImportAction, string Outcome, string Repository, string Folder, IReadOnlyList<SessionDocumentFile> Files, int Execution);
 
 /// <summary>
-/// Interactive sessions on a decision step's gate (docs/04 section 4.4): the shell opens the session and says so
+/// Interactive sessions on a decision step's gate: the shell opens the session and says so
 /// (<see cref="GateSessionOpened"/>); answers to that gate then follow the session's rules (<see cref="Answers.Route"/>).
 /// </summary>
 internal sealed class Sessions(RunData run, ArtifactLookup lookup, StepSpecs specs)
 {
     /// <summary>
-    /// A value a decision's <c>session</c> names (docs/03 section 2.3: its repository or folder), each <c>{ expr: }</c>
+    /// A value a decision's <c>session</c> names (its repository or folder), each <c>{ expr: }</c>
     /// evaluated now at the step. Throws <see cref="EvaluationException"/> when it cannot be evaluated.
     /// </summary>
     object? ResolveSessionValue(string stepId, YNode node, string where)
@@ -60,7 +61,7 @@ internal sealed class Sessions(RunData run, ArtifactLookup lookup, StepSpecs spe
     }
 
     /// <summary>
-    /// What a session opens with (docs/04 section 4.4): its workspace, its files, each seeded from the artifact of its name the
+    /// What a session opens with: its workspace, its files, each seeded from the artifact of its name the
     /// decision consumes, else the last submission (a re-entry); the rendered prompt; what the decision consumes, by key; the
     /// steps its checks stand for; and the outcomes a submission and an abandonment take. Throws <see cref="EvaluationException"/>.
     /// </summary>
@@ -70,7 +71,8 @@ internal sealed class Sessions(RunData run, ArtifactLookup lookup, StepSpecs spe
         var step = run.StepById(stepId)!;
         var previous = run.State.Steps.GetValueOrDefault(stepId)?.Previous;
         var consumed = lookup.Consumed(stepId).Where(c => !c.LedgerView).ToList();
-        string? Seed(string name) => consumed.FirstOrDefault(c => c.Name == name) is { Reference: { } reference } ? reference : previous?.Artifacts.GetValueOrDefault(name);
+        string? Seed(string name) =>
+            consumed.FirstOrDefault(c => c.Name == name) is { Reference: { } reference } ? reference : previous?.Artifacts.GetValueOrDefault(name);
         var context = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var c in consumed.Where(c => c.Reference is not null))
             context[c.Key] = c.Reference!;
@@ -89,13 +91,14 @@ internal sealed class Sessions(RunData run, ArtifactLookup lookup, StepSpecs spe
         var (repository, folder) = SessionWorkspace(stepId);
         var files = run.StepById(stepId)!.Decision!.Session!.Files;
         return new SessionImport("artifact.import", "imported", repository, folder,
-            files.Select(f => new SessionDocumentFile(f.Path, f.Name, f.Type?.Text, null)).ToList(), run.State.Steps.GetValueOrDefault(stepId)?.Executions ?? 0);
+            files.Select(f => new SessionDocumentFile(f.Path, f.Name, f.Type?.Text, null)).ToList(),
+            run.State.Steps.GetValueOrDefault(stepId)?.Executions ?? 0);
     }
 
     /// <summary>
     /// The later step a pre-submit check stands for and the session's decision step, or why the check is refused: the run has
     /// ended or is handing over, the session is not open or is being submitted, the revision is not a commit, or the step is not
-    /// one of the session's <c>checks_from</c> or not an <see cref="SessionNames.CheckAction"/> step (LOG 238).
+    /// one of the session's <c>checks_from</c> or not an <see cref="SessionNames.CheckAction"/> step.
     /// </summary>
     public (string? Target, string? Session, string? Error) CheckTarget(SessionCheckArgs check, bool draining, Func<string, bool> submitting)
     {
@@ -115,18 +118,21 @@ internal sealed class Sessions(RunData run, ArtifactLookup lookup, StepSpecs spe
         if (run.Plan.FindStep(check.StepId, session.Scope) is not { } target)
             return (null, null, $"{check.StepId} names no step of the plan");
         if (target.Action != SessionNames.CheckAction)
-            return (null, null, $"{check.StepId} is {(target.Form == StepForm.Action ? target.Action : $"a{(target.Form == StepForm.Agent ? "n agent" : " decision")} step")}: " +
-                                $"only an {SessionNames.CheckAction} step can be run as a pre-submit check (LOG 238)");
+            return (null, null,
+                $"{check.StepId} is "
+                + $"{(target.Form == StepForm.Action ? target.Action : $"a{(target.Form == StepForm.Agent ? "n agent" : " decision")} step")}: "
+                + $"only an {SessionNames.CheckAction} step can be run as a pre-submit check");
         return (target.Id, session.Id, null);
     }
 
     /// <summary>
     /// A step that a session's <c>checks_from</c> names records the digest of what its activity received, as its checks recorded
-    /// theirs, so the two can be compared (docs/09 section 4.2).
+    /// theirs, so the two can be compared.
     /// </summary>
     public void NoteCheckInputs(string stepId, string? digest)
     {
-        if (digest is not null && run.Plan.AllSteps.Any(s => s.Decision?.Session is { } spec && spec.ChecksFrom.Any(c => run.Plan.FindStep(c, s.Scope)?.Id == stepId)))
+        if (digest is not null
+            && run.Plan.AllSteps.Any(s => s.Decision?.Session is { } spec && spec.ChecksFrom.Any(c => run.Plan.FindStep(c, s.Scope)?.Id == stepId)))
             run.Trace("check_inputs", stepId, digest);
     }
 }

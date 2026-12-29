@@ -7,7 +7,7 @@ using FeatureFlow.Model.Plans;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// Restarting an ended run (docs/05 section 5): a new run that goes on from the state the ended one left, at a step a person
+/// Restarting an ended run: a new run that goes on from the state the ended one left, at a step a person
 /// chose. The ended run is not changed.
 /// </summary>
 public sealed partial class RunCore
@@ -17,7 +17,8 @@ public sealed partial class RunCore
     /// <summary>An ended run's state as the engine stores it for a restart.</summary>
     public static string WriteState(CarriedCore state) => JsonSerializer.Serialize(state, StateJson);
 
-    public static CarriedCore ReadState(string text) => JsonSerializer.Deserialize<CarriedCore>(text, StateJson) ?? throw new FormatException("a run's state is empty");
+    public static CarriedCore ReadState(string text) =>
+        JsonSerializer.Deserialize<CarriedCore>(text, StateJson) ?? throw new FormatException("a run's state is empty");
 
     /// <summary>
     /// The core of the run <paramref name="runId"/> that restarts an <paramref name="ended"/> one, or why it cannot. It keeps the
@@ -58,7 +59,8 @@ public sealed partial class RunCore
         if (core.Plan.Steps.Count == 0)
             return (null, "the plan has no steps");
         var first = core.Plan.Steps[0].Id;
-        var move = new RunMoved(at.StepId is { } step ? core.run.FindIn(step) ?? step : first, false, false, at.Actor, at.Reason, new Impact(at.Skips ?? [], []));
+        var move = new RunMoved(
+            at.StepId is { } step ? core.run.FindIn(step) ?? step : first, false, false, at.Actor, at.Reason, new Impact(at.Skips ?? [], []));
         // The ended run has stopped, so nothing is left to cancel.
         if (move.StepId != first && core.overrides.MoveError(move, []) is { } error)
             return (null, error);

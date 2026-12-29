@@ -183,9 +183,9 @@ public class AgentPlanningTests
     {
         Assert.Contains("no planning authority over this run's plan", Started("none").PreviewPatch(new(Key, Doc(InsertLint), false)).Messages.Single());
         Assert.Contains("no planning authority over this run's plan", Started("parent_only").PreviewPatch(new(Key, Doc(InsertLint), false)).Messages.Single());
-        Assert.Contains("an agent never changes a role (P8)", Started("auto").PreviewPatch(new(Key, Doc(ChangeRole), false)).Messages.Single());
+        Assert.Contains("an agent never changes a role", Started("auto").PreviewPatch(new(Key, Doc(ChangeRole), false)).Messages.Single());
         Assert.Contains("a person approves every change to a plan at level ticket", Started("auto", approve: true).PreviewPatch(new(Key, Doc(InsertLint), false)).Reasons.Single());
-        Assert.Contains("touches protected step review (F3)", Started("auto").PreviewPatch(new(Key, Doc(TouchReview), false)).Reasons.Single());
+        Assert.Contains("touches protected step review", Started("auto").PreviewPatch(new(Key, Doc(TouchReview), false)).Reasons.Single());
         Assert.Equal(PatchPreview.Unavailable, Started("auto").PreviewPatch(new("run-1/plan/2", Doc(InsertLint), false)).Status);
     }
 
@@ -284,8 +284,8 @@ public class AgentPlanningTests
     /// of a protected parallel, waits for a person; one inserted before a protected step from outside it does not.
     /// </summary>
     [Theory]
-    [InlineData("  - { op: insert, before: base.analysis, step: { id: lint, action: analysis.run, routes: { passed: analysis, failed: { escalate: true } } } }", "adds base.lint inside protected content (F3)")]
-    [InlineData("  - { op: add_branch, target: lanes, step: { id: b, action: test.run } }", "adds b inside protected content (F3)")]
+    [InlineData("  - { op: insert, before: base.analysis, step: { id: lint, action: analysis.run, routes: { passed: analysis, failed: { escalate: true } } } }", "adds base.lint inside protected content")]
+    [InlineData("  - { op: add_branch, target: lanes, step: { id: b, action: test.run } }", "adds b inside protected content")]
     [InlineData("  - { op: insert, before: ship, step: { id: lint, action: analysis.run, routes: { passed: ship, failed: { escalate: true } } } }", null)]
     public void A_step_added_inside_protected_content_waits_for_a_person(string changes, string? reason)
     {
@@ -343,7 +343,7 @@ public class AgentPlanningTests
         var view = Started("parent_only").AgentPlan(new AgentPlanQuery(Key, "self"));
 
         Assert.Equal(AgentPlanView.Unavailable, view.Status);
-        Assert.Equal("plan has no planning authority over this run's plan (docs/04 section 6.1)", view.Message);
+        Assert.Equal("plan has no planning authority over this run's plan", view.Message);
     }
 
     [Fact]

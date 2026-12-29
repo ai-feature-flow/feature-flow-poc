@@ -10,7 +10,7 @@ public abstract record AnswerRoute;
 
 /// <summary>
 /// The same answer as the one the wait was answered with, or the same override as the one applied with its id: succeeds
-/// without a second effect (LOG 58). An override's keeps the result it was first applied with.
+/// without a second effect. An override's keeps the result it was first applied with.
 /// </summary>
 public sealed record Duplicate(string? Result = null) : AnswerRoute;
 
@@ -25,20 +25,23 @@ public sealed record Refused(string Error, Impact? Confirm = null) : AnswerRoute
 /// <summary>Accepted: the core input the answer stands for, which <see cref="RunCore.Answer"/> applies.</summary>
 public sealed record Applies(RunInput Input) : AnswerRoute;
 
-/// <summary>A session's submission (docs/04 section 4.4): the shell imports the session's files first, then gives them to <see cref="RunCore.Answer"/>.</summary>
+/// <summary>A session's submission: the shell imports the session's files first, then gives them to <see cref="RunCore.Answer"/>.</summary>
 public sealed record Submits(string StepId) : AnswerRoute;
 
 /// <summary>
-/// A library override (docs/08 section 5.2): the shell stores <see cref="Content"/> for <see cref="Item"/> (an activity), the
+/// A library override: the shell stores <see cref="Content"/> for <see cref="Item"/> (an activity), the
 /// core applies it as <see cref="LibraryOverridden"/>, and <see cref="RunCore.Override"/> records it with the stored result.
 /// </summary>
 public sealed record StoresLibrary(string Item, string Content) : AnswerRoute;
 
-/// <summary>What <see cref="RunCore.Override"/> did: refused with <see cref="Error"/>, or applied (or a duplicate) with the reply's <see cref="Result"/>, and whether an abort asked for the run's open pull requests to be closed.</summary>
+/// <summary>
+/// What <see cref="RunCore.Override"/> did: refused with <see cref="Error"/>, or applied (or a duplicate) with the reply's
+/// <see cref="Result"/>, and whether an abort asked for the run's open pull requests to be closed.
+/// </summary>
 public sealed record OverrideOutcome(string? Error, string Result = "", bool ClosePullRequests = false);
 
 /// <summary>
-/// One routing for every human wait's answer (docs/04 section 4): whether an answer is a duplicate, refused, a submission or an input to
+/// One routing for every human wait's answer: whether an answer is a duplicate, refused, a submission or an input to
 /// apply. It changes nothing, so the update's validator and its handler cannot disagree.
 /// </summary>
 internal sealed class Answers(RunData run, Waits waits, ProtectedSteps protectedSteps, RunOverrides overrides)
@@ -90,7 +93,7 @@ internal sealed class Answers(RunData run, Waits waits, ProtectedSteps protected
                     return new Refused($"{a.WaitId} is a gate: answer with an outcome");
                 if (step is { Decision.Session: null } && ArtifactsMissing(a, step) is { } missing)
                     return new Refused(missing);
-                // An answer's artifacts (a person's triage, LOG 202) become the decision step's, as a completed step's do.
+                // An answer's artifacts (a person's triage) become the decision step's, as a completed step's do.
                 input = new DecisionAnswered(wait.StepId, a.Outcome, a.Artifacts, a.Actor);
                 break;
             case WaitKind.PatchApproval:
@@ -105,7 +108,8 @@ internal sealed class Answers(RunData run, Waits waits, ProtectedSteps protected
                 if (!choices.Contains(name) || Recoveries.Parse(name) is not { } kind)
                     return new Refused($"{a.WaitId} is a{(wait.Kind == WaitKind.Breakpoint ? " breakpoint" : "n intervention")}: answer {Or(choices)}");
                 input = new InterventionAnswered(a.WaitId,
-                    new Recovery(kind, a.StepId, a.CleanUp, a.Attempts, a.Status is null ? null : RunStatuses.Parse(a.Status), a.BeyondHardCeiling, a.Reason, a.Skips));
+                    new Recovery(kind, a.StepId, a.CleanUp, a.Attempts, a.Status is null ? null : RunStatuses.Parse(a.Status), a.BeyondHardCeiling,
+                        a.Reason, a.Skips));
                 break;
         }
 
@@ -114,7 +118,8 @@ internal sealed class Answers(RunData run, Waits waits, ProtectedSteps protected
 
     /// <summary>What an answer is compared by: a decision's outcome or a question's text, else the action with its arguments.</summary>
     public static string Key(AnswerArgs a) =>
-        a.Outcome ?? string.Join(" ", new[] { a.Action, a.StepId, a.CleanUp ? "clean_up" : null, a.Attempts > 0 ? a.Attempts.ToString(CultureInfo.InvariantCulture) : null, a.Status,
+        a.Outcome ?? string.Join(" ", new[] { a.Action, a.StepId, a.CleanUp ? "clean_up" : null,
+                a.Attempts > 0 ? a.Attempts.ToString(CultureInfo.InvariantCulture) : null, a.Status,
                 a.Skips is { Count: > 0 } ? "skips " + string.Join(", ", a.Skips) : null }
             .Where(x => x is not null));
 
@@ -140,7 +145,7 @@ internal sealed class Answers(RunData run, Waits waits, ProtectedSteps protected
     }
 
     /// <summary>
-    /// An answer to a gate with no session gives the artifacts its outcome promises (a person's triage, LOG 248); a session's
+    /// An answer to a gate with no session gives the artifacts its outcome promises (a person's triage); a session's
     /// gate is submitted from its commit instead.
     /// </summary>
     static string? ArtifactsMissing(AnswerArgs a, Step step)
@@ -170,10 +175,12 @@ internal sealed class Answers(RunData run, Waits waits, ProtectedSteps protected
                 : null;
         if (answer.Artifacts is not null)
             return $"session {session}: a submission's artifacts are imported by the run from the commit, not given";
-        return answer.Outcome == StepContracts.SubmitOutcome(step) ? null : $"session {session}: a submission takes '{StepContracts.SubmitOutcome(step)}', not '{answer.Outcome}'";
+        return answer.Outcome == StepContracts.SubmitOutcome(step)
+            ? null
+            : $"session {session}: a submission takes '{StepContracts.SubmitOutcome(step)}', not '{answer.Outcome}'";
     }
 
-    /// <summary>Statuses a person may end a run with. <c>completed</c> is not one: only an end route completes a run (F9).</summary>
+    /// <summary>Statuses a person may end a run with. <c>completed</c> is not one: only an end route completes a run.</summary>
     public static readonly IReadOnlyList<RunStatus> EndableStatuses = [RunStatus.Failed, RunStatus.Rejected, RunStatus.Partial, RunStatus.Aborted];
 
     public Refused? RecoveryError(InterventionAnswered i, out OpenWait? wait)
@@ -192,19 +199,22 @@ internal sealed class Answers(RunData run, Waits waits, ProtectedSteps protected
                 if (run.StepById(wait.StepId) is null)
                     return $"{wait.StepId} is not a step of plan revision {run.State.Revision}";
                 // A grant at a step that uses no attempts (a decision, a join) raises the run ceiling alone.
-                return overrides.GrantError(run.StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null, action.Attempts, action.BeyondHardCeiling, action.Reason);
+                return overrides.GrantError(run.StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null,
+                    action.Attempts, action.BeyondHardCeiling, action.Reason);
             case RecoveryKind.GoTo:
                 if (action.StepId is null || run.FindIn(action.StepId) is not { } target)
                     return $"go to: '{action.StepId}' is not a step of plan revision {run.State.Revision}";
                 return action.CleanUp && run.StepById(target)?.Form == StepForm.Decision
                     ? $"go to: {target} is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it"
-                    : RunOverrides.Unconfirmed($"go to {target}", new([.. protectedSteps.Bypassed([wait.StepId], target)], []), new(action.Skips ?? [], []), action.Reason);
+                    : RunOverrides.Unconfirmed($"go to {target}", new([.. protectedSteps.Bypassed([wait.StepId], target)], []),
+                        new(action.Skips ?? [], []), action.Reason);
             case RecoveryKind.Replan:
                 if (action.StepId is null || run.FindIn(action.StepId) is not { } id)
                     return $"re-plan: '{action.StepId}' is not a step of plan revision {run.State.Revision}";
                 return run.StepById(id)?.Agent?.Planning is null
                     ? $"re-plan: {id} is not an agent step with planning authority"
-                    : RunOverrides.Unconfirmed($"re-plan from {id}", new([.. protectedSteps.Bypassed([wait.StepId], id)], []), new(action.Skips ?? [], []), action.Reason);
+                    : RunOverrides.Unconfirmed($"re-plan from {id}", new([.. protectedSteps.Bypassed([wait.StepId], id)], []),
+                        new(action.Skips ?? [], []), action.Reason);
             case RecoveryKind.End:
                 return action.Status is { } status && EndableStatuses.Contains(status)
                     ? null

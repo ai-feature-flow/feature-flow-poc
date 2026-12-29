@@ -1,24 +1,30 @@
 namespace FeatureFlow.Interpreter;
 
-/// <summary>One execution of a step: its outcome, outputs and artifact references (docs/03 section 4.2).</summary>
+/// <summary>One execution of a step: its outcome, outputs and artifact references.</summary>
 public sealed class Execution
 {
     public required int Number { get; init; }
     public string? Outcome { get; set; }
 
-    /// <summary>A person skipped the step (docs/05 section 5): it ended with <see cref="Outcome"/> without running.</summary>
+    /// <summary>A person skipped the step: it ended with <see cref="Outcome"/> without running.</summary>
     public bool Skipped { get; set; }
 
-    /// <summary>An engine action's answered decision in this execution (<see cref="ActionDecisions.Approve"/> or <see cref="ActionDecisions.MergeAnyway"/>), or null.</summary>
+    /// <summary>
+    /// An engine action's answered decision in this execution (<see cref="ActionDecisions.Approve"/> or
+    /// <see cref="ActionDecisions.MergeAnyway"/>), or null.
+    /// </summary>
     public string? ActionAnswer { get; set; }
 
-    /// <summary>Who answered the decision step in this execution, as the API authenticated them (F8), or null: what its artifacts are attributed to.</summary>
+    /// <summary>Who answered the decision step in this execution, as the API authenticated them, or null: what its artifacts are attributed to.</summary>
     public string? AnsweredBy { get; set; }
 
     public Dictionary<string, object?> Outputs { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> Artifacts { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>When <see cref="Artifacts"/> were last added to, in the run's order of production (<see cref="RunState.ArtifactsProduced"/>); 0 when it holds none.</summary>
+    /// <summary>
+    /// When <see cref="Artifacts"/> were last added to, in the run's order of production
+    /// (<see cref="RunState.ArtifactsProduced"/>); 0 when it holds none.
+    /// </summary>
     public long ArtifactsAt { get; set; }
 }
 
@@ -28,24 +34,24 @@ public sealed class StepRecord
     /// <summary>Executions started: <c>steps.&lt;id&gt;.executions</c>.</summary>
     public int Executions { get; set; }
 
-    /// <summary>Attempts used against the step's allowance (docs/01 section 4).</summary>
+    /// <summary>Attempts used against the step's allowance.</summary>
     public int AttemptsUsed { get; set; }
 
-    /// <summary>For <c>scm.merge</c>: executions that ended <c>base_moved</c>, against <see cref="RunCore.RaceAllowance"/> (LOG 61).</summary>
+    /// <summary>For <c>scm.merge</c>: executions that ended <c>base_moved</c>, against <see cref="RunCore.RaceAllowance"/>.</summary>
     public int RacesUsed { get; set; }
 
     /// <summary>Attempts a person granted at an intervention, added to the step's allowance and race allowance.</summary>
     public long AttemptsGranted { get; set; }
 
-    /// <summary>The last execution that ended with a success-class outcome, or 0: where the step's retry causes start (LOG 513).</summary>
+    /// <summary>The last execution that ended with a success-class outcome, or 0: where the step's retry causes start.</summary>
     public int LastSuccess { get; set; }
 
     public Execution? Current { get; set; }
     public Execution? Previous { get; set; }
 
     /// <summary>
-    /// The latest artifact of each name from the executions before <see cref="Current"/>: what <c>from: previous</c> reads
-    /// (docs/03 section 7.2), so an execution without artifacts in between does not lose an earlier one.
+    /// The latest artifact of each name from the executions before <see cref="Current"/>: what <c>from: previous</c> reads,
+    /// so an execution without artifacts in between does not lose an earlier one.
     /// </summary>
     public SortedDictionary<string, string> EarlierArtifacts { get; } = new(StringComparer.Ordinal);
 
@@ -82,7 +88,7 @@ public sealed class ContainerRecord
 }
 
 /// <summary>
-/// A step a route has entered and the core has not yet started (the run's position, docs/01 section 1.2). An entry that
+/// A step a route has entered and the core has not yet started (the run's position). An entry that
 /// <see cref="Resumes"/> restarts an interrupted execution (<see cref="StepInterrupted"/>) instead of starting a new one;
 /// one <see cref="PastBreakpoint"/> was let through its step's breakpoint by a person's answer. <see cref="From"/> is the step
 /// whose route made the entry, when a route did.
@@ -90,7 +96,7 @@ public sealed class ContainerRecord
 public sealed record Entry(string StepId, bool CleanUp, bool Resumes = false, bool PastBreakpoint = false, string? From = null);
 
 /// <summary>
-/// The run's carried state (docs/02 section 2.1). Every collection the core iterates is a list or an ordinal
+/// The run's carried state. Every collection the core iterates is a list or an ordinal
 /// sorted set, so the core's behaviour depends only on the plan and this state; dictionaries are only looked up.
 /// </summary>
 public sealed class RunState
@@ -102,7 +108,7 @@ public sealed class RunState
 
     public List<Model.Plans.PatchDocument> Patches { get; } = [];
 
-    /// <summary>Every step id that has been in any revision, for check 3.</summary>
+    /// <summary>Every step id that has been in any revision, so that a patch cannot use one again for a different step.</summary>
     public SortedSet<string> IdHistory { get; } = new(StringComparer.Ordinal);
 
     public Dictionary<string, StepRecord> Steps { get; } = new(StringComparer.Ordinal);
@@ -126,7 +132,7 @@ public sealed class RunState
     /// <summary>How many times the run's steps and answers have added artifacts: the stamp that orders them (<see cref="Execution.ArtifactsAt"/>).</summary>
     public long ArtifactsProduced { get; set; }
 
-    /// <summary>Attempts used by every step of the run, against the run ceiling (F4).</summary>
+    /// <summary>Attempts used by every step of the run, against the run ceiling.</summary>
     public long RunAttempts { get; set; }
 
     /// <summary>Attempts granted at interventions, added to the run ceiling as well as to the step's allowance.</summary>
@@ -134,24 +140,27 @@ public sealed class RunState
 
     public Dictionary<string, long> Findings { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>The ledger version <see cref="Findings"/> was read at; older counts are not applied over newer ones (review F3).</summary>
+    /// <summary>The ledger version <see cref="Findings"/> was read at; older counts are not applied over newer ones.</summary>
     public long FindingsVersion { get; set; }
     public List<TraceEntry> Trace { get; } = [];
     public int NextWaitNumber { get; set; } = 1;
 
-    /// <summary>Steps with a breakpoint set (docs/04 section 4.5).</summary>
+    /// <summary>Steps with a breakpoint set.</summary>
     public SortedSet<string> Breakpoints { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Steps a person skipped that have not yet been reached, with the outcome each ends with (docs/05 section 5).</summary>
+    /// <summary>Steps a person skipped that have not yet been reached, with the outcome each ends with.</summary>
     public SortedDictionary<string, string> Skips { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Overrides applied, in order, by the API's id (docs/05 section 5).</summary>
+    /// <summary>Overrides applied, in order, by the API's id.</summary>
     public List<AppliedOverride> Overrides { get; } = [];
 
-    /// <summary>The run's mid-run library overrides: its lock entries (docs/08 section 5.2).</summary>
+    /// <summary>The run's mid-run library overrides: its lock entries.</summary>
     public List<LibraryOverrideEntry> LibraryOverrides { get; } = [];
 
-    /// <summary>What the next agent is told (docs/04 section 3.5): reports' summaries, people's answers and work failures, oldest first, at most <see cref="RunContexts.MaxEntries"/>.</summary>
+    /// <summary>
+    /// What the next agent is told: reports' summaries, people's answers and work failures, oldest first, at most
+    /// <see cref="RunContexts.MaxEntries"/>.
+    /// </summary>
     public List<ContextEntry> Context { get; } = [];
 
     /// <summary>

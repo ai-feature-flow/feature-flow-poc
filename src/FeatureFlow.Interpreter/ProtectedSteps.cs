@@ -3,7 +3,7 @@ using FeatureFlow.Model.Plans;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// Which steps are protected content, and which of them a move, a skip or a patch would leave unrun (F3; docs/03 section 10.3).
+/// Which steps are protected content, and which of them a move, a skip or a patch would leave unrun.
 /// </summary>
 internal sealed class ProtectedSteps(RunData run, RunPosition position)
 {
@@ -26,7 +26,10 @@ internal sealed class ProtectedSteps(RunData run, RunPosition position)
     public List<string> ProtectedInside(Step step) =>
         run.Plan.AllSteps.Where(x => x.Protected && !run.State.Skips.ContainsKey(x.Id) && ContainersOf(x).Contains(step.Id)).Select(x => x.Id).ToList();
 
-    /// <summary>The protected steps a plan still runs from <paramref name="starts"/>: one it is at, or one on every path to <c>end: completed</c>. A step a person skipped does not count.</summary>
+    /// <summary>
+    /// The protected steps a plan still runs from <paramref name="starts"/>: one it is at, or one on every path to
+    /// <c>end: completed</c>. A step a person skipped does not count.
+    /// </summary>
     public List<string> StillToRun(Plan plan, IReadOnlyCollection<string> starts) =>
         plan.AllSteps.Where(s => s.Protected && !run.State.Skips.ContainsKey(s.Id) && (starts.Contains(s.Id) || !Completes(plan, starts, s.Id)))
             .Select(s => s.Id).ToList();

@@ -10,15 +10,14 @@ namespace FeatureFlow.Interpreter;
 public sealed class EvaluationException(string message) : Exception(message);
 
 /// <summary>
-/// Run-time values in the namespaces of docs/03 section 5.3, and value conversion to the declared types of
-/// section 5.4. A <c>number</c> is a CEL int at load (docs/build/m1-results.md section 5), so at run time it is
-/// held as a whole number (LOG 76).
+/// The run-time values expressions read, by namespace, and value conversion to the declared types. The load check types a
+/// <c>number</c> as a CEL int, so at run time it is held as a whole number.
 /// </summary>
 public static class Values
 {
     /// <summary>
     /// Converts a reported value to its declared type, or returns an error. Every number, whatever its declared
-    /// type, in a list or a map too, is a whole number (LOG 76): a fractional one is refused.
+    /// type, in a list or a map too, is a whole number: a fractional one is refused.
     /// </summary>
     public static (object? Value, string? Error) Convert(object? value, string? type)
     {
@@ -90,7 +89,7 @@ public static class Values
     }
 
     static string Fraction(double d) =>
-        $"{d.ToString(CultureInfo.InvariantCulture)} is not a whole number; a number holds a whole number (LOG 76)";
+        $"{d.ToString(CultureInfo.InvariantCulture)} is not a whole number; a number holds a whole number";
 
     static string Describe(object? value) => value switch
     {
@@ -184,9 +183,10 @@ internal sealed class Evaluator(RunData run, Func<string> workBranch)
             ["level"] = level,
             ["repositories"] = info.Repositories.Cast<object?>().ToList(),
             ["branch"] = info.Repositories.ToDictionary(r => r, r => (object?)workBranch()),
-            // A named parent branch (a child's, or a start's, LOG 137); otherwise the default branch run start read from the
+            // A named parent branch (a child's, or a start's); otherwise the default branch run start read from the
             // code host. Only a run with no code host shows main.
-            ["parent_branch"] = info.Repositories.ToDictionary(r => r, r => (object?)(info.ParentBranch ?? info.DefaultBranches?.GetValueOrDefault(r) ?? "main")),
+            ["parent_branch"] = info.Repositories.ToDictionary(
+                r => r, r => (object?)(info.ParentBranch ?? info.DefaultBranches?.GetValueOrDefault(r) ?? "main")),
             ["tracker_issue"] = info.TrackerIssue ?? "",
             ["parent_id"] = info.ParentId ?? "",
         };
@@ -201,7 +201,7 @@ internal sealed class Evaluator(RunData run, Func<string> workBranch)
     }
 
     /// <summary>
-    /// A parameter's value in a template or fragment scope (docs/03 section 6.2; LOG 62). It is evaluated at
+    /// A parameter's value in a template or fragment scope. It is evaluated at
     /// each read, because a fragment binding may read a step's outputs, which change when the step runs again.
     /// </summary>
     internal object? Parameter(Scope scope, string name, Func<string, long> findings)

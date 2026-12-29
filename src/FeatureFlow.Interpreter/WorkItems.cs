@@ -6,7 +6,7 @@ using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Interpreter;
 
-/// <summary>The work-item budget (F11; docs/05 section 3.1): how a run tree's budget is fixed, what a person may add to it and what a patch would use of it.</summary>
+/// <summary>The work-item budget: how a run tree's budget is fixed, what a person may add to it and what a patch would use of it.</summary>
 public static class WorkItems
 {
     /// <summary>
@@ -23,7 +23,10 @@ public static class WorkItems
             _ => null,
         };
 
-    /// <summary>How many more descendant runs a <c>raise_work_items</c> override allows, its <c>change.work_items</c>; null when that is not a positive whole number.</summary>
+    /// <summary>
+    /// How many more descendant runs a <c>raise_work_items</c> override allows, its <c>change.work_items</c>; null when that is
+    /// not a positive whole number.
+    /// </summary>
     public static int? More(IReadOnlyDictionary<string, string> change) =>
         int.TryParse(change.GetValueOrDefault("work_items"), NumberStyles.None, CultureInfo.InvariantCulture, out var more) && more > 0 ? more : null;
 

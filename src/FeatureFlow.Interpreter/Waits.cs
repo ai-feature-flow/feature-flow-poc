@@ -5,7 +5,7 @@ using FeatureFlow.Model.Plans;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// The run's open waits (docs/04 section 4): gates, agents' questions, interventions, patch approvals and breakpoints open
+/// The run's open waits: gates, agents' questions, interventions, patch approvals and breakpoints open
 /// and close here, each close kept in <see cref="RunState.Closed"/> and each change in <see cref="RunState.WaitChanges"/> for
 /// the shell's records, with their timers and reminders. Where an answer goes is <see cref="Answers"/>'s.
 /// </summary>
@@ -17,7 +17,7 @@ internal sealed class Waits(RunData run)
     {
         run.State.Waits.Add(wait);
         run.State.WaitChanges.Add(new WaitChange(wait, true));
-        // Every kind of wait is reminded, questions included (LOG 403).
+        // Every kind of wait is reminded, questions included.
         if (run.Options.ReminderInterval is { } interval)
             run.Outbox.Add(new ArmReminder(wait.Id, 1, interval));
         return wait;
@@ -40,7 +40,7 @@ internal sealed class Waits(RunData run)
 
     /// <summary>
     /// The timers and reminders the open waits need, for a shell starting again after a hand-over: each deadline, and each
-    /// wait's next reminder a whole interval from now, so it may come up to one interval late (LOG 402).
+    /// wait's next reminder a whole interval from now, so it may come up to one interval late.
     /// </summary>
     public IReadOnlyList<Command> Timers() =>
     [
@@ -49,7 +49,7 @@ internal sealed class Waits(RunData run)
     ];
 
     /// <summary>
-    /// A wait's reminder is due (docs/04 section 4): only the next reminder of a wait still open counts, so a repeated or late
+    /// A wait's reminder is due: only the next reminder of a wait still open counts, so a repeated or late
     /// one, or a closed wait's, does nothing. It is traced <c>reminded</c> on the wait for the notifier, and the next is armed.
     /// </summary>
     public ApplyResult Remind(ReminderDue r)
@@ -63,7 +63,7 @@ internal sealed class Waits(RunData run)
         return ApplyResult.Ok;
     }
 
-    // ---- Questions (docs/04 section 3.4; LOG 93 as amended by LOG 364) --------------------------------
+    // ---- Questions --------------------------------------------------------------
 
     public ApplyResult OpenQuestion(QuestionOpened q)
     {
@@ -90,7 +90,7 @@ internal sealed class Waits(RunData run)
         return ApplyResult.Ok;
     }
 
-    /// <summary>On timeout the agent is told no answer came, and carries on (docs/04 section 3.4; LOG 18). A timer for a closed wait does nothing.</summary>
+    /// <summary>On timeout the agent is told no answer came, and carries on. A timer for a closed wait does nothing.</summary>
     public ApplyResult TimerFired(WaitTimerFired t)
     {
         if (run.State.Waits.FirstOrDefault(w => w.Id == t.WaitId) is { Kind: WaitKind.Question, Deadline: { } deadline } question && t.At >= deadline)
@@ -113,7 +113,7 @@ internal sealed class Waits(RunData run)
         return ApplyResult.Ok;
     }
 
-    // ---- The decision an action raises while it runs (docs/04 section 4.5) ------------------------------
+    // ---- The decision an action raises while it runs ------------------------------
 
     /// <summary>The open decision a running action raised, if any.</summary>
     public OpenWait? ActionDecisionOf(string stepId) =>

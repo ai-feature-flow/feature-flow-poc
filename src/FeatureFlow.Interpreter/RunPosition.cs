@@ -1,7 +1,7 @@
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// Where the run is (docs/01 section 1.2): the steps entered and not started, the steps running, the open waits and the parallels and
+/// Where the run is: the steps entered and not started, the steps running, the open waits and the parallels and
 /// chains that have started; and stopping any of it, up to the whole run. It enters nothing but the target of a move.
 /// </summary>
 internal sealed class RunPosition(RunData run, Waits waits)
@@ -15,7 +15,10 @@ internal sealed class RunPosition(RunData run, Waits waits)
     /// <summary>The steps running now, and those interrupted and waiting to resume.</summary>
     public IEnumerable<string> Running() => run.State.InFlight.Concat(run.State.Pending.Where(e => e.Resumes).Select(e => e.StepId)).Distinct();
 
-    /// <summary>What a move would cancel, as <see cref="MoveTo"/> does: the running steps, active parallels and chains, and the steps (else the wait itself) with an open wait.</summary>
+    /// <summary>
+    /// What a move would cancel, as <see cref="MoveTo"/> does: the running steps, active parallels and chains, and the steps
+    /// (else the wait itself) with an open wait.
+    /// </summary>
     public List<string> Stopping() =>
         Running().Concat(run.State.Containers.Where(c => c.Value.Active).Select(c => c.Key))
             .Concat(run.State.Waits.Select(w => w.StepId.Length > 0 ? w.StepId : w.Id)).Distinct().ToList();
@@ -42,7 +45,7 @@ internal sealed class RunPosition(RunData run, Waits waits)
 
     /// <summary>
     /// A step stops running, however it ended (completed, failed, cannot answer, interrupted, cancelled, or waiting at its
-    /// action's gate): its questions close, since no agent is left to read the answer (LOG 361). Returns whether it was running.
+    /// action's gate): its questions close, since no agent is left to read the answer. Returns whether it was running.
     /// </summary>
     public bool LeaveInFlight(string stepId)
     {

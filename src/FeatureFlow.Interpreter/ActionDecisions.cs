@@ -3,9 +3,9 @@ using FeatureFlow.Model;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// The decision an engine action raises (docs/04 section 4.5; LOG 331): a decision-kind wait on an action step, of type
+/// The decision an engine action raises: a decision-kind wait on an action step, of type
 /// <c>&lt;level&gt;.merge_action</c>, answered <see cref="Approve"/> or <see cref="Reject"/>. Approval lets the engine
-/// merge; rejection ends the step <see cref="Declined"/>, as closing the pull request does (LOG 349). When the commit lacks
+/// merge; rejection ends the step <see cref="Declined"/>, as closing the pull request does. When the commit lacks
 /// the evidence the step requires, the choices are <see cref="WithoutEvidence"/> instead.
 /// <c>scm.merge</c> is the only action that raises an action decision: <c>Waits.ActionDecisionOf</c> and
 /// <c>Waits.IsActionDecision</c> take any decision wait on an action step to be this one, so an action that raises a

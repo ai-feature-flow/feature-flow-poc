@@ -6,7 +6,7 @@ using FeatureFlow.Validation;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// The plan as an agent with planning authority sees it, and what the core would do with its patch now (design note s1, s3):
+/// The plan as an agent with planning authority sees it, and what the core would do with its patch now:
 /// the answers to the workflow's <c>agent_plan</c>, <c>patch_preview</c> and <c>child_patch_preview</c> queries. Each is pure: a
 /// preview runs the patch path's checks (<see cref="PlanPatches.CheckPatch"/>) and none of its effects, so nothing enters the run's history.
 /// </summary>
@@ -30,7 +30,7 @@ internal sealed class AgentPlans(RunData run, RunPosition position, PlanPatches 
         if (AgentStepOf(query.StepKey) is not ({ } step, var execution))
             return PlanUnavailable(run.Info.Id, $"{query.StepKey} is not a running agent step of this run");
         if (step.Agent?.Planning is not { } planning)
-            return PlanUnavailable(run.Info.Id, $"{step.Id} has no planning authority (docs/04 section 6.1)");
+            return PlanUnavailable(run.Info.Id, $"{step.Id} has no planning authority");
         return query.Target switch
         {
             "self" when !planning.Targets.Contains("self") => PlanUnavailable(run.Info.Id, PlanPatches.NoSelfAuthority(step.Id)),

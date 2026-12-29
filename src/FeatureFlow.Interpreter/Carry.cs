@@ -23,7 +23,8 @@ public sealed record CarriedRunInfo(
     public static CarriedRunInfo From(RunInfo run) =>
         new(run.Id, run.Repositories.ToList(),
             new SortedDictionary<string, string>(run.Parameters.ToDictionary(kv => kv.Key, kv => YamlWriter.Write(kv.Value)), StringComparer.Ordinal),
-            run.ParentId, run.TrackerIssue, run.ParentBranch, Sorted(run.DefaultBranches), Sorted(run.ParentArtifacts), Sorted(run.RootArtifacts), run.ParentContext, run.WorkBranch);
+            run.ParentId, run.TrackerIssue, run.ParentBranch, Sorted(run.DefaultBranches), Sorted(run.ParentArtifacts), Sorted(run.RootArtifacts),
+            run.ParentContext, run.WorkBranch);
 
     public RunInfo ToRunInfo() =>
         new(Id, Repositories.ToList(),
@@ -82,9 +83,8 @@ public sealed record CarriedEntry(string StepId, bool CleanUp, bool Resumes = fa
 }
 
 /// <summary>
-/// The core's state as plain serialisable data, carried across continue-as-new (docs/02 section 3; M2
-/// follow-up 6). The plan is not carried: it is the template loaded again with the carried patches, as every
-/// revision is. Output values and patches are written as JSON text.
+/// The core's state as plain serialisable data, carried across continue-as-new. The plan is not carried: it is the template
+/// loaded again with the carried patches, as every revision is. Output values and patches are written as JSON text.
 /// </summary>
 public sealed record CarriedCore(
     CarriedRunInfo Run,
@@ -102,10 +102,10 @@ public sealed record CarriedCore(
     IReadOnlyList<TraceEntry> Trace,
     int NextWaitNumber)
 {
-    /// <summary>The ledger version the <see cref="Findings"/> counts were read at (review F3).</summary>
+    /// <summary>The ledger version the <see cref="Findings"/> counts were read at, so older counts are not applied over newer ones.</summary>
     public long FindingsVersion { get; init; }
 
-    /// <summary>Steering (M7): breakpoints, skips not yet reached, overrides applied and the run's library overrides. Each null when empty.</summary>
+    /// <summary>What people steered: breakpoints, skips not yet reached, overrides applied and the run's library overrides. Each null when empty.</summary>
     public IReadOnlyList<string>? Breakpoints { get; init; }
 
     public IReadOnlyDictionary<string, string>? Skips { get; init; }
@@ -139,7 +139,8 @@ public sealed record CarriedCore(
             ? null
             : new CarriedExecution(e.Number, e.Outcome,
                 new SortedDictionary<string, string>(e.Outputs.ToDictionary(kv => kv.Key, kv => YamlWriter.WritePlain(kv.Value)), StringComparer.Ordinal),
-                new SortedDictionary<string, string>(e.Artifacts, StringComparer.Ordinal)) { Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, AnsweredBy = e.AnsweredBy, ArtifactsAt = e.ArtifactsAt };
+                new SortedDictionary<string, string>(e.Artifacts, StringComparer.Ordinal))
+                { Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, AnsweredBy = e.AnsweredBy, ArtifactsAt = e.ArtifactsAt };
         var s = run.State;
         return new CarriedCore(
             CarriedRunInfo.From(run.Info),
@@ -147,17 +148,24 @@ public sealed record CarriedCore(
             s.Patches.Select(PatchReader.Write).ToList(),
             s.IdHistory.ToList(),
             new SortedDictionary<string, CarriedStep>(s.Steps.ToDictionary(kv => kv.Key,
-                kv => new CarriedStep(kv.Value.Executions, kv.Value.AttemptsUsed, kv.Value.RacesUsed, kv.Value.AttemptsGranted, Exec(kv.Value.Current), Exec(kv.Value.Previous))
+                kv => new CarriedStep(
+                    kv.Value.Executions, kv.Value.AttemptsUsed, kv.Value.RacesUsed, kv.Value.AttemptsGranted, Exec(kv.Value.Current), Exec(kv.Value.Previous))
                 {
                     LastSuccess = kv.Value.LastSuccess,
-                    EarlierArtifacts = kv.Value.EarlierArtifacts.Count == 0 ? null : new SortedDictionary<string, string>(kv.Value.EarlierArtifacts, StringComparer.Ordinal),
-                    EarlierArtifactsAt = kv.Value.EarlierArtifactsAt.Count == 0 ? null : new SortedDictionary<string, long>(kv.Value.EarlierArtifactsAt, StringComparer.Ordinal),
+                    EarlierArtifacts = kv.Value.EarlierArtifacts.Count == 0
+                        ? null
+                        : new SortedDictionary<string, string>(kv.Value.EarlierArtifacts, StringComparer.Ordinal),
+                    EarlierArtifactsAt = kv.Value.EarlierArtifactsAt.Count == 0
+                        ? null
+                        : new SortedDictionary<string, long>(kv.Value.EarlierArtifactsAt, StringComparer.Ordinal),
                 }), StringComparer.Ordinal),
             new SortedDictionary<string, CarriedContainer>(s.Containers.ToDictionary(kv => kv.Key,
-                kv => new CarriedContainer(kv.Value.BranchIndexes.ToList(), kv.Value.Branches.Select(b => b.ToString()).ToList(), kv.Value.Active)), StringComparer.Ordinal),
+                kv => new CarriedContainer(kv.Value.BranchIndexes.ToList(), kv.Value.Branches.Select(b => b.ToString()).ToList(), kv.Value.Active)),
+                StringComparer.Ordinal),
             s.Pending.Select(e => new CarriedEntry(e.StepId, e.CleanUp, e.Resumes) { PastBreakpoint = e.PastBreakpoint, From = e.From }).ToList(),
             s.InFlight.ToList(),
-            s.Waits.Select(w => new CarriedWait(w.Id, w.Kind.ToString(), w.StepId, w.Outcome, w.Reason, w.Patch is null ? null : PatchReader.Write(w.Patch), w.FromChild)
+            s.Waits.Select(w => new CarriedWait(
+                w.Id, w.Kind.ToString(), w.StepId, w.Outcome, w.Reason, w.Patch is null ? null : PatchReader.Write(w.Patch), w.FromChild)
             {
                 CleanUp = w.CleanUp,
                 LibraryItem = w.LibraryItem,
@@ -189,7 +197,10 @@ public sealed record CarriedCore(
         };
     }
 
-    /// <summary>Puts the carried state into <paramref name="s"/>, the state of a run whose plan was loaded with the carried <paramref name="patches"/>.</summary>
+    /// <summary>
+    /// Puts the carried state into <paramref name="s"/>, the state of a run whose plan was loaded with the carried
+    /// <paramref name="patches"/>.
+    /// </summary>
     internal void RestoreTo(RunState s, IReadOnlyList<Model.Plans.PatchDocument> patches)
     {
         s.Status = RunStatuses.Parse(Status) ?? throw new InvalidOperationException($"unknown carried status {Status}");
@@ -260,7 +271,11 @@ public sealed record CarriedCore(
         {
             if (e is null)
                 return null;
-            var execution = new Execution { Number = e.Number, Outcome = e.Outcome, Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, AnsweredBy = e.AnsweredBy, ArtifactsAt = e.ArtifactsAt };
+            var execution = new Execution
+            {
+                Number = e.Number, Outcome = e.Outcome, Skipped = e.Skipped,
+                ActionAnswer = e.ActionAnswer, AnsweredBy = e.AnsweredBy, ArtifactsAt = e.ArtifactsAt
+            };
             foreach (var (name, value) in e.Outputs)
                 execution.Outputs[name] = YamlWriter.ReadPlain(value);
             foreach (var (name, reference) in e.Artifacts)

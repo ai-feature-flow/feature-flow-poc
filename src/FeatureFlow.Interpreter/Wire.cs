@@ -3,14 +3,14 @@ using System.Text.Json.Serialization;
 namespace FeatureFlow.Interpreter.Wire;
 
 // What the API and the Temporal workflow exchange. Plain serialisable records with no Temporal type, so both
-// the API and the engine reference them without referencing each other (docs/11 section 2.3).
+// the API and the engine reference them without referencing each other.
 
 /// <summary>The names of the run workflow and of its updates, signals and queries.</summary>
 public static class RunWorkflowNames
 {
     public const string Workflow = "Run";
 
-    /// <summary>Update: a person's answer to a gate, question, intervention, breakpoint or patch approval (docs/02 section 7).</summary>
+    /// <summary>Update: a person's answer to a gate, question, intervention, breakpoint or patch approval.</summary>
     public const string Answer = "answer";
 
     /// <summary>Update: a person stops the run.</summary>
@@ -19,7 +19,7 @@ public static class RunWorkflowNames
     /// <summary>Signal, from a child to its parent's workflow id: the child has ended. A hint; the parent reads the child to confirm.</summary>
     public const string ChildEnded = "child_ended";
 
-    /// <summary>Signal, from a child to its parent's workflow id: a patch to the parent's plan (docs/03 section 9.4).</summary>
+    /// <summary>Signal, from a child to its parent's workflow id: a patch to the parent's plan.</summary>
     public const string ParentPatch = "parent_patch";
 
     /// <summary>Signal, from a parent to a child it no longer needs (a decided join, or the parent's end).</summary>
@@ -29,19 +29,19 @@ public static class RunWorkflowNames
     public const string View = "view";
 
     /// <summary>
-    /// Signal, from the agent worker's engine tools: an agent asked a question (<c>ask_human</c>, docs/04 section
-    /// 3.4). Idempotent by the question id, which the sandbox client assigned (LOG 59).
+    /// Signal, from the agent worker's engine tools: an agent asked a question (<c>ask_human</c>). Idempotent by the question id,
+    /// which the sandbox client assigned.
     /// </summary>
     public const string QuestionOpened = "question_opened";
 
     /// <summary>
-    /// Signal, from the agent worker's model proxy: a step's model cannot be reached, and why (LOG 326). The run records it
+    /// Signal, from the agent worker's model proxy: a step's model cannot be reached, and why. The run records it
     /// on its timeline; the agent worker sends it once per step and cause.
     /// </summary>
     public const string ModelUnreachable = "model_unreachable";
 
     /// <summary>
-    /// Update: a person's run-time override (docs/05 section 5) other than an answer or an abort, with <see cref="OverrideArgs"/>.
+    /// Update: a person's run-time override other than an answer or an abort, with <see cref="OverrideArgs"/>.
     /// The API authorised the key and recorded the override (an <c>OverrideRecord</c>) first, as it does answers.
     /// </summary>
     public const string Override = "override";
@@ -75,13 +75,14 @@ public static class RunWorkflowNames
 }
 
 /// <summary>
-/// A run-time override (docs/05 section 5), from the API, which authenticated <see cref="Actor"/> (F8) and authorised
+/// A run-time override, from the API, which authenticated <see cref="Actor"/> and authorised
 /// <see cref="Key"/>, a base key of <c>Model.Overrides</c>. <see cref="Variants"/> are the variant keys the caller also holds
 /// (<c>skip_protected</c>, <c>grant_attempts_beyond</c>): the workflow refuses an override on protected content, or beyond
 /// the hard ceiling, without the matching one, since only it knows what is protected. <see cref="Change"/> holds the
 /// key's arguments by name (for example <c>outcome</c> for <c>skip</c>, <c>patch</c> for <c>amend</c>, <c>role</c> for
-/// <c>change_role</c>, <c>attempts</c> for <c>grant_attempts</c>, <c>work_items</c> for <c>raise_work_items</c>, <c>set</c> for <c>breakpoint</c>, <c>item</c> and <c>with</c>
-/// for <c>override_library</c>, and what the person confirmed as <see cref="Impact.Of"/> reads it). Idempotent by <see cref="OverrideId"/>, which the API assigns.
+/// <c>change_role</c>, <c>attempts</c> for <c>grant_attempts</c>, <c>work_items</c> for <c>raise_work_items</c>, <c>set</c> for
+/// <c>breakpoint</c>, <c>item</c> and <c>with</c> for <c>override_library</c>, and what the person confirmed as
+/// <see cref="Impact.Of"/> reads it). Idempotent by <see cref="OverrideId"/>, which the API assigns.
 /// </summary>
 public sealed record OverrideArgs(
     string OverrideId,
@@ -104,15 +105,15 @@ public sealed record QuestionSignal(string QuestionId, string StepId, string Ste
 /// <summary>A step's model could not be reached through the model proxy, with the cause the proxy saw.</summary>
 public sealed record ModelUnreachableSignal(string StepId, string Cause);
 
-/// <summary>An approval rule's decision type pattern and whether it allows auto-resolution (docs/05 section 3.2).</summary>
+/// <summary>An approval rule's decision type pattern and whether it allows auto-resolution.</summary>
 public sealed record AutoRule(string Match, bool Auto);
 
 /// <summary>
-/// The limits and policy a run enforces, fixed when it starts (docs/05 section 8) and carried in its state,
+/// The limits and policy a run enforces, fixed when it starts and carried in its state,
 /// because workflow code cannot read configuration. <see cref="AutonomousLevels"/> are the levels
-/// at which agents plan without a person (docs/05 section 6); null, none. <see cref="RoleMapping"/> is its <c>role_mapping</c>: each
-/// library agent role's runtime instance and model (LOG 267). <see cref="RequireChecks"/> and <see cref="RequireTested"/>
-/// are its <c>merge.require_checks</c> and <c>merge.require_tested</c> caps, which a patch is checked against (F1).
+/// at which agents plan without a person; null, none. <see cref="RoleMapping"/> is its <c>role_mapping</c>: each
+/// library agent role's runtime instance and model. <see cref="RequireChecks"/> and <see cref="RequireTested"/>
+/// are its <c>merge.require_checks</c> and <c>merge.require_tested</c> caps, which a patch is checked against.
 /// </summary>
 public sealed record RunPolicy(
     long DefaultAttempts,
@@ -137,7 +138,10 @@ public sealed record RunPolicy(
     /// </summary>
     public Model.AgentRoleMapping? AgentFor(string? role) => AgentEntryFor(role)?.Mapping;
 
-    /// <summary><see cref="AgentFor"/> with the <c>role_mapping</c> key it used: the role's own, or <c>default</c> (check 21 names it).</summary>
+    /// <summary>
+    /// <see cref="AgentFor"/> with the <c>role_mapping</c> key it used, the role's own or <c>default</c>, so that a refusal of the
+    /// run's providers can name it.
+    /// </summary>
     public (string Key, Model.AgentRoleMapping Mapping)? AgentEntryFor(string? role) =>
         RoleMapping is null ? null
         : role is not null && RoleMapping.TryGetValue(role, out var own) ? (role, own)
@@ -169,9 +173,7 @@ public sealed record RunPolicy(
 /// </summary>
 public sealed record ParentPatchSignal(string ChildWorkflowId, string ProposerStepId, string Patch);
 
-/// <summary>
-/// A hand-over: the run's state when it continued-as-new, after draining (SP1's record).
-/// </summary>
+/// <summary>A hand-over: the run's state when it continued-as-new, after draining.</summary>
 public sealed record HandOver(int Run, long HistoryEvents, int InFlightActivities, int RunningChildren, int OpenWaits, int PendingChildEnds);
 
 /// <summary>
@@ -189,12 +191,12 @@ public sealed record ShellState(
 /// <summary>
 /// The run workflow's input: on the first run, what the API or the parent gives; after a hand-over, the same with
 /// <see cref="Carried"/> set. A child gets its parent's and its root's artifacts as they were when it started, by name
-/// (docs/03 section 7.2: consumed with <c>from: parent</c> or <c>from: root</c>). <see cref="TrackerIssue"/> is the run's
+/// (consumed with <c>from: parent</c> or <c>from: root</c>). <see cref="TrackerIssue"/> is the run's
 /// issue (<c>run.tracker_issue</c>); a child's comes from its <c>run.child</c> step, never from its parent. <see cref="WorkItems"/>
-/// is the run tree's budget (F11), set by the root and passed down unchanged. <see cref="ParentContext"/> is a child's parent's
-/// rendered run context when it started (docs/04 section 3.5). <see cref="StartedAt"/> is when the run first started, kept
-/// across hand-overs (set from B1; null before). <see cref="AcceptedUnprotected"/> are the repositories the requester accepted
-/// without branch protection (check 24), set by the root's start and passed down unchanged: a child accepts nothing itself.
+/// is the run tree's budget, set by the root and passed down unchanged. <see cref="ParentContext"/> is a child's parent's
+/// rendered run context when it started. <see cref="StartedAt"/> is when the run first started, kept
+/// across hand-overs; null in a run started before it was recorded. <see cref="AcceptedUnprotected"/> are the repositories the
+/// requester accepted without branch protection, set by the root's start and passed down unchanged: a child accepts nothing itself.
 /// <see cref="ApprovePlans"/> is the requester's choice that a person approves every plan and plan change of the run and its
 /// children, whatever the organisation allows.
 /// <see cref="Restart"/> is where a restart of an ended run begins, null when that run never reached its first step;
@@ -228,23 +230,23 @@ public sealed record RunStart(
     bool ApprovePlans = false);
 
 /// <summary>
-/// Where a restarted run begins (docs/05 section 5): the ended run whose state it goes on from, that state as an artifact
+/// Where a restarted run begins: the ended run whose state it goes on from, that state as an artifact
 /// (<see cref="CarriedCore"/>), the step it enters (null for the plan's first), who restarted it and why, and
 /// the protected steps they confirmed it leaves unrun.
 /// </summary>
 public sealed record RestartPoint(string RunId, string StateRef, string? StepId, string Actor, string? Reason, IReadOnlyList<string>? Skips = null);
 
 /// <summary>
-/// A run tree's work-item budget (F11; docs/05 section 3.1): its root run and the most descendant runs the tree may create,
+/// A run tree's work-item budget: its root run and the most descendant runs the tree may create,
 /// the root template's <c>budget.max_work_items</c> within the organisation's ceiling, before any <c>raise_work_items</c>.
 /// </summary>
 public sealed record WorkItemBudget(string RootRunId, long Limit);
 
 /// <summary>
-/// A person's answer, from the API, which authenticated the actor and recorded the answer first (docs/04
-/// section 4.1). For a gate, <see cref="Outcome"/>; for a question, the answer's text as <see cref="Outcome"/>; for a patch
-/// approval, <see cref="Action"/> <c>approve</c> or <c>reject</c>; for an intervention or breakpoint, a recovery
-/// <see cref="Action"/> (<see cref="Recoveries"/>). The core routes it (<see cref="RunCore.Route"/>). An answer may carry what the person produced:
+/// A person's answer, from the API, which authenticated the actor and recorded the answer first. For a gate,
+/// <see cref="Outcome"/>; for a question, the answer's text as <see cref="Outcome"/>; for a patch approval, <see cref="Action"/>
+/// <c>approve</c> or <c>reject</c>; for an intervention or breakpoint, a recovery <see cref="Action"/> (<see cref="Recoveries"/>).
+/// The core routes it (<see cref="RunCore.Route"/>). An answer may carry what the person produced:
 /// <see cref="Artifacts"/>, by declared name, already stored and validated by the API (a session's submitted files, a
 /// person's <c>triage</c>), and <see cref="Revision"/>, the exact commit a session submitted. <see cref="Skips"/> are the
 /// protected steps the person confirmed a go to or re-plan leaves unrun.
@@ -265,7 +267,7 @@ public sealed record AnswerArgs(
     IReadOnlyList<string>? Skips = null);
 
 /// <summary>
-/// What moving a run, or skipping a running step, does besides (docs/05 section 5), by step id: the protected steps it leaves
+/// What moving a run, or skipping a running step, does besides, by step id: the protected steps it leaves
 /// unrun, and the steps whose work or wait it cancels. The core says what an action would do; the person confirms it. The API
 /// lets only someone who may skip a protected step confirm <see cref="Skips"/>, so the core need not ask who they are.
 /// </summary>
@@ -274,7 +276,8 @@ public sealed record Impact(IReadOnlyList<string> Skips, IReadOnlyList<string> C
     /// <summary>The impact an override confirms: its <c>change.skips</c> and <c>change.cancels</c>, step ids separated by commas.</summary>
     public static Impact Of(IReadOnlyDictionary<string, string> change)
     {
-        IReadOnlyList<string> Ids(string name) => (change.GetValueOrDefault(name) ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        IReadOnlyList<string> Ids(string name) =>
+            (change.GetValueOrDefault(name) ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         return new(Ids("skips"), Ids("cancels"));
     }
 }
@@ -282,10 +285,13 @@ public sealed record Impact(IReadOnlyList<string> Skips, IReadOnlyList<string> C
 /// <summary>What the run takes of a person's steering now: <see cref="Refused"/> says why it takes none, else each step of its plan.</summary>
 public sealed record RunSteering(string? Refused, IReadOnlyList<StepSteering> Steps);
 
-/// <summary>A step's override keys the run would refuse now, each with why, and the outcomes a skip of it may choose. A key not in <see cref="Refused"/> is taken.</summary>
+/// <summary>
+/// A step's override keys the run would refuse now, each with why, and the outcomes a skip of it may choose. A key not in
+/// <see cref="Refused"/> is taken.
+/// </summary>
 public sealed record StepSteering(string StepId, IReadOnlyDictionary<string, string> Refused, IReadOnlyList<string> SkipOutcomes);
 
-/// <summary>A person stops the run; <see cref="ClosePullRequests"/> asks that the pull requests it opened be closed too (docs/05 section 5).</summary>
+/// <summary>A person stops the run; <see cref="ClosePullRequests"/> asks that the pull requests it opened be closed too.</summary>
 public sealed record AbortArgs(string Actor, string Reason, bool ClosePullRequests = false);
 
 public sealed record AnswerReply(string Result);
@@ -315,7 +321,7 @@ public sealed record AgentPlanQuery(
     [property: JsonPropertyName("target")] string Target);
 
 /// <summary>
-/// The answer to <see cref="AgentPlanQuery"/> (design note s1): <see cref="Status"/> <c>ok</c>, <c>forward</c> (ask
+/// The answer to <see cref="AgentPlanQuery"/>: <see cref="Status"/> <c>ok</c>, <c>forward</c> (ask
 /// <see cref="ForwardTo"/>, the parent's workflow id) or <c>unavailable</c> with <see cref="Message"/> saying why; and with
 /// <c>ok</c>, the run, the agent's own step and authority, the readable form (<c>ReadableForm.Render</c>), where the run is
 /// (<see cref="Positions"/>: step ids entered, running, waiting or active parallels) and each step.

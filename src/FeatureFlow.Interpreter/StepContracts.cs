@@ -4,7 +4,7 @@ using FeatureFlow.Model.Plans;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// What a step must report (docs/03 section 7, docs/04 section 3.3), and whether what it reported, or what a person answered, does.
+/// What a step must report, and whether what it reported, or what a person answered, does.
 /// </summary>
 internal static class StepContracts
 {
@@ -20,9 +20,8 @@ internal static class StepContracts
     }
 
     /// <summary>
-    /// The declared type of an output: the step's declaration, an engine output of agent steps (docs/04 section
-    /// 3.6), or an action's published output. "dyn" for an action whose outputs docs/04 does not list; null when
-    /// the step cannot publish it.
+    /// The declared type of an output: the step's declaration, an engine output of agent steps, or an action's published output.
+    /// "dyn" for an action that does not list its outputs; null when the step cannot publish it.
     /// </summary>
     public static string? OutputType(Step step, string name)
     {
@@ -38,8 +37,8 @@ internal static class StepContracts
 
     /// <summary>
     /// Every output a step publishes, at its type's zero value: its declared outputs, the engine's outputs of an
-    /// agent step (docs/04 section 3.6; <c>coverage_known</c> true) and an action's published outputs. What a
-    /// fake or recording provider reports when nothing else is given, as the re-drive runner does (LOG 75).
+    /// agent step (<c>coverage_known</c> true) and an action's published outputs. What a
+    /// fake or recording provider reports when nothing else is given, as the re-drive runner does.
     /// </summary>
     public static Dictionary<string, object?> ZeroOutputs(Step step)
     {
@@ -61,12 +60,13 @@ internal static class StepContracts
         return outputs;
     }
 
-    /// <summary>Checks an outcome, outputs and artifacts against the step's contract (docs/09 section 3, output contracts).</summary>
+    /// <summary>Checks an outcome, outputs and artifacts against the step's contract (output contracts).</summary>
     public static Dictionary<string, object?> CheckOutputs(Step step, StepCompleted c, List<string> errors)
     {
         var outcome = step.Outcomes().FirstOrDefault(o => o.Name == c.Outcome && o.Name != Actions.AttemptsExhausted);
         if (outcome is null)
-            errors.Add($"{step.Id}: '{c.Outcome}' is not an outcome of the step ({string.Join(", ", step.Outcomes().Where(o => o.Name != Actions.AttemptsExhausted).Select(o => o.Name))})");
+            errors.Add($"{step.Id}: '{c.Outcome}' is not an outcome of the step "
+                + $"({string.Join(", ", step.Outcomes().Where(o => o.Name != Actions.AttemptsExhausted).Select(o => o.Name))})");
 
         var outputs = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var (name, value) in c.Outputs ?? new Dictionary<string, object?>())
@@ -87,13 +87,14 @@ internal static class StepContracts
 
         if (outcome is { Class: OutcomeClass.Success })
             foreach (var declared in step.Outputs.Where(o => !outputs.ContainsKey(o.Name) && c.Outputs?.ContainsKey(o.Name) != true))
-                errors.Add($"{step.Id}: declared output '{declared.Name}' was not reported (LOG 79)");
+                errors.Add($"{step.Id}: declared output '{declared.Name}' was not reported");
 
         if (outcome is not null)
         {
-            var promised = step.Produces.Where(p => p.Outcome == c.Outcome || (p.Outcome is null && outcome.Class == OutcomeClass.Success)).Select(p => p.Name).ToHashSet();
+            var promised = step.Produces.Where(p => p.Outcome == c.Outcome || (p.Outcome is null && outcome.Class == OutcomeClass.Success))
+                .Select(p => p.Name).ToHashSet();
             var given = (c.Artifacts ?? new Dictionary<string, string>()).Keys.ToHashSet();
-            // A run.child step holds its child's artifacts, which its own contract does not list (docs/03 section 9.3).
+            // A run.child step holds its child's artifacts, which its own contract does not list.
             foreach (var name in given.Except(promised).Where(_ => step.Descriptor?.Handling != ActionHandling.ChildRun).Order(StringComparer.Ordinal))
                 errors.Add($"{step.Id}: artifact '{name}' is not declared for outcome '{c.Outcome}'");
             foreach (var name in promised.Except(given).Order(StringComparer.Ordinal))
@@ -113,11 +114,13 @@ internal static class StepContracts
     {
         if (a.Artifacts is null)
             return null;
-        var promised = step.Produces.Where(p => p.Outcome == a.Outcome || (p.Outcome is null && step.Outcomes().Any(o => o.Name == a.Outcome && o.Class == OutcomeClass.Success)))
+        var promised = step.Produces
+            .Where(p => p.Outcome == a.Outcome || (p.Outcome is null && step.Outcomes().Any(o => o.Name == a.Outcome && o.Class == OutcomeClass.Success)))
             .Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         var given = a.Artifacts.Keys.ToHashSet(StringComparer.Ordinal);
         var errors = given.Except(promised).Order(StringComparer.Ordinal).Select(n => $"artifact '{n}' is not declared for outcome '{a.Outcome}'")
-            .Concat(promised.Except(given).Order(StringComparer.Ordinal).Select(n => $"outcome '{a.Outcome}' promises artifact '{n}', which was not submitted")).ToList();
+            .Concat(promised.Except(given).Order(StringComparer.Ordinal)
+                .Select(n => $"outcome '{a.Outcome}' promises artifact '{n}', which was not submitted")).ToList();
         return errors.Count == 0 ? null : $"{a.StepId}: {string.Join("; ", errors)}";
     }
 

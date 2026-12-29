@@ -6,14 +6,14 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// A person's run-time overrides (docs/05 section 5) as the core applies them: breakpoints (docs/04 section 4.5), skips,
-/// attempt grants, role changes and mid-run library overrides (docs/08 section 5.2), and an agent's proposed library
-/// override (docs/05 section 6). The API authorised the key and named the actor (F8); the core refuses what it alone can
-/// judge: protected content without the variant, a grant beyond the hard ceiling, and anything that relaxes a floor.
+/// A person's run-time overrides as the core applies them: breakpoints, skips, attempt grants, role changes and mid-run library
+/// overrides, and an agent's proposed library override. The API authorised the key and named the actor; the core refuses what it
+/// alone can judge: protected content without the variant, a grant beyond the hard ceiling, and anything that relaxes a safety
+/// floor.
 /// </summary>
 internal sealed class RunOverrides(RunData run, Waits waits, RunPosition position, ProtectedSteps protectedSteps, PlanPatches patches)
 {
-    /// <summary>The library content types a mid-run override may replace: what steps resolve, never the plan's structure or a role (F10).</summary>
+    /// <summary>The library content types a mid-run override may replace: what steps resolve, never the plan's structure or a role.</summary>
     public static readonly IReadOnlyList<string> OverridableTypes = ["tasks", "prompts", "skills", "artifact_types"];
 
     /// <summary>Why a steering input would be refused now, or null: the check <see cref="RouteOverride"/> makes of an override's input.</summary>
@@ -26,7 +26,8 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
 
     /// <summary>The override keys a person uses on a step, which <see cref="Steering"/> answers for.</summary>
     public static readonly IReadOnlyList<string> StepKeys =
-        [Overrides.Breakpoint, Overrides.Skip, Overrides.GrantAttempts, Overrides.GoTo, Overrides.Replan, Overrides.Amend, Overrides.ChangeRole, Overrides.Instruct];
+        [Overrides.Breakpoint, Overrides.Skip, Overrides.GrantAttempts, Overrides.GoTo, Overrides.Replan, Overrides.Amend, Overrides.ChangeRole,
+            Overrides.Instruct];
 
     /// <summary>
     /// Which of <see cref="StepKeys"/> the run would refuse now at each step, and why, for a caller holding
@@ -48,7 +49,9 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
                 Overrides.GrantAttempts => GrantError(step.Id, 1, variants.Contains(Overrides.GrantAttemptsBeyond), given),
                 Overrides.GoTo => TargetError(step.Id, replan: false),
                 Overrides.Replan => TargetError(step.Id, replan: true),
-                Overrides.Amend => step.Protected && !variants.Contains(Overrides.AmendProtected) ? PlanPatches.NeedsAmendProtected(PlanPatches.TouchesProtected("set", step)) : null,
+                Overrides.Amend => step.Protected && !variants.Contains(Overrides.AmendProtected)
+                    ? PlanPatches.NeedsAmendProtected(PlanPatches.TouchesProtected("set", step))
+                    : null,
                 Overrides.ChangeRole => RoleStepError(step) ?? position.BusyError("replace", step.Id, null),
                 Overrides.Instruct => InstructError(new(step.Id, given, "", variants.Contains(Overrides.InstructProtected))),
                 _ => throw new InvalidOperationException($"{key} is not used on a step"),
@@ -61,9 +64,9 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
         }).ToList());
     }
 
-    // ---- The override update (docs/05 section 5) ------------------------------------------------------
+    // ---- The override update ------------------------------------------------------
 
-    /// <summary>The keys the <c>override</c> update carries out: answers keep the <c>answer</c> update (LOG 203).</summary>
+    /// <summary>The keys the <c>override</c> update carries out: answers keep the <c>answer</c> update.</summary>
     static readonly IReadOnlyList<string> UpdateKeys =
         [Overrides.Breakpoint, Overrides.Skip, Overrides.Amend, Overrides.ChangeRole, Overrides.GrantAttempts, Overrides.OverrideLibrary, Overrides.Abort,
          Overrides.GoTo, Overrides.Replan, Overrides.Instruct, Overrides.RaiseWorkItems];
@@ -79,7 +82,9 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
     public AnswerRoute RouteOverride(OverrideArgs o)
     {
         if (run.State.Overrides.FirstOrDefault(a => a.Id == o.OverrideId) is { } previous)
-            return previous.Key == o.Key ? new Duplicate(previous.Result) : new Refused($"conflict: override {o.OverrideId} was already applied as {previous.Key}");
+            return previous.Key == o.Key
+                ? new Duplicate(previous.Result)
+                : new Refused($"conflict: override {o.OverrideId} was already applied as {previous.Key}");
         if (OverrideError(o) is { } error)
             return error;
         return o.Key switch
@@ -104,7 +109,8 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
             : null;
         switch (o.Key)
         {
-            case Overrides.Breakpoint or Overrides.Skip or Overrides.ChangeRole or Overrides.GoTo or Overrides.Replan or Overrides.Instruct when o.StepId is null:
+            case Overrides.Breakpoint or Overrides.Skip or Overrides.ChangeRole or Overrides.GoTo or Overrides.Replan or Overrides.Instruct
+                when o.StepId is null:
                 return $"{o.Key} needs a step";
             case Overrides.GoTo or Overrides.Replan when o.Change.ContainsKey("clean_up") && Bool(o.Change, "clean_up") is null:
                 return $"{o.Key}'s change.clean_up is true or false";
@@ -118,7 +124,8 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
                 return missing;
             case Overrides.Amend when Missing("patch") is { } missing:
                 return missing;
-            case Overrides.GrantAttempts when !long.TryParse(o.Change.GetValueOrDefault("attempts"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _):
+            case Overrides.GrantAttempts when !long.TryParse(o.Change.GetValueOrDefault("attempts"), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out _):
                 return "grant_attempts needs change.attempts, a whole number";
             case Overrides.RaiseWorkItems when WorkItems.More(o.Change) is null:
                 return "raise_work_items needs change.work_items, how many more descendant runs to allow: a positive whole number";
@@ -137,13 +144,15 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
         }
 
         if (o.Key == Overrides.Amend)
-            return PlanPatches.ReadPatch(o.Change["patch"], out var d) is not { } patch ? "the patch does not read: " + string.Join("; ", d.Where(x => x.Blocks).Select(x => x.Message))
-                : patch.ResumeAt is not null ? "an amend changes the plan, not where the run is: omit resume_at, then answer a breakpoint or intervention with go_to (LOG 209)"
-                : null;
+            return PlanPatches.ReadPatch(o.Change["patch"], out var d) is not { } patch
+                ? "the patch does not read: " + string.Join("; ", d.Where(x => x.Blocks).Select(x => x.Message))
+                : patch.ResumeAt is not null
+                    ? "an amend changes the plan, not where the run is: omit resume_at, then answer a breakpoint or intervention with go_to"
+                    : null;
         return SteeringCheck(SteeringInput(o)!);
     }
 
-    /// <summary>The core input an override stands for; the actor is the authenticated one the API named (F8).</summary>
+    /// <summary>The core input an override stands for; the actor is the authenticated one the API named.</summary>
     static RunInput? SteeringInput(OverrideArgs o) => o.Key switch
     {
         Overrides.Breakpoint => new BreakpointSet(o.StepId!, Bool(o.Change, "set") ?? true, o.Actor),
@@ -153,8 +162,10 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
         Overrides.RaiseWorkItems => new WorkItemsRaised(WorkItems.More(o.Change)!.Value, o.Actor),
         Overrides.ChangeRole => new RoleChanged(o.StepId!, o.Change["role"], o.Actor, o.Reason),
         Overrides.Amend when PlanPatches.ReadPatch(o.Change["patch"], out _) is { } patch =>
-            new PatchProposed(patch with { Reason = $"amend {RunData.By(o.Actor, o.Reason)}" }, new Proposer("human", null), Holds(o, Overrides.AmendProtected)),
-        Overrides.GoTo or Overrides.Replan => new RunMoved(o.StepId!, Bool(o.Change, "clean_up") ?? false, o.Key == Overrides.Replan, o.Actor, o.Reason, Impact.Of(o.Change)),
+            new PatchProposed(
+                patch with { Reason = $"amend {RunData.By(o.Actor, o.Reason)}" }, new Proposer("human", null), Holds(o, Overrides.AmendProtected)),
+        Overrides.GoTo or Overrides.Replan =>
+            new RunMoved(o.StepId!, Bool(o.Change, "clean_up") ?? false, o.Key == Overrides.Replan, o.Actor, o.Reason, Impact.Of(o.Change)),
         Overrides.Instruct => new StepInstructed(o.StepId!, o.Change["text"], o.Actor, Holds(o, Overrides.InstructProtected)),
         _ => null,
     };
@@ -210,13 +221,14 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
             case LibraryOverridden o:
                 run.Libraries = o.Libraries;
                 run.State.LibraryOverrides.Add(o.Entry);
-                run.Trace("library_overridden", "", $"{o.Entry.Item} ({o.Entry.Path}) {o.Entry.OldHash} -> {o.Entry.NewHash} {RunData.By(o.Entry.Actor, o.Entry.Reason)}"
-                                              + (o.Entry.InFlight.Count > 0 ? $"; in flight, keeping theirs: {string.Join(", ", o.Entry.InFlight)}" : "")
-                                              + (o.Entry.ProtectedSteps.Count > 0 ? $"; protected steps affected: {string.Join(", ", o.Entry.ProtectedSteps)}" : ""));
+                run.Trace("library_overridden", "",
+                    $"{o.Entry.Item} ({o.Entry.Path}) {o.Entry.OldHash} -> {o.Entry.NewHash} {RunData.By(o.Entry.Actor, o.Entry.Reason)}"
+                    + (o.Entry.InFlight.Count > 0 ? $"; in flight, keeping theirs: {string.Join(", ", o.Entry.InFlight)}" : "")
+                    + (o.Entry.ProtectedSteps.Count > 0 ? $"; protected steps affected: {string.Join(", ", o.Entry.ProtectedSteps)}" : ""));
                 return ApplyResult.Ok;
             case LibraryOverrideProposed p:
                 var wait = waits.AddWait(new OpenWait(waits.NewWaitId("patch_approval"), WaitKind.PatchApproval, p.StepId, null,
-                    $"{p.StepId} proposes a library override of {p.Item}; a person decides (docs/05 section 6)"
+                    $"{p.StepId} proposes a library override of {p.Item}; a person decides"
                     + (ProtectedResolving(p.Item) is { Count: > 0 } guarded ? $"; protected steps resolve it: {string.Join(", ", guarded)}" : ""))
                 {
                     LibraryItem = p.Item,
@@ -238,10 +250,11 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
     // ---- Go to and re-plan on a live run ----------------------------------------------------------
 
     /// <summary>
-    /// The recovery answers' checks (<see cref="Answers.RecoveryError"/>), for a run that may be doing anything: the target is in the
-    /// plan, re-plan's has planning authority, <c>clean_up</c> does not aim at a decision, and the person confirmed the steps
-    /// it cancels (<paramref name="stopping"/>) and the protected steps left unrun by moving every position to the target. A target inside a parallel or chain is entered only when every
-    /// container round it has decided its join, so that its branch runs again as a recovery's go to does (<see cref="Joins.Reopen"/>).
+    /// The recovery answers' checks (<see cref="Answers.RecoveryError"/>), for a run that may be doing anything: the target is in
+    /// the plan, re-plan's has planning authority, <c>clean_up</c> does not aim at a decision, and the person confirmed the steps
+    /// it cancels (<paramref name="stopping"/>) and the protected steps left unrun by moving every position to the target. A
+    /// target inside a parallel or chain is entered only when every container round it has decided its join, so that its branch
+    /// runs again as a recovery's go to does (<see cref="Joins.Reopen"/>).
     /// </summary>
     public Refused? MoveError(RunMoved m, IReadOnlyList<string> stopping)
     {
@@ -251,10 +264,14 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
         var how = m.Replan ? "re-plan" : "go to";
         if (m.CleanUp && run.StepById(target)!.Form == StepForm.Decision)
             return $"{how}: {target} is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it";
-        return Unconfirmed(m.Replan ? $"re-plan from {target}" : $"go to {target}", new([.. protectedSteps.Bypassed(position.Positions(), target)], stopping), m.Confirmed, m.Reason);
+        return Unconfirmed(m.Replan ? $"re-plan from {target}" : $"go to {target}",
+            new([.. protectedSteps.Bypassed(position.Positions(), target)], stopping), m.Confirmed, m.Reason);
     }
 
-    /// <summary>Why the run cannot be moved to a step now, whatever the person confirms, or null: <see cref="MoveError"/>'s checks of the target alone.</summary>
+    /// <summary>
+    /// Why the run cannot be moved to a step now, whatever the person confirms, or null: <see cref="MoveError"/>'s checks of the
+    /// target alone.
+    /// </summary>
     string? TargetError(string stepId, bool replan)
     {
         var how = replan ? "re-plan" : "go to";
@@ -274,7 +291,10 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
         return null;
     }
 
-    /// <summary>Moves the run (<see cref="RunPosition.MoveTo"/>); an agent target is told who sent it there and why, as a retry cause (LOG 513). Returns what it skipped and stopped.</summary>
+    /// <summary>
+    /// Moves the run (<see cref="RunPosition.MoveTo"/>); an agent target is told who sent it there and why, as a retry cause.
+    /// Returns what it skipped and stopped.
+    /// </summary>
     public (List<string> Skipped, List<string> Stopped) Move(RunMoved m)
     {
         var target = run.FindIn(m.StepId)!;
@@ -360,7 +380,7 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
 
     /// <summary>
     /// Why a grant would be refused, or null. Beyond the hard ceiling it needs <paramref name="beyond"/> (an administrator,
-    /// <c>grant_attempts_beyond</c>, F4) and the person's reason, its audit trail (LOG 502); only the core knows the ceilings,
+    /// <c>grant_attempts_beyond</c>) and the person's reason, its audit trail; only the core knows the ceilings,
     /// so this rule is the core's, where every other reason rule is the API's.
     /// </summary>
     public string? GrantError(string? stepId, long attempts, bool beyond, string? reason)
@@ -444,11 +464,12 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
         if (LibraryReference.TryParse(item) is not { } reference)
             return LibraryReference.ConstraintRefusal(item) ?? $"'{item}' is not a library reference, such as std:tasks/implement_ticket";
         if (!OverridableTypes.Contains(reference.Type))
-            return $"{item}: a library override replaces {string.Join(", ", OverridableTypes)}, not {reference.Type}; the plan changes by amend, a role by change_role";
+            return $"{item}: a library override replaces {string.Join(", ", OverridableTypes)}, not {reference.Type}; "
+                + "the plan changes by amend, a role by change_role";
         if (run.Libraries?.Resolve(reference) is not { } library || library.PathOf(reference.Type, reference.Name) is null)
             return $"{item} is not in the run's libraries";
         if (reference.Type == "artifact_types" && library.ArtifactType(reference.Name)?.Evidence == true)
-            return $"{item} is an evidence type, which only engine actions produce (F7); it is not overridden mid-run";
+            return $"{item} is an evidence type, which only engine actions produce; it is not overridden mid-run";
         return null;
     }
 
@@ -458,18 +479,19 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
             return error;
         var reference = LibraryReference.TryParse(item)!;
         return reference.Type == "artifact_types" && next.Resolve(reference)?.ArtifactType(reference.Name)?.Evidence == true
-            ? $"{item}: the override would make it an evidence type, which only engine actions produce (F7)"
+            ? $"{item}: the override would make it an evidence type, which only engine actions produce"
             : null;
     }
 
     /// <summary>The library file an item is in, for the shell's lock entry.</summary>
     public (string Library, string Path)? LibraryFile(string item) =>
-        LibraryReference.TryParse(item) is { } reference && run.Libraries?.Resolve(reference) is { } library && library.PathOf(reference.Type, reference.Name) is { } path
+        LibraryReference.TryParse(item) is { } reference && run.Libraries?.Resolve(reference) is { } library
+            && library.PathOf(reference.Type, reference.Name) is { } path
             ? (library.Name, path)
             : null;
 
     /// <summary>
-    /// The protected steps that resolve <paramref name="item"/> (docs/08 section 5.2): an agent step's task or skill, an
+    /// The protected steps that resolve <paramref name="item"/>: an agent step's task or skill, an
     /// input naming it (a prompt), or an artifact type it produces or consumes. Overriding it needs
     /// <c>override_library_protected</c>.
     /// </summary>
@@ -496,11 +518,12 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
     /// needed: a protected step skipped or given another role, the protected steps inside a skipped parallel or chain, or the
     /// protected steps that resolve an overridden library item.
     /// A run that starts children, or may once <c>plan.expand</c> adds them, passes a library override down, where protected
-    /// steps it cannot see may resolve it (LOG 212).
+    /// steps it cannot see may resolve it.
     /// </summary>
     public IReadOnlyList<string> ProtectedTouched(OverrideArgs o) => o.Key switch
     {
-        Overrides.Skip or Overrides.ChangeRole or Overrides.Instruct when o.StepId is not null && run.StepById(o.StepId) is { } step && ProtectedSteps.InsideProtected(run.Plan, step) => [o.StepId],
+        Overrides.Skip or Overrides.ChangeRole or Overrides.Instruct
+            when o.StepId is not null && run.StepById(o.StepId) is { } step && ProtectedSteps.InsideProtected(run.Plan, step) => [o.StepId],
         Overrides.Skip when o.StepId is not null && run.StepById(o.StepId) is { } step => protectedSteps.ProtectedInside(step),
         Overrides.OverrideLibrary when o.Change.GetValueOrDefault("item") is { } item => ProtectedResolving(item)
             .Concat(run.Plan.AllSteps.Any(x => x.Descriptor?.Handling is ActionHandling.ChildRun or ActionHandling.Expand) ? ["its child runs"] : []).ToList(),
@@ -517,7 +540,8 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
         if (impact.Skips.Count == 0 && impact.Cancels.Count == 0)
             return null;
         var (skips, cancels) = (string.Join(", ", impact.Skips), string.Join(", ", impact.Cancels));
-        string Both(string skipping, string cancelling) => string.Join(" and ", new[] { skips.Length > 0 ? skipping : "", cancels.Length > 0 ? cancelling : "" }.Where(x => x.Length > 0));
+        string Both(string skipping, string cancelling) =>
+            string.Join(" and ", new[] { skips.Length > 0 ? skipping : "", cancels.Length > 0 ? cancelling : "" }.Where(x => x.Length > 0));
         var does = $"{action} would {Both($"leave protected step{(impact.Skips.Count > 1 ? "s" : "")} {skips} unrun", $"cancel {cancels}")}";
         if (impact.Skips.Except(confirmed?.Skips ?? []).Any() || impact.Cancels.Except(confirmed?.Cancels ?? []).Any())
             return new Refused($"{does}: confirm it with {Both($"skips={skips} (needs {Model.Overrides.SkipProtected})", $"cancels={cancels}")}", impact);

@@ -1,6 +1,6 @@
 namespace FeatureFlow.Interpreter.Wire;
 
-// Interactive sessions (docs/04 section 4.4): what the API and the run workflow exchange beyond the answer update. A
+// Interactive sessions: what the API and the run workflow exchange beyond the answer update. A
 // submission is an answer (AnswerArgs with Revision); a pre-submit check is its own update, since it answers nothing.
 
 /// <summary>The session's update and the names a session's records go by.</summary>
@@ -28,7 +28,7 @@ public static class SessionNames
     public static string Branch(string runId, string waitId) => $"ff/session/{runId}/{waitId}";
 
     /// <summary>
-    /// The one action a pre-submit check may run (LOG 238): it reads the session's files and changes nothing. Other actions
+    /// The one action a pre-submit check may run: it reads the session's files and changes nothing. Other actions
     /// either act (merge, publish, open a pull request) or work on the run's work branch, not on the session's files.
     /// </summary>
     public const string CheckAction = "artifact.validate";
@@ -45,14 +45,15 @@ public static class SessionNames
 
     /// <summary>Whether a session id has the form <c>&lt;run&gt;.&lt;wait&gt;</c> with nothing a URL path would read as another segment.</summary>
     public static bool IsId(string? sessionId) =>
-        sessionId is { Length: > 0 and <= 200 } id && RunOf(id) is { Length: > 0 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') && !id.Contains("..", StringComparison.Ordinal);
+        sessionId is { Length: > 0 and <= 200 } id && RunOf(id) is { Length: > 0 }
+            && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') && !id.Contains("..", StringComparison.Ordinal);
 
     /// <summary>Whether a revision is a full commit id: what a check and a submission name, since a branch can move.</summary>
     public static bool IsCommit(string? revision) => revision is { Length: 40 or 64 } r && r.All(Uri.IsHexDigit);
 }
 
 /// <summary>
-/// A pre-submit check (docs/04 section 4.4) the API authorised for <see cref="Actor"/>: run the check of <see cref="StepId"/>,
+/// A pre-submit check the API authorised for <see cref="Actor"/>: run the check of <see cref="StepId"/>,
 /// a step the session's <c>checks_from</c> names, on the session's files at <see cref="Revision"/>, a full commit id.
 /// Idempotent by <see cref="CheckId"/>, which the API assigns.
 /// </summary>
@@ -62,7 +63,7 @@ public sealed record SessionCheckArgs(string CheckId, string SessionId, string S
 public sealed record SessionDocumentFile(string Path, string Artifact, string? Type, string? SeedRef);
 
 /// <summary>
-/// What a person fetches (docs/04 section 4.4), stored in the artifact store when the session opens: where to work (a
+/// What a person fetches, stored in the artifact store when the session opens: where to work (a
 /// branch of a repository, at a base revision, in a folder), the files to write, the rendered prompt, the artifacts the
 /// decision consumes (the context), the later steps whose checks may run, and the outcomes that submit and abandon.
 /// </summary>

@@ -11,7 +11,7 @@ public sealed record OutcomeFact(string Name, string Class);
 public sealed record ArtifactPromise(string? Outcome, string Name, string? Type);
 
 /// <summary>
-/// What a step must report (docs/03 section 7, docs/04 section 3.3): its outcomes, the outputs it publishes with their types
+/// What a step must report: its outcomes, the outputs it publishes with their types
 /// and zero values, the artifacts it promises, and the outputs it reports itself.
 /// </summary>
 public sealed record StepContractFacts(
@@ -29,9 +29,9 @@ public sealed record StepSpec(StepActivity Activity, string What, IReadOnlyDicti
     AgentStepSettings? Agent);
 
 /// <summary>
-/// What a child run starts with (docs/03 section 9.2): its workflow id (its run id), template, parameters as JSON text, the
+/// What a child run starts with: its workflow id (its run id), template, parameters as JSON text, the
 /// repositories it is given, its tracker issue, this run's artifacts as they are now, as its parent's and its root's, and this
-/// run's rendered run context, which the child's agents read first (docs/04 section 3.5; LOG 19).
+/// run's rendered run context, which the child's agents read first.
 /// </summary>
 public sealed record ChildSpec(
     string WorkflowId,
@@ -44,16 +44,15 @@ public sealed record ChildSpec(
     string? ParentContext = null);
 
 /// <summary>
-/// What the shell gives a step's activity, an engine action or a child run (docs/04 sections 2 and 3; docs/03 section 9.2): its
-/// inputs evaluated, its task and prompts rendered, and what it knows of the run. Workflow code holds the library (LOG 83), so
-/// tasks render here.
+/// What the shell gives a step's activity, an engine action or a child run: its inputs evaluated, its task and prompts rendered,
+/// and what it knows of the run. Workflow code holds the library, so tasks render here.
 /// </summary>
 internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup, PlanPatches patches, Evaluator evaluator)
 {
     /// <summary>
     /// A step's inputs at step start, evaluated, or why it cannot start: they cannot be evaluated, or an action's do not
     /// satisfy its contract (check 31). Every action takes this path, whoever carries it out: <see cref="StepSpec"/> for the
-    /// engine's actions and <c>plan.expand</c>, <see cref="ChildSpec"/> for <c>run.child</c> (LOG 488).
+    /// engine's actions and <c>plan.expand</c>, <see cref="ChildSpec"/> for <c>run.child</c>.
     /// </summary>
     (Dictionary<string, object?>? Inputs, string? Error) StartInputs(Step step)
     {
@@ -76,7 +75,7 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
     /// What a step's activity is given, or why it cannot start: its inputs cannot be evaluated or do not satisfy its action's
     /// contract (check 31), it consumes an artifact that does not exist (check 32, when <paramref name="atStart"/>), or a prompt
     /// or task it names cannot be rendered. A session's pre-submit check is given the same, without check 32, so it stands for
-    /// the step (docs/09 section 4.2).
+    /// the step.
     /// </summary>
     public (StepSpec? Spec, string? Error) StepSpec(string stepId, bool atStart = true)
     {
@@ -129,7 +128,7 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
         var consumed = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var c in lookup.Consumed(step.Id))
             if (c.LedgerView)
-                // The ledger changes outside the run's artifacts: the agent worker stages its view when the step starts (LOG 63).
+                // The ledger changes outside the run's artifacts: the agent worker stages its view when the step starts.
                 consumed[c.Key] = Validation.PlanValidator.FindingsLedger;
             else if (c.Reference is { } reference)
                 consumed.TryAdd(c.Key, reference);
@@ -152,11 +151,12 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
             agent.Planning is { } planning ? new PlanningGrant(planning.Targets, patches.WhyApprove() is not null) : null);
     }
 
-    /// <summary>Whether a running step's action waits on the outside world between reads, so a hand-over or a wake interrupts it (LOG 139).</summary>
+    /// <summary>Whether a running step's action waits on the outside world between reads, so a hand-over or a wake interrupts it.</summary>
     public bool WaitsBetweenReads(string stepId) => run.StepById(stepId)?.Descriptor?.WaitsBetweenReads == true;
 
     /// <summary>Whether an outcome of a step is a success.</summary>
-    public bool IsSuccess(string stepId, string outcome) => run.StepById(stepId)?.Outcomes().FirstOrDefault(o => o.Name == outcome)?.Class == OutcomeClass.Success;
+    public bool IsSuccess(string stepId, string outcome) =>
+        run.StepById(stepId)?.Outcomes().FirstOrDefault(o => o.Name == outcome)?.Class == OutcomeClass.Success;
 
     /// <summary>The steps that have run at least once, by id: where a <c>clean_up</c> reset looks for the step's starting point.</summary>
     public IReadOnlyList<string> StepsRun() => run.State.Steps.Where(kv => kv.Value.Executions > 0).Select(kv => kv.Key).Order(StringComparer.Ordinal).ToList();
@@ -215,7 +215,7 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
     bool renderingBranch;
 
     /// <summary>
-    /// The run's work branch (docs/03 section 1, LOG 44): the template's <c>metadata.branch_pattern</c> rendered with
+    /// The run's work branch: the template's <c>metadata.branch_pattern</c> rendered with
     /// <c>params</c> and <c>run</c>, else <c>ff/&lt;level&gt;/&lt;run id&gt;</c>. The same in every repository of the run. A
     /// restarted run's is the ended run's.
     /// </summary>
@@ -244,7 +244,7 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
 
     /// <summary>
     /// A prompt that an action input names by reference, such as <c>scm.pull_request</c>'s <c>body</c>, rendered like a
-    /// task (docs/03 section 6.3). Null when <paramref name="value"/> is not a prompt reference the run's libraries hold.
+    /// task. Null when <paramref name="value"/> is not a prompt reference the run's libraries hold.
     /// </summary>
     public string? RenderPrompt(string stepId, string value)
     {
@@ -256,7 +256,7 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
     }
 
     /// <summary>
-    /// An agent step's task, rendered (docs/03 section 6.3): each <c>{{ expr }}</c> evaluated with the step's
+    /// An agent step's task, rendered: each <c>{{ expr }}</c> evaluated with the step's
     /// <c>with</c> values and <c>params</c>, <c>run</c> and <c>steps</c>. Null when the step names no task. A string
     /// renders as itself; other values as JSON.
     /// </summary>
@@ -285,7 +285,8 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
             }
 
             output.Append(text, at, start - at);
-            var expression = new Expression(text[(start + 2)..end].Trim(), ExpressionUse.Text, scope, location ?? new SourceLocation(where, 0, 0), where, stepId,
+            var expression = new Expression(
+                text[(start + 2)..end].Trim(), ExpressionUse.Text, scope, location ?? new SourceLocation(where, 0, 0), where, stepId,
                 with?.Keys.ToList());
             var value = evaluator.Evaluate(expression, run.ReadFindings, with);
             output.Append(value as string ?? (value is null ? "" : YamlWriter.WritePlain(value)));
@@ -297,7 +298,7 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
     public string? RunContext() => RunContexts.Render(run.State.Context.Where(e => e.Kind != ContextKinds.Instruction).ToList(), run.Info.ParentContext);
 
     /// <summary>
-    /// The retry causes addressed to a step's current execution, rendered (LOG 513), then a person's instructions for it
+    /// The retry causes addressed to a step's current execution, rendered, then a person's instructions for it
     /// (<see cref="RunContexts.RenderInstructions"/>): those added since its last execution that ended with a success-class
     /// outcome, so each outlasts a failed attempt until the step succeeds. An instruction given while an execution runs is
     /// for the next, which is the first to read it. They are the step's own, so a step with <c>context: none</c> reads them too.
@@ -314,7 +315,7 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
     /// <summary>
     /// What an engine action at <paramref name="stepId"/> knows of the run (<see cref="ScopeFacts"/>). With <paramref name="submitted"/>,
     /// as it will be once a session submits those files: the session's step holds them, and the step's own artifacts from an
-    /// earlier execution are gone, since its start clears them (DR12); a pre-submit check runs on that (docs/09 section 4.2).
+    /// earlier execution are gone, since its start clears them; a pre-submit check runs on that.
     /// </summary>
     public ScopeFacts ScopeFacts(string stepId, (string SessionStepId, IReadOnlyDictionary<string, string> Artifacts)? submitted = null)
     {
@@ -331,7 +332,8 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
             foreach (var (name, reference) in current.Artifacts.Where(_ => !lookup.HoldsChildArtifacts(other.Id)).OrderBy(kv => kv.Key, StringComparer.Ordinal))
             {
                 var type = other.Produces.FirstOrDefault(p => p.Name == name)?.Type;
-                artifacts.Add((new HeldArtifact(other.Id, name, type?.Text, reference, other.Form == StepForm.Action ? other.Action : null, lookup.IsEvidence(type),
+                artifacts.Add((new HeldArtifact(
+                    other.Id, name, type?.Text, reference, other.Form == StepForm.Action ? other.Action : null, lookup.IsEvidence(type),
                     AnsweredBy: current.AnsweredBy), current.ArtifactsAt));
             }
 
@@ -398,7 +400,7 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
             return (null, error);
         var template = inputs.GetValueOrDefault("template") as string ?? "";
         var given = inputs.GetValueOrDefault("parameters") as IReadOnlyDictionary<string, object?> ?? new Dictionary<string, object?>();
-        // docs/03 section 9.2: the parent's resolved parameters for names the child declares, and its artifacts as they are now.
+        // The child gets the parent's resolved parameters for names it declares, and the parent's artifacts as they are now.
         var parameters = ChildParameters(template, given)
             .Where(kv => kv.Value is not null)
             .ToDictionary(kv => kv.Key, kv => YamlWriter.WritePlain(kv.Value));
@@ -410,7 +412,7 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
     }
 
     /// <summary>
-    /// The parameters a child run starts with (docs/03 section 6.2): this run's resolved parameters for the names the
+    /// The parameters a child run starts with: this run's resolved parameters for the names the
     /// child's template declares, then <paramref name="given"/>, the <c>run.child</c> step's <c>with.parameters</c>, which
     /// take precedence. A parameter of this run that has no value is not passed, so the child's own default applies.
     /// </summary>
