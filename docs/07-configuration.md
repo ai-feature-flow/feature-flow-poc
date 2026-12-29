@@ -163,7 +163,7 @@ policy:                                     # meanings in docs/05
     max_work_items: { ceiling: 30 }
   planning:
     allowed_roles: [planner, implementer, fixer]
-    require_review: [{ match: "*:templates/project_*", value: true }]
+    levels: { project: approve, epic: autonomous, ticket: autonomous }   # where agents plan without a person (docs/05 section 6.1); approve when not named
   overrides:                                # default roles for run-time overrides (docs/05 section 5)
     skip_protected: [admin]
 
@@ -204,7 +204,7 @@ teams:
 |---|---|
 | `libraries` | Each a `name` and a `source`: `directory` with `path` (relative to this file), or `git` with `repository` (anything Git can clone, with the host's own Git credentials; a URL holding a credential is refused, LOG 289) `ref` (a branch or tag; default the repository's default branch) and `path` (the library's folder inside the repository; default its root, LOG 321), fetched at each read (LOG 286). `package` is not in version 1 (LOG 287). The first library is the base for references without a library name |
 | `library_overrides` | A role, task or prompt of a library to the one every new run uses in its place (`docs/08` section 4.1, which has the rules). Fixed for a run when it starts |
-| `policy.*` | Meanings in `docs/05`. `merge.require_checks`, `merge.require_tested`, an approval rule's `auto` and a `planning.require_review` entry's `value` may be `{ value, locked }`; a bare value is unlocked (what that means for each is `docs/05` section 3.1). Ceilings are numbers and always enforced. Which settings reach running runs is in `docs/05` section 8 |
+| `policy.*` | Meanings in `docs/05`. `merge.require_checks`, `merge.require_tested` and an approval rule's `auto` may be `{ value, locked }`; a bare value is unlocked (what that means for each is `docs/05` section 3.1). Ceilings are numbers and always enforced. Which settings reach running runs is in `docs/05` section 8 |
 | `policy.admin_includes_approver` | Whether an administrator holds `approver` too, so can answer any decision (`docs/05` section 3.3). Default `true`; `false` keeps the two apart |
 | `policy.merge.require_checks`, `policy.merge.require_tested` | Caps on `scm.merge`'s `require_checks` and `require_tested`: locked true, a workflow cannot turn them off (`docs/05` section 3.1) |
 | `policy.merge.default_branch.require_protection` | `true`: a run on a repository whose default branch is unprotected is refused. Default `false`: the person starting it may accept that (`docs/05` section 2) |
@@ -296,6 +296,7 @@ parent_branch: ff/epic/acme-42            # optional; default each repository's 
 tracker_issue: ACME-42                    # optional
 dry_run: false
 accept_unprotected: false                 # optional
+approve_plans: false                      # optional
 ```
 
 `template` is required: a template reference such as `std:templates/ticket_delivery`. Other members, apart from `continue_as_new_events` (below), are refused.
@@ -308,6 +309,9 @@ declarative `tracker` updates move it (LOG 185, 186).
 
 `accept_unprotected: true` starts the run although a repository's default branch has no branch protection
 (`docs/05` section 2). It covers the repositories the request names, for the run and its children.
+
+`approve_plans: true` has a person approve every plan and plan change of the run and its children, also at a level
+where the organisation lets agents plan alone (`docs/05` section 6.1). Nothing in a request can ask for less approval.
 
 `dry_run: true` runs on each provider type's `dry_run` instance, on the same code paths as any run: agent steps
 in a sandbox, actions through their handlers. `dry_run` only selects providers; no step behaves differently in a dry

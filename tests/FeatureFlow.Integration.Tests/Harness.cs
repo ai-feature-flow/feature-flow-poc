@@ -181,8 +181,8 @@ public sealed class Harness : IAsyncDisposable
             policy:
               approval:
                 - { match: "*", roles: [approver], auto: {{(autoApprove ? "true" : "false")}}, from_chat: {{(fromChat ? "true" : "false")}} }
-            {{(autoApprove ? "  planning: { levels: { ticket: autonomous } }" : "")}}
             {{policy}}
+            {{(autoApprove ? "  planning: { levels: { ticket: autonomous } }" : "")}}
             {{organisation}}
             """);
         var configuration = FeatureFlowConfiguration.Load(IOPath.Combine(folder, "installation.yaml"), IOPath.Combine(folder, "organisation.yaml"));

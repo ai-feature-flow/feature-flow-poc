@@ -250,7 +250,7 @@ is an ordinary artifact; a validator checks it against the evidence (section
 | Act | Meaning |
 |---|---|
 | **Verdict** | An agent step or a decision records, per outcome, that it accepted or rejected specific consumed artifacts, at their exact revisions |
-| **Ratification** | A decision records, per outcome, that a human approved specific artifacts at their exact revisions. Child runs inherit the ratification as their authority. A later revision is not ratified until a new decision ratifies it |
+| **Ratification** | A decision records, per outcome, that a human approved specific artifacts at their exact revisions. Child runs inherit the ratification as their authority. A later revision is not ratified until a new decision ratifies it. At a level the organisation lets agents plan alone, policy approves instead of a person, and the timeline says so (`docs/05` section 6.1) |
 
 Both apply only to the revisions named. Neither re-runs validation. The idea is
 from FF; the first Feature Flow design did not have it.
@@ -311,7 +311,7 @@ instead. It is the one mechanism for every kind of human wait (P4).
 | Decision type | A namespaced name, declared in the library: `ticket.spec_approval`, `delivery.partial_recovery`. Organisation policy says who may answer each type, by pattern (`docs/05`) |
 | Prompt and context | What the human is asked, and the artifacts they should look at |
 | Choices | The answers allowed. For a decision step these are its declared outcomes |
-| Auto-resolution | The answer policy gives without a human, where the template asks for it and the organisation allows it |
+| Auto-resolution | The answer policy gives without a human, where the template asks for it and the organisation allows it; for a plan approval, where the organisation lets agents plan alone at the level (`docs/05` section 6.1) |
 | Answer | The choice, the authenticated actor, a reason, and the time |
 
 A decision is a durable wait. A question ends when its step's
