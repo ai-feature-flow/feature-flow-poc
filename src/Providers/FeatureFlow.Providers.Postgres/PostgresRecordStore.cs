@@ -9,8 +9,8 @@ namespace FeatureFlow.Providers.Postgres;
 /// <summary>
 /// The record store on Postgres (docs/06 section 3.12; the small-company profile, docs/07 section 6). The same tables as
 /// the SQLite store: every kind is written by its declared rule and every named query built from its declaration
-/// (<see cref="RecordKinds"/>, <see cref="RecordQueries"/>); only the open waits and the changes are written here. Text
-/// orders by <c>COLLATE "C"</c>, which is ordinal. Every key starts with <c>org_id</c> (docs/02 section 5). Each batch also
+/// (<see cref="RecordKinds"/>, <see cref="RecordQueries"/>); only the open waits, the ledger with its
+/// history and the changes are written here. Text orders by <c>COLLATE "C"</c>, which is ordinal. Every key starts with <c>org_id</c> (docs/02 section 5). Each batch also
 /// writes its changes, numbered in commit order (<see cref="AppendChangesAsync"/>). The connection string is a secret,
 /// resolved when the store is first used; the schema is created or migrated then (<see cref="Schema"/>).
 /// </summary>
@@ -165,6 +165,7 @@ public sealed class PostgresRecordStore(Func<CancellationToken, Task<ProviderRes
         {
             Queries.Changes or Queries.LatestChange => Native<T, ChangeRecord>(queryName, ChangesQuery(queryName, parameters)),
             Queries.OpenWaits => Native<T, OpenWaitRecord>(queryName, (OpenWaitsSql, [])),
+            Queries.Ledger => Native<T, LedgerRecord>(queryName, (LedgerSql, [("r", parameters["run_id"])])),
             _ => Select(RecordQueries.For<T>(queryName), parameters),
         };
         return Guarded<IReadOnlyList<T>>(async ct =>
@@ -202,7 +203,7 @@ public sealed class PostgresRecordStore(Func<CancellationToken, Task<ProviderRes
             args.Add(($"f{i}", value));
             if (variant.RunTree && filter.Field == "run_id")
             {
-                tree = $"WITH RECURSIVE tree(id) AS (SELECT @f{i}::text UNION SELECT runs.run_id FROM runs JOIN tree ON runs.parent_run_id = tree.id WHERE runs.org_id = @o) ";
+                tree = Tree($"@f{i}");
                 where.Add("run_id IN (SELECT id FROM tree)");
                 continue;
             }
@@ -218,6 +219,18 @@ public sealed class PostgresRecordStore(Func<CancellationToken, Task<ProviderRes
         var limit = variant.LimitFor(parameters) is { } l ? $" LIMIT {l}" : "";
         return ($"{tree}SELECT body FROM {query.Kind.Table} WHERE {string.Join(" AND ", where)}{order}{limit}", [.. args]);
     }
+
+    /// <summary>The run a parameter names and its descendants, by parent links.</summary>
+    static string Tree(string run) =>
+        $"WITH RECURSIVE tree(id) AS (SELECT {run}::text UNION SELECT runs.run_id FROM runs JOIN tree ON runs.parent_run_id = tree.id WHERE runs.org_id = @o) ";
+
+    /// <summary>A run's ledger and its history (<see cref="Queries.Ledger"/>), in one statement so that both are of one moment.</summary>
+    static readonly string LedgerSql = Tree("@r") + """
+        SELECT jsonb_build_object(
+            'findings', (SELECT coalesce(jsonb_agg(body ORDER BY run_id COLLATE "C", finding_id COLLATE "C"), '[]') FROM findings
+                WHERE org_id = @o AND run_id IN (SELECT id FROM tree)),
+            'events', (SELECT coalesce(jsonb_agg(body ORDER BY id), '[]') FROM finding_events WHERE org_id = @o AND run_id IN (SELECT id FROM tree)))
+        """;
 
     // ---- Changes (docs/06 section 3.12, LOG 397): what GET /events reports, written in the batch's transaction ----
 

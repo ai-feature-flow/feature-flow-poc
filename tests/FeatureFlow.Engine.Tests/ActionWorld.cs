@@ -47,7 +47,7 @@ public sealed class ActionWorld : IAsyncDisposable
 
     public ActionWorld(IReadOnlyDictionary<string, string>? files = null, bool sandbox = true, bool ci = true, bool throwingCodeHost = false, Func<Exception>? codeHostThrows = null,
         Func<ICodeHostProvider, ICodeHostProvider>? codeHost = null, Func<Func<IArtifactStoreProvider>, IFindingsSourceProvider>? findingsSource = null, bool decorated = false,
-        Func<Func<IArtifactStoreProvider>, ICiProvider>? ciProvider = null)
+        Func<Func<IArtifactStoreProvider>, ICiProvider>? ciProvider = null, Func<IRecordStoreProvider, IRecordStoreProvider>? recordStore = null)
     {
         Directory.CreateDirectory(folder);
         Repo = Forge.CreateRepository("acme/api", files ?? new Dictionary<string, string> { ["README.md"] = "# api\n" });
@@ -61,7 +61,7 @@ public sealed class ActionWorld : IAsyncDisposable
                 ? new ThrowingCodeHost(new InMemoryCodeHost(Forge), codeHostThrows ?? (() => new InvalidOperationException("a bug")))
                 : codeHost?.Invoke(new InMemoryCodeHost(Forge)) ?? new InMemoryCodeHost(Forge)),
             ["artifact_store"] = One(Store),
-            ["record_store"] = One(Records),
+            ["record_store"] = One(recordStore?.Invoke(Records) ?? Records),
             ["tracker"] = One(Tracker),
         };
         if (ci)

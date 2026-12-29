@@ -99,7 +99,8 @@ public sealed class FileSecrets(string path, IReadOnlyList<string>? fromEnvironm
 /// <summary>
 /// The record store in SQLite (docs/06 section 3.12; the solo profile). Every kind is written by its declared rule and
 /// every named query built from its declaration (<see cref="RecordKinds"/>, <see cref="RecordQueries"/>); only the open
-/// waits and the changes are written here. Text orders by SQLite's binary collation, which is ordinal.
+/// waits, the ledger with its history and the changes are written here. Text orders by SQLite's binary collation, which is
+/// ordinal.
 /// </summary>
 public sealed class SqliteRecordStore : IRecordStoreProvider
 {
@@ -225,6 +226,7 @@ public sealed class SqliteRecordStore : IRecordStoreProvider
         {
             Queries.Changes or Queries.LatestChange => Native<T, ChangeRecord>(queryName, ChangesQuery(queryName, parameters)),
             Queries.OpenWaits => Native<T, OpenWaitRecord>(queryName, (OpenWaitsSql, [])),
+            Queries.Ledger => Native<T, LedgerRecord>(queryName, (LedgerSql, [("$r", parameters["run_id"])])),
             _ => Select(RecordQueries.For<T>(queryName), parameters),
         };
         using var connection = Open();
@@ -259,7 +261,7 @@ public sealed class SqliteRecordStore : IRecordStoreProvider
             args.Add(($"$f{i}", value));
             if (variant.RunTree && filter.Field == "run_id")
             {
-                tree = $"WITH RECURSIVE tree(id) AS (SELECT $f{i} UNION SELECT runs.run_id FROM runs JOIN tree ON runs.parent_run_id = tree.id WHERE runs.org_id = $o) ";
+                tree = Tree($"$f{i}");
                 where.Add("run_id IN (SELECT id FROM tree)");
                 continue;
             }
@@ -273,6 +275,17 @@ public sealed class SqliteRecordStore : IRecordStoreProvider
         var limit = variant.LimitFor(parameters) is { } l ? $" LIMIT {l}" : "";
         return ($"{tree}SELECT body FROM {query.Kind.Table} WHERE {string.Join(" AND ", where)}{order}{limit}", [.. args]);
     }
+
+    /// <summary>The run a parameter names and its descendants, by parent links.</summary>
+    static string Tree(string run) =>
+        $"WITH RECURSIVE tree(id) AS (SELECT {run} UNION SELECT runs.run_id FROM runs JOIN tree ON runs.parent_run_id = tree.id WHERE runs.org_id = $o) ";
+
+    /// <summary>A run's ledger and its history (<see cref="Queries.Ledger"/>), in one statement so that both are of one moment.</summary>
+    static readonly string LedgerSql = Tree("$r") + """
+        SELECT json_object(
+            'findings', (SELECT json_group_array(json(body) ORDER BY run_id, finding_id) FROM findings WHERE org_id = $o AND run_id IN (SELECT id FROM tree)),
+            'events', (SELECT json_group_array(json(body) ORDER BY id) FROM finding_events WHERE org_id = $o AND run_id IN (SELECT id FROM tree)))
+        """;
 
     // ---- Changes (docs/06 section 3.12, LOG 397): what GET /events reports, written in the batch's transaction ----
 

@@ -45,7 +45,7 @@ static class SourceControl
     /// one this run opened. Its key is the run's and the repository's, so a re-entry or retry adopts it. With no
     /// <c>title</c> it is titled after the run's tracker issue (E1, <see cref="PullRequests.TitleAsync"/>). The pull request is
     /// read and recorded once open (A5). The declines the ledger already holds for the repository are posted on it (LOG 249),
-    /// then the review's summary, once per review pass (E3, <see cref="FindingsActions.PostReviewSummaryAsync"/>).
+    /// then the review's summary, once per review pass (E3, <see cref="FindingsComments.PostReviewSummaryAsync"/>).
     /// </summary>
     public static async Task<ActionResult> PullRequestAsync(ActionRun run)
     {
@@ -57,8 +57,8 @@ static class SourceControl
         var pr = ActionRun.Must(await run.CodeHost.OpenPullRequestAsync(repo, spec, $"{run.WorkRunId}/{repo.FullName}/pull_request", run.Ct), "open the pull request");
         run.Events.Add($"pull request {ActionRun.Format(pr)} from {run.Scope.WorkBranch} into {parent}");
         await PullRequests.RecordAsync(run, ActionRun.Must(await run.CodeHost.GetPullRequestAsync(pr, run.Ct), "read the pull request"));
-        await FindingsActions.PostLedgerDeclinesAsync(run, repo, pr);
-        await FindingsActions.PostReviewSummaryAsync(run, pr);
+        await FindingsComments.PostLedgerDeclinesAsync(run, repo, pr);
+        await FindingsComments.PostReviewSummaryAsync(run, pr);
         return run.Report("ready", new Dictionary<string, object?> { ["pull_request"] = ActionRun.Format(pr) });
     }
 

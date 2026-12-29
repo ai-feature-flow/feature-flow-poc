@@ -40,89 +40,82 @@ public sealed class DockerSandbox(string image, string user, decimal cpu, string
 
     public override ProviderDescription Describe() => new("sandbox", "docker", "0.2.0");
 
-    public override async Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken)
-    {
-        var run = await cli.RunAsync(["image", "inspect", image, "--format", "{{.Id}}"], cancellationToken);
-        if (!run.Ok)
-            return new ProviderResult<Unit>(default, run.Error);
-        return run.Value!.Exit == 0
-            ? ProviderResult<Unit>.Success(default)
-            : ProviderResult<Unit>.Failure("not_found", $"the sandbox image {image} is not present: build it first");
-    }
-
-    public override async Task<ProviderResult<SandboxHandle>> CreateAsync(SandboxSpec spec, CancellationToken cancellationToken)
-    {
-        var name = NameOf(spec.Key);
-        if ((await AttachAsync(spec.Key, cancellationToken)) is { Ok: true } existing)
-            return existing;
-        var chosen = SandboxImages.Choose(spec, image, allowedImages);
-        if (!chosen.Ok)
-            return new ProviderResult<SandboxHandle>(null, chosen.Error);
-        var arguments = new List<string>
+    public override Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            "create", "--name", name, "--label", $"{Label}=1", "--label", $"{Label}.key={spec.Key}",
-            "--add-host", "host.docker.internal:host-gateway", "--cap-add", "NET_ADMIN", "--init", "-e", $"HOME={spec.Home}",
-            // A quota per 100 ms, not --cpus: Docker refuses --cpus above the host's count, so a default could fail on a small machine.
-            "--cpu-period", "100000", "--cpu-quota", ((long)(cpu * 100_000)).ToString(CultureInfo.InvariantCulture),
-            // The same limit with swap: Docker otherwise allows as much swap again.
-            "--memory", memory, "--memory-swap", memory, "--pids-limit", pids,
-        };
-        foreach (var (key, value) in spec.Environment)
-            arguments.AddRange(["-e", $"{key}={value}"]);
-        arguments.AddRange([chosen.Value!, "sleep", "infinity"]);
-        if (await Docker(arguments, "create", cancellationToken) is { } created)
-            return created.Convert<SandboxHandle>();
-        if (await Docker(["start", name], "start", cancellationToken) is { } started)
-            return started.Convert<SandboxHandle>();
-        var handle = new SandboxHandle(name, "docker");
-        // The network is closed before anything else runs in the container; a failure removes it rather than leave it open.
-        if (await Check(ExecAsync(handle, NetworkScript(reach, Internet), null, cancellationToken), "close its network") is { } open)
+            var run = (await cli.RunAsync(["image", "inspect", image, "--format", "{{.Id}}"], cancellationToken)).Unwrap();
+            if (run.Exit != 0)
+                throw ProviderCall.Failure("not_found", $"the sandbox image {image} is not present: build it first");
+        });
+
+    public override Task<ProviderResult<SandboxHandle>> CreateAsync(SandboxSpec spec, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            await DisposeAsync(handle, CancellationToken.None);
-            return open.Convert<SandboxHandle>();
-        }
+            var name = NameOf(spec.Key);
+            if ((await AttachAsync(spec.Key, cancellationToken)) is { Ok: true } existing)
+                return existing.Value!;
+            var chosen = SandboxImages.Choose(spec, image, allowedImages).Unwrap();
+            var arguments = new List<string>
+            {
+                "create", "--name", name, "--label", $"{Label}=1", "--label", $"{Label}.key={spec.Key}",
+                "--add-host", "host.docker.internal:host-gateway", "--cap-add", "NET_ADMIN", "--init", "-e", $"HOME={spec.Home}",
+                // A quota per 100 ms, not --cpus: Docker refuses --cpus above the host's count, so a default could fail on a small machine.
+                "--cpu-period", "100000", "--cpu-quota", ((long)(cpu * 100_000)).ToString(CultureInfo.InvariantCulture),
+                // The same limit with swap: Docker otherwise allows as much swap again.
+                "--memory", memory, "--memory-swap", memory, "--pids-limit", pids,
+            };
+            foreach (var (key, value) in spec.Environment)
+                arguments.AddRange(["-e", $"{key}={value}"]);
+            arguments.AddRange([chosen, "sleep", "infinity"]);
+            await Docker(arguments, "create", cancellationToken);
+            await Docker(["start", name], "start", cancellationToken);
+            var handle = new SandboxHandle(name, "docker");
+            // The network is closed before anything else runs in the container; a failure removes it rather than leave it open.
+            try
+            {
+                await Check(ExecAsync(handle, NetworkScript(reach, Internet), null, cancellationToken), "close its network");
+            }
+            catch (ProviderException)
+            {
+                await DisposeAsync(handle, CancellationToken.None);
+                throw;
+            }
 
-        if (await PrepareAsync(handle, spec, cancellationToken) is { } failed)
-            return failed.Convert<SandboxHandle>();
-        return ProviderResult<SandboxHandle>.Success(handle);
-    }
+            await PrepareAsync(handle, spec, cancellationToken);
+            return handle;
+        });
 
-    public override async Task<ProviderResult<SandboxHandle>> AttachAsync(string key, CancellationToken cancellationToken)
-    {
-        var name = NameOf(key);
-        var inspect = await cli.RunAsync(["inspect", "--format", "{{.State.Running}}", name], cancellationToken);
-        if (!inspect.Ok)
-            return new ProviderResult<SandboxHandle>(null, inspect.Error);
-        if (inspect.Value!.Exit != 0)
-            return ProviderResult<SandboxHandle>.Failure("not_found", $"no sandbox for {key}");
-        var handle = new SandboxHandle(name, "docker");
-        if (inspect.Value.Text.Trim() != "true" && await Docker(["start", name], "start", cancellationToken) is { } failed)
-            return failed.Convert<SandboxHandle>();
-        // Every attach makes sure the network is closed: a restarted container starts with no rules, and an earlier attach
-        // may have started it and failed before closing it (review R2, F1).
-        if (await Check(ExecAsync(handle, EnsureNetworkScript(reach, Internet), null, cancellationToken), "close its network") is { } open)
-            return open.Convert<SandboxHandle>();
-        return ProviderResult<SandboxHandle>.Success(new SandboxHandle(name, "docker"));
-    }
+    public override Task<ProviderResult<SandboxHandle>> AttachAsync(string key, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            var name = NameOf(key);
+            var inspect = (await cli.RunAsync(["inspect", "--format", "{{.State.Running}}", name], cancellationToken)).Unwrap();
+            if (inspect.Exit != 0)
+                throw ProviderCall.Failure("not_found", $"no sandbox for {key}");
+            var handle = new SandboxHandle(name, "docker");
+            if (inspect.Text.Trim() != "true")
+                await Docker(["start", name], "start", cancellationToken);
+            // Every attach makes sure the network is closed: a restarted container starts with no rules, and an earlier attach
+            // may have started it and failed before closing it (review R2, F1).
+            await Check(ExecAsync(handle, EnsureNetworkScript(reach, Internet), null, cancellationToken), "close its network");
+            return handle;
+        });
 
-    public override async Task<ProviderResult<Unit>> DisposeAsync(SandboxHandle sandbox, CancellationToken cancellationToken)
-    {
-        var run = await cli.RunAsync(["rm", "-f", sandbox.Id], cancellationToken);
-        return run.Ok ? ProviderResult<Unit>.Success(default) : new ProviderResult<Unit>(default, run.Error);
-    }
+    public override Task<ProviderResult<Unit>> DisposeAsync(SandboxHandle sandbox, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () => { (await cli.RunAsync(["rm", "-f", sandbox.Id], cancellationToken)).Unwrap(); });
 
-    protected override async Task<ProviderResult<ShellRun>> ExecAsync(SandboxHandle sandbox, string script, Stream? input, CancellationToken cancellationToken)
+    protected override async Task<ShellRun> ExecAsync(SandboxHandle sandbox, string script, Stream? input, CancellationToken cancellationToken)
     {
         List<string> arguments = input is null ? ["exec", "-u", "root", sandbox.Id, "sh", "-c", script] : ["exec", "-i", "-u", "root", sandbox.Id, "sh", "-c", script];
-        var run = await cli.RunAsync(arguments, cancellationToken, input);
-        return run.Ok ? ProviderResult<ShellRun>.Success(new ShellRun(run.Value!.Exit, run.Value.Output, run.Value.Error)) : new ProviderResult<ShellRun>(null, run.Error);
+        var run = (await cli.RunAsync(arguments, cancellationToken, input)).Unwrap();
+        return new ShellRun(run.Exit, run.Output, run.Error);
     }
 
-    async Task<ProviderResult<Unit>?> Docker(IReadOnlyList<string> arguments, string what, CancellationToken cancellationToken)
+    /// <summary>A docker command that must exit 0.</summary>
+    async Task Docker(IReadOnlyList<string> arguments, string what, CancellationToken cancellationToken)
     {
-        var run = await cli.RunAsync(arguments, cancellationToken);
-        if (!run.Ok)
-            return new ProviderResult<Unit>(default, run.Error);
-        return run.Value!.Exit == 0 ? null : ProviderResult<Unit>.Failure("server_error", $"docker could not {what}: {run.Value.Error.Trim()}");
+        var run = (await cli.RunAsync(arguments, cancellationToken)).Unwrap();
+        if (run.Exit != 0)
+            throw ProviderCall.Failure("server_error", $"docker could not {what}: {run.Error.Trim()}");
     }
 }

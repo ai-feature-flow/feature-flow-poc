@@ -245,8 +245,8 @@ public static class RecordKinds
 /// <summary>Every named query (<see cref="Queries"/>) but the store-native ones, declared over its kind.</summary>
 public static class RecordQueries
 {
-    /// <summary>The queries each store writes itself: a join of waits to runs, and the store's own change table.</summary>
-    public static IReadOnlyList<string> StoreNative { get; } = [Queries.OpenWaits, Queries.Changes, Queries.LatestChange];
+    /// <summary>The queries each store writes itself: a join of waits to runs, the ledger read with its history, and the store's own change table.</summary>
+    public static IReadOnlyList<string> StoreNative { get; } = [Queries.OpenWaits, Queries.Ledger, Queries.Changes, Queries.LatestChange];
 
     static QueryFilter F(string parameter, string? field = null, FilterOp op = FilterOp.Equal) => new(parameter, field ?? parameter, Op: op);
 

@@ -1,5 +1,4 @@
 using System.Globalization;
-using FeatureFlow.Interpreter;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 
@@ -43,7 +42,6 @@ static class FindingsActions
 
         var report = ReadReport(await run.ReadTextAsync(reportRef), $"{raisedBy}'s findings report {reportRef}");
         var ledger = await LedgerAsync(run);
-        var history = new History(run);
         var code = new CodeAt(run);
         var tally = new Dictionary<string, long>(StringComparer.Ordinal) { ["new"] = 0, ["reraised"] = 0, ["reopened"] = 0, ["repeat_fixes"] = 0 };
         var findings = new List<FindingRecord>();
@@ -59,9 +57,9 @@ static class FindingsActions
             // is refused, as the type's validator refused it when the reviewer produced the report.
             var fingerprint = FingerprintOf(reported);
             var existing = sameAs is not null
-                ? ledger.FirstOrDefault(f => f.FindingId == sameAs)
+                ? ledger.Findings.FirstOrDefault(f => f.FindingId == sameAs)
                   ?? throw ActionStop.CannotAnswer($"{raisedBy}'s finding \"{reported.Title}\" is same_as {sameAs}, which is not a finding in this run's ledger")
-                : Match(ledger, fingerprint, run.Call.Step.RunId);
+                : Match(ledger.Findings, fingerprint, run.Call.Step.RunId);
             if (sameAs is not null && !(string.Equals(existing!.Finding.Location.Repository, reported.Location.Repository, StringComparison.OrdinalIgnoreCase)
                                         && existing.Finding.Location.File == reported.Location.File))
                 throw ActionStop.CannotAnswer($"{raisedBy}'s finding \"{reported.Title}\" in {reported.Location.Repository} {reported.Location.File} is same_as {sameAs}, " +
@@ -81,7 +79,7 @@ static class FindingsActions
                 continue;
             }
 
-            if (await history.ByThisStepAsync(existing) is { } done)
+            if (ByThisStep(run, ledger, existing) is { } done)
             {
                 // A retry: this step already recorded the finding; count what it did.
                 Count(tally, done.Kind, existing);
@@ -253,12 +251,11 @@ static class FindingsActions
         var from = run.String("from") is { Length: > 0 } f ? f : throw ActionStop.CannotAnswer("findings.triage names no triage artifact (from)");
         var entry = run.Scope.Latest(from) ?? throw ActionStop.CannotAnswer($"findings.triage: no artifact '{from}' has been produced");
         var ledger = await LedgerAsync(run);
-        var byId = ledger.GroupBy(x => x.FindingId).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var byId = ledger.Findings.GroupBy(x => x.FindingId).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
         // No states input allows all four; a list given, even an empty one, allows exactly its states (re-check R3).
         var allowed = run.Inputs.ContainsKey("states") ? run.Strings("states") : FindingStates.All;
         var (triage, problems) = ReadTriage(await run.ReadTextAsync(entry.Ref), $"{entry.StepId}'s {from} {entry.Ref}", byId, allowed);
-        var history = new History(run);
         if (problems.Count == 0 && FindingClasses.PersonDecides(run.Inputs.GetValueOrDefault("complete"), run.Inputs.GetValueOrDefault("person_decides")) is { } classes)
         {
             // A person's triage answers for everything the workflow says an agent may not clear alone (review F1, LOG 248): every
@@ -266,9 +263,9 @@ static class FindingsActions
             // already decided it (LOG 512). One it leaves out goes back to the person. The API reads the same classes from the
             // plan through the same reader (FindingsLedger.PersonClasses).
             var people = await PeopleAsync(run);
-            foreach (var undecided in ledger.Where(f => f.RunId == run.Call.Step.RunId && FindingsLedger.AgentMayNotClear(f, classes))
+            foreach (var undecided in ledger.Findings.Where(f => f.RunId == run.Call.Step.RunId && FindingsLedger.AgentMayNotClear(f, classes))
                          .Where(f => triage!.Entries.All(t => t.Finding != f.FindingId)))
-                if (FindingsLedger.NeedsPerson(undecided, classes, await history.OfAsync(undecided), people))
+                if (FindingsLedger.NeedsPerson(undecided, classes, ledger.HistoryOf(undecided), people))
                     problems.Add($"{undecided.FindingId} is {string.Join(" and ", FindingsLedger.ClassesOf(undecided).Where(classes.Contains)).Replace('_', ' ')}; this triage must decide it");
         }
         var code = new CodeAt(run);
@@ -291,8 +288,8 @@ static class FindingsActions
             return await ReportAsync(run, "invalid", null, null);
         }
 
-        var actor = await ActorAsync(run, entry);
-        var byPerson = actor != entry.StepId;
+        // A person's triage is recorded as theirs, any other as its producing step's (F8).
+        var actor = entry.AnsweredBy ?? entry.StepId;
         var findings = new List<FindingRecord>();
         var events = new List<FindingEventRecord>();
         var decided = new List<TriageEntry>();
@@ -301,7 +298,7 @@ static class FindingsActions
         foreach (var t in triage!.Entries)
         {
             var before = byId[t.Finding];
-            if (await history.ByThisStepAsync(before) is not null)
+            if (ByThisStep(run, ledger, before) is not null)
             {
                 // A retry: this step decided it already, and an event is written only for a decision.
                 decided.Add(t);
@@ -310,7 +307,7 @@ static class FindingsActions
 
             // An agent's entry restating the finding's state changes nothing (LOG 512); a person's is their decision (F8), recorded
             // so they are not asked again.
-            if (before.State == t.State && !byPerson)
+            if (before.State == t.State && entry.AnsweredBy is null)
                 continue;
             var head = await code.HeadAsync(before.Finding.Location.Repository);
             if (before.State != t.State)
@@ -332,11 +329,11 @@ static class FindingsActions
         if (events.Count > 0)
             ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store").AppendAsync(new RecordBatch(Findings: findings, FindingEvents: events), run.Ct),
                 "apply the triage");
-        run.Events.Add($"triage from {entry.StepId}" + (actor == entry.StepId ? "" : $", by {actor}") + $": {triage.Entries.Count} entries, {applied} state changes");
+        run.Events.Add($"triage from {entry.StepId}" + (entry.AnsweredBy is null ? "" : $", by {actor}") + $": {triage.Entries.Count} entries, {applied} state changes");
 
         if (run.Bool("post_declines", true))
             foreach (var t in decided.Where(t => t.State == FindingStates.Declined))
-                await PostDeclineAsync(run, byId[t.Finding], t);
+                await FindingsComments.PostDeclineAsync(run, byId[t.Finding], t);
 
         // Counted from the triage's decisions and the ledger, never from what its producer reports about itself (review F1): a
         // restated state is no decision, so it does not send a finding back to a person (LOG 512). A blocking demonstrated
@@ -360,28 +357,6 @@ static class FindingsActions
     {
         var answers = await run.OfLineAsync<AnswerRecord>(Queries.Answers, "read the run's answers");
         return answers.Select(a => Args(a.Answer)?.Actor).OfType<string>().ToHashSet(StringComparer.Ordinal);
-    }
-
-    /// <summary>
-    /// Who a triage's state changes are recorded as (F8; LOG 169, 248): the authenticated person whose answer to the decision
-    /// step that produced it gave this exact artifact, as the API recorded the answer before delivering it; otherwise the
-    /// producing step (an agent's triage is its step's). Only a decision's wait can carry an answer, so an agent step's
-    /// artifact never takes a person's name.
-    /// </summary>
-    static async Task<string> ActorAsync(ActionRun run, ArtifactEntry entry)
-    {
-        if (entry.Action is not null)
-            return entry.StepId;
-        var waits = (await run.OfLineAsync<WaitRecord>(Queries.Waits, "read the run's waits"))
-            .Where(w => w.Kind == WaitKind.Gate.Name() && w.StepId == entry.StepId).Select(w => w.WaitId).ToHashSet(StringComparer.Ordinal);
-        if (waits.Count == 0)
-            return entry.StepId;
-        var answers = await run.OfLineAsync<AnswerRecord>(Queries.Answers, "read the run's answers");
-        // The API records an answer as sent before delivering it, then its result; the run accepted this artifact from one of
-        // them. A sent answer the run refused (a later record of the same wait and answer) names no one (review F3).
-        bool Refused(AnswerRecord sent) => answers.Any(a => a.WaitId == sent.WaitId && a.Answer == sent.Answer && a.Result.StartsWith("refused", StringComparison.Ordinal));
-        return answers.Where(a => waits.Contains(a.WaitId) && (a.Result == "recorded" || (a.Result == "sent" && !Refused(a)))).Reverse()
-            .Select(a => Args(a.Answer)).FirstOrDefault(a => a?.Artifacts?.Values.Contains(entry.Ref) == true)?.Actor ?? entry.StepId;
     }
 
     /// <summary>The answer as delivered: its actor is every person who gave it (approval's <c>min_count</c>), authenticated by the API.</summary>
@@ -450,190 +425,29 @@ static class FindingsActions
         return (problems.Count == 0 ? triage : null, problems);
     }
 
-    static string DeclineBody(FindingRecord finding, string? reason)
-    {
-        var where = finding.Finding.Location.Symbol is { Length: > 0 } symbol ? $"`{finding.Finding.Location.File}` ({symbol})" : $"`{finding.Finding.Location.File}`";
-        return $"**Finding {finding.FindingId} declined**: {finding.Finding.Title}\n\n{where}\n\n{reason}";
-    }
-
-    /// <summary>
-    /// The declines the ledger holds for a repository, posted when its pull request opens or is updated (M6 follow-up 5;
-    /// LOG 164, 249), unless the step says <c>post_declines: false</c>. Each is posted under the key of the triage that
-    /// declined it, the key that triage posts under itself, so a decline is posted once whichever comes first. Only this
-    /// run's own findings: a child's belong on its own pull request.
-    /// </summary>
-    internal static async Task PostLedgerDeclinesAsync(ActionRun run, RepoRef repo, PullRequestRef pr)
-    {
-        if (!run.Bool("post_declines", true))
-            return;
-        var records = run.Provider<IRecordStoreProvider>("record_store");
-        var runId = run.Call.Step.RunId;
-        var declined = ActionRun.Must(await records.QueryAsync<FindingRecord>(Queries.Findings, new Dictionary<string, string> { ["run_id"] = runId }, run.Ct), "read the findings ledger")
-            .Where(f => f.RunId == runId && f.State == FindingStates.Declined && RepositoryNames.As(f.Finding.Location.Repository, [repo.FullName]) == repo.FullName);
-        foreach (var finding in declined)
-        {
-            var history = ActionRun.Must(await records.QueryAsync<FindingEventRecord>(Queries.FindingEvents,
-                new Dictionary<string, string> { ["run_id"] = runId, ["finding_id"] = finding.FindingId }, run.Ct), "read the finding's history");
-            if (history.LastOrDefault(e => e.Kind == FindingEventKinds.Triaged && e.State == FindingStates.Declined) is not { } decline)
-                continue;
-            var comment = ActionRun.Must(await run.CodeHost.AddCommentAsync(pr, DeclineBody(finding, decline.Reason), $"{decline.Key}/{finding.FindingId}", run.Ct),
-                "post a decline on the pull request");
-            run.Events.Add($"the decline of {finding.FindingId} is posted on {ActionRun.Format(pr)} ({comment.Id})");
-        }
-    }
-
-    /// <summary>
-    /// The review's summary on a pull request (E3), unless the step says <c>post_review: false</c>: each reviewer's current
-    /// <c>findings_report</c> in this run (one per review branch: its latest), with its angle, verdict and what it checked
-    /// (E2's <c>summary</c>), its findings and blocking findings, and the run's ledger as it stands. Keyed by the reports
-    /// themselves, so a retry or a re-entry with the same reports posts nothing twice, and a later review pass posts a new
-    /// comment. A reviewer's text is shown in code spans, never as Markdown. With no report there is nothing to post; the
-    /// timeline says so.
-    /// </summary>
-    internal static async Task PostReviewSummaryAsync(ActionRun run, PullRequestRef pr)
-    {
-        if (!run.Bool("post_review", true))
-            return;
-        var reports = run.Scope.Artifacts.Where(a => a.Name == ReviewReportName && a.Action is null).OrderBy(a => a.StepId, StringComparer.Ordinal).ToList();
-        if (reports.Count == 0)
-        {
-            run.Events.Add($"no review summary is posted on {ActionRun.Format(pr)}: this run holds no reviewer's {ReviewReportName}");
-            return;
-        }
-
-        var read = new List<(ArtifactEntry Entry, FindingsReport? Report)>();
-        foreach (var entry in reports)
-        {
-            FindingsReport? report;
-            try
-            {
-                report = ArtifactShapes.ReadLibrary<FindingsReport>(await run.ReadTextAsync(entry.Ref), $"{entry.StepId}'s {ReviewReportName} {entry.Ref}");
-            }
-            catch (FormatException)
-            {
-                report = null;
-            }
-
-            read.Add((entry, report));
-        }
-
-        var runId = run.Call.Step.RunId;
-        var ledger = (await LedgerAsync(run)).Where(f => f.RunId == runId).ToList();
-        var key = $"review/{run.WorkRunId}/{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(string.Join("\n", reports.Select(r => r.Ref).Order(StringComparer.Ordinal)))))[..16]}";
-        var comment = ActionRun.Must(await run.CodeHost.AddCommentAsync(pr, ReviewSummaryBody(runId, read, ledger), key, run.Ct), "post the review summary on the pull request");
-        run.Events.Add($"the review summary of {reports.Count} report(s) is posted on {ActionRun.Format(pr)} ({comment.Id})");
-    }
-
-    const string ReviewReportName = "findings_report";
-
-    static string ReviewSummaryBody(string runId, IReadOnlyList<(ArtifactEntry Entry, FindingsReport? Report)> reports, IReadOnlyList<FindingRecord> ledger)
-    {
-        // On one line: a line break would end the table row or heading and let the rest be read as Markdown.
-        string Angle((ArtifactEntry Entry, FindingsReport? Report) r) => r.Report?.Angle is { Length: > 0 } angle ? angle.ReplaceLineEndings(" ") : r.Entry.StepId;
-        var text = new System.Text.StringBuilder("## Feature Flow review\n\n| Angle | Findings | Blocking |\n|---|---|---|\n");
-        foreach (var r in reports)
-            text.Append($"| {Code(Angle(r)).Replace("|", "\\|", StringComparison.Ordinal)} | {Count(r.Report?.Findings.Count)} | {Count(r.Report?.Findings.Count(f => f.Blocking))} |\n");
-        foreach (var r in reports)
-        {
-            text.Append($"\n### {Code(Angle(r))}\n\n");
-            if (r.Report is null)
-                text.Append("The report does not read.\n");
-            else if (r.Report.Summary is not { } summary)
-                text.Append("No verdict recorded.\n");
-            else
-            {
-                foreach (var line in summary.Verdict.Split('\n').Where(l => l.Trim().Length > 0))
-                    text.Append(Code(line.Trim())).Append("  \n");
-                if (summary.Checked.Count > 0)
-                    text.Append("\nChecked:\n\n").AppendJoin("", summary.Checked.Where(c => c.Trim().Length > 0).Select(c => $"- {Code(c.Trim().ReplaceLineEndings(" "))}\n"));
-            }
-        }
-
-        long Tally(string state) => ledger.Count(f => f.State == state);
-        text.Append($"\nLedger: {Tally(FindingStates.Open)} open ({ledger.Count(f => f.State == FindingStates.Open && f.Finding.Blocking)} blocking), "
-                    + $"{Tally(FindingStates.Fixed)} fixed, {Tally(FindingStates.Declined)} declined, {Tally(FindingStates.Escalated)} escalated.\n\n"
-                    + $"The full review is the review report of run {runId} in the Feature Flow console.");
-        return text.ToString();
-    }
-
-    static string Count(int? n) => n?.ToString(CultureInfo.InvariantCulture) ?? "?";
-
-    /// <summary>Text as a Markdown code span, so a reviewer's words are shown as written and never read as Markdown or mentions.</summary>
-    static string Code(string text)
-    {
-        var longest = 0;
-        for (int i = 0, run = 0; i < text.Length; i++)
-            longest = Math.Max(longest, run = text[i] == '`' ? run + 1 : 0);
-        var fence = new string('`', longest + 1);
-        return $"{fence} {text} {fence}";
-    }
-
-    /// <summary>
-    /// A decline's reason on the pull request of the finding's repository, once per triage and finding (the comment's
-    /// key). Before a pull request is open there is nowhere to post it; the timeline says so (LOG 164).
-    /// </summary>
-    static async Task PostDeclineAsync(ActionRun run, FindingRecord finding, TriageEntry entry)
-    {
-        var repo = new RepoRef(finding.Finding.Location.Repository);
-        if (run.PullRequest(repo) is not { } pr)
-        {
-            run.Events.Add($"the decline of {finding.FindingId} is not posted: no pull request is open for {repo.FullName}");
-            return;
-        }
-
-        var comment = ActionRun.Must(await run.CodeHost.AddCommentAsync(pr, DeclineBody(finding, entry.Reason), $"{run.Key}/{finding.FindingId}", run.Ct),
-            "post a decline on the pull request");
-        run.Events.Add($"the decline of {finding.FindingId} is posted on {ActionRun.Format(pr)} ({comment.Id})");
-    }
-
     // ---- Shared ----
 
-    static async Task<IReadOnlyList<FindingRecord>> LedgerAsync(ActionRun run) =>
-        ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store").QueryAsync<FindingRecord>(Queries.Findings,
-            new Dictionary<string, string> { ["run_id"] = run.Call.Step.RunId }, run.Ct), "read the findings ledger");
+    /// <summary>The run's ledger with its history, as one query read them.</summary>
+    internal static async Task<LedgerRecord> LedgerAsync(ActionRun run) =>
+        ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store").QueryAsync<LedgerRecord>(Queries.Ledger,
+            new Dictionary<string, string> { ["run_id"] = run.Call.Step.RunId }, run.Ct), "read the findings ledger").Single();
+
+    /// <summary>What this execution of the step already recorded on a finding (a retry), or null.</summary>
+    static FindingEventRecord? ByThisStep(ActionRun run, LedgerRecord ledger, FindingRecord finding) =>
+        ledger.HistoryOf(finding).LastOrDefault(e => e.Key == run.Key);
 
     static FindingEventRecord Event(ActionRun run, string runId, string findingId, string kind, string state, string actor, string? reason, string? revision,
         bool? codeChanged, DateTimeOffset at) =>
         new(runId, findingId, run.Key, kind, state, actor, reason, run.Call.Step.StepId, revision, codeChanged, at);
 
     /// <summary>
-    /// The outcome, with the <c>findings</c> namespace as the ledger now stands and the ledger's version: how many events its
-    /// findings hold. Events are only appended, and each write is one batch with an event per finding it changes, so a
-    /// later ledger has a higher version, and parallel recorders' counts are applied newest last (review F3).
+    /// The outcome, with the <c>findings</c> namespace as the ledger now stands and the version it was read at, so parallel
+    /// recorders' counts are applied newest last (review F3).
     /// </summary>
     static async Task<ActionResult> ReportAsync(ActionRun run, string outcome, IReadOnlyDictionary<string, object?>? outputs, string? evidence)
     {
-        var history = new History(run);
         var ledger = await LedgerAsync(run);
-        long version;
-        for (var tries = 0; ; tries++)
-        {
-            version = 0;
-            foreach (var finding in ledger)
-                version += (await history.OfAsync(finding)).Count;
-            // The counts and the version must describe one ledger: read again until no writer came between.
-            var again = await LedgerAsync(run);
-            if (again.SequenceEqual(ledger) || tries >= 4)
-            {
-                ledger = again;
-                break;
-            }
-
-            ledger = again;
-        }
-
-        return run.Report(outcome, outputs, evidence) with { Findings = FindingsLedger.Counts(ledger), FindingsVersion = version };
-    }
-
-    /// <summary>A finding's history, read when the step may already have recorded it (a retry).</summary>
-    sealed class History(ActionRun run)
-    {
-        public async Task<IReadOnlyList<FindingEventRecord>> OfAsync(FindingRecord finding) =>
-            ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store").QueryAsync<FindingEventRecord>(Queries.FindingEvents,
-                new Dictionary<string, string> { ["run_id"] = finding.RunId, ["finding_id"] = finding.FindingId }, run.Ct), "read a finding's history");
-
-        public async Task<FindingEventRecord?> ByThisStepAsync(FindingRecord finding) => (await OfAsync(finding)).LastOrDefault(e => e.Key == run.Key);
+        return run.Report(outcome, outputs, evidence) with { Findings = FindingsLedger.Counts(ledger.Findings), FindingsVersion = ledger.Version };
     }
 
     /// <summary>

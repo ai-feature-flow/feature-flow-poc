@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.GitHub;
 
@@ -52,45 +53,30 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
         return new Number(new RepoRef(repo), n);
     }
 
-    static ProviderResult<T> NotFound<T>(IssueRef issue) => ProviderResult<T>.Failure("not_found", $"no issue {issue.Key}");
+    static ProviderException NotFound(IssueRef issue) => ProviderCall.Failure("not_found", $"no issue {issue.Key}");
 
     RepoRef? Project(string? project) => (project ?? repository) is { } name ? new RepoRef(name) : null;
-
-    static string WithMarker(string body, string key) => $"{body}\n\n{GitHubCodeHost.Marker(key)}";
-
-    static string? KeyOf(string? body)
-    {
-        const string start = "<!-- feature-flow:";
-        var at = body?.LastIndexOf(start, StringComparison.Ordinal) ?? -1;
-        if (at < 0)
-            return null;
-        var end = body!.IndexOf(" -->", at, StringComparison.Ordinal);
-        return end < 0 ? null : body[(at + start.Length)..end];
-    }
 
     static string WithoutMarker(string? body)
     {
         var text = body ?? "";
-        return KeyOf(text) is { } key && text.EndsWith(GitHubCodeHost.Marker(key), StringComparison.Ordinal)
+        return GitHubCodeHost.KeyOf(text) is { } key && text.EndsWith(GitHubCodeHost.Marker(key), StringComparison.Ordinal)
             ? text[..^GitHubCodeHost.Marker(key).Length].TrimEnd('\n')
             : text;
     }
 
     // ---- Reading ----
 
-    Task<ProviderResult<GitHubResponse>> Send(RepoRef repo, HttpMethod method, string path, object? body, CancellationToken cancellationToken) =>
+    Task<GitHubResponse> Send(RepoRef repo, HttpMethod method, string path, object? body, CancellationToken cancellationToken) =>
         api.SendAsync(repo, method == HttpMethod.Get ? ReadPermissions : Permissions, method, path, body, cancellationToken);
 
     /// <summary>The issue's JSON (200); a pull request, or an issue GitHub no longer has (404, 410), is <c>not_found</c>.</summary>
-    async Task<ProviderResult<JsonNode>> ReadAsync(Number number, CancellationToken cancellationToken)
+    async Task<JsonNode> ReadAsync(Number number, CancellationToken cancellationToken)
     {
         var response = await Send(number.Repo, HttpMethod.Get, number.Path, null, cancellationToken);
-        if (!response.Ok)
-            return new ProviderResult<JsonNode>(null, response.Error);
-        if (response.Value!.Code != 200)
-            return GitHubApi.Unexpected<JsonNode>(response.Value, "GET the issue");
-        var json = response.Value.Json!;
-        return json["pull_request"] is not null ? NotFound<JsonNode>(number.Ref) : ProviderResult<JsonNode>.Success(json);
+        response.Expect(200, "GET the issue");
+        var json = response.Json!;
+        return json["pull_request"] is not null ? throw NotFound(number.Ref) : json;
     }
 
     Issue View(Number number, JsonNode json)
@@ -115,24 +101,23 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
         return parts is [.., "repos", var owner, var name, "issues", var n] ? new IssueRef($"{owner}/{name}#{n}") : null;
     }
 
-    public async Task<ProviderResult<Issue>> GetIssueAsync(IssueRef issue, CancellationToken cancellationToken)
-    {
-        if (Parse(issue) is not { } number)
-            return NotFound<Issue>(issue);
-        var json = await ReadAsync(number, cancellationToken);
-        return json.Ok ? ProviderResult<Issue>.Success(View(number, json.Value!)) : new ProviderResult<Issue>(null, json.Error);
-    }
+    public Task<ProviderResult<Issue>> GetIssueAsync(IssueRef issue, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (Parse(issue) is not { } number)
+                throw NotFound(issue);
+            return View(number, await ReadAsync(number, cancellationToken));
+        });
 
     /// <summary>
     /// The issue an earlier create with <paramref name="key"/> made, by the marker in its body; null when the list shows none.
     /// Only the newest hundred are read: what a create being retried made is recent. GitHub's lists lag a create by seconds.
     /// </summary>
-    async Task<ProviderResult<JsonNode?>> CreatedWithAsync(RepoRef repo, string key, CancellationToken cancellationToken)
+    async Task<JsonNode?> CreatedWithAsync(RepoRef repo, string key, CancellationToken cancellationToken)
     {
         var listed = await api.ListAsync(repo, ReadPermissions, $"/repos/{repo.FullName}/issues?state=all&sort=created&direction=desc", j => j as JsonArray,
             cancellationToken, maxPages: 1);
-        return new ProviderResult<JsonNode?>(
-            listed.Value?.FirstOrDefault(j => j["pull_request"] is null && KeyOf(j["body"]?.GetValue<string>()) == key), listed.Error);
+        return listed.FirstOrDefault(j => j["pull_request"] is null && GitHubCodeHost.KeyOf(j["body"]?.GetValue<string>()) == key);
     }
 
     // ---- Writing ----
@@ -142,116 +127,91 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
     /// adds it as the parent's sub-issue (201). A missing parent is <c>not_found</c> and nothing is created. A retry whose
     /// search does not show the first issue makes a duplicate, a rare one that is accepted (docs/06 section 3.6).
     /// </summary>
-    public async Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(spec.Title))
-            return ProviderResult<IssueRef>.Failure("validation_failed", "an issue needs a title");
-        if (spec.Fields is { Count: > 0 })
-            return ProviderResult<IssueRef>.Failure("validation_failed", "GitHub Issues has no custom fields");
-        if (Project(spec.Project) is not { } repo)
-            return ProviderResult<IssueRef>.Failure("validation_failed", "the issue names no project and no repository is configured");
-        Number? parent = null;
-        if (spec.Parent is { } parentRef)
+    public Task<ProviderResult<IssueRef>> CreateAsync(IssueSpec spec, string key, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            parent = Parse(parentRef);
-            var read = parent is null ? NotFound<JsonNode>(parentRef) : await ReadAsync(parent, cancellationToken);
-            if (!read.Ok)
-                return new ProviderResult<IssueRef>(null, read.Error);
-        }
+            if (string.IsNullOrWhiteSpace(spec.Title))
+                throw ProviderCall.Failure("validation_failed", "an issue needs a title");
+            if (spec.Fields is { Count: > 0 })
+                throw ProviderCall.Failure("validation_failed", "GitHub Issues has no custom fields");
+            if (Project(spec.Project) is not { } repo)
+                throw ProviderCall.Failure("validation_failed", "the issue names no project and no repository is configured");
+            Number? parent = null;
+            if (spec.Parent is { } parentRef)
+            {
+                parent = Parse(parentRef) ?? throw NotFound(parentRef);
+                await ReadAsync(parent, cancellationToken);
+            }
 
-        var existing = await CreatedWithAsync(repo, key, cancellationToken);
-        if (!existing.Ok)
-            return new ProviderResult<IssueRef>(null, existing.Error);
-        Number number;
-        long id;
-        if (existing.Value is { } adopted)
-        {
-            (number, id) = (new Number(repo, adopted["number"]!.GetValue<int>()), adopted["id"]!.GetValue<long>());
-            if (parent is null || ParentOf(adopted) == parent.Ref)
-                return ProviderResult<IssueRef>.Success(number.Ref);
-        }
-        else
-        {
-            var body = new Dictionary<string, object> { ["title"] = spec.Title!, ["body"] = WithMarker(spec.Body ?? "", key) };
-            if (spec.Labels is { } labels)
-                body["labels"] = labels;
-            var created = await Send(repo, HttpMethod.Post, $"/repos/{repo.FullName}/issues", body, cancellationToken);
-            if (!created.Ok)
-                return new ProviderResult<IssueRef>(null, created.Error);
-            if (created.Value!.Code != 201 || created.Value.Json?["number"]?.GetValue<int>() is not { } n || created.Value.Json["id"]?.GetValue<long>() is not { } newId)
-                return GitHubApi.Unexpected<IssueRef>(created.Value, "POST an issue");
-            (number, id) = (new Number(repo, n), newId);
-        }
+            var existing = await CreatedWithAsync(repo, key, cancellationToken);
+            Number number;
+            long id;
+            if (existing is { } adopted)
+            {
+                (number, id) = (new Number(repo, adopted["number"]!.GetValue<int>()), adopted["id"]!.GetValue<long>());
+                if (parent is null || ParentOf(adopted) == parent.Ref)
+                    return number.Ref;
+            }
+            else
+            {
+                var body = new Dictionary<string, object> { ["title"] = spec.Title!, ["body"] = GitHubCodeHost.WithMarker(spec.Body ?? "", key) };
+                if (spec.Labels is { } labels)
+                    body["labels"] = labels;
+                var created = await Send(repo, HttpMethod.Post, $"/repos/{repo.FullName}/issues", body, cancellationToken);
+                if (created.Code != 201 || created.Json?["number"]?.GetValue<int>() is not { } n || created.Json["id"]?.GetValue<long>() is not { } newId)
+                    throw created.Unexpected("POST an issue");
+                (number, id) = (new Number(repo, n), newId);
+            }
 
-        if (parent is not null)
-        {
-            var linked = await AddSubIssueAsync(parent, id, cancellationToken);
-            if (!linked.Ok)
-                return new ProviderResult<IssueRef>(null, linked.Error);
-        }
+            if (parent is not null)
+                await AddSubIssueAsync(parent, id, cancellationToken);
+            return number.Ref;
+        });
 
-        return ProviderResult<IssueRef>.Success(number.Ref);
-    }
-
-    async Task<ProviderResult<Unit>> AddSubIssueAsync(Number parent, long childId, CancellationToken cancellationToken)
+    async Task AddSubIssueAsync(Number parent, long childId, CancellationToken cancellationToken)
     {
         var added = await Send(parent.Repo, HttpMethod.Post, parent.Path + "/sub_issues", new { sub_issue_id = childId, replace_parent = true }, cancellationToken);
-        if (!added.Ok)
-            return new ProviderResult<Unit>(default, added.Error);
-        return added.Value!.Code == 201 ? ProviderResult<Unit>.Success(default) : GitHubApi.Unexpected<Unit>(added.Value, "POST a sub-issue");
+        added.Expect(201, "POST a sub-issue");
     }
 
     /// <summary>Sets what <paramref name="spec"/> gives (200); the body keeps its marker, and given labels keep the issue's status label.</summary>
-    public async Task<ProviderResult<IssueRef>> UpdateAsync(IssueRef issue, IssueSpec spec, CancellationToken cancellationToken)
-    {
-        if (Parse(issue) is not { } number)
-            return NotFound<IssueRef>(issue);
-        if (spec.Fields is { Count: > 0 })
-            return ProviderResult<IssueRef>.Failure("validation_failed", "GitHub Issues has no custom fields");
-        if (spec.Project is { } project && project != number.Repo.FullName)
-            return ProviderResult<IssueRef>.Failure("validation_failed", "GitHub cannot move an issue to another repository through this provider");
-        var read = await ReadAsync(number, cancellationToken);
-        if (!read.Ok)
-            return new ProviderResult<IssueRef>(null, read.Error);
-        var json = read.Value!;
-        var patch = new Dictionary<string, object>();
-        if (spec.Title is { } title)
-            patch["title"] = title;
-        if (spec.Body is { } body)
-            patch["body"] = KeyOf(json["body"]?.GetValue<string>()) is { } key ? WithMarker(body, key) : body;
-        if (spec.Labels is { } labels)
-            patch["labels"] = labels.Concat(Labels(json).Where(StatusLabels.Contains)).Distinct().ToList();
-        if (patch.Count > 0)
+    public Task<ProviderResult<IssueRef>> UpdateAsync(IssueRef issue, IssueSpec spec, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            var patched = await PatchAsync(number, patch, cancellationToken);
-            if (!patched.Ok)
-                return new ProviderResult<IssueRef>(null, patched.Error);
-        }
+            if (Parse(issue) is not { } number)
+                throw NotFound(issue);
+            if (spec.Fields is { Count: > 0 })
+                throw ProviderCall.Failure("validation_failed", "GitHub Issues has no custom fields");
+            if (spec.Project is { } project && project != number.Repo.FullName)
+                throw ProviderCall.Failure("validation_failed", "GitHub cannot move an issue to another repository through this provider");
+            var json = await ReadAsync(number, cancellationToken);
+            var patch = new Dictionary<string, object>();
+            if (spec.Title is { } title)
+                patch["title"] = title;
+            if (spec.Body is { } body)
+                patch["body"] = GitHubCodeHost.KeyOf(json["body"]?.GetValue<string>()) is { } key ? GitHubCodeHost.WithMarker(body, key) : body;
+            if (spec.Labels is { } labels)
+                patch["labels"] = labels.Concat(Labels(json).Where(StatusLabels.Contains)).Distinct().ToList();
+            if (patch.Count > 0)
+                await PatchAsync(number, patch, cancellationToken);
+            if (spec.Parent is { } parentRef && ParentOf(json) != parentRef)
+            {
+                if (Parse(parentRef) is not { } parent)
+                    throw NotFound(parentRef);
+                await ReadAsync(parent, cancellationToken);
+                await AddSubIssueAsync(parent, json["id"]!.GetValue<long>(), cancellationToken);
+            }
 
-        if (spec.Parent is { } parentRef && ParentOf(json) != parentRef)
-        {
-            if (Parse(parentRef) is not { } parent)
-                return NotFound<IssueRef>(parentRef);
-            var parentRead = await ReadAsync(parent, cancellationToken);
-            if (!parentRead.Ok)
-                return new ProviderResult<IssueRef>(null, parentRead.Error);
-            var linked = await AddSubIssueAsync(parent, json["id"]!.GetValue<long>(), cancellationToken);
-            if (!linked.Ok)
-                return new ProviderResult<IssueRef>(null, linked.Error);
-        }
-
-        return ProviderResult<IssueRef>.Success(number.Ref);
-    }
+            return number.Ref;
+        });
 
     static List<string> Labels(JsonNode json) =>
         (json["labels"] as JsonArray ?? []).Select(l => l?["name"]?.GetValue<string>() ?? "").Where(l => l.Length > 0).ToList();
 
-    async Task<ProviderResult<Unit>> PatchAsync(Number number, object patch, CancellationToken cancellationToken)
+    async Task PatchAsync(Number number, object patch, CancellationToken cancellationToken)
     {
         var patched = await Send(number.Repo, HttpMethod.Patch, number.Path, patch, cancellationToken);
-        if (!patched.Ok)
-            return new ProviderResult<Unit>(default, patched.Error);
-        return patched.Value!.Code == 200 ? ProviderResult<Unit>.Success(default) : GitHubApi.Unexpected<Unit>(patched.Value, "PATCH the issue");
+        patched.Expect(200, "PATCH the issue");
     }
 
     /// <summary>
@@ -259,56 +219,48 @@ public sealed class GitHubIssuesTracker(GitHubApi api, string? repository, IRead
     /// Either way the mapped labels other than the target are removed (one PATCH, 200); a label an unmapped status added is
     /// not a mapped one, so a later transition leaves it. An issue already in the status is left as it is.
     /// </summary>
-    public async Task<ProviderResult<Unit>> TransitionAsync(IssueRef issue, string status, CancellationToken cancellationToken)
-    {
-        var target = map.GetValueOrDefault(status, status);
-        if (Parse(issue) is not { } number)
-            return NotFound<Unit>(issue);
-        var read = await ReadAsync(number, cancellationToken);
-        if (!read.Ok)
-            return new ProviderResult<Unit>(default, read.Error);
-        var labels = Labels(read.Value!);
-        var state = read.Value!["state"]?.GetValue<string>() ?? "open";
-        var wantState = target == Closed ? Closed : "open";
-        var wantLabels = labels.Where(l => !StatusLabels.Contains(l)).Concat(target == Closed ? [] : [target]).ToList();
-        if (state == wantState && wantLabels.Order(StringComparer.Ordinal).SequenceEqual(labels.Order(StringComparer.Ordinal)))
-            return ProviderResult<Unit>.Success(default);
-        var patch = new Dictionary<string, object> { ["state"] = wantState, ["labels"] = wantLabels };
-        if (wantState == Closed)
-            patch["state_reason"] = "completed";
-        return await PatchAsync(number, patch, cancellationToken);
-    }
+    public Task<ProviderResult<Unit>> TransitionAsync(IssueRef issue, string status, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            var target = map.GetValueOrDefault(status, status);
+            if (Parse(issue) is not { } number)
+                throw NotFound(issue);
+            var read = await ReadAsync(number, cancellationToken);
+            var labels = Labels(read);
+            var state = read["state"]?.GetValue<string>() ?? "open";
+            var wantState = target == Closed ? Closed : "open";
+            var wantLabels = labels.Where(l => !StatusLabels.Contains(l)).Concat(target == Closed ? [] : [target]).ToList();
+            if (state == wantState && wantLabels.Order(StringComparer.Ordinal).SequenceEqual(labels.Order(StringComparer.Ordinal)))
+                return;
+            var patch = new Dictionary<string, object> { ["state"] = wantState, ["labels"] = wantLabels };
+            if (wantState == Closed)
+                patch["state_reason"] = "completed";
+            await PatchAsync(number, patch, cancellationToken);
+        });
 
     /// <summary>GitHub Issues has no typed links: a comment on <paramref name="from"/> names <paramref name="to"/>, once per pair and type.</summary>
-    public async Task<ProviderResult<Unit>> LinkAsync(IssueRef from, IssueRef to, string linkType, CancellationToken cancellationToken)
-    {
-        if (Parse(to) is not { } target)
-            return NotFound<Unit>(to);
-        var read = await ReadAsync(target, cancellationToken);
-        if (!read.Ok)
-            return new ProviderResult<Unit>(default, read.Error);
-        var comment = await CommentAsync(from, $"{linkType}: {target.Ref.Key}", $"link/{linkType}/{target.Ref.Key}", cancellationToken);
-        return comment.Ok ? ProviderResult<Unit>.Success(default) : new ProviderResult<Unit>(default, comment.Error);
-    }
+    public Task<ProviderResult<Unit>> LinkAsync(IssueRef from, IssueRef to, string linkType, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (Parse(to) is not { } target)
+                throw NotFound(to);
+            await ReadAsync(target, cancellationToken);
+            (await CommentAsync(from, $"{linkType}: {target.Ref.Key}", $"link/{linkType}/{target.Ref.Key}", cancellationToken)).Unwrap();
+        });
 
     /// <summary>A comment (201) with the key's marker; the issue's comments are searched for the marker first.</summary>
-    public async Task<ProviderResult<CommentRef>> CommentAsync(IssueRef issue, string body, string key, CancellationToken cancellationToken)
-    {
-        if (Parse(issue) is not { } number)
-            return NotFound<CommentRef>(issue);
-        var read = await ReadAsync(number, cancellationToken);
-        if (!read.Ok)
-            return new ProviderResult<CommentRef>(null, read.Error);
-        var comments = await api.ListAsync(number.Repo, ReadPermissions, number.Path + "/comments", j => j as JsonArray, cancellationToken);
-        if (!comments.Ok)
-            return new ProviderResult<CommentRef>(null, comments.Error);
-        if (comments.Value!.FirstOrDefault(c => KeyOf(c["body"]?.GetValue<string>()) == key)?["id"]?.GetValue<long>() is { } existing)
-            return ProviderResult<CommentRef>.Success(new CommentRef(existing.ToString(CultureInfo.InvariantCulture)));
-        var posted = await Send(number.Repo, HttpMethod.Post, number.Path + "/comments", new { body = WithMarker(body, key) }, cancellationToken);
-        if (!posted.Ok)
-            return new ProviderResult<CommentRef>(null, posted.Error);
-        return posted.Value!.Code == 201 && posted.Value.Json?["id"]?.GetValue<long>() is { } id
-            ? ProviderResult<CommentRef>.Success(new CommentRef(id.ToString(CultureInfo.InvariantCulture)))
-            : GitHubApi.Unexpected<CommentRef>(posted.Value, "POST a comment");
-    }
+    public Task<ProviderResult<CommentRef>> CommentAsync(IssueRef issue, string body, string key, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (Parse(issue) is not { } number)
+                throw NotFound(issue);
+            await ReadAsync(number, cancellationToken);
+            var comments = await api.ListAsync(number.Repo, ReadPermissions, number.Path + "/comments", j => j as JsonArray, cancellationToken);
+            if (comments.FirstOrDefault(c => GitHubCodeHost.KeyOf(c["body"]?.GetValue<string>()) == key)?["id"]?.GetValue<long>() is { } existing)
+                return new CommentRef(existing.ToString(CultureInfo.InvariantCulture));
+            var posted = await Send(number.Repo, HttpMethod.Post, number.Path + "/comments", new { body = GitHubCodeHost.WithMarker(body, key) }, cancellationToken);
+            return posted.Code == 201 && posted.Json?["id"]?.GetValue<long>() is { } id
+                ? new CommentRef(id.ToString(CultureInfo.InvariantCulture))
+                : throw posted.Unexpected("POST a comment");
+        });
 }

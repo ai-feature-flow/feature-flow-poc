@@ -59,10 +59,10 @@ public sealed class ShellSandboxTests
             return status.Value!;
         }
 
-        protected override Task<ProviderResult<ShellRun>> ExecAsync(SandboxHandle sandbox, string script, Stream? input, CancellationToken cancellationToken)
+        protected override Task<ShellRun> ExecAsync(SandboxHandle sandbox, string script, Stream? input, CancellationToken cancellationToken)
         {
             Assert.EndsWith($"tail -c +{cursor + 1} out", script, StringComparison.Ordinal);
-            return Task.FromResult(ProviderResult<ShellRun>.Success(new ShellRun(0, [.. Encoding.ASCII.GetBytes(State + "\n"), .. Written[(int)cursor..]], "")));
+            return Task.FromResult(new ShellRun(0, [.. Encoding.ASCII.GetBytes(State + "\n"), .. Written[(int)cursor..]], ""));
         }
 
         public override ProviderDescription Describe() => throw new NotSupportedException();

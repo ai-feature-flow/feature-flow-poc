@@ -108,6 +108,58 @@ public abstract class FindingsLedgerContract : ContractBase
     }
 
     [Fact]
+    public async Task The_ledger_is_read_with_its_history_and_holds_what_the_two_queries_do()
+    {
+        await TreeAsync();
+        var (inRoot, inA1, inB) = (Finding("root", "R1"), Finding("a1", "R3"), Finding("b", "R4"));
+        Ok(await Append(new RecordBatch(Findings: [inRoot, inA1, inB], FindingEvents:
+            [Event(inA1, "k1", FindingEventKinds.Raised, FindingStates.Open), Event(inB, "k1", FindingEventKinds.Raised, FindingStates.Open), Event(inRoot, "k1", FindingEventKinds.Raised, FindingStates.Open)])));
+        Ok(await Append(new RecordBatch(FindingEvents: [Event(inA1, "k2", FindingEventKinds.Triaged, FindingStates.Declined) with { Reason = "say \"no\"" }])));
+
+        foreach (var run in new[] { "root", "a", "b" })
+        {
+            var ledger = Assert.Single(await Query<LedgerRecord>(Queries.Ledger, ("run_id", Run(run))));
+
+            Assert.Equal(await Query<FindingRecord>(Queries.Findings, ("run_id", Run(run))), ledger.Findings);
+            Assert.Equal(ledger.Findings.Count + (run == "b" ? 0 : 1), ledger.Version);
+            foreach (var f in ledger.Findings)
+                Assert.Equal(await Query<FindingEventRecord>(Queries.FindingEvents, ("run_id", f.RunId), ("finding_id", f.FindingId)), ledger.HistoryOf(f));
+        }
+
+        var whole = Assert.Single(await Query<LedgerRecord>(Queries.Ledger, ("run_id", Run("root"))));
+        Assert.Equal([inA1.FindingId, inB.FindingId, inRoot.FindingId, inA1.FindingId], whole.Events.Select(e => e.FindingId));
+        var empty = Assert.Single(await Query<LedgerRecord>(Queries.Ledger, ("run_id", Run("none"))));
+        Assert.Equal((0, 0L), (empty.Findings.Count, empty.Version));
+    }
+
+    [Fact]
+    public async Task The_ledger_and_its_history_are_of_one_moment_while_others_write()
+    {
+        await TreeAsync();
+        const int writes = 40;
+        var writing = Task.Run(async () =>
+        {
+            for (var i = 0; i < writes; i++)
+            {
+                var f = Finding("a", $"R{i}");
+                Ok(await Append(new RecordBatch(Findings: [f], FindingEvents: [Event(f, "k", FindingEventKinds.Raised, FindingStates.Open)])));
+            }
+        }, Ct);
+
+        long version;
+        do
+        {
+            var ledger = Assert.Single(await Query<LedgerRecord>(Queries.Ledger, ("run_id", Run("root"))));
+            version = ledger.Version;
+            // Every write is one finding with its one event.
+            Assert.Equal(ledger.Findings.Count, version);
+        }
+        while (version < writes && !writing.IsFaulted);
+
+        await writing;
+    }
+
+    [Fact]
     public async Task A_runs_artifacts_include_its_descendants_and_are_kept_once_per_step_execution_and_name()
     {
         await TreeAsync();
