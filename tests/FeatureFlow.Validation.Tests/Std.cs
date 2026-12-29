@@ -14,6 +14,11 @@ public static class Std
     /// <summary>One text replacement in one std file. <see cref="Old"/> must occur exactly once.</summary>
     public sealed record Edit(string File, string Old, string New);
 
+    /// <summary>Makes <c>approve_spec</c> a decision that approves no plan and asks to be answered automatically.</summary>
+    public static readonly Edit AutoGate = new("templates/ticket_delivery.yaml",
+        "      prompt: std:prompts/spec_approval\n    consumes: [{ name: requirements }, { name: delivery_plan }]\n    ratifies: { approved: [requirements, delivery_plan] }\n",
+        "      prompt: std:prompts/spec_approval\n      auto: approved\n    consumes: [{ name: requirements }, { name: delivery_plan }]\n");
+
     /// <summary>Removes the implementer's <c>blocked: plan</c> route (LOG 507), so its blocked takes the template's class default.</summary>
     public static readonly Edit WithoutBlockedToPlan = new("templates/ticket_delivery.yaml",
         "    routes:\n      blocked: plan               # the planner revises with the reason; bounded by its attempts; no clean_up (LOG 507)\n", "");

@@ -111,7 +111,7 @@ its form (`docs/01` section 2.1). A list entry may instead be `parallel`,
 | `skills` | Library skills, mounted for the agent to read on demand. Added to the role's |
 | `write_access` | `none`, `branch` or `repository`. Tightens only |
 | `context` | `full` (default): the agent is given the run's step summaries. `none`: it is not, so a reviewer judges independently (from FF); it still reads why it runs again, which is addressed to it (`docs/04` section 3.5, LOG 513) |
-| `planning` | `targets` (`self`, `parent`), `templates`, `review` (`auto` or `required`): the step may propose patches to its own run's plan, or to its parent's, through the `inspect_plan` and `propose_patch` tools (`docs/04` section 6.1), by the rules of `docs/05` section 6. A recovery's re-plan names a step that has it (`docs/01` section 7.2); std's planners, designer and implementer have it (LOG 509, 524) |
+| `planning` | `targets` (`self`, `parent`), `templates`: the step may propose patches to its own run's plan, or to its parent's, through the `inspect_plan` and `propose_patch` tools (`docs/04` section 6.1), by the rules of `docs/05` section 6. A recovery's re-plan names a step that has it (`docs/01` section 7.2); std's planners, designer and implementer have it (LOG 509, 524) |
 | `push` | Default `true`. `false`: the agent's commits are not pushed (scratch work) |
 | `on_uncommitted` | `commit` (default) or `fail`: what to do with changes left uncommitted at the end |
 
@@ -122,7 +122,6 @@ its form (`docs/01` section 2.1). A list entry may instead be `parallel`,
   decision:
     type: ticket.spec_approval          # declared in the library (docs/05)
     prompt: std:prompts/spec_approval
-    auto: approved                      # requested auto-resolution, within organisation policy
   consumes: [{ name: spec }]
   ratifies: { approved: [spec] }
   outcomes: { approved: success, rejected: failure, needs_research: blocked }
@@ -132,7 +131,7 @@ its form (`docs/01` section 2.1). A list entry may instead be `parallel`,
 |---|---|
 | `type` | The decision type. Who may answer comes from organisation policy for that type |
 | `prompt` | Library prompt, rendered with `with` |
-| `auto` | The outcome the template asks policy to choose without a human. Applied only if organisation policy allows auto-resolution for this type (`docs/05`) |
+| `auto` | The outcome the template asks policy to choose without a human. Applied only if organisation policy allows auto-resolution for this type (`docs/05`). Refused on a decision that `ratifies`, a plan approval: the organisation alone decides whether that needs a person (`docs/05` section 6.1) |
 | `session` | Optional: open an interactive session (`docs/01` section 7.1). Names the workspace repository and folder, the files the person writes and their artifact types, and `checks_from`: the later steps whose checks the person may run before submitting |
 
 ### 2.4 Engine actions
@@ -423,7 +422,10 @@ ratifies: { approved: [spec] }
 ```
 
 Both name consumed artifacts and record, per outcome, against their exact
-revisions (`docs/01` section 5.3). `ratifies` is allowed on decisions only.
+revisions (`docs/01` section 5.3). `ratifies` is allowed on decisions only, and
+names one outcome. A decision that ratifies is a **plan approval**: at a level
+where agents plan alone it takes that outcome without a person (`docs/05`
+section 6.1).
 
 ---
 
@@ -535,7 +537,7 @@ A child's agent step whose `planning.targets` contains `parent` proposes with
 `target: parent` (`docs/04` section 6.1). The parent consents by naming the
 child's template in its `run.child`; there is no other key. The parent's core
 checks and applies the patch as any patch (section 10), by the parent's rules
-plus the child step's own `planning.review` (`docs/05` section 6); a held patch
+and level (`docs/05` section 6); a held patch
 waits at the parent's `run.child` step. `resume_at` may be omitted: the parent
 continues where it was. The child run goes on by its step's outcome either way
 (LOG 521).
@@ -705,7 +707,7 @@ steps:
     tracker: { on_start: in_progress }
 
   - id: approve_spec
-    decision: { type: ticket.spec_approval, prompt: std:prompts/spec_approval, auto: approved }
+    decision: { type: ticket.spec_approval, prompt: std:prompts/spec_approval }
     consumes: [{ name: plan }]
     ratifies: { approved: [plan] }
     outcomes: { approved: success, rejected: failure }

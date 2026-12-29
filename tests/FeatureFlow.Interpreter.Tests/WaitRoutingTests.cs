@@ -331,7 +331,7 @@ public class WaitRoutingTests
     [InlineData("reject", PatchStatus.Rejected)]
     public void A_patch_approval_is_approved_or_rejected(string action, PatchStatus status)
     {
-        var core = Started(new RunOptions { RequireReview = true });
+        var core = Started();
         var d = new Model.DiagnosticBag();
         var read = PatchReader.Read(Model.Yaml.YamlText.Parse(
             "{ api_version: feature-flow/v1, kind: patch, base_revision: 1, resume_at: approve, changes: [{ op: set, target: merge, field: limits, value: { attempts: 2 } }] }", "patch", d)!, d)!;

@@ -347,7 +347,8 @@ two cannot disagree. It decides, in order:
 A wait closes one way: answered; timed out (a question); its step ended (a
 question, or an action's gate when the step fails or cannot answer); answered on
 the code host (the `merge_action` gate, section 4.5); or withdrawn (its join
-decided, its step was skipped, or the run ended). The closed waits are carried
+decided, but not a child's change to this run's plan; its step was skipped; or
+the run ended). The closed waits are carried
 across a hand-over with the rest of the core's state, so a repeated answer is
 still a duplicate in the next run. The record store's wait record has kind
 `gate`, `question`, `intervention`, `patch_approval` or `breakpoint`, the decision
@@ -411,6 +412,10 @@ auto-resolution for the type, the decision resolves at once with that outcome,
 recorded with actor `policy`. An automatic answer is not a person's signature:
 where a later step needs a person's approval (for example a merge into the
 default branch, `docs/05`), an automatic answer does not satisfy it.
+
+A plan approval, a decision that `ratifies`, has no `auto`. It takes the outcome
+that ratifies at once, by `policy`, where the organisation lets agents plan alone
+at the run's level (`docs/05` section 6.1).
 
 ### 4.3 Interventions
 
@@ -490,7 +495,7 @@ tools besides `report` and `ask_human` (LOG 519):
 
 | Tool | Input | Answer |
 |---|---|---|
-| `inspect_plan` | `target`: `self` (default) or `parent` | The plan as the agent may see it: run id, level, revision; its own step and execution; its authority (`targets`, `review`, whether the organisation requires review, `planning.allowed_roles`); the readable form; each step's id, form, role or action, outcomes and routes, protection, status, and the step as written; where the run is; its staged proposal. Not other runs, people, wait or artifact contents, or configuration. Or `unavailable`, with why |
+| `inspect_plan` | `target`: `self` (default) or `parent` | The plan as the agent may see it: run id, level, revision; its own step and execution; its authority (`targets`; `approval`, why a person approves every change to that plan, absent when none must; `planning.allowed_roles`); the readable form; each step's id, form, role or action, outcomes and routes, protection, status, and the step as written; where the run is; its staged proposal. Not other runs, people, wait or artifact contents, or configuration. Or `unavailable`, with why |
 | `propose_patch` | `target`, `base_revision`, `resume_at` (required for `self`), `reason`, `changes` (the operations of `docs/03` section 10.2, as JSON); or `withdraw: true` | `staged`, with `effect: applies` or `needs_approval` and the reasons; `refused`, with the checks' messages; `withdrawn`; `limit`; `unavailable` |
 
 **How a proposal takes effect.** `propose_patch` checks the patch against the

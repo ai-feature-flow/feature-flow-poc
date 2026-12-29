@@ -72,9 +72,9 @@ public sealed class RestartRunTests : IAsyncDisposable
 
     static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    async Task<string> StartAsync()
+    async Task<string> StartAsync(string more = "")
     {
-        var (status, body) = await ApiWorld.PostAsync(world.As("eve", "steerer"), "runs", $$"""{ "template": "probe:templates/two", "repositories": ["{{Repo}}"] }""");
+        var (status, body) = await ApiWorld.PostAsync(world.As("eve", "steerer"), "runs", $$"""{ "template": "probe:templates/two", "repositories": ["{{Repo}}"]{{more}} }""");
         Assert.True(status == HttpStatusCode.Created, body);
         return JsonSerializer.Deserialize<StartRunResponse>(body, ApiJson.Options)!.RunId;
     }
@@ -127,6 +127,19 @@ public sealed class RestartRunTests : IAsyncDisposable
         Assert.Equal((HttpStatusCode.BadRequest, $"run {old} was already restarted, as {started}: restart that run"), (again, refusal));
         // Neither what it was started with nor its state is listed among its artifacts.
         Assert.Empty(JsonSerializer.Deserialize<ArtifactList>(await world.As("ann", "steerer").GetStringAsync($"runs/{old}/artifacts", Ct), ApiJson.Options)!.Artifacts);
+    }
+
+    /// <summary>What the first requester asked holds for the line of runs: a restart does not loosen it (docs/05 section 6.1).</summary>
+    [Fact]
+    public async Task A_restart_keeps_that_a_person_approves_every_plan()
+    {
+        var old = await StartAsync(", \"approve_plans\": true");
+        await EndAsync(old);
+
+        var (status, text) = await RestartAsync(old);
+
+        Assert.True(status == HttpStatusCode.Created, text);
+        Assert.Equal([true, true], world.Temporal.Starts.Select(s => s.ApprovePlans));
     }
 
     [Fact]

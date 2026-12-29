@@ -108,7 +108,7 @@ public sealed class Harness : IAsyncDisposable
 
     /// <summary>
     /// Starts an engine. <paramref name="script"/> is the fake script's <c>steps</c> section in YAML, beside its defaults
-    /// (<see cref="DefaultVisits"/>); <paramref name="autoApprove"/> sets the organisation's approval rule for every decision type;
+    /// (<see cref="DefaultVisits"/>); <paramref name="autoApprove"/> lets the organisation's approval rule for every decision type resolve it, and tickets plan alone;
     /// <paramref name="without"/> leaves provider types of <see cref="MemoryTypes"/>, or <c>validator</c>, unconfigured, so a
     /// test can configure its own in <paramref name="providers"/> or run without one; <paramref name="noEdits"/> names steps
     /// whose agent changes nothing although it may write.
@@ -182,6 +182,7 @@ public sealed class Harness : IAsyncDisposable
               approval:
                 - { match: "*", roles: [approver], auto: {{(autoApprove ? "true" : "false")}}, from_chat: {{(fromChat ? "true" : "false")}} }
             {{policy}}
+            {{(autoApprove ? "  planning: { levels: { ticket: autonomous } }" : "")}}
             {{organisation}}
             """);
         var configuration = FeatureFlowConfiguration.Load(IOPath.Combine(folder, "installation.yaml"), IOPath.Combine(folder, "organisation.yaml"));

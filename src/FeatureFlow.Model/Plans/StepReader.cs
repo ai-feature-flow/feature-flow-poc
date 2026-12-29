@@ -82,9 +82,8 @@ public static partial class StepReader
             foreach (var item in LibraryItemReader.Seq(p.Node("templates"), d, "planning.templates"))
                 if (LibraryItemReader.Ref(item, p, "planning.templates entry") is { } t)
                     templates.Add(t);
-            var review = p.Enum("review", ["auto", "required"]) ?? "auto";
             p.Finish();
-            planning = new PlanningSpec(targets, templates, review);
+            planning = new PlanningSpec(targets, templates);
         }
 
         var push = a.Bool("push") ?? true;

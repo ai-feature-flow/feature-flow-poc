@@ -52,8 +52,8 @@ public sealed class PlanningEndpointTests : IDisposable
         }
     }
 
-    static PatchPreview Answer(string status, int revision = 4, string? forwardTo = null, bool review = false, params string[] said) =>
-        new(status, status == PatchPreview.NeedsApproval ? said : [], status == PatchPreview.NeedsApproval ? [] : said, revision, forwardTo, review);
+    static PatchPreview Answer(string status, int revision = 4, string? forwardTo = null, params string[] said) =>
+        new(status, status == PatchPreview.NeedsApproval ? said : [], status == PatchPreview.NeedsApproval ? [] : said, revision, forwardTo);
 
     public PlanningEndpointTests()
     {
@@ -86,11 +86,11 @@ public sealed class PlanningEndpointTests : IDisposable
     [Fact]
     public async Task A_proposal_that_passes_is_staged_and_the_accepted_report_carries_it()
     {
-        signals.Preview = (_, _) => Answer(PatchPreview.NeedsApproval, said: "implement has planning.review: required");
+        signals.Preview = (_, _) => Answer(PatchPreview.NeedsApproval, said: "a person approves every change to a plan at level ticket");
         var staged = await AgentEndpoint.ProposePatchAsync(services, Claims, Json(Proposal), Ct);
 
         Assert.Equal((AgentEndpoint.PatchReply.Staged, PatchPreview.NeedsApproval, 4), (staged.Status, staged.Effect, staged.Revision));
-        Assert.Contains("a person decides it, because: implement has planning.review: required", staged.Message, StringComparison.Ordinal);
+        Assert.Contains("a person decides it, because: a person approves every change to a plan at level ticket", staged.Message, StringComparison.Ordinal);
         var query = Assert.IsType<PatchPreviewQuery>(Assert.Single(signals.Queries).Query);
         Assert.Equal((Claims.StepKey, false), (query.StepKey, query.ToParent));
         var patch = JsonNode.Parse(query.Patch)!;
@@ -169,12 +169,12 @@ public sealed class PlanningEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task A_proposal_for_the_parent_is_previewed_by_the_parent_with_the_step_s_review_and_carried_to_it()
+    public async Task A_proposal_for_the_parent_is_previewed_by_the_parent_and_carried_to_it()
     {
         signals.Preview = (workflow, query) => query switch
         {
-            PatchPreviewQuery { ToParent: true } when workflow == "wf-child" => Answer(PatchPreview.Forward, forwardTo: "wf-parent", review: true),
-            ChildPatchPreviewQuery when workflow == "wf-parent" => Answer(PatchPreview.NeedsApproval, revision: 9, said: "the child's step has planning.review: required"),
+            PatchPreviewQuery { ToParent: true } when workflow == "wf-child" => Answer(PatchPreview.Forward, forwardTo: "wf-parent"),
+            ChildPatchPreviewQuery when workflow == "wf-parent" => Answer(PatchPreview.NeedsApproval, revision: 9, said: "a person approves every change to a plan at level epic"),
             _ => throw new InvalidOperationException($"unexpected {query} on {workflow}"),
         };
         var staged = await AgentEndpoint.ProposePatchAsync(services, Claims,
@@ -182,7 +182,7 @@ public sealed class PlanningEndpointTests : IDisposable
 
         Assert.Equal((AgentEndpoint.PatchReply.Staged, 9), (staged.Status, staged.Revision));
         var child = Assert.IsType<ChildPatchPreviewQuery>(signals.Queries[1].Query);
-        Assert.Equal(("wf-child", "implement", true), (child.ChildWorkflowId, child.ProposerStepId, child.ReviewRequired));
+        Assert.Equal(("wf-child", "implement"), (child.ChildWorkflowId, child.ProposerStepId));
         Assert.True((await AgentEndpoint.ReportAsync(services, Claims, Json(Report), Ct)).Accepted);
         Assert.True(Assert.Single(await ReportsAsync()).Report!.PatchToParent);
     }
@@ -193,8 +193,8 @@ public sealed class PlanningEndpointTests : IDisposable
         AgentPlanView View(string status, string? forward, AgentPlanAuthority? authority, int revision) =>
             new(status, null, forward, "run-x", "ticket", revision, null, authority, "readable", [], []);
         signals.Plan = (workflow, query) => workflow == "wf-child"
-            ? View(AgentPlanView.Forward, "wf-parent", new AgentPlanAuthority(["parent"], "required", false, null), 0)
-            : View(AgentPlanView.Ok, null, new AgentPlanAuthority([], "", true, ["std:roles/implementer"]), 9);
+            ? View(AgentPlanView.Forward, "wf-parent", new AgentPlanAuthority(["parent"], null, null), 0)
+            : View(AgentPlanView.Ok, null, new AgentPlanAuthority([], "a person approves", ["std:roles/implementer"]), 9);
         await AgentEndpoint.ProposePatchAsync(services, Claims, Json(Proposal), Ct);
 
         var answer = await AgentEndpoint.InspectPlanAsync(services, Claims, AgentEndpoint.Parent, Ct);
@@ -203,7 +203,7 @@ public sealed class PlanningEndpointTests : IDisposable
         Assert.Equal(("wf-child", "child"), (asked.StepKey, asked.Target));
         Assert.Equal(9, answer["revision"]!.GetValue<int>());
         Assert.Equal(["parent"], answer["authority"]!["targets"]!.AsArray().Select(t => t!.ToString()));
-        Assert.Equal(("required", true), (answer["authority"]!["review"]!.ToString(), answer["authority"]!["require_review"]!.GetValue<bool>()));
+        Assert.Equal("a person approves", answer["authority"]!["approval"]!.ToString());
         Assert.Equal("migrate", answer["staged"]!["patch"]!["resume_at"]!.ToString());
     }
 

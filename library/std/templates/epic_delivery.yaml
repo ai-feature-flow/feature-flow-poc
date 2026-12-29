@@ -45,7 +45,7 @@ steps:
       role: std:roles/designer
       task: std:tasks/design_epic
       skills: [std:skills/solution_design, std:skills/verification]
-      planning: { targets: [self], review: required }   # so a person's replan is accepted (LOG 509)
+      planning: { targets: [self] }   # so a person's replan is accepted (LOG 509)
     with: { epic_name: { expr: "params.epic_name" } }
     consumes:
       - { name: child_requirements, from: parent, optional: true }

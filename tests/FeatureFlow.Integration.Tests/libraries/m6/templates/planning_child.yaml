@@ -4,8 +4,8 @@ metadata:
   name: planning_child
   level: ticket
   description: >-
-    A planner with authority over its parent's plan whose every proposal a person
-    reviews (planning.review: required): its patch is held at the parent.
+    A planner with authority over its parent's plan: its patch is held at the
+    parent, whose level a person approves plans at.
 
 defaults:
   routes:
@@ -16,6 +16,6 @@ steps:
     agent:
       role: std:roles/planner
       task: m6:tasks/note
-      planning: { targets: [parent], review: required }
+      planning: { targets: [parent] }
     outcomes: { planned: success, blocked: blocked }
     routes: { planned: { end: completed } }

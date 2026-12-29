@@ -13,6 +13,22 @@ public sealed class PolicyTests
 {
     static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>Plan approvals follow <c>planning.levels</c>, but what a person wrote in a session a person approves; other decisions follow their rule.</summary>
+    [Fact]
+    public async Task At_an_autonomous_level_an_agents_plan_is_shown_as_approved_automatically_and_a_persons_is_not()
+    {
+        await using var world = new ReadsWorld("project");
+        var parameters = new Dictionary<string, string> { ["project_name"] = "\"billing\"" };
+        var run = await world.StartAsync("std:templates/project_delivery", "project", parameters, "acme/api");
+        await world.IndexAsync(run, "std:templates/project_delivery", ["acme/api"], parameters);
+
+        var automatic = (await world.GetAsync<RunPolicyView>($"runs/{run}/policy")).Decisions.ToDictionary(d => d.DecisionType, d => d.Automatic);
+
+        Assert.True(automatic["project.epic_plan_approval"]);
+        Assert.False(automatic["project.requirements_approval"]);
+        Assert.False(automatic["project.requirements_session"]);
+    }
+
     [Fact]
     public async Task Each_decision_type_of_a_tickets_plan_shows_its_steps_and_the_rule_that_decides_it()
     {
@@ -24,7 +40,7 @@ public sealed class PolicyTests
         var policy = await world.GetAsync<RunPolicyView>($"runs/{run}/policy");
 
         var decisions = policy.Decisions.ToDictionary(d => d.DecisionType, d => (Steps: string.Join(",", d.StepIds), Roles: string.Join(",", d.Roles), d.MinCount, d.Automatic, d.Source));
-        // The organisation's 'ticket.*' rule decides the spec approval over std's default_approval (which allows auto).
+        // The organisation's 'ticket.*' rule decides the spec approval over std's default_approval.
         Assert.Equal(("approve_spec", "approver,admin", 1, false, "organisation"), decisions["ticket.spec_approval"]);
         // An action's gate, by the plan's level.
         Assert.Equal(("deliver.merge", "organisation"), (decisions["ticket.merge_action"].Steps, decisions["ticket.merge_action"].Source));

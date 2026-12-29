@@ -302,7 +302,7 @@ public partial class RunWorkflow
                 continue;
             }
 
-            core.Apply(new ChildPatchProposed(childStep, patch, signal.ProposerStepId, signal.ReviewRequired));
+            core.Apply(new ChildPatchProposed(childStep, patch, signal.ProposerStepId));
         }
 
         // A child's end is confirmed by reading the child; while draining, the read waits for the next run.
@@ -351,7 +351,7 @@ public partial class RunWorkflow
                     break;
                 case SendPatchToParent p when input.ParentWorkflowId is { } parent:
                     await SignalQuietlyAsync(parent, RunWorkflowNames.ParentPatch,
-                        [new ParentPatchSignal(Workflow.Info.WorkflowId, p.StepId, PatchReader.Write(p.Patch), p.ReviewRequired)]);
+                        [new ParentPatchSignal(Workflow.Info.WorkflowId, p.StepId, PatchReader.Write(p.Patch))]);
                     break;
                 case OverrideLibrary o:
                     // A person approved an agent's library override (docs/05 section 6): it is theirs, recorded as their override.
@@ -732,7 +732,7 @@ public partial class RunWorkflow
         var childInput = new RunStart(spec.WorkflowId, spec.Template, spec.Repositories, spec.Parameters,
             LockRef, input.DryRun, input.Requester, Workflow.Info.WorkflowId, s.StepId, input.HandOverEvents, ParentBranch: core.WorkBranch(),
             ParentArtifacts: spec.ParentArtifacts, RootArtifacts: spec.RootArtifacts, TrackerIssue: spec.TrackerIssue, WorkItems: budget, ParentContext: spec.ParentContext,
-            StartedAt: Workflow.UtcNow, AcceptedUnprotected: input.AcceptedUnprotected);
+            StartedAt: Workflow.UtcNow, AcceptedUnprotected: input.AcceptedUnprotected, ApprovePlans: input.ApprovePlans);
         // What this run has produced is recorded before a child exists, so the artifact index lists a parent's artifacts
         // before the child's that may consume them (m8-results Foundations, follow-up 4).
         await RecordAsync();

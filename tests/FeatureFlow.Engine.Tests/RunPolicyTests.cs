@@ -45,6 +45,18 @@ public sealed class RunPolicyTests
         Assert.False(outside("project.requirements_approval"));
     }
 
+    /// <summary>Docs/05 section 6: the organisation's levels are fixed for the run; whoever starts it may only make it stricter.</summary>
+    [Fact]
+    public void A_run_carries_the_levels_agents_plan_alone_at_and_none_when_its_requester_approves_plans()
+    {
+        var policy = new PolicyConfig([], null, null, null, null) { AutonomousLevels = ["epic"] };
+        var services = Services(new OrganisationConfig("acme", [], policy, "o.yaml"));
+
+        Assert.Equal(["epic"], services.Policy(Declared).ToOptions().AutonomousLevels);
+        Assert.Empty(services.Policy(Declared, approvePlans: true).ToOptions().AutonomousLevels);
+        Assert.Empty(Services(new OrganisationConfig("acme", [], new PolicyConfig([], null, null, null, null), "o.yaml")).Policy(Declared).ToOptions().AutonomousLevels);
+    }
+
     [Fact]
     public void A_run_carries_the_organisations_merge_floors_and_ceiling_so_a_patch_is_checked_against_them()
     {

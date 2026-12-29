@@ -92,14 +92,14 @@ public sealed record AgentSpec(
     string OnUncommitted,
     SourceLocation? ToolsLocation);
 
-public sealed record PlanningSpec(IReadOnlyList<string> Targets, IReadOnlyList<ItemRef> Templates, string Review);
+public sealed record PlanningSpec(IReadOnlyList<string> Targets, IReadOnlyList<ItemRef> Templates);
 
 /// <summary>
 /// An agent step's planning authority as its activity and sandbox see it (from <see cref="PlanningSpec"/>): the plans it may
-/// propose a patch to (<c>self</c>, <c>parent</c>) and its <c>review</c> (<c>required</c> or <c>auto</c>). Null when the step has no
+/// propose a patch to (<c>self</c>, <c>parent</c>), and whether a person approves every change to its own run's plan. Null when the step has no
 /// <c>planning</c>. Here rather than with the activity records because the interpreter and the providers both carry it.
 /// </summary>
-public sealed record PlanningGrant(IReadOnlyList<string> Targets, string Review);
+public sealed record PlanningGrant(IReadOnlyList<string> Targets, bool Approval);
 
 public sealed record SessionFile(string Path, string Name, ItemRef? Type);
 
@@ -174,6 +174,16 @@ public sealed class Step
     public List<ArtifactIn> Consumes { get; } = [];
     public Dictionary<string, Verdict> Verdicts { get; } = [];
     public Dictionary<string, IReadOnlyList<string>> Ratifies { get; } = [];
+
+    /// <summary>
+    /// The outcome this step, a plan approval, may take without a person (docs/05 section 6.1): the one it ratifies on. Null when it
+    /// approves no plan, or takes from the person more than the choice: an interactive session, or an artifact on that outcome.
+    /// </summary>
+    public string? UnattendedApproval =>
+        Ratifies.Count == 1 && Ratifies.Keys.Single() is var outcome && Decision is { Session: null } && !Produces.Any(p => p.Outcome is null || p.Outcome == outcome)
+            ? outcome
+            : null;
+
     public List<OutputDecl> Outputs { get; } = [];
     public Limits? Limits { get; set; }
     public YNode? Repository { get; set; }

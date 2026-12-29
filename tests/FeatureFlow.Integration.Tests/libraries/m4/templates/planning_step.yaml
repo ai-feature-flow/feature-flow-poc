@@ -5,7 +5,7 @@ metadata:
   level: ticket
   description: >-
     agent_step with planning authority: the implementer may propose a change to the run's plan, which a person reviews
-    (planning.review: required) before it applies.
+    (the default, policy.planning.levels) before it applies.
   branch_pattern: "ff/ticket/{{ params.ticket_id }}"
 
 artifact_types:
@@ -24,7 +24,7 @@ steps:
     agent:
       role: std:roles/implementer
       task: m4:tasks/agent_task
-      planning: { targets: [self], review: required }
+      planning: { targets: [self] }
     with:
       ticket_id: { expr: "params.ticket_id" }
       instruction: { expr: "params.instruction" }

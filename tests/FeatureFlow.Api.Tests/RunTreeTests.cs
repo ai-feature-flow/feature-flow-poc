@@ -31,7 +31,7 @@ public sealed class ReadsWorld : IAsyncDisposable
 
     public static readonly LibrarySet Libraries = new(Library.Library.Open(Path.Combine(Repository.Root, "library", "std"), new DiagnosticBag())!);
 
-    public ReadsWorld()
+    public ReadsWorld(params string[] autonomousLevels)
     {
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "secrets.json"), """{ "api_token": "right" }""");
@@ -50,7 +50,7 @@ public sealed class ReadsWorld : IAsyncDisposable
             new ApiAuthConfig("local_token", "secrets/api_token", "tester", ["viewer", "approver", "steerer", "admin"]), 3, 10, Path.Combine(folder, "installation.yaml"));
         var rules = new[] { "project.*", "epic.*", "ticket.*" }.Select(m => new ApprovalRule(m, ["approver"], 1, false, new Cap<bool>(false, false))).ToList();
         var organisation = new OrganisationConfig("t", [new LibrarySourceConfig("std", "directory", Path.Combine(Repository.Root, "library", "std"))],
-            new PolicyConfig(rules, null, null, null, null), Path.Combine(folder, "organisation.yaml"));
+            new PolicyConfig(rules, null, null, null, null) { AutonomousLevels = autonomousLevels }, Path.Combine(folder, "organisation.yaml"));
         app = ApiApp.Build(new ApiServices(providers, installation, organisation, Temporal.Client), "http://127.0.0.1:0");
         app.StartAsync(Ct).GetAwaiter().GetResult();
         Http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First()) };

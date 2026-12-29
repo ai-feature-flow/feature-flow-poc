@@ -33,7 +33,7 @@ public class PolicyRunTests
         var policy = (await h.ShowAsync(id))["timeline"]!.AsArray().Where(e => e!["kind"]!.ToString() == "policy").Select(e => e!["detail"]!.ToString()).ToList();
         Assert.Contains(policy, l => l.StartsWith("approve_spec who answers: approver, 2 people", StringComparison.Ordinal)
                                      && l.Contains("min_count from team api's rule 'ticket.*'", StringComparison.Ordinal));
-        Assert.Contains(policy, l => l.StartsWith("approve_spec auto-resolution: a person answers (auto not allowed)", StringComparison.Ordinal));
+        Assert.Contains(policy, l => l.StartsWith("approve_spec plan approval: a person answers", StringComparison.Ordinal));
         Assert.Contains(policy, l => l.StartsWith("deliver.merge who merges:", StringComparison.Ordinal));
         Assert.Contains(policy, l => l.StartsWith("deliver.merge checks before merging: checks required", StringComparison.Ordinal));
         h.Cli("abort", id, "--reason", "test done");
@@ -42,14 +42,14 @@ public class PolicyRunTests
     [Fact]
     public async Task An_automatic_answer_names_policy_as_its_actor()
     {
-        // The organisation allows auto-resolution, so approve_spec answers itself; its timeline entry names policy, never a person (docs/04 section 4.2).
+        // Tickets are autonomous, so approve_spec answers itself; its timeline entry names policy, never a person (docs/04 section 4.2).
         await using var h = await Harness.StartAsync("policy-auto", autoApprove: true);
         var id = h.Start("std:templates/ticket_delivery", "--param", "ticket_id=FF-1", "--repo", "acme/api");
         string? detail = null;
         for (var until = DateTime.UtcNow + Timeout; detail is null && DateTime.UtcNow < until; await Task.Delay(200, TestContext.Current.CancellationToken))
             detail = (await h.ShowAsync(id))["timeline"]!.AsArray().FirstOrDefault(e => e!["kind"]!.ToString() == "auto_resolved")?["detail"]?.ToString();
 
-        Assert.Equal("approved by policy", detail);
+        Assert.Equal("approved by policy, without a person (policy.planning.levels.ticket is autonomous)", detail);
         h.Cli("abort", id, "--reason", "test done");
     }
 
@@ -60,9 +60,9 @@ public class PolicyRunTests
         var id = h.Start("std:templates/ticket_delivery", "--param", "ticket_id=FF-2", "--repo", "acme/api");
         var waitId = await h.WaitForWaitAsync(id, Timeout);
         Assert.NotNull(waitId);
-        // The organisation allows no auto-resolution, so run start reported that the template's request has no effect.
+        // No level is autonomous, so run start reported that a person approves the plan.
         var start = (await h.ShowAsync(id))["timeline"]!.AsArray().Select(e => e!["detail"]?.ToString() ?? "").ToList();
-        Assert.Contains(start, d => d.Contains("approve_spec auto-resolution: a person answers (auto not allowed)", StringComparison.Ordinal));
+        Assert.Contains(start, d => d.Contains("approve_spec plan approval: a person answers", StringComparison.Ordinal));
 
         using var http = new HttpClient { BaseAddress = new Uri(h.Api) };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await File.ReadAllTextAsync(h.TokenFile, TestContext.Current.CancellationToken));

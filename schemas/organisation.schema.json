@@ -155,22 +155,14 @@
                 "type": "string"
               }
             },
-            "require_review": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "match": {
-                    "type": "string"
-                  },
-                  "value": {
-                    "$ref": "#/definitions/cap"
-                  }
-                },
-                "additionalProperties": false,
-                "required": [
-                  "match",
-                  "value"
+            "levels": {
+              "type": "object",
+              "description": "Whether agents plan without a person, for each level; approve when not named",
+              "additionalProperties": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "autonomous"
                 ]
               }
             }

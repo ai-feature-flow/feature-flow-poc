@@ -247,6 +247,17 @@ your choice. To refuse such runs for everyone, add this under `policy` in `organ
     default_branch: { require_protection: true }
 ```
 
+**How far agents plan alone.** By default a person approves every plan and every change an agent makes to one. To let
+agents plan tickets and epics alone, add this under `policy` in `organisation.yaml` and restart the hosts
+(`docs/05` section 6.1):
+
+```yaml
+  planning:
+    levels: { epic: autonomous, ticket: autonomous }
+```
+
+For one run you can still ask to approve every plan: tick the box on the start form, or pass `--approve-plans`.
+
 A run spends model quota. To end one early, use **Abort** on its page and give a reason.
 
 ## 8. Stop, restart, update

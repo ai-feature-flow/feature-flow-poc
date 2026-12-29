@@ -21,7 +21,7 @@ public static partial class ApiApp
         /// run. Each decision type its plan can open (a decision step's type, else <c>&lt;level&gt;.decision</c>; an action's gate
         /// type, such as <c>ticket.merge_action</c>) with its steps and the rule <see cref="Approval.For"/> finds in the run's
         /// scope: the roles that may answer (an admin wherever a steerer may), how many must, whether it may be answered
-        /// automatically, and whether the rule is the organisation's, a library's or the engine's default. The library rules
+        /// automatically (a plan approval by <c>planning.levels</c>), and whether the rule is the organisation's, a library's or the engine's default. The library rules
         /// are those of the libraries the run is locked to. Each override key of the catalogue but <c>answer</c> and
         /// <c>answer_question</c>, its roles and whether the caller holds one; and the attempt limits configuration sets, null where it
         /// leaves the engine's default.
@@ -41,15 +41,18 @@ public static partial class ApiApp
             {
                 IReadOnlyList<DecisionTypeItem> declared = [.. loaded.Libraries.DecisionTypes];
                 var level = plan.Document.Level ?? "run";
+                // What a person writes in an interactive session, a person approves (docs/05 section 6.1).
+                var written = plan.AllSteps.SelectMany(s => s.Decision?.Session?.Files ?? []).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
                 var types = plan.AllSteps
-                    .Select(s => (Step: s.Id, Type: s.Form == Model.Plans.StepForm.Decision ? s.Decision?.Type ?? $"{level}.decision" : s.Descriptor?.GateType(level)))
+                    .Select(s => (Step: s.Id, PlanApproval: s.Ratifies.Count > 0, Unattended: s.UnattendedApproval is { } outcome && !written.Overlaps(s.Ratifies[outcome]), Type: s.Form == Model.Plans.StepForm.Decision ? s.Decision?.Type ?? $"{level}.decision" : s.Descriptor?.GateType(level)))
                     .Where(x => x.Type is not null).GroupBy(x => x.Type!, StringComparer.Ordinal);
                 foreach (var type in types)
                 {
                     var approval = Approval.For(type.Key, policy, team, declared);
                     decisions.Add(new DecisionPolicyView(type.Key, type.Select(x => x.Step).ToList(),
                         PeopleRoles.WithAdmin(approval.Rule.Roles, policy),
-                        (int)Math.Max(1, approval.Rule.MinCount), approval.Rule.Auto.Value, SourceOf(approval)));
+                        (int)Math.Max(1, approval.Rule.MinCount),
+                        type.All(x => x.PlanApproval ? x.Unattended && policy.AutonomousLevels.Contains(level) : approval.Rule.Auto.Value), SourceOf(approval)));
                 }
             }
 

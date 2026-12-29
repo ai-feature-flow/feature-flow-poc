@@ -138,6 +138,16 @@ public sealed class RunCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Start_asks_a_person_to_approve_every_plan_only_when_told_to()
+    {
+        var (plain, _, plainError) = await RunAsync("start", "std:templates/ticket_delivery");
+        var (approving, _, approvingError) = await RunAsync("start", "std:templates/ticket_delivery", "--approve-plans");
+
+        Assert.True((plain, approving) == (0, 0), plainError + approvingError);
+        Assert.Equal([false, true], received.Select(r => JsonSerializer.Deserialize<StartRunRequest>(r.Body, ApiJson.Options)!.ApprovePlans));
+    }
+
+    [Fact]
     public async Task Plan_prints_the_current_revision_and_its_readable_form()
     {
         var (exit, output, _) = await RunAsync("plan", "r1");

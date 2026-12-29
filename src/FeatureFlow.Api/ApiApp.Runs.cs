@@ -111,7 +111,7 @@ public static partial class ApiApp
             var lockRef = await WriteLockAsync(libraries, context.RequestAborted);
             var runId = RunId(Guid.NewGuid().ToByteArray());
             var start = new RunStart(runId, template, repositories, parameters, lockRef, dryRun, caller.Actor, HandOverEvents: handOver, ParentBranch: parentBranch,
-                TrackerIssue: trackerIssue, AcceptedUnprotected: body.AcceptUnprotected ? repositories : null);
+                TrackerIssue: trackerIssue, AcceptedUnprotected: body.AcceptUnprotected ? repositories : null, ApprovePlans: body.ApprovePlans);
             return await LaunchAsync(start, DateTimeOffset.UtcNow, null, context.RequestAborted);
         }
 

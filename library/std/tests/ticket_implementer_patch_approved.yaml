@@ -3,7 +3,7 @@ kind: workflow_test
 name: ticket_implementer_patch_approved
 description: >-
   The implementer finds a gap the plan did not foresee and proposes a step,
-  migrate, after its own. Its planning grant has review: required, so the
+  migrate, after its own. No level is autonomous here, so the
   patch waits for a person; approved, the plan moves to its next revision,
   the run continues at migrate, and then verify and deliver run as before.
 template: std:templates/ticket_delivery

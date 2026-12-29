@@ -38,7 +38,7 @@ steps:
       role: std:roles/planner
       task: { param: planner_task }
       skills: [std:skills/verification, std:skills/solution_design]
-      planning: { targets: [self], review: required }   # so a person's replan is accepted (LOG 509)
+      planning: { targets: [self] }   # so a person's replan is accepted (LOG 509)
     consumes:
       - { name: requirements }
       - { name: contract, optional: true }

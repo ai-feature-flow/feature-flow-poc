@@ -1,3 +1,5 @@
+using FeatureFlow.Interpreter;
+using FeatureFlow.Library;
 using FeatureFlow.Model;
 
 namespace FeatureFlow.Testing.Workflows.Tests;
@@ -91,8 +93,8 @@ public class WorkflowTestRunnerTests
     }
 
     /// <summary>
-    /// A patch approval is answered through the core's routing too: an agent's patch that its step's <c>planning.review:
-    /// required</c> holds for a person, approved or rejected by the file's <c>answers</c>.
+    /// A patch approval is answered through the core's routing too: an agent's patch, which by default
+    /// waits for a person, approved or rejected by the file's <c>answers</c>.
     /// </summary>
     [Theory]
     [InlineData("approve", 2)]
@@ -115,7 +117,7 @@ public class WorkflowTestRunnerTests
                 agent:
                   role: std:roles/planner
                   task: std:tasks/repair_failures
-                  planning: { targets: [self], review: required }
+                  planning: { targets: [self] }
                 outcomes: { planned: success, blocked: blocked }
                 routes: { planned: ship }
               - id: ship
@@ -157,9 +159,57 @@ public class WorkflowTestRunnerTests
         }
     }
 
+    /// <summary>An organisation that lets agents plan epics and tickets alone (docs/05 section 6).</summary>
+    static readonly RunOptions Autonomous = new() { AutonomousLevels = ["epic", "ticket"] };
+
     /// <summary>
-    /// F3 holds an implementer's patch to protected content for a person whatever its grant says: on a copy of std's
-    /// ticket_delivery whose implementer has <c>planning.review: auto</c>, a patch that changes <c>verify.tests</c>, or adds a
+    /// With epics and tickets autonomous, std's epic and ticket each run from planning to their merge, with one change of plan on
+    /// the way, and no person answers anything: neither the plan approval nor the change (docs/05 section 6).
+    /// </summary>
+    [Theory]
+    [InlineData("epic_main_path", "design", "validate_design", "tickets.approve", "epic")]
+    [InlineData("ticket_main_path", "implement", "verify", "approve_spec", "ticket")]
+    public void An_autonomous_level_plans_changes_its_plan_and_merges_with_no_person(string name, string proposer, string next, string gate, string level)
+    {
+        var d = new DiagnosticBag();
+        var std = Path.Combine(Repository.Root, "library", "std");
+        var file = Path.Combine(Path.GetTempPath(), $"ff-autonomous-{Guid.NewGuid():N}.yaml");
+        var text = File.ReadAllText(Path.Combine(std, "tests", name + ".yaml")).ReplaceLineEndings("\n");
+        File.WriteAllText(file, text[..text.IndexOf("expect:\n", StringComparison.Ordinal)] + $$"""
+            patch:
+              api_version: feature-flow/v1
+              kind: patch
+              metadata: { proposed_by: { type: agent, step_id: {{proposer}} }, reason: "an analysis is missing" }
+              base_revision: 1
+              resume_at: extra
+              changes:
+                - { op: insert, after: {{proposer}}, step: { id: extra, action: analysis.run, routes: { passed: {{next}}, failed: { escalate: true } } } }
+            expect:
+              status: completed
+              path_includes: [{{proposer}}, extra, deliver.merge]
+            """);
+        try
+        {
+            var test = WorkflowTestReader.Read(file, d);
+            Assert.True(test is not null && !d.HasErrors, string.Join("; ", d));
+
+            var result = WorkflowTestRunner.Run(test, new LibrarySet(Library.Library.Open(std, d)!), Autonomous);
+
+            Assert.True(result.Passed, string.Join("\n", result.Failures));
+            Assert.DoesNotContain(result.Trace, t => t.Kind is "answered" or "patch_pending");
+            var why = $"without a person (policy.planning.levels.{level} is autonomous)";
+            Assert.Contains(result.Trace, t => t.Kind == "auto_resolved" && t.StepId == gate && t.Detail == $"approved by policy, {why}");
+            Assert.Contains(result.Trace, t => t.Kind == "patch_applied" && t.StepId == proposer && t.Detail == $"revision 2, by agent, {why}: an analysis is missing");
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    /// <summary>
+    /// F3 holds an implementer's patch to protected content for a person even where agents plan alone: on std's
+    /// ticket_delivery with tickets autonomous, a patch that changes <c>verify.tests</c>, or adds a
     /// step inside <c>deliver</c> (before <c>deliver.open_pr</c>, so after review), is held for that reason alone, and
     /// rejected, so the run goes on by the implementer's outcome.
     /// </summary>
@@ -167,24 +217,17 @@ public class WorkflowTestRunnerTests
     [InlineData("verify", "{ op: set, target: verify.tests, field: limits, value: { attempts: 1 } }", "set touches protected step verify.tests (F3)")]
     [InlineData("verify", "{ op: insert, before: deliver.open_pr, step: { id: sneak, agent: { role: std:roles/implementer, task: std:tasks/implement_ticket }, with: { ticket_id: FF-1042 }, outcomes: { done: success } } }",
         "adds deliver.sneak inside protected content (F3)")]
-    public void An_implementers_patch_to_protected_content_is_held_even_with_review_auto(string resumeAt, string change, string reason)
+    public void An_implementers_patch_to_protected_content_is_held_even_where_tickets_are_autonomous(string resumeAt, string change, string reason)
     {
         var root = Path.Combine(Path.GetTempPath(), $"ff-implementer-auto-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(Path.Combine(root, "templates"));
         Directory.CreateDirectory(Path.Combine(root, "tests"));
         File.WriteAllText(Path.Combine(root, "library.yaml"), "name: probe\nversion: 0.1.0\n");
-        // A copy of std's template with the implementer's grant changed.
-        var std = Path.Combine(Repository.Root, "library", "std");
-        var body = File.ReadAllText(Path.Combine(std, "templates", "ticket_delivery.yaml"));
-        const string grant = "planning: { targets: [self], review: required }";
-        Assert.Contains(grant, body);
-        File.WriteAllText(Path.Combine(root, "templates", "ticket_delivery.yaml"), body.Replace(grant, "planning: { targets: [self], review: auto }"));
         var test = Path.Combine(root, "tests", "protected_patch.yaml");
         File.WriteAllText(test, $$"""
             api_version: feature-flow/v1
             kind: workflow_test
             name: protected_patch
-            template: probe:templates/ticket_delivery
+            template: std:templates/ticket_delivery
             parameters: { ticket_id: FF-1042 }
             repositories: [acme/api]
             patch:
@@ -204,7 +247,7 @@ public class WorkflowTestRunnerTests
             """);
         try
         {
-            var result = WorkflowTestRunner.RunPath(test, [Path.Combine(Repository.Root, "library", "std")]).Single();
+            var result = WorkflowTestRunner.RunPath(test, [Path.Combine(Repository.Root, "library", "std")], Autonomous).Single();
 
             Assert.True(result.Passed, string.Join("\n", result.Failures));
             Assert.Contains(result.Trace, t => t is { Kind: "patch_pending", StepId: "implement" } && t.Detail == reason);
@@ -216,9 +259,9 @@ public class WorkflowTestRunnerTests
         }
     }
 
-    /// <summary>An agent's patch that nothing holds for a person (<c>review: auto</c>, nothing protected) applies, and the step it inserts runs.</summary>
+    /// <summary>An agent's patch that nothing holds for a person (an autonomous level, nothing protected) applies, and the step it inserts runs.</summary>
     [Fact]
-    public void An_agents_patch_with_review_auto_applies_and_its_inserted_step_runs()
+    public void An_agents_patch_at_an_autonomous_level_applies_and_its_inserted_step_runs()
     {
         var root = Path.Combine(Path.GetTempPath(), $"ff-patch-applies-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(root, "templates"));
@@ -236,7 +279,7 @@ public class WorkflowTestRunnerTests
                 agent:
                   role: std:roles/planner
                   task: std:tasks/repair_failures
-                  planning: { targets: [self], review: auto }
+                  planning: { targets: [self] }
                 outcomes: { planned: success, blocked: blocked }
                 routes: { planned: ship }
               - id: ship
@@ -263,10 +306,10 @@ public class WorkflowTestRunnerTests
             """);
         try
         {
-            var result = WorkflowTestRunner.RunPath(test, [Path.Combine(Repository.Root, "library", "std")]).Single();
+            var result = WorkflowTestRunner.RunPath(test, [Path.Combine(Repository.Root, "library", "std")], Autonomous).Single();
 
             Assert.True(result.Passed, string.Join("\n", result.Failures));
-            Assert.Contains(result.Trace, t => t is { Kind: "patch_applied", Detail: "revision 2, by agent" });
+            Assert.Contains(result.Trace, t => t is { Kind: "patch_applied", Detail: "revision 2, by agent, without a person (policy.planning.levels.ticket is autonomous): test" });
         }
         finally
         {

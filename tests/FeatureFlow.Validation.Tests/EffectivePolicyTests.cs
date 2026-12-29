@@ -12,10 +12,13 @@ public class EffectivePolicyTests
 {
     static readonly SourceLocation Nowhere = new("", 0, 0);
 
-    static Plan Ticket()
+    static Plan Ticket(params Std.Edit[] edits)
     {
         var d = new DiagnosticBag();
-        var libraries = new LibrarySet(Library.Library.Open(Std.Root, d)!);
+        var files = LibraryFiles.Read(Std.Root).All.ToDictionary(kv => kv.Key, kv => kv.Value);
+        foreach (var edit in edits)
+            files[edit.File] = files[edit.File].Replace(edit.Old, edit.New, StringComparison.Ordinal);
+        var libraries = new LibrarySet(Library.Library.FromFiles(new LibraryFiles(files), d)!);
         var plan = PlanLoader.LoadTemplate(libraries, new LibraryReference("std", "templates", "ticket_delivery"), d)!;
         Assert.False(d.HasErrors, string.Join("\n", d));
         return plan;
@@ -30,17 +33,21 @@ public class EffectivePolicyTests
     [Fact]
     public void A_decision_shows_who_answers_and_whether_auto_resolution_applies_and_from_which_setting()
     {
-        var plan = Ticket();
+        var plan = Ticket(Std.AutoGate);
 
-        // No organisation rule: std's default_approval for ticket.spec_approval allows auto.
+        // No organisation rule: std's default_approval for ticket.spec_approval does not allow auto.
         var policy = Policy();
         var rows = EffectivePolicy.For(plan, policy, t => Approval.For(t, policy, null, Declared));
         var auto = Row(rows, "approve_spec", "auto-resolution");
-        Assert.Equal(("auto: approved", "auto allowed", "library default_approval of ticket.spec_approval"), (auto.Request, auto.Cap, auto.From));
-        Assert.StartsWith("resolves 'approved' at once, actor policy", auto.Result, StringComparison.Ordinal);
+        Assert.Equal(("auto: approved", "auto not allowed", "library default_approval of ticket.spec_approval"), (auto.Request, auto.Cap, auto.From));
         Assert.Equal("approver, 1 person, console or CLI only", Row(rows, "approve_spec", "who answers").Result);
 
-        // An organisation rule wins over the library's default; unlocked, the request has no effect.
+        // An organisation rule wins over the library's default, and may allow it.
+        policy = Policy(new ApprovalRule("ticket.*", ["approver"], 1, false, new Cap<bool>(true, false)));
+        rows = EffectivePolicy.For(plan, policy, t => Approval.For(t, policy, null, Declared));
+        Assert.StartsWith("resolves 'approved' at once, actor policy", Row(rows, "approve_spec", "auto-resolution").Result, StringComparison.Ordinal);
+
+        // Not allowed but unlocked, the request has no effect.
         policy = Policy(new ApprovalRule("ticket.*", ["approver"], 2, true, new Cap<bool>(false, false)));
         rows = EffectivePolicy.For(plan, policy, t => Approval.For(t, policy, null, Declared));
         Assert.Equal(("a person answers (auto not allowed)", "approval rule 'ticket.*'"), (Row(rows, "approve_spec", "auto-resolution").Result, Row(rows, "approve_spec", "auto-resolution").From));
@@ -50,6 +57,34 @@ public class EffectivePolicyTests
         policy = Policy(new ApprovalRule("ticket.*", ["approver"], 1, false, new Cap<bool>(false, true)));
         rows = EffectivePolicy.For(plan, policy, t => Approval.For(t, policy, null, Declared));
         Assert.Equal(("auto not allowed, locked", "refused at run start (check 22)"), (Row(rows, "approve_spec", "auto-resolution").Cap, Row(rows, "approve_spec", "auto-resolution").Result));
+    }
+
+    /// <summary>A plan approval follows <c>planning.levels</c> alone: an approval rule's <c>auto</c>, even locked, does not decide it.</summary>
+    [Theory]
+    [InlineData(false, false, "a person answers", "ticket: approve", "policy.planning.levels")]
+    [InlineData(true, false, "approved without a person, unless a person submitted it in an interactive session", "ticket: autonomous", "policy.planning.levels")]
+    [InlineData(true, true, "a person answers", "ticket: autonomous", "whoever started the run")]
+    public void A_plan_approval_shows_the_level_that_decides_it(bool autonomous, bool approvePlans, string result, string cap, string from)
+    {
+        var policy = Policy(new ApprovalRule("*", ["approver"], 1, false, new Cap<bool>(!autonomous, true))) with { AutonomousLevels = autonomous ? ["ticket"] : ["epic"] };
+
+        var rows = EffectivePolicy.For(Ticket(), policy, t => Approval.For(t, policy, null, Declared), approvePlans: approvePlans);
+
+        var row = Row(rows, "approve_spec", "plan approval");
+        Assert.Equal((result, cap, from), (row.Result, row.Cap, row.From));
+        Assert.DoesNotContain(rows, r => r is { StepId: "approve_spec", Topic: "auto-resolution" });
+    }
+
+    [Fact]
+    public void A_plan_approval_that_takes_an_artifact_from_the_person_is_shown_as_a_persons_at_an_autonomous_level()
+    {
+        const string ratifies = "    ratifies: { approved: [requirements, delivery_plan] }\n";
+        var plan = Ticket(new Std.Edit("templates/ticket_delivery.yaml", ratifies, ratifies + "    produces: { approved: [{ name: notes, type: std:artifact_types/requirements }] }\n"));
+        var policy = Policy() with { AutonomousLevels = ["ticket"] };
+
+        var row = Row(EffectivePolicy.For(plan, policy, t => Approval.For(t, policy, null, Declared)), "approve_spec", "plan approval");
+
+        Assert.Equal(("a person answers", "the step, which takes a session or an artifact from the person"), (row.Result, row.From));
     }
 
     [Fact]
