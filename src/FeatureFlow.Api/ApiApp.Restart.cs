@@ -52,9 +52,9 @@ public static partial class ApiApp
             if (RestartedAs((await services.Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap()) is { } later)
                 return AlreadyRestarted(id, later);
             var kept = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap().Where(a => a.RunId == id && a.StepId == "").ToList();
-            if (kept.FirstOrDefault(a => a.Name == ArtifactNames.RunStart) is not { } first || await LockOfAsync(run, ct) is not { } lockRef)
+            if (kept.FirstOrDefault(a => a.Name == ArtifactNames.RunStart) is not { } first || await plans.LockOfAsync(run, ct) is not { } lockRef)
                 return Error(400, $"run {id} was started before runs could be restarted");
-            var was = JsonSerializer.Deserialize<RunStart>(await ReadTextAsync(first.Ref, ct), Stored)!;
+            var was = JsonSerializer.Deserialize<RunStart>(await plans.ReadTextAsync(first.Ref, ct), Stored)!;
 
             // One run at a time goes on with a work branch, so a run's restart has one id: of two requests at once, Temporal starts
             // the first and refuses the second. A restart whose start failed is a run of its own, and is restarted as one.
@@ -67,8 +67,8 @@ public static partial class ApiApp
             if (at is not null)
             {
                 at = at with { StepId = body.StepId, Actor = caller.Actor, Reason = reason, Skips = body.Skips };
-                var (libraries, _) = await LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct);
-                if (RunCore.Restart(libraries, LibraryReference.TryParse(was.Template)!, RunCore.ReadState(await ReadTextAsync(at.StateRef, ct)), runId, at).Refusal is { } error)
+                var (libraries, _) = await plans.LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct);
+                if (RunCore.Restart(libraries, LibraryReference.TryParse(was.Template)!, RunCore.ReadState(await plans.ReadTextAsync(at.StateRef, ct)), runId, at).Refusal is { } error)
                     return Error(error.Confirm is null ? 400 : 409, $"run {id} cannot be restarted there: {error.Error}", error.Confirm);
             }
 

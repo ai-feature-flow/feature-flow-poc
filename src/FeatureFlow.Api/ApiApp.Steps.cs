@@ -38,7 +38,7 @@ public static partial class ApiApp
                 return Error(404, $"no run {id}");
             var p = new Dictionary<string, string> { ["run_id"] = id };
             var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
-            var plan = (await LoadPlanAsync(run, null, null, ct)).Plan?.Plan;
+            var plan = (await plans.LoadPlanAsync(run, null, null, ct)).Plan?.Plan;
             var planned = plan?.StepById(step);
             if (planned is null && timeline.All(t => t.StepId != step))
                 return Error(404, $"no step {step} in run {id}");
@@ -73,8 +73,8 @@ public static partial class ApiApp
                 .GroupBy(o => o.OverrideId).Select(g => g.Last()).Where(o => o.StepId == step).ToList();
 
             var findingSteps = FindingStepsOf(plan, step);
-            var ledger = await LedgerAsync(id, ct);
-            var reads = new FindingReads(this, access, ledger, ct);
+            var ledger = await LedgerAsync(services, id, ct);
+            var reads = new FindingReads(services, access, plans, ledger, ct);
             reads.Know(id, plan, answers);
             var findings = new List<FindingView>();
             var findingEvents = new List<StepEventView>();
@@ -128,8 +128,8 @@ public static partial class ApiApp
             if (plan?.StepById(step) is not { } s)
                 return steps;
             var produced = s.Produces.Select(a => a.Name).ToHashSet(StringComparer.Ordinal);
-            var group = GroupIdOf(s.Scope);
-            foreach (var other in plan.AllSteps.Where(o => o.Form == Model.Plans.StepForm.Action && o.Id != step && GroupIdOf(o.Scope) == group
+            var group = PlanReading.GroupIdOf(s.Scope);
+            foreach (var other in plan.AllSteps.Where(o => o.Form == Model.Plans.StepForm.Action && o.Id != step && PlanReading.GroupIdOf(o.Scope) == group
                                                        && o.Consumes.Any(c => produced.Contains(c.Name))))
                 steps.Add(other.Id);
             return steps;

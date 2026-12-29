@@ -261,7 +261,7 @@ public static partial class ApiApp
             (await services.Records.QueryAsync<T>(query, others.Append(("run_ids", Queries.Many(runs.Select(r => r.RunId)))).ToDictionary(p => p.Item1, p => p.Item2), ct)).Unwrap()
             .ToLookup(runOf, StringComparer.Ordinal);
 
-        /// <summary>What <see cref="LockOfAsync"/> answers for each of the runs of whole trees, read in one query.</summary>
+        /// <summary>What <see cref="PlanReading.LockOfAsync"/> answers for each of the runs of whole trees, read in one query.</summary>
         async Task<Func<RunRecord, Task<string?>>> LocksOfAsync(IReadOnlyList<RunRecord> trees, CancellationToken ct)
         {
             var locks = await OfRunsAsync<LockRecord>(Queries.Lock, trees, l => l.RunId, ct);
@@ -311,10 +311,10 @@ public static partial class ApiApp
             var artifacts = await OfRunsAsync<ArtifactRecord>(Queries.Artifacts, runs, a => a.RunId, ct);
             foreach (var run in runs)
             {
-                var steps = Statuses(timelines[run.RunId], waits[run.RunId].Where(w => w.Kind != "")).Where(s => s.Value is "running" or "retrying" || s.Value.StartsWith("waiting(", StringComparison.Ordinal)).ToList();
+                var steps = PlanReading.Statuses(timelines[run.RunId], waits[run.RunId].Where(w => w.Kind != "")).Where(s => s.Value is "running" or "retrying" || s.Value.StartsWith("waiting(", StringComparison.Ordinal)).ToList();
                 if (steps.Count == 0)
                     continue;
-                var plan = (await LoadPlanAsync(run, null, null, ct, [.. artifacts[run.RunId]], lockOf)).Plan?.Plan;
+                var plan = (await plans.LoadPlanAsync(run, null, null, ct, [.. artifacts[run.RunId]], lockOf)).Plan?.Plan;
                 current.AddRange(steps.Where(s => plan?.StepById(s.Key) is not ({ Container: not null } or { Form: FeatureFlow.Model.Plans.StepForm.Action, Action: "run.child" }))
                     .Select(s => new CurrentStep(run.RunId, s.Key, s.Value)));
             }
@@ -345,8 +345,8 @@ public static partial class ApiApp
             var overrides = (await services.Records.QueryAsync<OverrideRecord>(Queries.Overrides, p, ct)).Unwrap();
             var views = await WaitViewsAsync(caller, run, waits, answers, ct);
             var pullRequests = (await services.Records.QueryAsync<PullRequestRecord>(Queries.PullRequests, p, ct)).Unwrap();
-            var latest = (await PlanRevisionsAsync(id, ct)).Where(a => a.RunId == id).MaxBy(a => a.Execution);
-            var inputs = latest is null ? null : PlanSource.Read(await ReadTextAsync(latest.Ref, ct)).Parameters;
+            var latest = (await plans.PlanRevisionsAsync(id, ct)).Where(a => a.RunId == id).MaxBy(a => a.Execution);
+            var inputs = latest is null ? null : PlanSource.Read(await plans.ReadTextAsync(latest.Ref, ct)).Parameters;
             var subtree = new List<RunRecord>();
             async Task CollectAsync(RunRecord r, IReadOnlyList<RunRecord>? kids)
             {

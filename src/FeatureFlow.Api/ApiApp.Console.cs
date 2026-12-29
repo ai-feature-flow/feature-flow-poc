@@ -109,22 +109,22 @@ public static partial class ApiApp
                 return Error(404, $"no run {id}");
             if (proposed is not null && staged is not null)
                 return Error(400, "give proposed or staged, not both: each is a plan of its own");
-            var (loaded, refusal) = await LoadPlanAsync(run, revision: null, extraPatch: null, ct);
+            var (loaded, refusal) = await plans.LoadPlanAsync(run, revision: null, extraPatch: null, ct);
             if (refusal is { Status: 204 })
                 return Results.NoContent();
             if (refusal is not null)
                 return Error(refusal.Status, refusal.Message);
-            var state = await RunStateAsync(id, ct);
+            var state = await plans.RunStateAsync(id, ct);
             if (staged is not null)
                 return await StagedPlanAsync(run, staged, loaded!, state, ct);
             if (proposed is null)
-                return Results.Json(PlanViewOf(id, loaded!, state), Json);
+                return Results.Json(PlanReading.PlanViewOf(id, loaded!, state), Json);
             if (state.OpenWaits.FirstOrDefault(w => w.WaitId == proposed && w.Patch is not null) is not { Patch: { } patch })
                 return Error(404, $"run {id} has no open patch approval {proposed}");
-            var (next, notLoaded) = await LoadPlanAsync(run, revision: null, extraPatch: patch.Document, ct);
+            var (next, notLoaded) = await plans.LoadPlanAsync(run, revision: null, extraPatch: patch.Document, ct);
             return notLoaded is not null
                 ? Error(409, $"the patch of {proposed} does not apply: {notLoaded.Message}")
-                : Results.Json(PlanViewOf(id, next!, state, current: loaded, revision: loaded!.Source.Revision + 1), Json);
+                : Results.Json(PlanReading.PlanViewOf(id, next!, state, current: loaded, revision: loaded!.Source.Revision + 1), Json);
         }
 
         /// <summary>
@@ -132,7 +132,7 @@ public static partial class ApiApp
         /// one is: the step's latest execution must still run and its staged patch target this run (<c>self</c>), else 404; 409
         /// when the patch does not apply.
         /// </summary>
-        async Task<IResult> StagedPlanAsync(RunRecord run, string step, LoadedPlan current, RunState state, CancellationToken ct)
+        async Task<IResult> StagedPlanAsync(RunRecord run, string step, LoadedPlan current, PlanReading.RunState state, CancellationToken ct)
         {
             var latest = StepExecutions.RunsOf(state.Timeline, step).LastOrDefault();
             var events = latest is { EndedAt: null }
@@ -141,10 +141,10 @@ public static partial class ApiApp
                 : [];
             if (latest is null || StepExecutions.StagedOf(latest.Number, events) is not { Target: "self" } patch)
                 return Error(404, $"step {step} of run {run.RunId} has no plan change staged for this run");
-            var (next, notLoaded) = await LoadPlanAsync(run, revision: null, extraPatch: patch.Patch, ct);
+            var (next, notLoaded) = await plans.LoadPlanAsync(run, revision: null, extraPatch: patch.Patch, ct);
             return notLoaded is not null
                 ? Error(409, $"the patch staged by {step} does not apply: {notLoaded.Message}")
-                : Results.Json(PlanViewOf(run.RunId, next!, state, current: current, revision: current.Source.Revision + 1), Json);
+                : Results.Json(PlanReading.PlanViewOf(run.RunId, next!, state, current: current, revision: current.Source.Revision + 1), Json);
         }
     }
 }

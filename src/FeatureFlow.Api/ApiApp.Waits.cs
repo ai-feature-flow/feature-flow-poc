@@ -20,7 +20,7 @@ public static partial class ApiApp
         async Task<IReadOnlyList<WaitView>> WaitViewsAsync(Caller caller, RunRecord run, IReadOnlyList<WaitRecord> waits, IReadOnlyList<AnswerRecord>? answers,
             CancellationToken ct)
         {
-            var reads = new WaitReads(this, run, answers, ct);
+            var reads = new WaitReads(services, plans, run, answers, ct);
             var views = new List<WaitView>();
             foreach (var wait in waits)
             {
@@ -41,7 +41,7 @@ public static partial class ApiApp
         /// chose and the session on it; for the merge view, the pull request;
         /// and on an open gate, each consumed artifact's type and <c>changes</c>.
         /// </summary>
-        sealed class WaitReads(Handlers api, RunRecord run, IReadOnlyList<AnswerRecord>? answers, CancellationToken ct)
+        sealed class WaitReads(ApiServices services, PlanReading plans, RunRecord run, IReadOnlyList<AnswerRecord>? answers, CancellationToken ct)
         {
             IReadOnlyList<OverrideRecord>? overrides;
             IReadOnlyList<WaitRecord>? waits;
@@ -53,7 +53,7 @@ public static partial class ApiApp
             readonly Dictionary<string, IReadOnlyList<string>?> changes = new(StringComparer.Ordinal);
 
             async Task<IReadOnlyList<T>> QueryAsync<T>(string query, string runId) =>
-                (await api.Records.QueryAsync<T>(query, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap();
+                (await services.Records.QueryAsync<T>(query, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap();
 
             public async Task<IReadOnlyList<AnswerRecord>> AnswersAsync() => answers ??= await QueryAsync<AnswerRecord>(Queries.Answers, run.RunId);
 
@@ -93,8 +93,8 @@ public static partial class ApiApp
             /// </summary>
             async Task<DecisionView?> DecisionViewAsync(string type)
             {
-                types ??= await api.LockOfAsync(run, ct) is { } lockRef
-                    ? [.. (await api.LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct)).Libraries.DecisionTypes]
+                types ??= await plans.LockOfAsync(run, ct) is { } lockRef
+                    ? [.. (await plans.LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct)).Libraries.DecisionTypes]
                     : [];
                 return Approval.Declared(type, types)?.View switch
                 {
@@ -139,8 +139,8 @@ public static partial class ApiApp
                 if (needPerson is { } known)
                     return known;
                 var people = PeopleOf(await AnswersAsync());
-                var classes = PersonClassesOf((await api.LoadPlanAsync(run, null, null, ct)).Plan?.Plan);
-                var ledger = await api.LedgerAsync(run.RunId, ct);
+                var classes = PersonClassesOf((await plans.LoadPlanAsync(run, null, null, ct)).Plan?.Plan);
+                var ledger = await LedgerAsync(services, run.RunId, ct);
                 return (needPerson = ledger.Findings.Count(f => f.RunId == run.RunId && FindingsLedger.NeedsPerson(f, classes, ledger.HistoryOf(f), people))).Value;
             }
 
@@ -160,9 +160,9 @@ public static partial class ApiApp
 
             async Task<IReadOnlyList<string>?> ChangesAsync(string reference, string type)
             {
-                if (await api.FormatOfAsync(run, type, ct) is not { } format)
+                if (await plans.FormatOfAsync(run, type, ct) is not { } format)
                     return null;
-                var read = await api.Artifacts.GetAsync(new ArtifactRef(reference), ct);
+                var read = await services.Artifacts.GetAsync(new ArtifactRef(reference), ct);
                 if (!read.Ok)
                     return null;
                 using var bytes = new MemoryStream();

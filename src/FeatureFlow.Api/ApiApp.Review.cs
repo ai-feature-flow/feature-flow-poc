@@ -47,7 +47,7 @@ public static partial class ApiApp
             var p = new Dictionary<string, string> { ["run_id"] = id };
             var timeline = (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
             var artifacts = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, p, ct)).Unwrap().Where(a => a.RunId == id).ToList();
-            var plan = (await LoadPlanAsync(run, null, null, ct)).Plan?.Plan;
+            var plan = (await plans.LoadPlanAsync(run, null, null, ct)).Plan?.Plan;
             var reviews = plan is null ? [] : ReviewStepsOf(plan);
 
             var passes = new List<ReviewPassView>();
@@ -74,8 +74,8 @@ public static partial class ApiApp
 
             passes = [.. passes.OrderBy(x => x.StartedAt).Select((x, i) => x with { Pass = i + 1 })];
 
-            var ledger = await LedgerAsync(id, ct);
-            var reads = new FindingReads(this, access, ledger, ct);
+            var ledger = await LedgerAsync(services, id, ct);
+            var reads = new FindingReads(services, access, plans, ledger, ct);
             var findings = new List<ReviewFindingView>();
             var external = new List<ReviewFindingView>();
             foreach (var f in ledger.Findings.Where(f => f.RunId == id))
@@ -108,7 +108,7 @@ public static partial class ApiApp
             FindingsReport? read;
             try
             {
-                read = ArtifactShapes.ReadLibrary<FindingsReport>(await ReadTextAsync(report.Ref, ct), FindingsReportName);
+                read = ArtifactShapes.ReadLibrary<FindingsReport>(await plans.ReadTextAsync(report.Ref, ct), FindingsReportName);
             }
             catch (FormatException)
             {
@@ -127,7 +127,7 @@ public static partial class ApiApp
                 return null;
             try
             {
-                return JsonSerializer.Deserialize<TraceDocument>(await ReadTextAsync(trace.Ref, ct), Stored) is { } read
+                return JsonSerializer.Deserialize<TraceDocument>(await plans.ReadTextAsync(trace.Ref, ct), Stored) is { } read
                     ? new TraceView(trace.Ref, read.Traced, (read.Requirements ?? []).Select(r => new TracedRequirementView(r.Id, r.Traced, r.Tests ?? [], r.Gaps ?? [])).ToList())
                     : null;
             }
@@ -144,7 +144,7 @@ public static partial class ApiApp
         /// </summary>
         static List<ReviewStepPlan> ReviewStepsOf(Plan plan)
         {
-            var labels = GroupsOf(plan).ToDictionary(g => g.Id, g => g.Label, StringComparer.Ordinal);
+            var labels = PlanReading.GroupsOf(plan).ToDictionary(g => g.Id, g => g.Label, StringComparer.Ordinal);
             var reviews = new List<ReviewStepPlan>();
             foreach (var step in plan.AllSteps.Where(s => s.Container is { FromForEach: true }))
             {
@@ -152,7 +152,7 @@ public static partial class ApiApp
                 foreach (var branch in step.Container!.Branches)
                 {
                     var group = $"{step.Id}#{branch.Index}";
-                    if (plan.AllSteps.FirstOrDefault(s => s.Form == Model.Plans.StepForm.Agent && GroupIdOf(s.Scope) == group
+                    if (plan.AllSteps.FirstOrDefault(s => s.Form == Model.Plans.StepForm.Agent && PlanReading.GroupIdOf(s.Scope) == group
                                                           && s.Produces.Any(a => a.Name == FindingsReportName)) is { } reviewer)
                         angles.Add((AngleOf(reviewer) ?? labels.GetValueOrDefault(group) ?? group, reviewer.Id));
                 }

@@ -65,9 +65,9 @@ public static partial class ApiApp
         {
             if (wait.Kind == "intervention" || services.Organisation.Policy.RuleFor(wait.DecisionType) is not null)
                 return [];
-            if (await (lockOf?.Invoke(run) ?? LockOfAsync(run, ct)) is not { } lockRef)
+            if (await (lockOf?.Invoke(run) ?? plans.LockOfAsync(run, ct)) is not { } lockRef)
                 return null;
-            var (libraries, complete) = await LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct);
+            var (libraries, complete) = await plans.LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct);
             return complete ? [.. libraries.DecisionTypes] : null;
         }
 

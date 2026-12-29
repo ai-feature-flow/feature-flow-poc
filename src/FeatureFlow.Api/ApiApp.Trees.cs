@@ -36,7 +36,7 @@ public static partial class ApiApp
                 root = above;
             }
 
-            var revisions = await PlanRevisionsAsync(root.RunId, ct);
+            var revisions = await plans.PlanRevisionsAsync(root.RunId, ct);
             return Results.Json(new RunTreeView(await NodeAsync(caller, root, revisions, ct)), Json);
         }
 
@@ -45,13 +45,13 @@ public static partial class ApiApp
             var children = (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = run.RunId }, ct)).Unwrap()
                 .Where(c => access.RolesIn(caller, access.ScopeOf(c)).Contains(PeopleRoles.Viewer)).OrderBy(c => c.StartedAt ?? c.UpdatedAt).ThenBy(c => c.RunId, StringComparer.Ordinal)
                 .ToList();
-            var state = await RunStateAsync(run.RunId, ct, children);
-            var (loaded, refusal) = await LoadPlanAsync(run, revision: null, extraPatch: null, ct, revisions);
+            var state = await plans.RunStateAsync(run.RunId, ct, children);
+            var (loaded, refusal) = await plans.LoadPlanAsync(run, revision: null, extraPatch: null, ct, revisions);
             var waits = await WaitViewsAsync(caller, run, state.OpenWaits.Where(w => w.Kind != "").ToList(), answers: null, ct);
             var nodes = new List<RunTreeNode>();
             foreach (var child in children)
                 nodes.Add(await NodeAsync(caller, child, revisions, ct));
-            return new RunTreeNode(RecordViews.ViewOf(run, await access.PullRequestLinksAsync(run.RunId, ct)), loaded is null ? null : PlanViewOf(run.RunId, loaded, state),
+            return new RunTreeNode(RecordViews.ViewOf(run, await access.PullRequestLinksAsync(run.RunId, ct)), loaded is null ? null : PlanReading.PlanViewOf(run.RunId, loaded, state),
                 refusal?.Message, waits, nodes);
         }
     }

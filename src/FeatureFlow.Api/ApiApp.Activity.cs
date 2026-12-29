@@ -65,7 +65,7 @@ public static partial class ApiApp
         async Task<bool> KnownStepAsync(RunRecord run, string step, CancellationToken ct) =>
             (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string> { ["run_id"] = run.RunId, ["after"] = "0" }, ct)).Unwrap()
             .Any(t => t.StepId == step)
-            || (await LoadPlanAsync(run, null, null, ct)).Plan?.Plan.AllSteps.Any(s => s.Id == step) == true;
+            || (await plans.LoadPlanAsync(run, null, null, ct)).Plan?.Plan.AllSteps.Any(s => s.Id == step) == true;
 
         /// <summary>A stored transcript read as turns; null when it cannot be read or is not a transcript this API reads.</summary>
         async Task<TranscriptTurns?> TranscriptTurnsAsync(string reference, CancellationToken ct)

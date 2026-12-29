@@ -75,7 +75,7 @@ public static partial class ApiApp
                 return refused;
             var declared = (await services.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap()
                 .LastOrDefault(a => a.Ref == reference && a.Type is not null)?.Type;
-            return Results.Json(ArtifactDocuments.DocumentOf(text!, await FormatOfAsync(run!, declared, ct)), Json);
+            return Results.Json(ArtifactDocuments.DocumentOf(text!, await plans.FormatOfAsync(run!, declared, ct)), Json);
         }
 
         /// <summary>
@@ -122,18 +122,6 @@ public static partial class ApiApp
                 && !(await services.Records.QueryAsync<WaitRecord>(Queries.Waits, p, ct)).Unwrap().Any(w => w.Consumed?.Any(c => c.Ref == reference) == true))
                 return (null, Error(404, $"no artifact {reference} in run {id}"));
             return (run, null);
-        }
-
-        /// <summary>
-        /// The format of the artifact type <paramref name="declared"/> names (<c>yaml</c>, <c>json</c> or <c>markdown</c>), as the
-        /// libraries the run locked define it; null when there is no type, or the run's libraries do not have it.
-        /// </summary>
-        async Task<string?> FormatOfAsync(RunRecord run, string? declared, CancellationToken ct)
-        {
-            if (declared is null || LibraryReference.TryParse(declared) is not { Type: "artifact_types" } type || await LockOfAsync(run, ct) is not { } lockRef)
-                return null;
-            var (libraries, _) = await LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct);
-            return libraries.Resolve(type)?.ArtifactType(type.Name)?.Format;
         }
     }
 }

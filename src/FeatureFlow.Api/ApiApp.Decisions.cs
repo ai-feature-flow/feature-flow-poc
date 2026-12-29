@@ -203,7 +203,7 @@ public static partial class ApiApp
         async Task<IReadOnlyList<string>> AnswerArtifactErrorsAsync(RunRecord run, WaitRecord wait, string outcome, IReadOnlyDictionary<string, string> texts,
             IReadOnlyDictionary<string, string> stored, CancellationToken ct)
         {
-            if ((await LoadPlanAsync(run, null, null, ct)).Plan is not { } loaded || loaded.Plan.StepById(wait.StepId) is not { } step)
+            if ((await plans.LoadPlanAsync(run, null, null, ct)).Plan is not { } loaded || loaded.Plan.StepById(wait.StepId) is not { } step)
                 return [];
             var success = step.Outcomes().Any(o => o.Name == outcome && o.Class == OutcomeClass.Success);
             IReadOnlyList<FindingRecord>? ledger = null;
@@ -237,8 +237,8 @@ public static partial class ApiApp
             var ct = context.RequestAborted;
             if (await access.VisibleRunAsync(caller, id, ct) is null)
                 return Error(404, $"no run {id}");
-            var ledger = await LedgerAsync(id, ct);
-            var reads = new FindingReads(this, access, ledger, ct);
+            var ledger = await LedgerAsync(services, id, ct);
+            var reads = new FindingReads(services, access, plans, ledger, ct);
             var views = new List<FindingView>();
             foreach (var f in ledger.Findings)
                 views.Add(await reads.ViewAsync(f));
@@ -251,23 +251,23 @@ public static partial class ApiApp
             var ct = context.RequestAborted;
             if (await access.VisibleRunAsync(caller, id, ct) is null)
                 return Error(404, $"no run {id}");
-            var ledger = await LedgerAsync(id, ct);
+            var ledger = await LedgerAsync(services, id, ct);
             if (ledger.Findings.FirstOrDefault(f => f.FindingId == finding) is not { } found)
                 return Error(404, $"no finding {finding} in run {id}");
-            var reads = new FindingReads(this, access, ledger, ct);
+            var reads = new FindingReads(services, access, plans, ledger, ct);
             return Results.Json(new FindingDetail(await reads.ViewAsync(found), reads.HistoryOf(found).Select(e =>
                 new FindingEventView(e.Kind, e.State, e.Actor, e.Reason, e.StepId, e.Revision, e.CodeChanged, e.At)).ToList()), Json);
         }
 
         /// <summary>The findings of the run and its descendants with every finding's history, in one query.</summary>
-        async Task<LedgerRecord> LedgerAsync(string runId, CancellationToken ct) =>
+        static async Task<LedgerRecord> LedgerAsync(ApiServices services, string runId, CancellationToken ct) =>
             (await services.Records.QueryAsync<LedgerRecord>(Queries.Ledger, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap().Single();
 
         /// <summary>
         /// What showing the findings of <paramref name="ledger"/> needs beyond them: a finding's history, from the ledger; and, each
         /// read once, the people of its run (the actors of the run's answers, F8) and its run's plan, for the step that raised it.
         /// </summary>
-        sealed class FindingReads(Handlers api, RunAccess access, LedgerRecord ledger, CancellationToken ct)
+        sealed class FindingReads(ApiServices services, RunAccess access, PlanReading reading, LedgerRecord ledger, CancellationToken ct)
         {
             readonly Dictionary<string, IReadOnlySet<string>> people = new(StringComparer.Ordinal);
             readonly Dictionary<string, Plan?> plans = new(StringComparer.Ordinal);
@@ -287,14 +287,14 @@ public static partial class ApiApp
             public async Task<IReadOnlySet<string>> PeopleAsync(string runId)
             {
                 if (!people.TryGetValue(runId, out var found))
-                    people[runId] = found = PeopleOf((await api.Records.QueryAsync<AnswerRecord>(Queries.Answers, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap());
+                    people[runId] = found = PeopleOf((await services.Records.QueryAsync<AnswerRecord>(Queries.Answers, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap());
                 return found;
             }
 
             async Task<Plan?> PlanAsync(string runId)
             {
                 if (!plans.TryGetValue(runId, out var plan))
-                    plans[runId] = plan = await access.RunAsync(runId, ct) is { } run ? (await api.LoadPlanAsync(run, null, null, ct)).Plan?.Plan : null;
+                    plans[runId] = plan = await access.RunAsync(runId, ct) is { } run ? (await reading.LoadPlanAsync(run, null, null, ct)).Plan?.Plan : null;
                 return plan;
             }
 

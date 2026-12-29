@@ -34,7 +34,7 @@ public static partial class ApiApp
                 return Error(404, $"no run {id}");
             var scope = access.ScopeOf(run);
             var team = access.TeamOf(scope);
-            var loaded = (await LoadPlanAsync(run, null, null, ct)).Plan;
+            var loaded = (await plans.LoadPlanAsync(run, null, null, ct)).Plan;
             var policy = services.Organisation.Policy;
 
             var decisions = new List<DecisionPolicyView>();
