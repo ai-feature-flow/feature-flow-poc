@@ -129,22 +129,4 @@ public sealed partial class RunCore
         if (digest is not null && Plan.AllSteps.Any(s => s.Decision?.Session is { } spec && spec.ChecksFrom.Any(c => Plan.FindStep(c, s.Scope)?.Id == stepId)))
             Trace("check_inputs", stepId, digest);
     }
-
-    /// <summary>
-    /// Why an answer to a session's gate is refused, or null. Only a submission (an answer with the exact commit) takes the
-    /// outcome that promises the session's files, and its artifacts come from the run's own import, never the request.
-    /// </summary>
-    string? SessionAnswerError(AnswerArgs answer, Step step, bool submitting)
-    {
-        var session = SessionNames.Id(Run.Id, answer.WaitId);
-        if (submitting)
-            return $"session {session} is being submitted";
-        if (answer.Revision is null)
-            return answer.Outcome is { } outcome && Promised(step, outcome).Count > 0
-                ? $"{answer.WaitId} is session {session}: '{outcome}' takes the session's files, so submit it (ff session submit {session})"
-                : null;
-        if (answer.Artifacts is not null)
-            return $"session {session}: a submission's artifacts are imported by the run from the commit, not given";
-        return answer.Outcome == SubmitOutcome(step) ? null : $"session {session}: a submission takes '{SubmitOutcome(step)}', not '{answer.Outcome}'";
-    }
 }

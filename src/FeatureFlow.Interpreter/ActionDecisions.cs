@@ -65,12 +65,6 @@ public sealed partial class RunCore
         return ApplyResult.Ok;
     }
 
-    /// <summary>Why an answer to an action's decision would be refused, or null.</summary>
-    static string? ActionAnswerError(DecisionAnswered a, OpenWait wait) =>
-        ActionChoices(wait).Contains(a.Outcome)
-            ? a.Artifacts is { Count: > 0 } ? $"{a.StepId}: an answer to its decision produces no artifacts" : null
-            : $"{a.StepId}: '{a.Outcome}' is not an answer to its decision ({string.Join(", ", ActionChoices(wait))})";
-
     /// <summary>
     /// A person answered the action's decision. Approve or merge anyway: the running watch is stopped and the same execution
     /// started again, now to merge. Reject: the step ends <c>declined</c> and its watch is cancelled (LOG 349); check again

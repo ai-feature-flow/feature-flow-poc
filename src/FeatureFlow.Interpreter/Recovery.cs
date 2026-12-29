@@ -11,47 +11,6 @@ namespace FeatureFlow.Interpreter;
 /// </summary>
 public sealed partial class RunCore
 {
-    /// <summary>Statuses a person may end a run with. <c>completed</c> is not one: only an end route completes a run (F9).</summary>
-    public static readonly IReadOnlyList<RunStatus> EndableStatuses = [RunStatus.Failed, RunStatus.Rejected, RunStatus.Partial, RunStatus.Aborted];
-
-    Refused? RecoveryError(InterventionAnswered i, out OpenWait? wait)
-    {
-        wait = State.Waits.FirstOrDefault(w => w.Id == i.WaitId && w.Kind is WaitKind.Intervention or WaitKind.Breakpoint);
-        if (wait is null)
-            return $"no intervention or breakpoint is open as {i.WaitId}";
-        var action = i.Action;
-        switch (action.Kind)
-        {
-            case RecoveryKind.Continue when wait.Kind != WaitKind.Breakpoint:
-                return $"{i.WaitId} is an intervention; continue answers a breakpoint";
-            case RecoveryKind.Retry or RecoveryKind.Continue:
-                return StepById(wait.StepId) is null ? $"{wait.StepId} is not a step of plan revision {State.Revision}; go to another step" : null;
-            case RecoveryKind.GrantAttempts:
-                if (StepById(wait.StepId) is null)
-                    return $"{wait.StepId} is not a step of plan revision {State.Revision}";
-                // A grant at a step that uses no attempts (a decision, a join) raises the run ceiling alone.
-                return GrantError(StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null, action.Attempts, action.BeyondHardCeiling, action.Reason);
-            case RecoveryKind.GoTo:
-                if (action.StepId is null || FindIn(action.StepId) is not { } target)
-                    return $"go to: '{action.StepId}' is not a step of plan revision {State.Revision}";
-                return action.CleanUp && StepById(target)?.Form == StepForm.Decision
-                    ? $"go to: {target} is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it"
-                    : Unconfirmed($"go to {target}", new([.. Bypassed([wait.StepId], target)], []), new(action.Skips ?? [], []), action.Reason);
-            case RecoveryKind.Replan:
-                if (action.StepId is null || FindIn(action.StepId) is not { } id)
-                    return $"re-plan: '{action.StepId}' is not a step of plan revision {State.Revision}";
-                return StepById(id)?.Agent?.Planning is null
-                    ? $"re-plan: {id} is not an agent step with planning authority"
-                    : Unconfirmed($"re-plan from {id}", new([.. Bypassed([wait.StepId], id)], []), new(action.Skips ?? [], []), action.Reason);
-            case RecoveryKind.End:
-                return action.Status is { } status && EndableStatuses.Contains(status)
-                    ? null
-                    : $"end: the status must be one of {string.Join(", ", EndableStatuses.Select(s => s.Name()))}";
-            default:
-                return $"unknown recovery action {action.Kind}";
-        }
-    }
-
     /// <summary>
     /// Why an action that would leave protected steps unrun or cancel work is refused, or null: the person has not confirmed
     /// all of its <paramref name="impact"/>, or gave no reason. The impact is worked out now, so if the run has moved on since

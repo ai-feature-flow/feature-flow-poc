@@ -49,75 +49,6 @@ public sealed record OverrideOutcome(string? Error, string Result = "", bool Clo
 /// </summary>
 public sealed partial class RunCore
 {
-    /// <summary>The answers to a patch approval.</summary>
-    public static readonly IReadOnlyList<string> PatchChoices = ["approve", "reject"];
-
-    /// <summary>
-    /// Where an answer goes, without changing anything: a duplicate, refused with the reason, the input to apply, or a session
-    /// submission to import first. <paramref name="submitting"/>: the shell is importing a submission to this wait now.
-    /// </summary>
-    public AnswerRoute Route(AnswerArgs a, bool submitting = false)
-    {
-        if (State.Closed.LastOrDefault(c => c.Id == a.WaitId) is { } closed)
-        {
-            if (closed.How == WaitEnds.Answered)
-                return closed.Key == Key(a) ? new Duplicate() : new Refused($"conflict: {a.WaitId} was already answered ({closed.Key})");
-            if (closed.Kind == WaitKind.Question)
-                return new Refused(closed.How == WaitEnds.TimedOut
-                    ? $"timed out: the agent has carried on without an answer to {a.WaitId}"
-                    : $"step ended: {closed.StepId} stopped running before {a.WaitId} was answered, so no agent is left to read it");
-        }
-
-        if (State.Status != RunStatus.Running)
-            return new Refused($"the run has ended ({State.Status.Name()})");
-        if (State.Waits.FirstOrDefault(w => w.Id == a.WaitId) is not { } wait)
-            return new Refused($"no wait is open as {a.WaitId}");
-
-        RunInput input;
-        switch (wait.Kind)
-        {
-            case WaitKind.Question:
-                if (string.IsNullOrWhiteSpace(a.Outcome))
-                    return new Refused($"{a.WaitId} is a question: answer with text");
-                return new Applies(new QuestionAnswered(a.WaitId, a.Outcome));
-            case WaitKind.Gate:
-                var step = StepById(wait.StepId);
-                if (wait.Session && step is not null)
-                {
-                    if (SessionAnswerError(a, step, submitting) is { } refused)
-                        return new Refused(refused);
-                    if (a.Revision is not null)
-                        return new Submits(step.Id);
-                }
-                else if (a.Revision is not null)
-                    return new Refused($"{a.WaitId} is not an open session of run {Run.Id}: nothing to submit");
-
-                if (a.Outcome is null)
-                    return new Refused($"{a.WaitId} is a gate: answer with an outcome");
-                if (step is { Decision.Session: null } && ArtifactsMissing(a, step) is { } missing)
-                    return new Refused(missing);
-                // An answer's artifacts (a person's triage, LOG 202) become the decision step's, as a completed step's do.
-                input = new DecisionAnswered(wait.StepId, a.Outcome, a.Artifacts, a.Actor);
-                break;
-            case WaitKind.PatchApproval:
-                if (a.Action is not ("approve" or "reject"))
-                    return new Refused($"{a.WaitId} is a patch approval: answer {Or(PatchChoices)}");
-                input = new PatchAnswered(a.WaitId, a.Action == "approve", a.Actor);
-                break;
-            default:
-                // A breakpoint's continue may come as its outcome (ff run answer <run> <wait> continue).
-                var choices = Recoveries.For(wait.Kind);
-                var name = wait.Kind == WaitKind.Breakpoint ? a.Action ?? a.Outcome : a.Action;
-                if (!choices.Contains(name) || Recoveries.Parse(name) is not { } kind)
-                    return new Refused($"{a.WaitId} is a{(wait.Kind == WaitKind.Breakpoint ? " breakpoint" : "n intervention")}: answer {Or(choices)}");
-                input = new InterventionAnswered(a.WaitId,
-                    new Recovery(kind, a.StepId, a.CleanUp, a.Attempts, a.Status is null ? null : RunStatuses.Parse(a.Status), a.BeyondHardCeiling, a.Reason, a.Skips));
-                break;
-        }
-
-        return InputError(input) is { } refusal ? refusal : new Applies(input);
-    }
-
     /// <summary>
     /// Routes an answer and applies it: the wait closes as answered, with the answer's key, actor and reason, the timeline says
     /// who answered and why, and the run context keeps it for the next agent (docs/04 section 3.5). A submission
@@ -165,46 +96,6 @@ public sealed partial class RunCore
 
         return result;
     }
-
-    /// <summary>What an answer is compared by: a decision's outcome or a question's text, else the action with its arguments.</summary>
-    public static string Key(AnswerArgs a) =>
-        a.Outcome ?? string.Join(" ", new[] { a.Action, a.StepId, a.CleanUp ? "clean_up" : null, a.Attempts > 0 ? a.Attempts.ToString(CultureInfo.InvariantCulture) : null, a.Status,
-                a.Skips is { Count: > 0 } ? "skips " + string.Join(", ", a.Skips) : null }
-            .Where(x => x is not null));
-
-    /// <summary>Why the core would refuse an answer's input now, or null.</summary>
-    Refused? InputError(RunInput input) => input switch
-    {
-        DecisionAnswered d => GateAnswerError(d, out _),
-        InterventionAnswered i => RecoveryError(i, out _),
-        _ => null,
-    };
-
-    /// <summary>Why an answer to the gate at a step would be refused, or null.</summary>
-    string? GateAnswerError(DecisionAnswered a, out OpenWait? wait)
-    {
-        wait = State.Waits.FirstOrDefault(w => w.Kind == WaitKind.Gate && w.StepId == a.StepId);
-        if (wait is null || StepById(a.StepId) is not { } step)
-            return $"no decision is open at {a.StepId}";
-        if (IsActionDecision(wait))
-            return ActionAnswerError(a, wait);
-        return step.DeclaredOutcomes.Any(o => o.Name == a.Outcome)
-            ? SessionArtifactsError(step, a)
-            : $"{a.StepId}: '{a.Outcome}' is not a declared outcome ({string.Join(", ", step.DeclaredOutcomes.Select(o => o.Name))})";
-    }
-
-    /// <summary>
-    /// An answer to a gate with no session gives the artifacts its outcome promises (a person's triage, LOG 248); a session's
-    /// gate is submitted from its commit instead.
-    /// </summary>
-    static string? ArtifactsMissing(AnswerArgs a, Step step)
-    {
-        var missing = Promised(step, a.Outcome!).Where(n => a.Artifacts?.ContainsKey(n) != true).ToList();
-        return missing.Count == 0 ? null : $"{a.WaitId}: '{a.Outcome}' must give artifact {string.Join(", ", missing)}";
-    }
-
-    static string Or(IReadOnlyList<string> choices) =>
-        choices.Count < 2 ? string.Join("", choices) : $"{string.Join(", ", choices.Take(choices.Count - 1))} or {choices[^1]}";
 
     // ---- Opening and closing ----------------------------------------------------------------------
 
