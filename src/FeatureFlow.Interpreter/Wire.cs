@@ -100,8 +100,8 @@ public sealed record AutoRule(string Match, bool Auto);
 
 /// <summary>
 /// The limits and policy a run enforces, fixed when it starts (docs/05 section 8) and carried in its state,
-/// because workflow code cannot read configuration. <see cref="RequireReview"/> is the organisation's
-/// <c>planning.require_review</c> for the run's template (M7). <see cref="RoleMapping"/> is its <c>role_mapping</c>: each
+/// because workflow code cannot read configuration. <see cref="AutonomousLevels"/> are the levels
+/// at which agents plan without a person (docs/05 section 6); null, none. <see cref="RoleMapping"/> is its <c>role_mapping</c>: each
 /// library agent role's runtime instance and model (LOG 267). <see cref="RequireChecks"/> and <see cref="RequireTested"/>
 /// are its <c>merge.require_checks</c> and <c>merge.require_tested</c> caps, which a patch is checked against (F1).
 /// </summary>
@@ -116,7 +116,7 @@ public sealed record RunPolicy(
     long? HardRunCeiling = null,
     IReadOnlyList<string>? EngineMayMerge = null,
     long? WorkItemCeiling = null,
-    bool? RequireReview = null,
+    IReadOnlyList<string>? AutonomousLevels = null,
     IReadOnlyDictionary<string, Model.AgentRoleMapping>? RoleMapping = null,
     Model.Cap<bool>? RequireChecks = null,
     Model.Cap<bool>? RequireTested = null,
@@ -145,7 +145,7 @@ public sealed record RunPolicy(
         AutoResolve = type => AutoRules.FirstOrDefault(r => Matches(r.Match, type))?.Auto ?? false,
         HardStepCeiling = HardStepCeiling,
         HardRunCeiling = HardRunCeiling,
-        RequireReview = RequireReview ?? false,
+        AutonomousLevels = AutonomousLevels ?? [],
         RequireChecks = RequireChecks,
         RequireTested = RequireTested,
         ReminderInterval = ReminderInterval,
@@ -156,10 +156,9 @@ public sealed record RunPolicy(
 }
 
 /// <summary>
-/// A patch a child sent, held until the parent's core is ready to apply it. <see cref="ReviewRequired"/> is the proposing step's
-/// <c>planning.review: required</c> (false in histories from before it was carried).
+/// A patch a child sent, held until the parent's core is ready to apply it.
 /// </summary>
-public sealed record ParentPatchSignal(string ChildWorkflowId, string ProposerStepId, string Patch, bool ReviewRequired = false);
+public sealed record ParentPatchSignal(string ChildWorkflowId, string ProposerStepId, string Patch);
 
 /// <summary>
 /// A hand-over: the run's state when it continued-as-new, after draining (SP1's record).
@@ -187,6 +186,8 @@ public sealed record ShellState(
 /// rendered run context when it started (docs/04 section 3.5). <see cref="StartedAt"/> is when the run first started, kept
 /// across hand-overs (set from B1; null before). <see cref="AcceptedUnprotected"/> are the repositories the requester accepted
 /// without branch protection (check 24), set by the root's start and passed down unchanged: a child accepts nothing itself.
+/// <see cref="ApprovePlans"/> is the requester's choice that a person approves every plan and plan change of the run and its
+/// children, whatever the organisation allows.
 /// <see cref="Restart"/> is where a restart of an ended run begins, null when that run never reached its first step;
 /// <see cref="RestartedFrom"/> is the run it restarts, and <see cref="WorkRunId"/> the first run of the line, under whose id
 /// the work goes on: its pull requests and its agents' kept commits.
@@ -214,7 +215,8 @@ public sealed record RunStart(
     IReadOnlyList<string>? AcceptedUnprotected = null,
     string? RestartedFrom = null,
     string? WorkRunId = null,
-    RestartPoint? Restart = null);
+    RestartPoint? Restart = null,
+    bool ApprovePlans = false);
 
 /// <summary>
 /// Where a restarted run begins (docs/05 section 5): the ended run whose state it goes on from, that state as an artifact
@@ -309,13 +311,12 @@ public sealed record AgentPlanSelf(
     [property: JsonPropertyName("execution")] int Execution);
 
 /// <summary>
-/// The agent's authority over the plan it is shown: its step's <c>planning.targets</c> and <c>review</c>, the organisation's
-/// <c>planning.require_review</c> for the run's template, and <c>planning.allowed_roles</c> when set (null: any role).
+/// The agent's authority over the plan it is shown: its step's <c>planning.targets</c>, why a person approves every
+/// change to it (null: a change that needs no person applies), and <c>planning.allowed_roles</c> when set (null: any role).
 /// </summary>
 public sealed record AgentPlanAuthority(
     [property: JsonPropertyName("targets")] IReadOnlyList<string> Targets,
-    [property: JsonPropertyName("review")] string Review,
-    [property: JsonPropertyName("require_review")] bool RequireReview,
+    [property: JsonPropertyName("approval")] string? Approval,
     [property: JsonPropertyName("allowed_roles")] IReadOnlyList<string>? AllowedRoles);
 
 /// <summary>
@@ -351,28 +352,24 @@ public sealed record PatchPreviewQuery(
 
 /// <summary>
 /// The <c>child_patch_preview</c> query, on the parent: what its core would do with <see cref="Patch"/> (YAML) from the child
-/// workflow <see cref="ChildWorkflowId"/>'s step <see cref="ProposerStepId"/>, whose <c>planning.review</c> is
-/// <c>required</c> when <see cref="ReviewRequired"/>.
+/// workflow <see cref="ChildWorkflowId"/>'s step <see cref="ProposerStepId"/>.
 /// </summary>
 public sealed record ChildPatchPreviewQuery(
     [property: JsonPropertyName("child_workflow_id")] string ChildWorkflowId,
     [property: JsonPropertyName("proposer_step_id")] string ProposerStepId,
-    [property: JsonPropertyName("patch")] string Patch,
-    [property: JsonPropertyName("review_required")] bool ReviewRequired);
+    [property: JsonPropertyName("patch")] string Patch);
 
 /// <summary>
 /// The answer to a preview: <see cref="Status"/> <c>applies</c>, <c>needs_approval</c> (<see cref="Reasons"/>: why a person must
 /// decide), <c>refused</c> (<see cref="Messages"/>: the checks' messages), <c>unavailable</c> (<see cref="Messages"/>: why), or
-/// <c>forward</c> (ask the parent, <see cref="ForwardTo"/>). <see cref="Revision"/> is the plan revision it was checked against;
-/// <see cref="ReviewRequired"/> the proposing step's <c>planning.review: required</c>, for the endpoint to carry to the parent.
+/// <c>forward</c> (ask the parent, <see cref="ForwardTo"/>). <see cref="Revision"/> is the plan revision it was checked against.
 /// </summary>
 public sealed record PatchPreview(
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("reasons")] IReadOnlyList<string> Reasons,
     [property: JsonPropertyName("messages")] IReadOnlyList<string> Messages,
     [property: JsonPropertyName("revision")] int Revision,
-    [property: JsonPropertyName("forward_to")] string? ForwardTo,
-    [property: JsonPropertyName("review_required")] bool ReviewRequired)
+    [property: JsonPropertyName("forward_to")] string? ForwardTo)
 {
     public const string Applies = "applies";
     public const string NeedsApproval = "needs_approval";

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Providers.Abstractions;
 
@@ -103,5 +104,117 @@ public class EpicRunTests
 
         await h.RecordHistoryAsync(id, "epic_delivery");
         await h.RecordHistoryAsync(children[0]!["run_id"]!.ToString(), "epic_delivery_child");
+    }
+
+    /// <summary>
+    /// One ticket's epic. Its ticket planner also changes the epic's plan: an analysis of the epic's branch before the tickets.
+    /// </summary>
+    const string OneTicket = """
+        {
+          "epic_delivery:design": { artifacts: {
+            requirements: { schema: 1, scope: { kind: epic, id: billing }, requirements: [
+              { id: E-1, title: Invoices are complete, behaviour: Every invoice has its totals., supports_reason: The epic's goal } ] },
+            contract: "---\nscope_kind: epic\nscope_id: billing\n---\n# Scope\n\nBilling.\n\n# Components and responsibilities\n\nThe API.\n\n# Contracts\n\nNone.\n\n# Data and control flow\n\nNone.\n\n# Failure handling\n\nNone.\n\n# Decisions\n\nNone.\n" } },
+          "epic_delivery:tickets.plan": {
+            outcome: planned,
+            outputs: { needs_integration: false },
+            artifacts: {
+              work_list: { schema: 1, level: ticket, items: [
+                { name: invoice_totals, title: Totals, repositories: [acme/api], boundary: totals only, owns: [AC-invoice_totals] } ] },
+              child_requirements: { schema: 1, scope: { kind: epic, id: billing }, acceptance_criteria: [
+                { id: AC-invoice_totals, title: A part of invoices works, behaviour: The part works., owner: { kind: ticket, id: invoice_totals }, supports: [{ artifact: requirements, requirement: E-1 }] } ] } },
+            patch: {
+              api_version: feature-flow/v1, kind: patch,
+              metadata: { proposed_by: { type: agent, step_id: tickets.plan }, reason: "the branch is analysed before the tickets" },
+              base_revision: 1, resume_at: tickets.analyse_first,
+              changes: [{ op: insert, after: tickets.plan, step: { id: analyse_first, action: analysis.run, routes: { passed: validate, failed: { escalate: true } } } }]
+            }
+          },
+          "ticket_delivery:plan.plan": { artifacts: {
+            requirements: { schema: 1, scope: { kind: ticket, id: "${subject_id}" }, requirements: [
+              { id: R-1, title: The part works, behaviour: The part works., supports_reason: The ticket's own behaviour } ] },
+            delivery_plan: { schema: 1, scope: { kind: ticket, id: "${subject_id}" }, acceptance_criteria: [
+              { id: "AC-${subject_id}", title: A part of invoices works, behaviour: The part works.,
+                supports: [{ artifact: parent/requirements, requirement: E-1 }, { artifact: requirements, requirement: R-1 }],
+                verification: [{ id: unit, kind: parsed_test, repository: acme/api, tier: unit, semantic_review: required }] } ] } } },
+          "ticket_delivery:implement": { artifacts: { implementation_claims: { schema: 1, claims: [
+            { criterion: "AC-${ticket_id}", verification: unit, tests: [{ repository: acme/api, tier: unit, id: Adds, change: new }] } ] } } }
+        }
+        """;
+
+    const string Autonomous = """
+          planning: { levels: { epic: autonomous, ticket: autonomous } }
+          merge: { default_branch: { engine_may_merge: [acme/api] } }
+        """;
+
+    static string StartOneTicket(Harness h, params string[] args) =>
+        h.Start("std:templates/epic_delivery", ["--param", "epic_name=billing", "--param", "engine_can_merge=true", "--repo", "acme/api", .. args]);
+
+    /// <summary>
+    /// Epics and tickets autonomous (docs/05 section 6): from planning to the merge into the parent branch, with a change of
+    /// plan on the way, no run of the tree waits for a person, though no approval rule allows auto-resolution; and the
+    /// timeline shows each approval and change made without one, and why.
+    /// </summary>
+    [Fact]
+    public async Task An_autonomous_epic_plans_changes_its_plan_and_merges_with_no_person()
+    {
+        await using var h = await Harness.StartAsync("autonomous", OneTicket, policy: Autonomous);
+        var id = StartOneTicket(h);
+
+        var (exit, end, _) = h.Cli("wait", id, "--timeout", "90");
+        var epic = await ShowAllAsync(h, id);
+        Assert.True((exit, end.Trim()) == (0, $"run {id} completed"), epic.ToJsonString());
+        var ticket = await ShowAllAsync(h, Assert.Single(epic["children"]!.AsArray())!["run_id"]!.ToString());
+
+        Assert.All([epic, ticket], run => Assert.Empty(run["waits"]!.AsArray()));
+        const string why = "without a person (policy.planning.levels.{0} is autonomous)";
+        Assert.Equal($"revision 2, by agent, {why.Replace("{0}", "epic", StringComparison.Ordinal)}: the branch is analysed before the tickets", Detail(epic, "patch_applied", "tickets.plan"));
+        Assert.Equal($"approved by policy, {why.Replace("{0}", "epic", StringComparison.Ordinal)}", Detail(epic, "auto_resolved", "tickets.approve"));
+        Assert.Equal($"approved by policy, {why.Replace("{0}", "ticket", StringComparison.Ordinal)}", Detail(ticket, "auto_resolved", "approve_spec"));
+        Assert.Contains("tickets.analyse_first", Harness.StartedSteps(epic));
+        Assert.Contains("deliver.merge", Harness.StartedSteps(epic));
+
+        static string Detail(JsonNode run, string kind, string step) =>
+            Assert.Single(run["timeline"]!.AsArray(), e => e!["kind"]!.ToString() == kind && e["step_id"]?.ToString() == step)!["detail"]!.ToString();
+    }
+
+    /// <summary>Whoever starts the run may only make it stricter: with <c>--approve-plans</c> the epic's change and list wait, and so does its ticket's plan.</summary>
+    [Fact]
+    public async Task A_run_started_with_approve_plans_waits_for_a_person_at_every_level()
+    {
+        await using var h = await Harness.StartAsync("approve-plans", OneTicket, policy: Autonomous);
+        var id = StartOneTicket(h, "--approve-plans");
+
+        await AnswerNextAsync(id, "tickets.plan", "approve");
+        await AnswerNextAsync(id, "tickets.approve", "approved");
+        var child = $"{id}.tickets.children_0.1";
+        await AnswerNextAsync(child, "approve_spec", "rejected");
+        h.Cli("abort", id);
+
+        async Task AnswerNextAsync(string run, string step, string answer)
+        {
+            var deadline = DateTime.UtcNow.AddMinutes(1);
+            JsonNode? wait = null;
+            while (wait is null && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(200);
+                if (h.Cli("show", run).Exit == 0)
+                    wait = (await h.ShowAsync(run))["waits"]!.AsArray().FirstOrDefault();
+            }
+
+            Assert.Equal(step, wait?["step_id"]?.ToString());
+            var (exit, _, error) = h.Cli("answer", run, wait!["wait_id"]!.ToString(), answer);
+            Assert.True(exit == 0, error);
+            while (DateTime.UtcNow < deadline && (await h.ShowAsync(run))["waits"]!.AsArray().Any(w => w!["wait_id"]!.ToString() == wait["wait_id"]!.ToString()))
+                await Task.Delay(200);
+        }
+    }
+
+    /// <summary>The run as the API shows it, its closed waits included.</summary>
+    static async Task<JsonNode> ShowAllAsync(Harness h, string id)
+    {
+        using var http = new HttpClient();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", await File.ReadAllTextAsync(h.TokenFile));
+        return JsonNode.Parse(await http.GetStringAsync($"{h.Api}/runs/{id}"))!;
     }
 }

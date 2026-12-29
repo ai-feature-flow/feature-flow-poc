@@ -46,7 +46,7 @@ public class StdPatchPromptTests
         Assert.StartsWith("""
             implement proposes a change to the plan (revision 1).
             Reason: the orders table needs a migration
-            Needs approval: implement has planning.review: required
+            Needs approval: a person approves every change to a plan at level ticket
             Continues at: migrate
             Changes:
             - op: insert

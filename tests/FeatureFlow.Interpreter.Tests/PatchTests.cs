@@ -135,10 +135,10 @@ public class PatchTests
     const string ByPlanner = "{ proposed_by: { type: agent, step_id: plan }, reason: test }";
     const string ByHuman = "{ proposed_by: { type: human }, reason: test }";
 
-    /// <summary>Starts the planned template and completes the planner with the patch.</summary>
+    /// <summary>Starts the planned template, at a level where agents plan alone, and completes the planner with the patch.</summary>
     static (RunCore Core, ApplyResult Result) Propose(string by, string changes, long revision = 1, string resumeAt = "build", RunOptions? options = null)
     {
-        var core = Lib.Start("planned", options);
+        var core = Lib.Start("planned", (options ?? new RunOptions()) with { AutonomousLevels = ["ticket"] });
         core.Advance();
         var result = core.Apply(new StepCompleted("plan", "planned", Patch: Patch(Doc(by, changes, revision, resumeAt))));
         return (core, result);

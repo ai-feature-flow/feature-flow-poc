@@ -49,6 +49,12 @@ public class MutationTests
                 "      reverify: verify\n",
                 "      reverify: verify\n\n  - id: wait_for_review\n    sleep: 1h\n")]),
 
+        ["plan_approval_auto"] = new(1, "a decision that ratifies is a plan approval, which policy.planning.levels resolves; remove decision.auto", "the spec approval asks to be answered automatically", [
+            new(Ticket, "      prompt: std:prompts/spec_approval\n", "      prompt: std:prompts/spec_approval\n      auto: approved\n")]),
+
+        ["plan_approval_two_outcomes"] = new(1, "ratifies names one outcome", "the spec approval ratifies on two outcomes", [
+            new(Ticket, "    ratifies: { approved: [requirements, delivery_plan] }\n", "    ratifies: { approved: [requirements, delivery_plan], rejected: [requirements] }\n")]),
+
         ["duplicate_id"] = new(3, "step id 'implement' is used more than once", "the spec approval renamed to the implement step's id", [
             new(Ticket, "  - id: approve_spec\n", "  - id: implement\n")]),
 

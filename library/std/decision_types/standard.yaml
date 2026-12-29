@@ -8,7 +8,7 @@ decision_types:
   - name: ticket.spec_approval
     description: Approve a ticket's requirements and acceptance criteria before implementation
     view: spec
-    default_approval: { roles: [approver], min_count: 1, auto: true }
+    default_approval: { roles: [approver], min_count: 1, auto: false }
   - name: epic.ticket_plan_approval
     description: Approve an epic's ticket list and the acceptance criteria each ticket owns
     default_approval: { roles: [approver], min_count: 1, auto: false }
@@ -39,7 +39,7 @@ decision_types:
   - name: "*.patch_approval"
     description: >-
       An agent's patch or library override that touches protected content, uses a role outside the
-      allowed list, or must be reviewed. Administrators by default, since approving it can reach what
+      allowed list, or changes a plan a person approves (docs/05 section 6). Administrators by default, since approving it can reach what
       only an administrator may change directly (LOG 213)
     default_approval: { roles: [admin], min_count: 1, auto: false }
   - name: "*.breakpoint"

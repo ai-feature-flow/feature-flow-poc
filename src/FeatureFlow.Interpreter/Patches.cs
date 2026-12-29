@@ -70,7 +70,7 @@ public sealed partial class RunCore
         if (StepById(input.ChildStepId) is not { Descriptor.Handling: ActionHandling.ChildRun })
             return ApplyResult.Refused($"{input.ChildStepId} is not a run.child step of plan revision {State.Revision}");
         var patch = input.Patch with { ProposedBy = new Proposer("agent", input.ProposerStepId) };
-        var result = Propose(patch, null, fromChild: true, childStepId: input.ChildStepId, reviewRequired: input.ReviewRequired);
+        var result = Propose(patch, null, fromChild: true, childStepId: input.ChildStepId);
         if (result.Status == PatchStatus.Applied && patch.ResumeAt is { } at && FindIn(at) is { } resume)
             State.Pending.Add(new Entry(resume, false));
         return new ApplyResult(true, [], result);
@@ -138,9 +138,9 @@ public sealed partial class RunCore
     /// role only as <c>change_role</c> (<paramref name="roleChange"/>).
     /// </summary>
     PatchResult Propose(PatchDocument patch, Step? proposer, bool approved = false, bool fromChild = false, string? childStepId = null,
-        bool mayTouchProtected = true, bool roleChange = false, bool reviewRequired = false)
+        bool mayTouchProtected = true, bool roleChange = false)
     {
-        var (d, next, reasons) = CheckPatch(patch, proposer, approved, fromChild, mayTouchProtected, roleChange, reviewRequired);
+        var (d, next, reasons) = CheckPatch(patch, proposer, approved, fromChild, mayTouchProtected, roleChange);
         if (d.HasErrors)
             return Reject(patch, d);
 
@@ -159,17 +159,18 @@ public sealed partial class RunCore
         SetPlan(next!);
         foreach (var step in Plan.AllSteps)
             State.IdHistory.Add(step.Id);
-        Trace("patch_applied", proposer?.Id ?? "", $"revision {State.Revision}, by {patch.ProposedBy.Type}");
+        // The record says which changes no person was asked about, what allowed it and the agent's reason (docs/05 section 6).
+        var unattended = patch.ProposedBy.Type == "agent" && !approved ? $", without a person ({AutonomousLevel}): {patch.Reason}" : "";
+        Trace("patch_applied", proposer?.Id ?? childStepId ?? "", $"revision {State.Revision}, by {patch.ProposedBy.Type}{unattended}");
         return new PatchResult(PatchStatus.Applied, d);
     }
 
     /// <summary>
     /// The checks of <see cref="Propose"/> without its effects: the diagnostics (any error refuses the patch), the plan after
     /// it, and why a person must approve it (check 29; empty when it applies). Changes no state, so a preview calls it alone.
-    /// <paramref name="reviewRequired"/> is a child's proposing step's <c>planning.review: required</c>, which the parent applies.
     /// </summary>
     (DiagnosticBag Diagnostics, Plan? Next, IReadOnlyList<string> Pending) CheckPatch(PatchDocument patch, Step? proposer, bool approved = false,
-        bool fromChild = false, bool mayTouchProtected = true, bool roleChange = false, bool reviewRequired = false)
+        bool fromChild = false, bool mayTouchProtected = true, bool roleChange = false)
     {
         var human = patch.ProposedBy.Type == "human";
         var d = new DiagnosticBag();
@@ -231,7 +232,7 @@ public sealed partial class RunCore
         if (d.HasErrors)
             return (d, next, []);
 
-        var reasons = !approved && patch.ProposedBy.Type == "agent" ? PendingReasons(patch, proposer, next!, fromChild, reviewRequired).ToList() : [];
+        var reasons = !approved && patch.ProposedBy.Type == "agent" ? PendingReasons(patch, proposer, next!, fromChild).ToList() : [];
         return (d, next, reasons);
     }
 
@@ -325,11 +326,10 @@ public sealed partial class RunCore
 
     /// <summary>
     /// Check 29: an agent's patch that touches protected content, adds or changes a step to use an unlisted role (F10) or a
-    /// <c>run.child</c> to start a template not in the proposer's <c>planning.templates</c>, or must be reviewed: the proposing
-    /// step's <c>planning.review: required</c> (a child's, carried as <paramref name="reviewRequired"/>), or the organisation's
-    /// <c>planning.require_review</c>.
+    /// <c>run.child</c> to start a template not in the proposer's <c>planning.templates</c>, or changes a plan that agents may
+    /// not change alone (<see cref="WhyApprove"/>). For a child's patch that is this run's plan, so this run's level decides.
     /// </summary>
-    IEnumerable<string> PendingReasons(PatchDocument patch, Step? proposer, Plan next, bool fromChild = false, bool reviewRequired = false)
+    IEnumerable<string> PendingReasons(PatchDocument patch, Step? proposer, Plan next, bool fromChild)
     {
         foreach (var reason in ProtectedReasons(patch, next, proposer?.Id))
             yield return reason;
@@ -343,23 +343,49 @@ public sealed partial class RunCore
         foreach (var reason in WiderPlanning(next, fromChild ? null : proposer?.Agent?.Planning))
             yield return reason;
 
-        var by = patch.ProposedBy.StepId ?? "the proposer";
-        if (fromChild ? reviewRequired : proposer?.Agent?.Planning?.Review == "required")
-            yield return fromChild ? $"{by} (in the child run) has planning.review: required" : $"{proposer!.Id} has planning.review: required";
-        else if (Options.RequireReview)
-            yield return "the organisation requires review of agent patches for this template (planning.require_review)";
+        if (WhyApprove() is { } why)
+            yield return why;
     }
 
     /// <summary>
+    /// Why a person approves every change an agent makes to this run's plan, or null when agents may change it alone (docs/05
+    /// section 6): the run's level is not autonomous, or a person wrote the plan in an interactive session of this run.
+    /// </summary>
+    string? WhyApprove() =>
+        !Autonomous ? $"a person approves every change to a plan at level {Level}"
+        : Submitted().FirstOrDefault() is { } session ? $"a person wrote this plan in an interactive session ({session.Id})"
+        : null;
+
+    /// <summary>
+    /// The outcome a plan approval takes without a person, or null when a person answers it: <see cref="Step.UnattendedApproval"/>, at an
+    /// autonomous level, unless it ratifies an artifact a person submitted in an interactive session of this run.
+    /// </summary>
+    string? ApprovedUnattended(Step gate) =>
+        gate.UnattendedApproval is { } outcome && Autonomous
+        && !Submitted().Any(s => s.Decision!.Session!.Files.Any(f => gate.Ratifies[outcome].Contains(f.Name)))
+            ? outcome
+            : null;
+
+    string Level => Plan.Document.Level ?? "run";
+
+    bool Autonomous => Options.AutonomousLevels.Contains(Level);
+
+    /// <summary>The setting that let agents plan alone, as the record names it.</summary>
+    string AutonomousLevel => $"policy.planning.levels.{Level} is autonomous";
+
+    /// <summary>The decision steps whose interactive session a person has submitted in this run.</summary>
+    IEnumerable<Step> Submitted() =>
+        Plan.AllSteps.Where(s => s.Decision?.Session is not null && State.Steps.GetValueOrDefault(s.Id) is { LastSuccess: > 0 });
+
+    /// <summary>
     /// The steps a patch adds, or whose <c>planning</c> it changes, that would hold more planning authority than the proposer's
-    /// <paramref name="grant"/>: <c>targets</c> beyond its targets, a <c>templates</c> entry outside its list (when it has one), or
-    /// <c>review: auto</c> where it has <c>required</c>. A person decides, as for an unlisted role (F10): an agent does not widen
+    /// <paramref name="grant"/>: <c>targets</c> beyond its targets, or a <c>templates</c> entry outside its list (when it has one). A person decides, as for an unlisted role (F10): an agent does not widen
     /// its own authority. With no grant (a child's patch at its parent, which does not hold the child step's grant) any
     /// planning added or changed is held.
     /// </summary>
     IEnumerable<string> WiderPlanning(Plan next, PlanningSpec? grant)
     {
-        static string Key(PlanningSpec p) => $"{string.Join(",", p.Targets)}|{p.Review}|{string.Join(",", p.Templates.Select(t => t.Text))}";
+        static string Key(PlanningSpec p) => $"{string.Join(",", p.Targets)}|{string.Join(",", p.Templates.Select(t => t.Text))}";
         foreach (var step in next.AllSteps)
         {
             if (step.Agent?.Planning is not { } planning || StepById(step.Id)?.Agent?.Planning is { } was && Key(was) == Key(planning))
@@ -374,8 +400,6 @@ public sealed partial class RunCore
                 yield return $"{step.Id} gets planning.targets {string.Join(", ", targets)}, beyond the proposer's";
             if (grant.Templates.Count > 0 && planning.Templates.Where(t => !grant.Templates.Any(g => g.Reference == t.Reference)).ToList() is { Count: > 0 } templates)
                 yield return $"{step.Id} gets planning.templates {string.Join(", ", templates.Select(t => t.Text))}, outside the proposer's";
-            if (planning.Review == "auto" && grant.Review == "required")
-                yield return $"{step.Id} gets planning.review: auto, where the proposer's is required";
         }
     }
 

@@ -140,19 +140,3 @@ public sealed partial class RunActivities
             throw new ApplicationFailureException(error.Message, errorType: "infrastructure");
     }
 }
-
-public sealed partial class RunActivities
-{
-    /// <summary>
-    /// The organisation's <c>planning.require_review</c> for a template (docs/05 section 3.1): the first rule whose pattern
-    /// matches the template's reference or its name, <c>*</c> matching any run of characters. Null when none matches.
-    /// </summary>
-    public static bool? RequiresReview(Model.PolicyConfig policy, string template)
-    {
-        var name = Model.LibraryReference.TryParse(template)?.Name;
-        return policy.RequireReview.FirstOrDefault(r => Glob(r.Match, template) || (name is not null && Glob(r.Match, name)))?.Value.Value;
-    }
-
-    static bool Glob(string pattern, string text) =>
-        System.Text.RegularExpressions.Regex.IsMatch(text, "^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace("\\*", ".*", StringComparison.Ordinal) + "$");
-}

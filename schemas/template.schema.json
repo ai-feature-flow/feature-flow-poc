@@ -496,13 +496,6 @@
                     "description": "A library reference: <library>:templates/<name>",
                     "pattern": "^[a-z][a-z0-9_]*:templates/[a-z][a-z0-9_]*$"
                   }
-                },
-                "review": {
-                  "type": "string",
-                  "enum": [
-                    "auto",
-                    "required"
-                  ]
                 }
               },
               "additionalProperties": false
@@ -751,13 +744,6 @@
                     "description": "A library reference: <library>:templates/<name>",
                     "pattern": "^[a-z][a-z0-9_]*:templates/[a-z][a-z0-9_]*$"
                   }
-                },
-                "review": {
-                  "type": "string",
-                  "enum": [
-                    "auto",
-                    "required"
-                  ]
                 }
               },
               "additionalProperties": false
@@ -1186,7 +1172,7 @@
         },
         "ratifies": {
           "type": "object",
-          "description": "The artifacts each outcome ratifies",
+          "description": "The artifacts the outcome that approves the plan ratifies",
           "additionalProperties": {
             "type": "array",
             "items": {
@@ -1442,7 +1428,7 @@
         },
         "ratifies": {
           "type": "object",
-          "description": "The artifacts each outcome ratifies",
+          "description": "The artifacts the outcome that approves the plan ratifies",
           "additionalProperties": {
             "type": "array",
             "items": {

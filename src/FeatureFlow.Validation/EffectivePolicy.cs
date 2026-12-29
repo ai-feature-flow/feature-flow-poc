@@ -22,7 +22,7 @@ public sealed record MergeTarget(string Repository, string? DefaultBranch);
 public static class EffectivePolicy
 {
     public static IReadOnlyList<PolicyRow> For(Plan plan, PolicyConfig policy, Func<string, EffectiveApproval> approval,
-        Func<Step, (bool? EngineCanMerge, IReadOnlyList<MergeTarget> Targets)>? merges = null)
+        Func<Step, (bool? EngineCanMerge, IReadOnlyList<MergeTarget> Targets)>? merges = null, bool approvePlans = false)
     {
         var rows = new List<PolicyRow>();
         foreach (var step in plan.AllSteps)
@@ -43,6 +43,12 @@ public static class EffectivePolicy
                 var type = decision.Type ?? $"{plan.Document.Level ?? "run"}.decision";
                 var (rule, source, _) = approval(type);
                 rows.Add(WhoAnswers(step, type, approval));
+                if (step.Ratifies.Count > 0)
+                {
+                    rows.Add(PlanApproval(step, plan.Document.Level ?? "run", policy, approvePlans));
+                    continue;
+                }
+
                 var cap = $"auto {(rule.Auto.Value ? "allowed" : "not allowed")}{(rule.Auto.Locked ? ", locked" : "")}";
                 var result = decision.Auto is null ? "a person answers"
                     : rule.Auto.Value ? $"resolves '{decision.Auto}' at once, actor policy (not a person's approval)"
@@ -52,6 +58,18 @@ public static class EffectivePolicy
         }
 
         return rows;
+    }
+
+    /// <summary>Whether a person approves a plan: a decision that ratifies, by its run's level and what whoever starts the run asks (docs/05 section 6).</summary>
+    static PolicyRow PlanApproval(Step step, string level, PolicyConfig policy, bool approvePlans)
+    {
+        var autonomous = policy.AutonomousLevels.Contains(level);
+        if (step.UnattendedApproval is null)
+            return new PolicyRow(step.Id, "plan approval", approvePlans ? "approve_plans" : "none", $"{level}: {(autonomous ? "autonomous" : "approve")}",
+                "a person answers", "the step, which takes a session or an artifact from the person");
+        return new PolicyRow(step.Id, "plan approval", approvePlans ? "approve_plans" : "none", $"{level}: {(autonomous ? "autonomous" : "approve")}",
+            autonomous && !approvePlans ? "approved without a person, unless a person submitted it in an interactive session" : "a person answers",
+            autonomous && approvePlans ? "whoever started the run" : "policy.planning.levels");
     }
 
     /// <summary>Who may answer a decision of a type: the roles, how many people, and whether from chat.</summary>

@@ -31,7 +31,7 @@ public static class WorkflowTestRunner
     public const int MaxInputs = 5000;
 
     /// <summary>Runs every <c>*.yaml</c> test in a folder, or one file, against the library holding it and any others.</summary>
-    public static IReadOnlyList<WorkflowTestResult> RunPath(string path, IEnumerable<string>? otherLibraries = null)
+    public static IReadOnlyList<WorkflowTestResult> RunPath(string path, IEnumerable<string>? otherLibraries = null, RunOptions? options = null)
     {
         var files = Directory.Exists(path)
             ? Directory.GetFiles(path, "*.yaml").Order(StringComparer.Ordinal).ToList()
@@ -49,7 +49,7 @@ public static class WorkflowTestRunner
                 continue;
             }
 
-            results.Add(Run(test, libraries));
+            results.Add(Run(test, libraries, options));
         }
 
         return results;

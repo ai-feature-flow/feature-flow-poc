@@ -179,7 +179,7 @@ public sealed class AgentContractTests
 
     /// <summary>
     /// Agent planning through the real runtime (design note s1, s3): the agent reads its plan with <c>inspect_plan</c>, proposes an
-    /// inserted step with <c>propose_patch</c>, and reports. With <c>review: required</c> the run opens a patch approval at the step,
+    /// inserted step with <c>propose_patch</c>, and reports. By default (docs/05 section 6) the run opens a patch approval at the step,
     /// its prompt carrying the agent's reason; a person approves it through the CLI, and the inserted step runs.
     /// </summary>
     [Fact]

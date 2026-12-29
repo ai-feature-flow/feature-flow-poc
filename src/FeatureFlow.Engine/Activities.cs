@@ -55,7 +55,7 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
         IReadOnlyList<string>? effective = null;
         var libraries = Build(snapshots, d);
         var declared = libraries.All.SelectMany(l => l.DecisionTypes).ToList();
-        var policy = start.Policy ?? services.Policy(declared) with { RequireReview = RequiresReview(services.Organisation.Policy, start.Template) };
+        var policy = start.Policy ?? services.Policy(declared, start.ApprovePlans);
         // A child's approval follows its own repositories' team, like the API's for its waits; it may have one team at most
         // (LOG 217), as the API checks for a run it starts.
         var oneTeam = Approval.MoreThanOneTeam(services.Organisation, start.Repositories);
@@ -89,7 +89,7 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
                 RunStartChecks.Caps(core.Plan, services.Organisation.Policy, core.Allowance, d, root: start.ParentWorkflowId is null, approval: ApprovalOf);
                 if (services.Providers.ForRun("code_host", start.DryRun) is ICodeHostProvider host)
                     defaultBranches = await RepositoryChecksAsync(host, core, start, policy, services.Organisation.Policy.RequireProtection, d, ct);
-                effective = EffectivePolicy.Lines(EffectivePolicy.For(core.Plan, services.Organisation.Policy, ApprovalOf, step => MergeTargets(core, start, step, defaultBranches)));
+                effective = EffectivePolicy.Lines(EffectivePolicy.For(core.Plan, services.Organisation.Policy, ApprovalOf, step => MergeTargets(core, start, step, defaultBranches), start.ApprovePlans));
             }
         }
 

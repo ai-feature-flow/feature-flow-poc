@@ -284,15 +284,15 @@ public sealed class AgentManifestTests : IAsyncDisposable
     public async Task A_step_with_planning_is_told_its_authority_in_the_prompt()
     {
         const string context = "## Run context\n\n- something learned\n";
-        var self = await PromptOfAsync(await RunAsync(new Dictionary<string, string>(), runContext: context, planning: new Model.Plans.PlanningGrant(["self"], "required")));
-        var both = await PromptOfAsync(await RunAsync(new Dictionary<string, string>(), step: "plan", planning: new Model.Plans.PlanningGrant(["self", "parent"], "auto")));
+        var self = await PromptOfAsync(await RunAsync(new Dictionary<string, string>(), runContext: context, planning: new Model.Plans.PlanningGrant(["self"], Approval: true)));
+        var both = await PromptOfAsync(await RunAsync(new Dictionary<string, string>(), step: "plan", planning: new Model.Plans.PlanningGrant(["self", "parent"], Approval: false)));
 
         Assert.True(self.IndexOf("## Run context", StringComparison.Ordinal) < self.IndexOf("## Planning authority", StringComparison.Ordinal));
         Assert.True(self.IndexOf("## Planning authority", StringComparison.Ordinal) < self.IndexOf("Do the work of", StringComparison.Ordinal));
-        Assert.Contains("Every proposal is reviewed by a person before it applies.", self, StringComparison.Ordinal);
+        Assert.Contains("A person approves every change to this run's plan before it applies.", self, StringComparison.Ordinal);
         Assert.Contains("the run continues at its `resume_at`", self, StringComparison.Ordinal);
         Assert.DoesNotContain("the run that started", self, StringComparison.Ordinal);
-        Assert.DoesNotContain("Every proposal is reviewed", both, StringComparison.Ordinal);
+        Assert.DoesNotContain("A person approves every change", both, StringComparison.Ordinal);
         Assert.Contains("this run's plan and to the plan of the run that started it", both, StringComparison.Ordinal);
         Assert.Contains("A change to the parent's plan goes to the parent run", both, StringComparison.Ordinal);
     }

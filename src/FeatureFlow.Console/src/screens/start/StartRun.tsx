@@ -65,6 +65,7 @@ export function StartRun() {
   const [values, setValues] = useState<Record<string, string>>({});
   const [repositories, setRepositories] = useState<string[]>([]);
   const [trackerIssue, setTrackerIssue] = useState("");
+  const [approvePlans, setApprovePlans] = useState(false);
   const [dryRun, setDryRun] = useState(false);
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<Error>();
@@ -95,6 +96,7 @@ export function StartRun() {
             parameters,
             dry_run: dryRun,
             accept_unprotected: acceptUnprotected,
+            approve_plans: approvePlans,
             tracker_issue: template.tracker_parameter || trackerIssue.trim() === "" ? null : trackerIssue.trim(),
           },
         }),
@@ -174,6 +176,10 @@ export function StartRun() {
               }}
             />{" "}
             Dry run
+          </label>
+          <label>
+            <input type="checkbox" checked={approvePlans} onChange={e => setApprovePlans(e.currentTarget.checked)} /> A person approves every plan, also where agents may
+            plan alone
           </label>
           {refused && <ErrorBox error={refused} />}
           <p>

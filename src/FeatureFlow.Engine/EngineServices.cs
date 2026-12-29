@@ -37,9 +37,9 @@ public sealed class EngineServices(ProviderSet providers, InstallationConfig ins
     /// The policy a run starting now enforces (docs/05 section 8): engine defaults from the installation, ceilings
     /// and allowed roles from the organisation, its <c>role_mapping</c>, and which decision types may be auto-resolved: the organisation's approval
     /// rules, then the <c>default_approval</c> of the libraries' <paramref name="declared"/> types, in the order
-    /// <see cref="Approval.For"/> reads them.
+    /// <see cref="Approval.For"/> reads them. With <paramref name="approvePlans"/> no level is autonomous.
     /// </summary>
-    public RunPolicy Policy(IReadOnlyList<DecisionTypeItem> declared)
+    public RunPolicy Policy(IReadOnlyList<DecisionTypeItem> declared, bool approvePlans = false)
     {
         var policy = Organisation.Policy;
         return new RunPolicy(
@@ -53,6 +53,7 @@ public sealed class EngineServices(ProviderSet providers, InstallationConfig ins
             policy.HardPerRun,
             policy.EngineMayMerge,
             policy.MaxWorkItems,
+            AutonomousLevels: approvePlans || policy.AutonomousLevels.Count == 0 ? null : policy.AutonomousLevels,
             RoleMapping: Organisation.RoleMapping.Count > 0 ? Organisation.RoleMapping : null,
             RequireChecks: policy.RequireChecks,
             RequireTested: policy.RequireTested,

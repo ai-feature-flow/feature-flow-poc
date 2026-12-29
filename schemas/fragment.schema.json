@@ -814,20 +814,6 @@
                               "$ref": "#/definitions/param"
                             }
                           ]
-                        },
-                        "review": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "auto",
-                                "required"
-                              ]
-                            },
-                            {
-                              "$ref": "#/definitions/param"
-                            }
-                          ]
                         }
                       },
                       "additionalProperties": false
@@ -1302,20 +1288,6 @@
                                 "description": "A library reference: <library>:templates/<name>",
                                 "pattern": "^[a-z][a-z0-9_]*:templates/[a-z][a-z0-9_]*$"
                               }
-                            },
-                            {
-                              "$ref": "#/definitions/param"
-                            }
-                          ]
-                        },
-                        "review": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "auto",
-                                "required"
-                              ]
                             },
                             {
                               "$ref": "#/definitions/param"
@@ -2167,7 +2139,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "The artifacts each outcome ratifies",
+              "description": "The artifacts the outcome that approves the plan ratifies",
               "additionalProperties": {
                 "type": "array",
                 "items": {
@@ -2668,7 +2640,7 @@
           "anyOf": [
             {
               "type": "object",
-              "description": "The artifacts each outcome ratifies",
+              "description": "The artifacts the outcome that approves the plan ratifies",
               "additionalProperties": {
                 "type": "array",
                 "items": {

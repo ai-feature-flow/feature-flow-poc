@@ -135,12 +135,12 @@ public sealed record PolicyConfig(
     /// </summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> Overrides { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
 
-    /// <summary><c>planning.require_review</c> (docs/05 section 3.1): per template name pattern, whether agent patches need a person's review. The first match applies.</summary>
-    public IReadOnlyList<ReviewRule> RequireReview { get; init; } = [];
+    /// <summary>
+    /// <c>planning.levels</c> (docs/05 section 6): the levels set to <c>autonomous</c>, where agents plan and change their plan
+    /// without a person. At any other a person approves the plan and every change to it.
+    /// </summary>
+    public IReadOnlyList<string> AutonomousLevels { get; init; } = [];
 }
-
-/// <summary>A <c>planning.require_review</c> entry: a template name pattern and whether review is required there, as a cap.</summary>
-public sealed record ReviewRule(string Match, Cap<bool> Value);
 
 /// <summary>A people role (docs/05 section 3.3) as the identity provider's groups that hold it.</summary>
 public sealed record PeopleRoleConfig(IReadOnlyList<string> IdpGroups);
@@ -443,21 +443,14 @@ public static class ConfigurationReader
             }
 
             IReadOnlyList<string>? allowed = null;
-            var requireReview = new List<ReviewRule>();
+            var autonomousLevels = new List<string>();
             if (MapReader.Of(p.Node("planning"), d, "policy.planning") is { } pl)
             {
                 allowed = pl.Node("allowed_roles") is null ? null : pl.StringList("allowed_roles");
-                foreach (var item in LibraryItemReader.Seq(pl.Node("require_review"), d, "policy.planning.require_review"))
-                    if (MapReader.Of(item, d, "a policy.planning.require_review entry") is { } rr)
-                    {
-                        var match = rr.String("match", required: true);
-                        var value = BoolCap(rr, "value", d);
-                        if (value is null)
-                            rr.Error("a policy.planning.require_review entry needs a value", rr.Map.Location);
-                        rr.Finish();
-                        if (match is not null && value is not null)
-                            requireReview.Add(new ReviewRule(match, value));
-                    }
+                if (MapReader.Of(pl.Node("levels"), d, "policy.planning.levels") is { } levels)
+                    foreach (var (level, _) in levels.Map.Entries)
+                        if (levels.Enum(level.Text, ["approve", "autonomous"]) == "autonomous")
+                            autonomousLevels.Add(level.Text);
 
                 pl.Finish();
             }
@@ -511,7 +504,7 @@ public static class ConfigurationReader
             p.Finish();
             policy = new PolicyConfig(rules, perStep, perRun, allowed, requireChecks, hardStep, hardRun)
             {
-                EngineMayMerge = engineMayMerge, MaxWorkItems = maxWorkItems, Overrides = overrides, RequireReview = requireReview,
+                EngineMayMerge = engineMayMerge, MaxWorkItems = maxWorkItems, Overrides = overrides, AutonomousLevels = autonomousLevels,
                 RequireTested = requireTested, RequireProtection = requireProtection, AdminIncludesApprover = adminIncludesApprover,
             };
         }

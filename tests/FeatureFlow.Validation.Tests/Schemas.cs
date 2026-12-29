@@ -218,7 +218,7 @@ public static class Schemas
                 ("verdicts", Map(Keys(("accept", List(Text())), ("reject", List(Text()))), "What each artifact's outcomes mean")),
             ]);
         if (form == "decision")
-            keys.Add(("ratifies", Map(List(Text()), "The artifacts each outcome ratifies")));
+            keys.Add(("ratifies", Map(List(Text()), "The artifacts the outcome that approves the plan ratifies")));
         return Keys([.. keys]);
     }
 
@@ -230,7 +230,7 @@ public static class Schemas
             ("role!", Item("roles")), ("task!", Item("tasks")), ("skills", List(Item("skills"))),
             ("write_access", OneOf(WriteAccess.Levels, "May only tighten the role's")),
             ("context", OneOf(["full", "none"], "Whether the agent is shown earlier steps' summaries")),
-            ("planning", Keys(("targets", List(OneOf(["self", "parent"]))), ("templates", List(Item("templates"))), ("review", OneOf(["auto", "required"])))),
+            ("planning", Keys(("targets", List(OneOf(["self", "parent"]))), ("templates", List(Item("templates"))))),
             ("push", Flag()), ("on_uncommitted", OneOf(["commit", "fail"]))),
         "decision" => Keys(
             ("type!", Text("A decision type a library declares")), ("prompt", Item("prompts")),
@@ -325,7 +325,7 @@ public static class Schemas
                     ("match!", Text("A decision type, or a pattern with *")), ("roles!", People()), ("min_count", Whole(1)), ("from_chat", Flag()), ("auto", Defined("cap"))))),
                 ("admin_includes_approver", Flag()),
                 ("attempts", Keys(("ceiling", Attempts()), ("hard_ceiling", Attempts()))),
-                ("planning", Keys(("allowed_roles", List(Text())), ("require_review", List(Keys(("match!", Text()), ("value!", Defined("cap"))))))),
+                ("planning", Keys(("allowed_roles", List(Text())), ("levels", Map(OneOf(["approve", "autonomous"]), "Whether agents plan without a person, for each level; approve when not named")))),
                 ("merge", Keys(
                     ("require_checks", Defined("cap")), ("require_tested", Defined("cap")),
                     ("default_branch", Keys(("engine_may_merge", List(Text(), "Repository patterns, such as acme/poc-*")), ("require_protection", Flag()))))),

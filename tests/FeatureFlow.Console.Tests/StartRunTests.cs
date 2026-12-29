@@ -71,6 +71,7 @@ public sealed partial class StartRunTests(BrowserFixture browser) : BrowserTest(
         await Expect(page.GetByLabel("Tracker issue")).ToHaveCountAsync(0);
         await Expect(page.Locator(".ff-start-tracker")).ToHaveTextAsync("The tracker issue is ticket_id.");
         await page.GetByLabel("Dry run").CheckAsync();
+        await page.GetByLabel("A person approves every plan").CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Start" }).ClickAsync();
 
         await Expect(page).ToHaveURLAsync(RunPage());
@@ -83,7 +84,7 @@ public sealed partial class StartRunTests(BrowserFixture browser) : BrowserTest(
         Assert.Equal("true", start.Parameters["engine_can_merge"]);
         Assert.Equal(["acme/web"], start.Repositories);
         Assert.Equal("ACME-12", start.TrackerIssue);
-        Assert.True(start.DryRun);
+        Assert.True(start.DryRun && start.ApprovePlans);
     }
 
     [Fact]

@@ -241,7 +241,7 @@ public class ShellInputTests
     [Fact]
     public void The_parent_applies_a_childs_patch_without_resume_at_and_the_child_step_keeps_running()
     {
-        var parent = Lib.Start("parent");
+        var parent = Lib.Start("parent", new RunOptions { AutonomousLevels = ["epic"] });
         var driver = new Driver(parent);
         driver.Advance();
         var result = parent.Apply(new ChildPatchProposed("kid", InsertAfterKid(null), "plan"));

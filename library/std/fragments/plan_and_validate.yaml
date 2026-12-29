@@ -32,7 +32,7 @@ steps:
       role: std:roles/planner
       task: std:tasks/plan_ticket
       skills: [std:skills/verification]
-      planning: { targets: [self], review: required }   # so a person's replan is accepted (LOG 509)
+      planning: { targets: [self] }   # so a person's replan is accepted (LOG 509)
     with: { subject_id: { expr: "params.subject_id" } }
     consumes:
       - { name: child_requirements, from: parent, optional: true }

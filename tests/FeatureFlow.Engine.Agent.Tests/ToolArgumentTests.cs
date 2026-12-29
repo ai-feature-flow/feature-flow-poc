@@ -41,7 +41,7 @@ public sealed class ToolArgumentTests : IDisposable
             Task.FromResult(new AgentPlanView(AgentPlanView.Ok, null, null, "run-1", "ticket", 4, null, null, "readable", [], []));
 
         public Task<PatchPreview> PreviewAsync(string workflowId, PatchPreviewQuery query, CancellationToken cancellationToken) =>
-            Task.FromResult(new PatchPreview(PatchPreview.Applies, [], [], 4, null, false));
+            Task.FromResult(new PatchPreview(PatchPreview.Applies, [], [], 4, null));
 
         public Task<PatchPreview> ChildPreviewAsync(string workflowId, ChildPatchPreviewQuery query, CancellationToken cancellationToken) => throw new NotImplementedException();
     }

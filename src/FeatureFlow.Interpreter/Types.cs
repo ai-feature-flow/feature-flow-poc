@@ -86,10 +86,10 @@ public sealed record RunOptions
     public long? HardRunCeiling { get; init; }
 
     /// <summary>
-    /// The organisation's <c>planning.require_review</c> for this run's template (docs/05 section 6): every agent patch
-    /// becomes a patch approval, as a step's <c>planning.review: required</c> makes it.
+    /// The levels at which agents plan, and change their plan, without a person (docs/05 section 6): the organisation's
+    /// <c>planning.levels</c>, or none when whoever started the run asked to approve every plan. Default: none.
     /// </summary>
-    public bool RequireReview { get; init; }
+    public IReadOnlyCollection<string> AutonomousLevels { get; init; } = [];
 
     /// <summary>The organisation's <c>merge.require_checks</c> and <c>merge.require_tested</c> caps (docs/05 section 3.1), which a patch must not loosen (F1). Null: none.</summary>
     public Model.Cap<bool>? RequireChecks { get; init; }
@@ -155,10 +155,9 @@ public sealed record CleanUp(string StepId) : Command;
 public sealed record EndRun(RunStatus Status) : Command;
 
 /// <summary>
-/// A child run's agent step proposed a patch to the parent's plan (docs/03 section 9.4): the shell signals the parent, with the
-/// step's <c>planning.review: required</c> as <see cref="ReviewRequired"/>, which the parent applies.
+/// A child run's agent step proposed a patch to the parent's plan (docs/03 section 9.4): the shell signals the parent.
 /// </summary>
-public sealed record SendPatchToParent(string StepId, PatchDocument Patch, bool ReviewRequired = false) : Command;
+public sealed record SendPatchToParent(string StepId, PatchDocument Patch) : Command;
 
 /// <summary>
 /// A person approved an agent's library override (docs/05 section 6): the shell stores the content, writes the run's new
@@ -402,9 +401,8 @@ public sealed record StepCannotAnswer(string StepId, string Reason) : RunInput;
 /// <summary>
 /// A child run proposed a patch to this run's plan (docs/03 section 9.4). <see cref="ChildStepId"/> is the
 /// <c>run.child</c> step that started the child; <see cref="ProposerStepId"/> is the agent step in the child.
-/// <see cref="ReviewRequired"/> is that step's <c>planning.review: required</c>, which makes the patch wait for a person here too.
 /// </summary>
-public sealed record ChildPatchProposed(string ChildStepId, PatchDocument Patch, string ProposerStepId, bool ReviewRequired = false) : RunInput;
+public sealed record ChildPatchProposed(string ChildStepId, PatchDocument Patch, string ProposerStepId) : RunInput;
 
 /// <summary>
 /// The counts of the <c>findings</c> namespace, from the ledger (docs/03 section 5.3), read at ledger

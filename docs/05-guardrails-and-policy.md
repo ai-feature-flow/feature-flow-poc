@@ -71,14 +71,14 @@ limit. Validation reports where a request was capped.
 
 | Topic | Workflow requests | Organisation caps |
 |---|---|---|
-| Auto-resolution of a decision | `auto: <outcome>` on the decision | Whether auto-resolution is allowed, per decision type pattern |
+| Auto-resolution of a decision | `auto: <outcome>` on the decision; not on a plan approval | Whether auto-resolution is allowed, per decision type pattern |
 | Engine merge into the default branch without asking | `engine_can_merge: true` | F1 |
 | Checks before merging | `require_checks` on `scm.merge` | `merge.require_checks`: locked true, a workflow cannot turn checks off. The step may leave `require_checks` unset or set it to a literal `true`; any other value, an expression included, is refused, since run start cannot show that an expression gives `true` (LOG 347) |
 | Tests before merging | `require_tested` on `scm.merge` | `merge.require_tested`, applied as `merge.require_checks` is (LOG 342) |
 | Attempts | `limits.attempts` | Ceilings per step form and per run (F4) |
 | Merge races | `limits.races` on `scm.merge` | None of its own: the per-step attempts ceiling (LOG 340). A `limits.races` above it is refused; a merge step that sets none, itself or in its document's `defaults.limits`, gets the installation's default held to the ceiling (LOG 348) |
 | Work items | `budget.max_work_items` on the root template | Ceiling (F11), always locked (LOG 187); an administrator may raise a running tree's limit (`raise_work_items`, section 5) |
-| Review of agent patches | `planning.review` | `planning.require_review`, per template name pattern (section 6) |
+| How far agents plan without a person | Nothing: a template cannot ask. Whoever starts the run may ask that a person approves every plan (`approve_plans`) | `planning.levels`, per level (section 6) |
 | Agent roles | The roles a template's steps name | `planning.allowed_roles` for steps an agent adds (section 6) |
 | Toolsets | The role's toolsets | None: toolsets are not in version 1 (`docs/06` section 3.9) |
 
@@ -89,7 +89,6 @@ A request that exceeds its cap is not silently lowered:
 | Merge floors (`merge.require_checks`, `merge.require_tested`) | The step's request overrides the default | A step that asks otherwise fails validation with the setting's name |
 | An approval rule's `auto: false` | A template's `auto` has no effect: a person answers, and run start warns | The template is refused (check 22; LOG 88) |
 | Attempt and work-item ceilings | Always enforced | Always enforced |
-| `planning.require_review` | Its `value` applies; its `locked` is read nowhere | As unlocked |
 
 Run start checks every step against the per-step caps (`StepCaps`), and a patch
 the steps it adds or changes, by the same function (check 22), so a patch cannot
@@ -123,7 +122,7 @@ approval:
 | `roles` | People roles that may answer |
 | `min_count` | How many distinct people must answer the same way: the same choice, whatever words each gives as their reason (`docs/04` section 4.1). Only a person's latest answer counts: changing it withdraws the earlier one |
 | `from_chat` | Whether the decision may be answered from a chat client |
-| `auto` | Whether auto-resolution is allowed. The template asks; this allows |
+| `auto` | Whether auto-resolution is allowed. The template asks; this allows. Not read for a plan approval, a decision that `ratifies`: `planning.levels` alone decides whether it needs a person (section 6) |
 
 Rules are keyed by decision type pattern, not by level name, because levels
 are the workflow's (review finding 3.4).
@@ -283,6 +282,45 @@ the hard ceiling.
 
 ## 6. Agent proposals
 
+### 6.1 How far agents plan without a person
+
+```yaml
+policy:
+  planning:
+    levels: { project: approve, epic: autonomous, ticket: autonomous }
+```
+
+| Value | At that level |
+|---|---|
+| `approve` (default, and for a level not named) | A person approves the plan and every change an agent makes to it |
+| `autonomous` | Agents plan, and change their plan, without a person |
+
+One setting covers both, by the level of the run whose plan it is:
+
+| What | At an `autonomous` level | Otherwise |
+|---|---|---|
+| A plan approval: a decision that `ratifies` | Takes the outcome that ratifies at once, with actor `policy` | A person answers |
+| An agent's patch (section 6.2) | Applies, unless another condition holds it | A patch approval |
+
+| Rule | Detail |
+|---|---|
+| A plan a person wrote | Once a person has submitted an interactive session in a run, every agent patch to that run's plan waits, whatever the level. The approval of what they submitted waits too; the approval of an agent's own later plan, such as a project's list of epics, follows the setting |
+| An approval that takes more than a choice | Waits, whatever the level: a plan approval with an interactive session of its own, or one that produces an artifact on the outcome that ratifies |
+| Work that does not depend on it | Carries on. A patch travels with its step's report, so only that step's branch waits. A child's patch to its parent holds nothing: the parent carries on, and the change waits until a person answers or the parent's run ends |
+| Who sets it | The organisation only: no template, repository file, patch or tool can (P8). There is no team setting |
+| Whoever starts a run | May make it stricter, never looser: `approve_plans: true` on the run request (`docs/07` section 5), `--approve-plans`, or the console's start form. It covers the run and the runs it starts |
+| When it is read | At each run's start, then carried with the run (section 8). A child run reads it at its own start, and so does a restart of an ended run (section 5), which keeps the ended run's `approve_plans` and that a person wrote its plan |
+| What it does not change | The floors, merges into the default branch (F1), questions, interventions, and every other decision. The other conditions below still hold a patch at an `autonomous` level |
+
+The run's timeline shows each plan approval and each plan change made without a
+person, with the setting that allowed it, and for a change the agent's reason:
+`auto_resolved approve_spec: approved by policy, without a person
+(policy.planning.levels.ticket is autonomous)`, and `patch_applied implement:
+revision 2, by agent, without a person (policy.planning.levels.ticket is
+autonomous): the schema needs a migration`.
+
+### 6.2 What an agent's proposal needs a person for
+
 An agent step with `planning` proposes patches through the engine's
 `inspect_plan` and `propose_patch` tools (`docs/04` section 6.1). Every rule
 below is the core's, checked when the patch arrives with the step's report; the
@@ -295,9 +333,9 @@ always would, though no tool proposes one yet:
 | It touches protected content, or leaves a protected step unrun that the run would otherwise run (F3). A step it adds inside protected content (a protected fragment, `parallel` or chain) touches it, whatever the operation | The workflow marked it as not the agent's to change |
 | It adds or changes a step to use a role outside `planning.allowed_roles` | Otherwise an agent could give a new step more access than itself (F10) |
 | It adds a `run.child`, or changes one's template, to a template not in the proposer's `planning.templates`; a template given by an expression counts as unlisted. A patch to its own run only | The same reasoning for the child runs an agent may start. A child's patch to its parent is not held to it: the parent does not hold the child step's grant, and consented by starting the child's template (LOG 522) |
-| The step's `planning.review` is `required`, or the organisation requires review at this level | The workflow or organisation asked for it |
-| It adds a step, or replaces one, whose `planning` is wider than the proposer's: its `targets` are not a subset of the proposer's; it lists a template outside the proposer's `planning.templates`, when the proposer's lists any; or its `review` is `auto` where the proposer's is `required`. A proposer without `planning` cannot propose (check 27) | Otherwise an agent could give a step more planning authority than its own, and a later patch from that step would need no person (F10's reasoning, applied to `planning`; LOG 526) |
-| For a child's patch to its parent: any of the above at the parent but `planning.templates`, or the child step's own `planning.review` is `required`. The parent does not hold the child step's grant, so a step the patch adds or replaces with `planning` is always held | The parent's rules govern its plan; the proposer's own review and grant still apply (LOG 521, 526) |
+| The run's level is not `autonomous` in `planning.levels`, whoever started the run asked that a person approves every plan, or a person wrote this plan in an interactive session (section 6.1) | The organisation decides how far agents plan alone; and what a person wrote is a person's to change |
+| It adds a step, or replaces one, whose `planning` is wider than the proposer's: its `targets` are not a subset of the proposer's; or it lists a template outside the proposer's `planning.templates`, when the proposer's lists any. A proposer without `planning` cannot propose (check 27) | Otherwise an agent could give a step more planning authority than its own (F10's reasoning, applied to `planning`; LOG 526) |
+| For a child's patch to its parent: any of the above at the parent but `planning.templates`. The parent does not hold the child step's grant, so a step the patch adds or replaces with `planning` is always held | The parent's plan is the parent's level's to protect, so the higher of the two levels decides (LOG 521, 526) |
 
 An agent never changes a step's role (P8): a patch that would is refused. A
 proposal that would relax a floor, or that breaks a load check, a cap or a
