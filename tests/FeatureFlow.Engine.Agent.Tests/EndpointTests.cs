@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using FeatureFlow.Interpreter.Wire;
+using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Local;
 using Microsoft.AspNetCore.Http;
@@ -73,7 +74,7 @@ public sealed class EndpointTests : IDisposable
     async Task StepAsync(int turns = 2, int questions = 2) =>
         (await store.AppendAsync(new RecordBatch(AgentSteps:
         [
-            new AgentStepRecord(Claims.StepKey, "run-1", "run-1", "implement", "ticket", ReportAndHookTests.Contract, turns, questions, 3600, DateTimeOffset.UtcNow),
+            new AgentStepRecord(Claims.StepKey, "run-1", "run-1", "implement", "ticket", ReportAndHookTests.Contract, new AgentStepLimits(turns, questions, TimeSpan.FromHours(1)), DateTimeOffset.UtcNow),
         ]), Ct)).Unwrap();
 
     static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement;
@@ -382,7 +383,7 @@ public sealed class EndpointTests : IDisposable
         Assert.True(await AgentEndpoint.ActiveAsync(services, Claims));
         (await store.AppendAsync(new RecordBatch(AgentSteps:
         [
-            new AgentStepRecord(Claims.StepKey, "run-1", "run-1", "implement", "ticket", ReportAndHookTests.Contract, 2, 2, 3600, DateTimeOffset.UtcNow, Revoked: true),
+            new AgentStepRecord(Claims.StepKey, "run-1", "run-1", "implement", "ticket", ReportAndHookTests.Contract, new AgentStepLimits(2, 2, TimeSpan.FromHours(1)), DateTimeOffset.UtcNow, Revoked: true),
         ]), Ct)).Unwrap();
         Assert.False(await AgentEndpoint.ActiveAsync(services, Claims));
         Assert.False(await AgentEndpoint.ActiveAsync(services, Claims with { StepKey = "run-1/other/1" }));

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using FeatureFlow.Library;
 using FeatureFlow.Model;
+using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.Extensions.Logging;
 using Temporalio.Activities;
@@ -74,10 +75,10 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         var context = ActivityExecutionContext.Current;
         // The step's role picks the runtime instance (LOG 267), else the run's default; in a dry run the dry_run instance stands in (LOG 384).
         // Its name, as resolved, names the step's hook reading and model proxy in its token (LOG 444, 446).
-        var instance = providers.NameForRun("agent_runtime", call.Agent?.Runtime, call.DryRun);
+        var instance = providers.NameForRun("agent_runtime", call.Agent?.Mapping?.AgentRuntime, call.DryRun);
         var runtime = (instance is null ? null : providers.Instance("agent_runtime", instance)) as IAgentRuntimeProvider;
         if (runtime is null)
-            return new StepOutcome(StepOutcome.CannotAnswer, null, call.Agent?.Runtime is { } mapped && !call.DryRun
+            return new StepOutcome(StepOutcome.CannotAnswer, null, call.Agent?.Mapping?.AgentRuntime is { } mapped && !call.DryRun
                 ? $"role_mapping names the agent runtime '{mapped}', which this agent worker does not configure"
                 : $"an agent step needs an agent runtime{(call.DryRun ? " for a dry run" : "")}, and one is not configured");
         if (providers.ForRun("sandbox", call.DryRun) is not ISandboxProvider sandboxes || providers.ForRun("vcs", call.DryRun) is not IVcsProvider vcs)
@@ -135,6 +136,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
     sealed partial class Run(AgentActivities owner, StepCall call, string instance, IAgentRuntimeProvider runtime, ISandboxProvider sandboxes, IVcsProvider vcs, ActivityExecutionContext context)
     {
         readonly AgentStepSpec spec = call.Agent!;
+        readonly AgentStepSettings settings = call.Agent!.Settings;
         readonly string key = call.Step.IdempotencyKey;
         readonly AgentPaths paths = AgentPaths.Default;
         readonly List<string> events = [];
@@ -158,7 +160,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
 
         /// <summary>The accepted report's artifacts as the agent named them, paths in its output folder.</summary>
         IReadOnlyDictionary<string, string> reportedPaths = new Dictionary<string, string>();
-        bool Writes => spec.WriteAccess != "none" && spec.Push;
+        bool Writes => settings.WriteAccess != "none" && settings.Push;
 
         public async Task<StepOutcome> ExecuteAsync()
         {
@@ -169,22 +171,21 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             hiddenRef = WorkRefs.Hidden(call.Step.WorkRunId ?? call.Step.RunId, call.Step.StepId);
             await RecordAsync(new RecordBatch(AgentSteps:
             [
-                new AgentStepRecord(key, call.Step.RunId, spec.WorkflowId, call.Step.StepId, spec.Level, call.Contract, spec.CorrectionTurns, spec.QuestionsMax,
-                    (long)spec.QuestionsTimeout.TotalSeconds, DateTimeOffset.UtcNow),
+                new AgentStepRecord(key, call.Step.RunId, spec.WorkflowId, call.Step.StepId, settings.Level, call.Contract, settings.Limits, DateTimeOffset.UtcNow),
             ]));
-            var token = owner.tokens.Issue(new StepClaims(key, call.Step.RunId, spec.WorkflowId, call.Step.StepId, spec.WriteAccess, spec.Tools,
-                DateTimeOffset.UtcNow.Add((call.Timeout ?? AgentLimits.DefaultTimeout) + spec.QuestionsTimeout * spec.QuestionsMax + TimeSpan.FromHours(2)).ToUnixTimeSeconds(),
+            var token = owner.tokens.Issue(new StepClaims(key, call.Step.RunId, spec.WorkflowId, call.Step.StepId, settings.WriteAccess, settings.Tools,
+                DateTimeOffset.UtcNow.Add((call.Timeout ?? AgentLimits.DefaultTimeout) + settings.Limits.QuestionsTimeout * settings.Limits.QuestionsMax + TimeSpan.FromHours(2)).ToUnixTimeSeconds(),
                 instance));
-            limits = new AgentLimits(call.Timeout, spec.CorrectionTurns, spec.QuestionsTimeout);
+            limits = new AgentLimits(call.Timeout, settings.Limits.CorrectionTurns, settings.Limits.QuestionsTimeout);
             task = new AgentTask(call.Step, call.What, null, call.Inputs, call.Contract)
             {
-                Tools = spec.Tools,
-                WriteAccess = spec.WriteAccess,
+                Tools = settings.Tools,
+                WriteAccess = settings.WriteAccess,
                 Engine = new EngineEndpoints(owner.options.AgentUrls, owner.options.ModelBaseUrl, token),
                 Paths = paths,
-                Questions = spec.QuestionsMax > 0,
-                Model = spec.Model,
-                Planning = spec.Planning,
+                Questions = settings.Limits.QuestionsMax > 0,
+                Model = spec.Mapping?.Model,
+                Planning = settings.Planning,
             };
 
             try
@@ -219,8 +220,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         /// <summary>A step's token stops working when its attempt ends (the endpoint refuses a revoked step).</summary>
         Task RevokeAsync() => RecordAsync(new RecordBatch(AgentSteps:
         [
-            new AgentStepRecord(key, call.Step.RunId, spec.WorkflowId, call.Step.StepId, spec.Level, call.Contract, spec.CorrectionTurns, spec.QuestionsMax,
-                (long)spec.QuestionsTimeout.TotalSeconds, DateTimeOffset.UtcNow, Revoked: true),
+            new AgentStepRecord(key, call.Step.RunId, spec.WorkflowId, call.Step.StepId, settings.Level, call.Contract, settings.Limits, DateTimeOffset.UtcNow, Revoked: true),
         ]));
 
         /// <summary>
@@ -356,7 +356,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             Must(await vcs.CheckOutAsync(repo, useHidden ? hiddenRef : $"refs/heads/{workBranch}", source, workBranch, copy, ct), "check out the work branch");
             await ManifestCommandsAsync(manifest?.Setup ?? [], "setup");
             await StageInputsAsync();
-            if (spec.WriteAccess == "none")
+            if (settings.WriteAccess == "none")
                 Must(await sandboxes.MakeReadOnlyAsync(sandbox, paths.Checkout, ct), "make the checkout read-only");
             events.Add($"sandbox created; checkout of {workBranch} at {Revisions.Short(source)}" + (useHidden ? " from the hidden reference" : ""));
             await EventAsync("sandbox", $"created {sandbox.Id}" + (sandboxes.NetworkAccess is { } access ? $" (network access: {access})" : ""));
@@ -389,7 +389,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         async Task StageInputsAsync()
         {
             var staged = new List<object>();
-            foreach (var (name, consumed) in spec.Consumed)
+            foreach (var (name, consumed) in settings.Consumed)
             {
                 var path = $"/ff/inputs/artifacts/{name}";
                 var reference = name == FindingsLedger.ViewName ? await LedgerViewAsync() : new ArtifactRef(consumed);
@@ -446,10 +446,10 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         async Task<List<(string Name, List<(string File, string Text)> Files)>> SkillsAsync()
         {
             var list = new List<(string, List<(string, string)>)>();
-            if (spec.Skills.Count == 0)
+            if (settings.Skills.Count == 0)
                 return list;
             var lockDocument = JsonSerializer.Deserialize<LibraryLock>(await TextAsync(spec.LockRef), Json)!;
-            foreach (var reference in spec.Skills.Select(LibraryReference.TryParse).OfType<LibraryReference>())
+            foreach (var reference in settings.Skills.Select(LibraryReference.TryParse).OfType<LibraryReference>())
             {
                 var library = lockDocument.Libraries.FirstOrDefault(l => l.Name == reference.Library);
                 if (library is null)
@@ -480,18 +480,18 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
                 text.Append(preamble.TrimEnd()).Append("\n\n");
             text.Append("## This step\n\n")
                 .Append($"- Your working directory is the checkout of `{repo.FullName}` on branch `{workBranch}`: `{paths.Checkout}`.")
-                .Append(spec.WriteAccess == "none" ? " It is read-only.\n" : "\n")
+                .Append(settings.WriteAccess == "none" ? " It is read-only.\n" : "\n")
                 .Append($"- Your output folder is `{paths.Output}`.\n")
                 .Append($"- The inputs manifest is `{paths.InputsManifest}`.\n");
             if (interrupted)
                 text.Append("- An earlier attempt of this step was interrupted. Its commits are already in the checkout: continue from them.\n");
-            if (spec.Causes is { } causes)
+            if (settings.Causes is { } causes)
                 text.Append('\n').Append(causes.TrimEnd()).Append('\n');
-            if (spec.RunContext is { } context)
+            if (settings.RunContext is { } context)
                 text.Append('\n').Append(context.TrimEnd()).Append('\n');
-            if (spec.Planning is { } planning)
+            if (settings.Planning is { } planning)
                 text.Append('\n').Append(PlanningAuthority(planning)).Append('\n');
-            text.Append('\n').Append(call.Agent!.TaskText ?? $"Do the work of the {call.What} role.");
+            text.Append('\n').Append(settings.TaskText ?? $"Do the work of the {call.What} role.");
             return text.ToString();
         }
 
@@ -524,10 +524,10 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
 
         async Task<string?> PreambleAsync()
         {
-            if (spec.TaskLibrary is null)
+            if (settings.TaskLibrary is null)
                 return null;
             var lockDocument = JsonSerializer.Deserialize<LibraryLock>(await TextAsync(spec.LockRef), Json)!;
-            var library = lockDocument.Libraries.FirstOrDefault(l => l.Name == spec.TaskLibrary);
+            var library = lockDocument.Libraries.FirstOrDefault(l => l.Name == settings.TaskLibrary);
             return library?.Files.TryGetValue("prompts/reporting_preamble.md", out var hash) == true ? await TextAsync(hash) : null;
         }
 
@@ -608,8 +608,8 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
 
                     await EventAsync("session", $"{number} started", new() { Session = number });
                     // docs/08 section 6.1: the record names the runtime instance and model each step ran on (LOG 267).
-                    events.Add($"session {number} started on runtime {spec.Runtime ?? owner.Providers.Instances("agent_runtime").FirstOrDefault().Name}"
-                               + $" with model {spec.Model ?? "of the runtime"}");
+                    events.Add($"session {number} started on runtime {spec.Mapping?.AgentRuntime ?? owner.Providers.Instances("agent_runtime").FirstOrDefault().Name}"
+                               + $" with model {spec.Mapping?.Model ?? "of the runtime"}");
                 }
 
                 await SuperviseAsync(running, number);
@@ -661,21 +661,21 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
                     var all = await ReportsAsync();
                     await RecordAsync(new RecordBatch(Reports: [new ReportRecord(key, all.Count + 1, false, null, problems, DateTimeOffset.UtcNow)]));
                     rejected = all.Count(r => !r.Accepted) + 1;
-                    if (rejected > spec.CorrectionTurns)
+                    if (rejected > settings.Limits.CorrectionTurns)
                         throw new StepWorkException($"the report was rejected {rejected} times; the attempt has failed: its artifacts still break their types: " +
                                                     string.Join("; ", problems.Take(5)));
                     message = "The engine checked the artifacts you reported against their types and found errors:\n" +
                               string.Join("\n", problems.Select(e => "- " + e)) + "\n" +
                               $"Fix the files in your output folder and call report again " +
-                              $"(correction turn {rejected} of {spec.CorrectionTurns}).";
+                              $"(correction turn {rejected} of {settings.Limits.CorrectionTurns}).";
                     running = null;
                     continue;
                 }
 
-                if (rejected > spec.CorrectionTurns)
+                if (rejected > settings.Limits.CorrectionTurns)
                     throw new StepWorkException($"the report was rejected {rejected} times; the attempt has failed: " +
                                                 string.Join("; ", reports.LastOrDefault(r => !r.Accepted)?.Errors ?? []));
-                if (rejected > 0 && reports.Last() is { Accepted: false } last && continuations++ < spec.CorrectionTurns)
+                if (rejected > 0 && reports.Last() is { Accepted: false } last && continuations++ < settings.Limits.CorrectionTurns)
                 {
                     // The agent stopped after a rejection without correcting: give it the errors in the same session.
                     message = $"The engine rejected your report:\n{string.Join("\n", last.Errors.Select(e => "- " + e))}\nFix what it names and call report again.";
@@ -842,7 +842,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         /// </summary>
         async Task<StepOutcome> FinishAsync(StepReport report)
         {
-            if (spec.WriteAccess != "none")
+            if (settings.WriteAccess != "none")
             {
                 if (Must(await vcs.IsDirtyAsync(copy, ct), "read the checkout's state"))
                 {
@@ -864,7 +864,7 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
                 }
             }
 
-            if (spec.WriteAccess == "none" && head != startRevision)
+            if (settings.WriteAccess == "none" && head != startRevision)
                 throw new StepWorkException("a role with no write access committed: nothing it changed is kept");
             await PushCommitsAsync();
             if (Writes && head != startRevision)

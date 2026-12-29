@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.Shared;
@@ -131,7 +132,7 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     }
 
     /// <summary>DR16: the engine MCP server's tool timeout exceeds the longest a question may wait.</summary>
-    public static TimeSpan McpToolTimeout(AgentLimits limits) => (limits.QuestionsTimeout ?? AgentLimits.DefaultQuestionsTimeout) + TimeSpan.FromMinutes(15);
+    public static TimeSpan McpToolTimeout(AgentLimits limits) => (limits.QuestionsTimeout ?? AgentStepLimits.DefaultQuestionsTimeout) + TimeSpan.FromMinutes(15);
 
     /// <summary>DR16: the hook command's timeout exceeds the client's hold.</summary>
     public TimeSpan HookTimeout => options.Hold + TimeSpan.FromSeconds(60);

@@ -1,5 +1,6 @@
 using System.Reflection;
 using FeatureFlow.Engine.Agent;
+using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Local;
 using FeatureFlow.Providers.Testing;
@@ -76,8 +77,9 @@ public sealed class WorkBranchTests : IAsyncDisposable
     async Task<StepOutcome> RunAsync(string step)
     {
         var contract = new StepContract([new OutcomeSpec("done", "success")], new Dictionary<string, string>(), [], new Dictionary<string, string>());
-        var spec = new AgentStepSpec("none", ["read"], "Review it.", null, [], 0, 0, TimeSpan.FromHours(1), false, "ticket",
-            new Dictionary<string, string> { [repo.FullName] = Branch }, new Dictionary<string, string>(), new Dictionary<string, string>(), "wf", "no-lock");
+        var spec = new AgentStepSpec(
+            new AgentStepSettings("none", ["read"], "Review it.", null, [], new AgentStepLimits(0, 0, TimeSpan.FromHours(1)), false, "ticket", new Dictionary<string, string>(), null),
+            new Dictionary<string, string> { [repo.FullName] = Branch }, new Dictionary<string, string>(), "wf", "no-lock");
         var call = new StepCall(new StepIdentity("run-1", "ticket_delivery", step, 1, $"run-1/{step}/1"), "agent", "std:roles/reviewer",
             new Dictionary<string, string>(), contract, false, TimeSpan.FromMinutes(5), spec);
         return await new ActivityEnvironment().RunAsync(() => activities.RunAgentStepAsync(call));

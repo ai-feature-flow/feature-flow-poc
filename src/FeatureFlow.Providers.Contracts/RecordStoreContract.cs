@@ -1,3 +1,4 @@
+using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.Contracts;
@@ -161,13 +162,13 @@ public abstract class RecordStoreContract : ContractBase
         var contract = new StepContract([new OutcomeSpec("done", "success"), new OutcomeSpec("stuck", "blocked")],
             new Dictionary<string, string> { ["count"] = "int" }, [new ArtifactSpec(null, "summary") { Type = "std:artifact_types/summary" }],
             new Dictionary<string, string> { ["count"] = "0" }) { Reported = ["count"] };
-        var step = new AgentStepRecord(Id("step"), Id("run"), "wf-1", "implement", "ticket", contract, 2, 3, 86400, At);
+        var step = new AgentStepRecord(Id("step"), Id("run"), "wf-1", "implement", "ticket", contract, new AgentStepLimits(2, 3, TimeSpan.FromDays(1)), At);
         Ok(await Append(new RecordBatch(AgentSteps: [step])));
         Ok(await Append(new RecordBatch(AgentSteps: [step with { Revoked = true }])));
 
         var read = Assert.Single(await Query<AgentStepRecord>(Queries.AgentStep, ("step_key", Id("step"))));
-        Assert.Equal((Id("run"), "wf-1", "implement", "ticket", 2, 3, 86400L, true),
-            (read.RunId, read.WorkflowId, read.StepId, read.Level, read.CorrectionTurns, read.QuestionsMax, read.QuestionsTimeoutSeconds, read.Revoked));
+        Assert.Equal((Id("run"), "wf-1", "implement", "ticket", step.Limits, true),
+            (read.RunId, read.WorkflowId, read.StepId, read.Level, read.Limits, read.Revoked));
         Assert.Equal(["done", "stuck"], read.Contract.Outcomes.Select(o => o.Name));
         Assert.Equal("std:artifact_types/summary", Assert.Single(read.Contract.Artifacts).Type);
         Assert.Equal(["count"], read.Contract.Reported);

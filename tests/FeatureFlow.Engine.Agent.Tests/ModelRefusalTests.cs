@@ -1,4 +1,5 @@
 using FeatureFlow.Engine.Agent;
+using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Local;
 using FeatureFlow.Providers.Testing;
@@ -97,8 +98,9 @@ public sealed class ModelRefusalTests : IAsyncDisposable
         var activities = new AgentActivities(providers, StepTokens.FromSecret("test"),
             new AgentWorkerOptions(["http://127.0.0.1:9"], "http://127.0.0.1:9/model", TimeSpan.FromSeconds(30), client, TimeSpan.FromMilliseconds(20)));
         var contract = new StepContract([new OutcomeSpec("done", "success")], new Dictionary<string, string>(), [], new Dictionary<string, string>());
-        var spec = new AgentStepSpec("none", ["read"], "Implement it.", null, [], 0, 0, TimeSpan.FromHours(1), false, "ticket",
-            new Dictionary<string, string> { [repo.FullName] = "ff/ticket/t1" }, new Dictionary<string, string>(), new Dictionary<string, string>(), "wf", "no-lock");
+        var spec = new AgentStepSpec(
+            new AgentStepSettings("none", ["read"], "Implement it.", null, [], new AgentStepLimits(0, 0, TimeSpan.FromHours(1)), false, "ticket", new Dictionary<string, string>(), null),
+            new Dictionary<string, string> { [repo.FullName] = "ff/ticket/t1" }, new Dictionary<string, string>(), "wf", "no-lock");
         var call = new StepCall(new StepIdentity("run-1", "ticket_delivery", "implement", 1, Key), "agent", "std:roles/implementer",
             new Dictionary<string, string>(), contract, false, TimeSpan.FromMinutes(5), spec);
         return await new ActivityEnvironment().RunAsync(() => activities.RunAgentStepAsync(call));

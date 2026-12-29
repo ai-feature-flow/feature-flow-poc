@@ -233,7 +233,7 @@ public static partial class AgentEndpoint
             .Unwrap().FirstOrDefault() ?? throw new InvalidOperationException($"no agent step {claims.StepKey} is recorded");
         var reports = (await s.Records.QueryAsync<ReportRecord>(Queries.Reports, new Dictionary<string, string> { ["step_key"] = claims.StepKey }, cancellationToken)).Unwrap();
         var rejected = reports.Count(r => !r.Accepted);
-        if (rejected > step.CorrectionTurns)
+        if (rejected > step.Limits.CorrectionTurns)
             return new ReportReply(false, true, "The attempt has failed: stop now. Do not call report again.");
 
         var missing = input.TryGetProperty("missing", out var m) && m.ValueKind == JsonValueKind.Array
@@ -248,9 +248,9 @@ public static partial class AgentEndpoint
         if (checkedReport is not null)
             return new ReportReply(true, true, "Report accepted. Your step is finished: stop now.");
         var list = string.Join("\n", errors.Select(e => "- " + e));
-        return rejected + 1 > step.CorrectionTurns
+        return rejected + 1 > step.Limits.CorrectionTurns
             ? new ReportReply(false, true, $"Report rejected:\n{list}\nThe attempt has failed: stop now. Do not call report again.")
-            : new ReportReply(false, false, $"Report rejected:\n{list}\nFix what it names and call report again (correction turn {rejected + 1} of {step.CorrectionTurns}).");
+            : new ReportReply(false, false, $"Report rejected:\n{list}\nFix what it names and call report again (correction turn {rejected + 1} of {step.Limits.CorrectionTurns}).");
     }
 
     public sealed record QuestionReply(string Status, string? Answer, string? Message)
@@ -311,11 +311,11 @@ public static partial class AgentEndpoint
                 : new QuestionReply("unknown", null, "no such question for this step");
         var step = (await s.Records.QueryAsync<AgentStepRecord>(Queries.AgentStep, new Dictionary<string, string> { ["step_key"] = claims.StepKey }, cancellationToken))
             .Unwrap().FirstOrDefault() ?? throw new InvalidOperationException($"no agent step {claims.StepKey} is recorded");
-        if (step.QuestionsMax <= 0)
+        if (step.Limits.QuestionsMax <= 0)
             return new QuestionReply("unavailable", null, "This step does not take questions. Use your judgement, and say in your summary what you assumed.");
         var asked = (await s.Records.QueryAsync<QuestionRecord>(Queries.Questions, new Dictionary<string, string> { ["step_key"] = claims.StepKey }, cancellationToken)).Unwrap();
-        if (asked.Count >= step.QuestionsMax)
-            return new QuestionReply("limit", null, $"You have asked the {step.QuestionsMax} questions this step allows. Use your judgement, and say in your summary what you assumed.");
+        if (asked.Count >= step.Limits.QuestionsMax)
+            return new QuestionReply("limit", null, $"You have asked the {step.Limits.QuestionsMax} questions this step allows. Use your judgement, and say in your summary what you assumed.");
 
         if (WrongArgument(input) is { } wrong)
             return new QuestionReply(QuestionReply.Invalid, null, $"{wrong}. Nobody was asked: correct it and call ask_human again.");
@@ -330,7 +330,7 @@ public static partial class AgentEndpoint
         var now = DateTimeOffset.UtcNow;
         await AppendAsync(s, new RecordBatch(Questions: [new QuestionRecord(claims.StepKey, claims.RunId, id, text, options, QuestionRecord.Open, null, now)],
             AgentEvents: [new AgentEventRecord(claims.StepKey, QuestionOpenedEvent, id, now, new() { QuestionId = id })]));
-        await s.Signals.QuestionOpenedAsync(claims.WorkflowId, new QuestionSignal(id, claims.StepId, claims.StepKey, text, options, step.QuestionsTimeoutSeconds), cancellationToken);
+        await s.Signals.QuestionOpenedAsync(claims.WorkflowId, new QuestionSignal(id, claims.StepId, claims.StepKey, text, options, (long)step.Limits.QuestionsTimeout.TotalSeconds), cancellationToken);
         return new QuestionReply(QuestionRecord.Open, null, null);
     }
 

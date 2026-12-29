@@ -416,17 +416,11 @@ public partial class RunWorkflow
     {
         var branch = core!.WorkBranch();
         AgentStepSpec? agent = null;
-        if (spec.Agent is { } a)
-        {
-            var binding = policy?.AgentFor(a.Role);
-            agent = new AgentStepSpec(a.WriteAccess, a.Tools, a.TaskText, a.TaskLibrary, a.Skills, a.CorrectionTurns, a.QuestionsMax,
-                a.QuestionsTimeout ?? AgentLimits.DefaultQuestionsTimeout, a.Push, a.Level,
-                input.Repositories.ToDictionary(r => r, _ => branch),
+        if (spec.Agent is { } settings)
+            agent = new AgentStepSpec(settings, input.Repositories.ToDictionary(r => r, _ => branch),
                 // A child's parent branch is its parent run's work branch; otherwise the agent worker reads the default branch from the code host.
                 input.ParentBranch is { } parentBranch ? input.Repositories.ToDictionary(r => r, _ => parentBranch) : new Dictionary<string, string>(),
-                a.Consumed, Workflow.Info.WorkflowId, LockRef, TrackerIssue: input.TrackerIssue, Runtime: binding?.AgentRuntime, Model: binding?.Model,
-                RunContext: a.RunContext, Causes: a.Causes, Planning: a.Planning);
-        }
+                Workflow.Info.WorkflowId, LockRef, input.TrackerIssue, policy?.AgentFor(settings.Role));
 
         return CallOf(spec, identity, input.DryRun, agent);
     }
@@ -488,7 +482,7 @@ public partial class RunWorkflow
     static TimeSpan AgentStepTimeout(StepCall call)
     {
         var timeout = (call.Timeout ?? AgentLimits.DefaultTimeout) + TimeSpan.FromHours(1);
-        return call.Agent is { QuestionsMax: > 0 } spec ? timeout + spec.QuestionsTimeout * spec.QuestionsMax : timeout;
+        return call.Agent?.Settings.Limits is { QuestionsMax: > 0 } limits ? timeout + limits.QuestionsTimeout * limits.QuestionsMax : timeout;
     }
 
     /// <summary>An engine action's activity options: an action that polls (CI tiers, sandbox commands) heartbeats; a wait between reads is a retry, not a held slot.</summary>

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Providers.Abstractions;
@@ -65,20 +66,20 @@ public class SteeringRunTests
     static List<(string Kind, string Step, string Detail)> Timeline(JsonNode view) =>
         view["timeline"]!.AsArray().Select(e => (e!["kind"]!.ToString(), e["step_id"]!.ToString(), e["detail"]?.ToString() ?? "")).ToList();
 
-    /// <summary>The task text each agent step was given, from the workflow's own history: exactly what it resolved.</summary>
-    static async Task<List<(string Step, string Task)>> TasksAsync(Harness h, string workflowId)
+    /// <summary>What each agent step was given, from the workflow's own history: exactly what it resolved.</summary>
+    static async Task<List<StepCall>> AgentCallsAsync(Harness h, string workflowId)
     {
-        var tasks = new List<(string, string)>();
+        var calls = new List<StepCall>();
         foreach (var run in await h.RunsOfAsync(workflowId))
-            foreach (var e in (await h.Client.GetWorkflowHandle(workflowId, run.RunId).FetchHistoryAsync()).Events
-                         .Where(e => e.EventType == EventType.ActivityTaskScheduled && e.ActivityTaskScheduledEventAttributes.ActivityType.Name == "RunAgentStep"))
-            {
-                var call = JsonNode.Parse(e.ActivityTaskScheduledEventAttributes.Input.Payloads_[0].Data.ToStringUtf8())!;
-                tasks.Add((call["Step"]!["StepId"]!.ToString(), call["Agent"]?["TaskText"]?.ToString() ?? ""));
-            }
-
-        return tasks;
+            calls.AddRange((await h.Client.GetWorkflowHandle(workflowId, run.RunId).FetchHistoryAsync()).Events
+                .Where(e => e.EventType == EventType.ActivityTaskScheduled && e.ActivityTaskScheduledEventAttributes.ActivityType.Name == "RunAgentStep")
+                .Select(e => JsonSerializer.Deserialize<StepCall>(e.ActivityTaskScheduledEventAttributes.Input.Payloads_[0].Data.Span)!));
+        return calls;
     }
+
+    /// <summary>The task text each agent step was given.</summary>
+    static async Task<List<(string Step, string Task)>> TasksAsync(Harness h, string workflowId) =>
+        (await AgentCallsAsync(h, workflowId)).Select(c => (c.Step.StepId, c.Agent!.Settings.TaskText ?? "")).ToList();
 
     [Fact]
     public async Task A_breakpoint_pauses_a_run_and_a_skip_of_a_protected_step_needs_its_variant()
@@ -181,17 +182,7 @@ public class SteeringRunTests
         Assert.DoesNotContain(timeline, e => e is { Kind: "completed", Step: "prepare" });
         Assert.Contains(timeline, e => e.Kind == "override" && e.Step == "build" && e.Detail.StartsWith("go_to by ann: testing go_to -> applied", StringComparison.Ordinal));
 
-        var causes = new List<string>();
-        foreach (var run in await h.RunsOfAsync(id))
-            foreach (var e in (await h.Client.GetWorkflowHandle(id, run.RunId).FetchHistoryAsync()).Events
-                         .Where(e => e.EventType == EventType.ActivityTaskScheduled && e.ActivityTaskScheduledEventAttributes.ActivityType.Name == "RunAgentStep"))
-            {
-                var call = JsonNode.Parse(e.ActivityTaskScheduledEventAttributes.Input.Payloads_[0].Data.ToStringUtf8())!;
-                if (call["Step"]!["StepId"]!.ToString() == "build")
-                    causes.Add(call["Agent"]?["Causes"]?.ToString() ?? "");
-            }
-
-        var build = Assert.Single(causes);
+        var build = Assert.Single(await AgentCallsAsync(h, id), c => c.Step.StepId == "build").Agent!.Settings.Causes;
         Assert.Contains("- go to by ann sent the run here: testing go_to", build, StringComparison.Ordinal);
         Assert.Contains("## A person's instructions for this step\n\n- from ann: INSTRUCTED: keep the build small", build, StringComparison.Ordinal);
         Assert.Empty(await h.WorkflowTaskFailuresAsync(id));

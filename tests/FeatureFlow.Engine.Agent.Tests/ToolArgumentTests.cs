@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 using FeatureFlow.Interpreter.Wire;
+using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Local;
 using FeatureFlow.SandboxClient;
@@ -53,7 +54,7 @@ public sealed class ToolArgumentTests : IDisposable
         services = new AgentEndpointServices(StepTokens.FromSecret("k"), store, signals, new Dictionary<string, ModelProxy>(), _ => null, TimeSpan.FromMilliseconds(20));
         store.AppendAsync(new RecordBatch(AgentSteps:
         [
-            new AgentStepRecord(Claims.StepKey, "run-1", "run-1", "implement", "ticket", ReportAndHookTests.Contract, 2, 2, 3600, DateTimeOffset.UtcNow),
+            new AgentStepRecord(Claims.StepKey, "run-1", "run-1", "implement", "ticket", ReportAndHookTests.Contract, new AgentStepLimits(2, 2, TimeSpan.FromHours(1)), DateTimeOffset.UtcNow),
         ]), CancellationToken.None).GetAwaiter().GetResult().Unwrap();
     }
 

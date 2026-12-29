@@ -100,6 +100,40 @@ public sealed record PlanningSpec(IReadOnlyList<string> Targets, IReadOnlyList<I
 /// </summary>
 public sealed record PlanningGrant(IReadOnlyList<string> Targets, bool Approval);
 
+/// <summary>
+/// What an agent step's <c>report</c> and <c>ask_human</c> tools enforce, defaults applied (from <see cref="Limits"/>): part of
+/// <see cref="AgentStepSettings"/>, and kept in the step's record for the endpoint that serves the tools.
+/// </summary>
+public sealed record AgentStepLimits(int CorrectionTurns, int QuestionsMax, TimeSpan QuestionsTimeout)
+{
+    /// <summary><c>questions.timeout</c> when a step sets none: long enough for a question left overnight (docs/04 section 3.4).</summary>
+    public static readonly TimeSpan DefaultQuestionsTimeout = TimeSpan.FromHours(24);
+}
+
+/// <summary>
+/// An agent step's settings (docs/04 section 3), resolved from the plan by the interpreter and given as they are to the
+/// step's activity: the role's write access and tool classes, the rendered task and its library, skills, limits, push setting,
+/// the run's level, the artifacts it consumes by key (the findings ledger by its view name), the role's name, which the run's
+/// <c>role_mapping</c> maps to a runtime, and the run context rendered for it (docs/04 section 3.5), null with
+/// <c>context: none</c> or when the run has none; and why this execution runs again, null when nothing sent it back, whatever
+/// its context. Here, as <see cref="PlanningGrant"/> is, so that no layer keeps a copy of its own: a new setting is added here
+/// and read where it is used.
+/// </summary>
+public sealed record AgentStepSettings(
+    string WriteAccess,
+    IReadOnlyList<string> Tools,
+    string? TaskText,
+    string? TaskLibrary,
+    IReadOnlyList<string> Skills,
+    AgentStepLimits Limits,
+    bool Push,
+    string Level,
+    IReadOnlyDictionary<string, string> Consumed,
+    string? Role,
+    string? RunContext = null,
+    string? Causes = null,
+    PlanningGrant? Planning = null);
+
 public sealed record SessionFile(string Path, string Name, ItemRef? Type);
 
 public sealed record SessionSpec(YNode? Repository, YNode? Folder, IReadOnlyList<SessionFile> Files, IReadOnlyList<string> ChecksFrom, SourceLocation Location);

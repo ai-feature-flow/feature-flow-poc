@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FeatureFlow.Interpreter.Wire;
+using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 using FeatureFlow.Providers.Local;
 
@@ -62,7 +63,7 @@ public sealed class PlanningEndpointTests : IDisposable
         services = new AgentEndpointServices(StepTokens.FromSecret("k"), store, signals, new Dictionary<string, ModelProxy>(), _ => null);
         (store.AppendAsync(new RecordBatch(AgentSteps:
         [
-            new AgentStepRecord(Claims.StepKey, "run-1", "wf-child", "implement", "ticket", ReportAndHookTests.Contract, 2, 0, 3600, DateTimeOffset.UtcNow),
+            new AgentStepRecord(Claims.StepKey, "run-1", "wf-child", "implement", "ticket", ReportAndHookTests.Contract, new AgentStepLimits(2, 0, TimeSpan.FromHours(1)), DateTimeOffset.UtcNow),
         ]), CancellationToken.None).GetAwaiter().GetResult()).Unwrap();
     }
 
