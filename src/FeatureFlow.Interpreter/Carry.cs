@@ -41,6 +41,8 @@ public sealed record CarriedExecution(int Number, string? Outcome, IReadOnlyDict
 
     public string? ActionAnswer { get; init; }
 
+    public string? AnsweredBy { get; init; }
+
     /// <summary><see cref="Execution.ArtifactsAt"/>; 0 in state carried before it existed.</summary>
     public long ArtifactsAt { get; init; }
 }
@@ -144,7 +146,7 @@ public sealed partial class RunCore
             ? null
             : new CarriedExecution(e.Number, e.Outcome,
                 new SortedDictionary<string, string>(e.Outputs.ToDictionary(kv => kv.Key, kv => YamlWriter.WritePlain(kv.Value)), StringComparer.Ordinal),
-                new SortedDictionary<string, string>(e.Artifacts, StringComparer.Ordinal)) { Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, ArtifactsAt = e.ArtifactsAt };
+                new SortedDictionary<string, string>(e.Artifacts, StringComparer.Ordinal)) { Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, AnsweredBy = e.AnsweredBy, ArtifactsAt = e.ArtifactsAt };
         var s = State;
         return new CarriedCore(
             CarriedRunInfo.From(Run),
@@ -275,7 +277,7 @@ public sealed partial class RunCore
         {
             if (e is null)
                 return null;
-            var execution = new Execution { Number = e.Number, Outcome = e.Outcome, Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, ArtifactsAt = e.ArtifactsAt };
+            var execution = new Execution { Number = e.Number, Outcome = e.Outcome, Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, AnsweredBy = e.AnsweredBy, ArtifactsAt = e.ArtifactsAt };
             foreach (var (name, value) in e.Outputs)
                 execution.Outputs[name] = YamlWriter.ReadPlain(value);
             foreach (var (name, reference) in e.Artifacts)
