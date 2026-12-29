@@ -90,7 +90,7 @@ public class SteeringRunTests
         Assert.StartsWith("applied", (await SendAsync(h, id, Override("breakpoint", "build"))).Result);
         Assert.Contains("skip_protected", await RefusedAsync(h, id, Override("skip", "review", new() { ["outcome"] = "accepted" })));
         Assert.Contains("not an outcome", await RefusedAsync(h, id, Override("skip", "review", new() { ["outcome"] = "maybe" }, "ann", "skip_protected")));
-        Assert.Contains("is running", await RefusedAsync(h, id, Override("skip", "prepare", new() { ["outcome"] = "prepared" })));
+        Assert.Contains("skip prepare would cancel prepare", await RefusedAsync(h, id, Override("skip", "prepare", new() { ["outcome"] = "prepared" })));
         var skip = Override("skip", "review", new() { ["outcome"] = "accepted" }, "root", "skip_protected");
         Assert.Equal("applied: skipped when the run reaches it (protected: review)", (await SendAsync(h, id, skip)).Result);
         Assert.StartsWith("duplicate", (await SendAsync(h, id, skip)).Result);
@@ -170,7 +170,7 @@ public class SteeringRunTests
 
         Assert.Equal("applied", (await SendAsync(h, id, Override("instruct", "build", new() { ["text"] = "INSTRUCTED: keep the build small" }))).Result);
         Assert.Contains("leave protected step review unrun", await RefusedAsync(h, id, Override("go_to", "ship")));
-        Assert.Equal("applied: continues at build; cancelled prepare", (await SendAsync(h, id, Override("go_to", "build"))).Result);
+        Assert.Equal("applied: continues at build; cancelled prepare", (await SendAsync(h, id, Override("go_to", "build", new() { ["cancels"] = "prepare" }))).Result);
 
         var (_, end, _) = h.Cli("wait", id, "--timeout", "60");
         var view = await h.ShowAsync(id);
@@ -194,6 +194,33 @@ public class SteeringRunTests
         var build = Assert.Single(causes);
         Assert.Contains("- go to by ann sent the run here: testing go_to", build, StringComparison.Ordinal);
         Assert.Contains("## A person's instructions for this step\n\n- from ann: INSTRUCTED: keep the build small", build, StringComparison.Ordinal);
+        Assert.Empty(await h.WorkflowTaskFailuresAsync(id));
+    }
+
+    /// <summary>
+    /// Past the protected review and the running step in one confirmed action, through the API: the refusal lists what the run
+    /// would skip and cancel, and the same request with that confirmed goes ahead.
+    /// </summary>
+    [Fact]
+    public async Task A_go_to_past_a_protected_step_is_done_at_once_when_confirmed()
+    {
+        await using var h = await Harness.StartAsync("steerpast", """{ "steer_line:prepare": { delay_from: wait_ms } }""", libraries: Library);
+        var id = h.Start("m7steer:templates/steer_line", "--param", "wait_ms=60000", "--repo", Repo);
+        await UntilAsync(async () => Harness.StartedSteps(await h.ShowAsync(id)).Contains("prepare"), "prepare did not start");
+        string[] move = ["override", id, "go_to", "--step", "ship", "--reason", "reviewed by hand"];
+
+        var (refused, _, asked) = h.Cli(move);
+        Assert.True(refused == 1 && asked.Contains("skips=review (needs skip_protected) and cancels=prepare", StringComparison.Ordinal), asked);
+        var (applied, output, error) = h.Cli([.. move, "--change", "skips=review", "--change", "cancels=prepare"]);
+        Assert.True(applied == 0, error);
+        Assert.Equal("applied: continues at ship; skipped review; cancelled prepare", output.Trim());
+
+        var (_, end, _) = h.Cli("wait", id, "--timeout", "60");
+        var view = await h.ShowAsync(id);
+        Assert.True(end.Trim() == $"run {id} completed", end + view.ToJsonString());
+        Assert.Equal(["prepare", "ship"], Harness.StartedSteps(view));
+        Assert.Contains(Timeline(view), e => e is { Kind: "passed_over", Step: "review" });
+        Assert.Contains(Timeline(view), e => e is { Kind: "cancelled", Step: "prepare" });
         Assert.Empty(await h.WorkflowTaskFailuresAsync(id));
     }
 

@@ -4,7 +4,8 @@ import { invalidate, runKey, useLive } from "../../../api/live";
 import * as links from "../../../app/links";
 import { Busy } from "../../../ui/Busy";
 import { ErrorBox } from "../../../ui/ErrorBox";
-import { Reason, reasonOf } from "../../../ui/Reason";
+import { Impact } from "../../../ui/Impact";
+import { hasReason, Reason, reasonOf } from "../../../ui/Reason";
 import { StepPicker } from "../../decision/StepPicker";
 import { isActive } from "../tree/model";
 
@@ -31,21 +32,32 @@ export function Restart({ runId, choose, onDone }: { runId: string; choose: bool
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error>();
+  // The protected steps the engine said this restart leaves unrun, sent back once confirmed; another step asks anew.
+  const [skips, setSkips] = useState<string[]>();
   const id = useId();
   if (plan.data === undefined) return plan.error ? <ErrorBox error={plan.error} /> : <Busy />;
   const step = picked ?? stoppedAt(plan.data?.steps ?? []);
-  // As at a start, the API answers 409 only where a default branch is unprotected, which the person may accept.
-  const acceptable = error instanceof ApiError && error.status === 409;
+  // The API answers 409 only for what the person may accept: protected steps left unrun, or, as at a start, an unprotected default branch.
+  const confirm = error instanceof ApiError ? error.confirm : undefined;
+  const acceptable = error instanceof ApiError && error.status === 409 && !confirm;
+
+  const pick = (id: string) => {
+    setPicked(id);
+    setSkips(undefined);
+    setError(undefined);
+  };
 
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(undefined);
+    const confirmed = confirm?.skips ?? skips;
+    setSkips(confirmed);
     try {
       const started = await read(
         api.POST("/runs/{id}/restart", {
           params: { path: { id: runId } },
-          body: { step_id: choose ? step : null, reason: reasonOf(reason), accept_unprotected: e.submitter?.getAttribute("name") === "accept" },
+          body: { step_id: choose ? step : null, reason: reasonOf(reason), accept_unprotected: e.submitter?.getAttribute("name") === "accept", skips: confirmed },
         }),
       );
       await invalidate([runKey(runId), "runs"]);
@@ -65,14 +77,15 @@ export function Restart({ runId, choose, onDone }: { runId: string; choose: bool
       </p>
       {choose && (
         <p>
-          <label for={id}>Begin at</label> <StepPicker id={id} plan={plan.data} value={step} onChange={setPicked} />
+          <label for={id}>Begin at</label> <StepPicker id={id} plan={plan.data} value={step} onChange={pick} />
         </p>
       )}
-      <Reason value={reason} onInput={setReason} />
-      {error && <ErrorBox error={error} />}
+      <Reason value={reason} onInput={setReason} required={confirm !== undefined} />
+      {confirm && <Impact impact={confirm} />}
+      {error && !confirm && <ErrorBox error={error} />}
       <p>
-        <button type="submit" class="ff-btn" disabled={busy || (choose && step === "")}>
-          {choose ? "Restart" : "Re-run"}
+        <button type="submit" class="ff-btn" disabled={busy || (choose && step === "") || (confirm !== undefined && !hasReason(reason))}>
+          {confirm ? "Confirm" : choose ? "Restart" : "Re-run"}
         </button>
         {acceptable && (
           <button type="submit" name="accept" class="ff-btn" disabled={busy}>

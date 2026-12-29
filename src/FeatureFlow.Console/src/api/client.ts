@@ -5,12 +5,13 @@ import type { components, paths } from "./schema.gen";
 /** A contract type by its name in openapi.json, such as Schema<"WaitView">. */
 export type Schema<Name extends keyof components["schemas"]> = components["schemas"][Name];
 
-/** A refusal from the API: its status, the ErrorResponse's text and its list of errors, if any (one error shape, Common.cs). */
+/** A refusal from the API: its status, the ErrorResponse's text, its list of errors, if any, and what the person may confirm to go on (one error shape, Common.cs). */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
     readonly errors: readonly string[] = [],
+    readonly confirm?: Schema<"ImpactView">,
   ) {
     super(message);
   }
@@ -23,11 +24,11 @@ export function authHeaders(): Record<string, string> {
 }
 
 /** The ErrorResponse's text, else the status, and its errors (such as a refused triage's, A10). */
-async function refusalOf(response: Response): Promise<{ message: string; errors: string[] }> {
+async function refusalOf(response: Response): Promise<{ message: string; errors: string[]; confirm?: Schema<"ImpactView"> }> {
   try {
-    const body = (await response.json()) as { error?: unknown; errors?: unknown };
+    const body = (await response.json()) as { error?: unknown; errors?: unknown; confirm?: Schema<"ImpactView"> };
     const errors = Array.isArray(body.errors) ? body.errors.filter((e): e is string => typeof e === "string") : [];
-    if (typeof body.error === "string") return { message: body.error, errors };
+    if (typeof body.error === "string") return { message: body.error, errors, confirm: body.confirm };
   } catch {
     // Not an ErrorResponse.
   }
@@ -43,9 +44,9 @@ const middleware: Middleware = {
   },
   async onResponse({ response }) {
     if (response.ok) return response;
-    const { message, errors } = await refusalOf(response);
+    const { message, errors, confirm } = await refusalOf(response);
     if (response.status === 401) signOut("Sign in again: the API refused the token.");
-    throw new ApiError(response.status, message, errors);
+    throw new ApiError(response.status, message, errors, confirm);
   },
 };
 

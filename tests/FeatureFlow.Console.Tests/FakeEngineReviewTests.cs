@@ -104,7 +104,7 @@ public sealed class FakeEngineReviewTests
         Assert.Contains("not an agent step with planning authority", await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
 
         using var moved = await http.PostAsync("runs/ticket/overrides",
-            Json("""{ "key": "go_to", "step_id": "baseline.tests", "reason": "the baseline changed", "change": { "clean_up": "true" } }"""), Ct);
+            Json($$"""{ "key": "go_to", "step_id": "baseline.tests", "reason": "the baseline changed", "change": { "clean_up": "true", "cancels": "{{FakeEngine.AgentStep}}" } }"""), Ct);
         var reply = JsonSerializer.Deserialize<OverrideResponse>(await moved.Content.ReadAsStringAsync(Ct), ApiJson.Options)!;
         Assert.Equal($"applied: continues at baseline.tests; cancelled {FakeEngine.AgentStep}", reply.Result);
 

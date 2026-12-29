@@ -86,7 +86,7 @@ function stepState(step: Step, wait: Wait | null): State {
   if (s.startsWith("waiting(")) return "waits";
   if (s === "running" || s === "retrying") return "running";
   if (s === "exhausted" || s === "escalated" || s === "interrupted" || s === "cancelled") return "problem";
-  if (s.startsWith("done(") || step.skipped_with) return "done";
+  if (s.startsWith("done(") || s === "passed_over" || step.skipped_with) return "done";
   return "pending";
 }
 

@@ -376,6 +376,15 @@ public sealed partial class RunCore
         _ => StepActivity.Engine,
     };
 
+    /// <summary>Cancels a running step, or one interrupted and waiting to resume, and notes it on the timeline.</summary>
+    void Stop(string stepId)
+    {
+        LeaveInFlight(stepId);
+        State.Pending.RemoveAll(e => e.StepId == stepId && e.Resumes);
+        Trace("cancelled", stepId);
+        Cancel(stepId);
+    }
+
     /// <summary>Stops a running step: its activity, and the child run a <c>run.child</c> step started.</summary>
     void Cancel(string stepId)
     {
@@ -499,7 +508,7 @@ public sealed partial class RunCore
     {
         if (State.Status != RunStatus.Running)
             // A proposal its step could never make is refused for that reason, even when its step's end also ended the run.
-            return ApplyResult.Refused(input is LibraryOverrideProposed p && SteeringError(p) is { } why ? why : $"the run has ended ({State.Status.Name()})");
+            return ApplyResult.Refused(input is LibraryOverrideProposed p && SteeringError(p) is { } why ? why.Error : $"the run has ended ({State.Status.Name()})");
         return input switch
         {
             StepCompleted c => Completed(c),
@@ -973,11 +982,7 @@ public sealed partial class RunCore
     void CancelWithin(string containerId)
     {
         foreach (var id in State.InFlight.Where(id => InContainer(id, containerId)).ToList())
-        {
-            LeaveInFlight(id);
-            Trace("cancelled", id);
-            Cancel(id);
-        }
+            Stop(id);
 
         State.Pending.RemoveAll(e => InContainer(e.StepId, containerId));
         foreach (var wait in State.Waits.Where(w => !w.FromChild && InContainer(w.StepId, containerId)).ToList())
@@ -1020,11 +1025,9 @@ public sealed partial class RunCore
     List<string> MoveTo(string target, bool cleanUp)
     {
         var stopped = new List<string>();
-        foreach (var id in State.InFlight.ToList())
+        foreach (var id in Running().ToList())
         {
-            LeaveInFlight(id);
-            Trace("cancelled", id);
-            Cancel(id);
+            Stop(id);
             stopped.Add(id);
         }
 

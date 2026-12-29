@@ -349,6 +349,24 @@ public sealed class OverrideAuthorisationTests
     }
 
     [Theory]
+    [InlineData("overrides", """{ "key": "go_to", "step_id": "raise_pr", "reason": "r", "change": { "skips": "verify" } }""")]
+    [InlineData("overrides", """{ "key": "replan", "step_id": "plan", "reason": "r", "change": { "skips": " verify " } }""")]
+    [InlineData("answers", """{ "wait_id": "intervention-1", "action": "go_to", "step_id": "raise_pr", "reason": "r", "skips": ["verify"] }""")]
+    public async Task Leaving_a_protected_step_unrun_is_confirmed_only_by_who_may_skip_one(string route, string body)
+    {
+        await using var world = await WorldAsync();
+        var (status, text) = await ApiWorld.PostAsync(world.As("sam", "steerer"), $"runs/{Run}/{route}", body);
+        Assert.Equal((HttpStatusCode.Forbidden, true), (status, text.Contains("leave protected steps unrun (skip_protected)", StringComparison.Ordinal)));
+        Assert.Empty(world.Temporal.Updates);
+        Assert.Equal(HttpStatusCode.OK, (await ApiWorld.PostAsync(world.As("ada", "admin"), $"runs/{Run}/{route}", body)).Status);
+
+        // skip_protected without skip skips nothing today, so it does not here.
+        var organisation = new OrganisationConfig("acme", [], new PolicyConfig([], null, null, null, null), "");
+        await using var other = await WorldAsync(organisation with { Policy = organisation.Policy with { Overrides = new Dictionary<string, IReadOnlyList<string>> { [Overrides.Skip] = ["admin"], [Overrides.SkipProtected] = ["steerer"] } } });
+        Assert.Equal(HttpStatusCode.Forbidden, (await ApiWorld.PostAsync(other.As("sam", "steerer"), $"runs/{Run}/{route}", body)).Status);
+    }
+
+    [Theory]
     [InlineData("""{ "key": "answer", "reason": "r" }""", "is not made here")]
     [InlineData("""{ "key": "abort", "reason": "r" }""", "is not made here")]
     [InlineData("""{ "key": "skip_protected", "reason": "r" }""", "key must be one of")]

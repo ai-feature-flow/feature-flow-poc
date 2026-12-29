@@ -2227,6 +2227,15 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "skips": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -2682,6 +2691,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "confirm": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ImpactView"
+              }
+            ]
           }
         }
       },
@@ -3003,6 +3022,27 @@
           "fragment",
           "branch"
         ]
+      },
+      "ImpactView": {
+        "required": [
+          "skips",
+          "cancels"
+        ],
+        "type": "object",
+        "properties": {
+          "skips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cancels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "InstructionView": {
         "required": [
@@ -3786,6 +3826,15 @@
           "accept_unprotected": {
             "type": "boolean",
             "default": false
+          },
+          "skips": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

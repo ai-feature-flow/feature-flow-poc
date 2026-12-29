@@ -347,7 +347,8 @@ The answers to an intervention or a breakpoint:
 
 Each is an override (section 10) and is bounded by organisation roles. Go to
 and re-plan may also be given on a running run with no decision open; they
-first cancel what is in flight (`docs/05` section 5, LOG 572).
+first cancel what is in flight (LOG 572). Leaving a protected step unrun, or
+cancelling work, is listed and confirmed first (`docs/05` section 5).
 
 ---
 
