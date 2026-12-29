@@ -3,7 +3,7 @@ using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.Jira;
 
-/// <summary>The factories of this package, by type and kind, for a host to register (docs/06 section 4): the Jira tracker (docs/06 section 3.6).</summary>
+/// <summary>The factories of this package, by type and kind, for a host to register: the Jira tracker.</summary>
 public static class JiraProviders
 {
     public static IReadOnlyList<ProviderFactory> Factories { get; } =
@@ -23,12 +23,16 @@ public static class JiraProviders
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps && !uri.IsLoopback)
             throw new InvalidOperationException($"providers.tracker.instances.{c.Instance.Name}.base_url must be an https URL, not '{baseUrl}'");
         var api = new JiraApi(ct => (c.Provider("secrets") as ISecretsProvider
-                                     ?? throw new InvalidOperationException($"providers.tracker.instances.{c.Instance.Name} needs a secrets provider")).ResolveAsync(secretRef, ct),
+                                     ?? throw new InvalidOperationException($"providers.tracker.instances.{c.Instance.Name} needs a secrets provider"))
+                                     .ResolveAsync(secretRef, ct),
             baseUrl);
         return new JiraTracker(api, c.Setting("project"), StatusMap(c), c.Setting("issue_type") ?? "Task");
     }
 
-    /// <summary><c>status_map</c> (docs/07 section 2): a library status to a Jira status name. Unset, it maps none, and each status is the Jira status of its own name.</summary>
+    /// <summary>
+    /// <c>status_map</c>: a library status to a Jira status name. Unset, it maps none, and each status is the Jira
+    /// status of its own name.
+    /// </summary>
     static IReadOnlyDictionary<string, string>? StatusMap(ProviderContext c)
     {
         if (c.Instance.Settings["status_map"] is not { } node)
