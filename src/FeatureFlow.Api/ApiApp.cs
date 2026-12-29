@@ -92,7 +92,7 @@ public static partial class ApiApp
         var plans = new PlanReading(services);
         var decisions = new Decisions(services, logger, access, plans);
         var waitReading = new WaitReading(services, plans, decisions);
-        var api = new Handlers(services, access);
+        var api = new Handlers();
 
         app.MapOpenApi(OpenApiPath);
         // The document lists the routes in the order they are mapped.
@@ -113,7 +113,7 @@ public static partial class ApiApp
         new PlanEndpoints(services, access, plans).Map(app);
         new EventEndpoints(logger, access).Map(app);
         new TemplateEndpoints(services, access).Map(app);
-        api.MapRepositories(app);
+        new RepositoryEndpoints(services, access).Map(app);
         return app;
     }
 
@@ -199,7 +199,7 @@ public static partial class ApiApp
     public static T? Find<T>(ApiServices services, Func<T, bool> match) where T : class =>
         services.Providers.Types.SelectMany(services.Providers.Instances).Select(i => i.Provider).OfType<T>().FirstOrDefault(match);
 
-    sealed partial class Handlers(ApiServices services, RunAccess access);
+    sealed partial class Handlers();
 
     /// <summary>The most a person's reason may be, in UTF-8 bytes (LOG 432).</summary>
     public const int MaxReasonBytes = 4 * 1024;
