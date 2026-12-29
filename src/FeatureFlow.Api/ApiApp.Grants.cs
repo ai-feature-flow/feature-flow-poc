@@ -47,7 +47,7 @@ public static partial class ApiApp
             // Otherwise an administrator could undo policy.admin_includes_approver: false alone.
             if (person == caller.Actor && !body.Withdraw)
                 return Error(403, $"{person} may not grant a role to themselves; another administrator can");
-            if (ReasonRefused(body.Reason, required: true) is { } refusedReason)
+            if (Decisions.ReasonRefused(body.Reason, required: true) is { } refusedReason)
                 return refusedReason;
             if (body.Withdraw && !(await access.GrantsToAsync(person, ct)).Contains(new RunGrant(id, body.Role)))
                 return Error(409, $"{person} has no grant of {body.Role} on run {id} to withdraw");
@@ -57,7 +57,7 @@ public static partial class ApiApp
                 new Dictionary<string, string> { ["person"] = person, ["role"] = body.Role, ["set"] = body.Withdraw ? "false" : "true" },
                 body.Withdraw ? "withdrawn" : "granted", DateTimeOffset.UtcNow, DeliveryStates.Delivered);
             var written = await services.Records.AppendAsync(new RecordBatch(Overrides: [record]), ct);
-            return written.Ok ? Results.Json(new OverrideResponse(record.OverrideId, record.Result), Json) : NotRecorded(id, written.Error!);
+            return written.Ok ? Results.Json(new OverrideResponse(record.OverrideId, record.Result), Json) : decisions.NotRecorded(id, written.Error!);
         }
     }
 }

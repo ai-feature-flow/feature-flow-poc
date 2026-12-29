@@ -280,7 +280,7 @@ public static partial class ApiApp
             foreach (var run in runs)
                 foreach (var wait in waits[run.RunId])
                 {
-                    var (canAnswer, minCount) = await MayAnswerAsync(caller, run, wait, ct, lockOf);
+                    var (canAnswer, minCount) = await decisions.MayAnswerAsync(caller, run, wait, ct, lockOf);
                     if (NeedsCaller(caller, canAnswer, minCount > 1 ? ProgressOf(wait, [.. answers[run.RunId]], minCount) : null))
                         needing[run.RunId] = needing.GetValueOrDefault(run.RunId) + 1;
                 }
@@ -324,7 +324,7 @@ public static partial class ApiApp
 
         /// <summary>
         /// The run's page (LOG 396): the run; every wait, open first, then closed ones most recently closed first, each with
-        /// whether the caller may answer it now (<see cref="CheckAnswer"/>), who has answered while more must
+        /// whether the caller may answer it now (<see cref="Decisions.CheckAnswer"/>), who has answered while more must
         /// (<c>min_count</c>), and the answer that closed it; the timeline after <paramref name="after"/>; the children; every
         /// answer and override recorded; the override keys the caller may use on it; its pull requests as last read; its inputs
         /// (the parameters of its latest plan revision); and the steps current in it and its active descendants (A1, A5).

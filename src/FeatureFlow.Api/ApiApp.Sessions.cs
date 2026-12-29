@@ -119,7 +119,7 @@ public static partial class ApiApp
             var revision = body.Revision;
             if (!SessionNames.IsCommit(revision))
                 return Error(400, "a submission needs revision: the full id of the commit to submit, pushed to the session's branch");
-            if (ReasonRefused(body.Reason, required: false) is { } refusedReason)
+            if (Decisions.ReasonRefused(body.Reason, required: false) is { } refusedReason)
                 return refusedReason;
             var (session, run, wait, refused) = await ActableAsync(caller, sid, context.RequestAborted);
             if (refused is not null)
@@ -129,7 +129,7 @@ public static partial class ApiApp
                 return Error(409, $"session {sid} has no workspace: see the run's timeline");
             // A submission says what it submits; with no words of the person's own, that is its reason (LOG 391).
             var reason = string.IsNullOrWhiteSpace(body.Reason) ? $"submitted {revision}" : body.Reason;
-            return await SubmitAnswerAsync(context, caller, run!, wait!, new AnswerArgs(session!.WaitId, caller.Actor, document.SubmitOutcome, null, Revision: revision, Reason: reason));
+            return await decisions.SubmitAnswerAsync(context, caller, run!, wait!, new AnswerArgs(session!.WaitId, caller.Actor, document.SubmitOutcome, null, Revision: revision, Reason: reason));
         }
 
         public async Task<IResult> AbandonSessionAsync(HttpContext context, Caller caller, string sid)
@@ -137,19 +137,19 @@ public static partial class ApiApp
             var (body, malformed) = await BodyAsync<SessionAbandonRequest>(context);
             if (body is null)
                 return malformed!;
-            if (ReasonRefused(body.Reason, required: false) is { } refusedReason)
+            if (Decisions.ReasonRefused(body.Reason, required: false) is { } refusedReason)
                 return refusedReason;
             var (session, run, wait, refused) = await ActableAsync(caller, sid, context.RequestAborted);
             if (refused is not null)
                 return refused;
             if ((await DocumentAsync(sid, context.RequestAborted))?.AbandonOutcome is not { } outcome)
                 return Error(409, $"session {sid}'s decision declares no outcome to abandon it with; answer it with ff run answer");
-            return await SubmitAnswerAsync(context, caller, run!, wait!, new AnswerArgs(session!.WaitId, caller.Actor, outcome, null, Reason: body.Reason));
+            return await decisions.SubmitAnswerAsync(context, caller, run!, wait!, new AnswerArgs(session!.WaitId, caller.Actor, outcome, null, Reason: body.Reason));
         }
 
         /// <summary>
         /// The session, its run and its decision's wait, if <paramref name="caller"/> may act on it now: the decision is open, and
-        /// the caller may answer it (<see cref="CheckAnswer"/>), as an answer would.
+        /// the caller may answer it (<see cref="Decisions.CheckAnswer"/>), as an answer would.
         /// </summary>
         async Task<(SessionRecord? Session, RunRecord? Run, WaitRecord? Wait, IResult? Refused)> ActableAsync(Caller caller, string sid, CancellationToken ct)
         {
@@ -162,9 +162,9 @@ public static partial class ApiApp
                 .FirstOrDefault(w => w.WaitId == session.WaitId);
             if (session.Status != SessionStatuses.Prepared || wait is not { Open: true })
                 return (null, null, null, Error(409, $"session {sid} is {(session.Status == SessionStatuses.Prepared ? "no longer open" : session.Status)}"));
-            if (await DecisionTypesAsync(run, wait, ct) is not { } types)
-                return (null, null, null, NoLibraryRules(run, wait));
-            if (CheckAnswer(caller, run, wait, types, choice: null).Refusal is { } refused)
+            if (await decisions.DecisionTypesAsync(run, wait, ct) is not { } types)
+                return (null, null, null, Decisions.NoLibraryRules(run, wait));
+            if (decisions.CheckAnswer(caller, run, wait, types, choice: null).Refusal is { } refused)
                 return (null, null, null, refused);
             return (session, run, wait, null);
         }

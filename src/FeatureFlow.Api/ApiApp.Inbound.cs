@@ -145,7 +145,7 @@ public static partial class ApiApp
         }
 
         /// <summary>
-        /// The chat answer, for the wait the button named, on the one answer path (<see cref="SubmitAnswerAsync"/>): a recovery
+        /// The chat answer, for the wait the button named, on the one answer path (<see cref="Decisions.SubmitAnswerAsync"/>): a recovery
         /// action for an intervention, <c>approve</c> or <c>reject</c> for a patch approval, an outcome for anything else. A
         /// button carries no words, so its reason is the engine's: <c>answered with a &lt;source&gt; button</c> (LOG 391).
         /// Transport-neutral: a socket-mode receiver would make the same call with the answers it receives.
@@ -160,7 +160,7 @@ public static partial class ApiApp
             var isAction = wait.Kind == "intervention" || wait.Kind == "patch_approval" && answer.Choice is "approve" or "reject";
             var args = new AnswerArgs(answer.WaitId, caller.Actor, isAction ? null : answer.Choice, isAction ? answer.Choice : null, null,
                 Reason: $"answered with a {source} button");
-            return await SubmitAnswerAsync(context, caller, run, wait, args);
+            return await decisions.SubmitAnswerAsync(context, caller, run, wait, args);
         }
     }
 

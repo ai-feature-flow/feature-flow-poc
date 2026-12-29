@@ -63,7 +63,7 @@ public static partial class ApiApp
             // to a step and re-planning cancel the work in flight, so they need one too (plan s1.2); every other override's is optional.
             if (key is Overrides.GoTo or Overrides.Replan && string.IsNullOrWhiteSpace(body.Reason))
                 return Error(400, $"reason is required: {key} cancels every step and wait in flight, and is recorded with the person's reason");
-            if (ReasonRefused(body.Reason, required: key is Overrides.OverrideLibrary or Overrides.RaiseWorkItems) is { } refusedReason)
+            if (Decisions.ReasonRefused(body.Reason, required: key is Overrides.OverrideLibrary or Overrides.RaiseWorkItems) is { } refusedReason)
                 return refusedReason;
             var reason = string.IsNullOrWhiteSpace(body.Reason) ? null : body.Reason;
             var change = new Dictionary<string, string>(body.Change ?? new Dictionary<string, string>(), StringComparer.Ordinal);
@@ -85,7 +85,7 @@ public static partial class ApiApp
             // F8: the actor is the authenticated caller; an actor in the body is ignored.
             var args = new OverrideArgs("override-" + Guid.NewGuid().ToString("N")[..12], key, caller.Actor, reason, body.StepId, change,
                 access.VariantsHeld(caller, scope, key));
-            return await DeliverAndRecordAsync(id, RunWorkflowNames.Override, args,
+            return await decisions.DeliverAndRecordAsync(id, RunWorkflowNames.Override, args,
                 (state, result) => new RecordBatch(Overrides: [new OverrideRecord(id, args.OverrideId, key, caller.Actor, reason, args.StepId, change, result, DateTimeOffset.UtcNow, state)]),
                 result => new OverrideResponse(args.OverrideId, result), ct);
         }

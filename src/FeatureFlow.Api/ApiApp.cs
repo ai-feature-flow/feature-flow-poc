@@ -90,7 +90,8 @@ public static partial class ApiApp
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("FeatureFlow.Api");
         var access = new RunAccess(services, logger);
         var plans = new PlanReading(services);
-        var api = new Handlers(services, logger, access, plans);
+        var decisions = new Decisions(services, logger, access, plans);
+        var api = new Handlers(services, logger, access, plans, decisions);
 
         app.MapOpenApi(OpenApiPath);
         // The document lists the routes in the order they are mapped.
@@ -190,5 +191,8 @@ public static partial class ApiApp
     public static IReadOnlyList<string> RolesToAnswer(PolicyConfig policy, IReadOnlyList<DecisionTypeItem> types, WaitRecord wait, TeamConfig? team = null) =>
         PeopleRoles.WithAdmin(Approval.For(wait.DecisionType, policy, team, types, wait.Kind).Rule.Roles, policy);
 
-    sealed partial class Handlers(ApiServices services, ILogger logger, RunAccess access, PlanReading plans);
+    sealed partial class Handlers(ApiServices services, ILogger logger, RunAccess access, PlanReading plans, Decisions decisions);
+
+    /// <summary>The most a person's reason may be, in UTF-8 bytes (LOG 432).</summary>
+    public const int MaxReasonBytes = 4 * 1024;
 }

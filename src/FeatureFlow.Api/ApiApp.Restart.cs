@@ -36,7 +36,7 @@ public static partial class ApiApp
             var (body, malformed) = await BodyAsync<RestartRunRequest>(context);
             if (body is null)
                 return malformed!;
-            if (ReasonRefused(body.Reason, required: false) is { } refusedReason)
+            if (Decisions.ReasonRefused(body.Reason, required: false) is { } refusedReason)
                 return refusedReason;
             if (await access.VisibleRunAsync(caller, id, ct) is not { } run)
                 return Error(404, $"no run {id}");

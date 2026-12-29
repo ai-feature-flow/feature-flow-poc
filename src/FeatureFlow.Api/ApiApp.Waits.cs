@@ -14,7 +14,7 @@ public static partial class ApiApp
     {
         /// <summary>
         /// A run's waits as the caller sees them, in the order given: each with whether the caller may answer it now
-        /// (<see cref="MayAnswerAsync"/>), who has answered while more must (<c>min_count</c>), and once closed the answer that
+        /// (<see cref="Decisions.MayAnswerAsync"/>), who has answered while more must (<c>min_count</c>), and once closed the answer that
         /// closed it. <paramref name="answers"/> is the run's answers, or null to read them only if a wait needs them.
         /// </summary>
         async Task<IReadOnlyList<WaitView>> WaitViewsAsync(Caller caller, RunRecord run, IReadOnlyList<WaitRecord> waits, IReadOnlyList<AnswerRecord>? answers,
@@ -24,7 +24,7 @@ public static partial class ApiApp
             var views = new List<WaitView>();
             foreach (var wait in waits)
             {
-                var (canAnswer, minCount) = await MayAnswerAsync(caller, run, wait, ct);
+                var (canAnswer, minCount) = await decisions.MayAnswerAsync(caller, run, wait, ct);
                 var view = WaitViewOf(wait, canAnswer, minCount,
                     wait.Open && minCount > 1 ? ProgressOf(wait, await reads.AnswersAsync(), minCount) : null,
                     wait.Open ? null : ClosedAnswerOf(wait, await reads.AnswersAsync()));
@@ -174,16 +174,16 @@ public static partial class ApiApp
 
         /// <summary>
         /// Who has answered an open wait each way while it needs <paramref name="needed"/> people (LOG 221): its
-        /// <see cref="PendingAnswers"/>, grouped as <see cref="SameWay"/> counts them.
+        /// <see cref="Decisions.PendingAnswers"/>, grouped as <see cref="Decisions.SameWay"/> counts them.
         /// </summary>
         static IReadOnlyList<AnswerProgress> ProgressOf(WaitRecord w, IReadOnlyList<AnswerRecord> answers, int needed)
         {
             var ways = new List<(AnswerArgs Way, List<string> Actors)>();
-            foreach (var a in PendingAnswers(w, answers))
+            foreach (var a in Decisions.PendingAnswers(w, answers))
             {
                 if (RecordViews.ArgsOf(a.Answer) is not { } args)
                     continue;
-                if (ways.FindIndex(g => SameWay(a.Answer, g.Way)) is var i and >= 0)
+                if (ways.FindIndex(g => Decisions.SameWay(a.Answer, g.Way)) is var i and >= 0)
                     ways[i].Actors.Add(a.Actor);
                 else
                     ways.Add((args, [a.Actor]));

@@ -17,9 +17,6 @@ namespace FeatureFlow.Api;
 
 public static partial class ApiApp
 {
-    /// <summary>The most a person's reason may be, in UTF-8 bytes (LOG 432).</summary>
-    public const int MaxReasonBytes = 4 * 1024;
-
     sealed partial class Handlers
     {
         /// <summary>Decisions: answers to waits, and aborting a run.</summary>
@@ -56,9 +53,9 @@ public static partial class ApiApp
             if (body.Artifacts is { } given)
             {
                 // The caller may answer before anything they sent is stored or checked (A10's validators may call providers).
-                if (await DecisionTypesAsync(run, wait, context.RequestAborted) is not { } types)
-                    return NoLibraryRules(run, wait);
-                if (CheckAnswer(caller, run, wait, types, outcome ?? action).Refusal is { } refused)
+                if (await decisions.DecisionTypesAsync(run, wait, context.RequestAborted) is not { } types)
+                    return Decisions.NoLibraryRules(run, wait);
+                if (decisions.CheckAnswer(caller, run, wait, types, outcome ?? action).Refusal is { } refused)
                     return refused;
                 // What the person produced, such as a triage of findings (LOG 248), stored and sent by reference on the one answer path.
                 var (stored, problem) = await StoreAnswerArtifactsAsync(given, context.RequestAborted);
@@ -69,103 +66,8 @@ public static partial class ApiApp
                 args = args with { Artifacts = stored };
             }
 
-            return await SubmitAnswerAsync(context, caller, run, wait, args);
+            return await decisions.SubmitAnswerAsync(context, caller, run, wait, args);
         }
-
-        /// <summary>
-        /// Every way a person answers a wait goes through here (docs/04 section 4.1), so approval applies to all of them: one
-        /// choice, an outcome or an action, a reason where the choice needs one (<see cref="WaitRecord.ReasonRequired"/>, LOG 502), then
-        /// <see cref="CheckAnswer"/> (roles, <c>from_chat</c>, the local token and <c>min_count</c>), then <c>min_count</c>
-        /// itself, distinct people whose latest answers are the same before the answer is delivered, each recorded as given. The
-        /// answer is recorded with the authenticated actor, then delivered as the <c>answer</c> update.
-        /// </summary>
-        public async Task<IResult> SubmitAnswerAsync(HttpContext context, Caller caller, RunRecord run, WaitRecord wait, AnswerArgs args)
-        {
-            var ct = context.RequestAborted;
-            // The engine acts on one of them, by the kind of wait; with both, the checks here could judge the other.
-            if (args.Outcome is not null && args.Action is not null)
-                return Error(400, "an answer gives an outcome or an action, not both");
-            if (ReasonRefused(args.Reason, required: wait.ReasonRequired?.Contains(args.Outcome ?? args.Action) == true) is { } refusedReason)
-                return refusedReason;
-            args = args with { Reason = string.IsNullOrWhiteSpace(args.Reason) ? null : args.Reason };
-            var scope = access.ScopeOf(run);
-            if (await DecisionTypesAsync(run, wait, ct) is not { } types)
-                return NoLibraryRules(run, wait);
-            var check = CheckAnswer(caller, run, wait, types, args.Outcome ?? args.Action);
-            if (check.Refusal is { } refused)
-                return refused;
-            if (access.RefuseSkips(caller, scope, args.Skips) is { } refusedSkips)
-                return refusedSkips;
-            var rule = check.Approval;
-            var grant = wait.Kind == "intervention" && args.Action == Overrides.GrantAttempts;
-
-            args = args with
-            {
-                Actor = caller.Actor,
-                BeyondHardCeiling = grant && access.VariantsHeld(caller, scope, Overrides.GrantAttempts).Contains(Overrides.GrantAttemptsBeyond),
-            };
-            var minCount = check.MinCount;
-            if (minCount > 1)
-            {
-                var answers = (await services.Records.QueryAsync<AnswerRecord>(Queries.Answers, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
-                var people = PendingAnswers(wait, answers).Where(a => a.Actor != caller.Actor && SameWay(a.Answer, args))
-                    .Select(a => (a.Actor, a.Reason)).Append((caller.Actor, args.Reason)).ToList();
-                if (people.Count < minCount)
-                {
-                    var progress = $"{people.Count} of {minCount} people have answered this way ({rule.Source})";
-                    var recorded = await services.Records.AppendAsync(new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, JsonSerializer.Serialize(args, Stored),
-                        "pending: " + progress, DateTimeOffset.UtcNow, args.Reason, DeliveryStates.Pending)]), ct);
-                    if (!recorded.Ok)
-                        return NotRecorded(run.RunId, recorded.Error!);
-                    return Results.Json(new AnswerResponse("recorded: " + progress), Json, statusCode: 202);
-                }
-
-                // Every person who answered is the actor of the delivered answer, and the reasons given are its reason.
-                var reasons = people.Where(p => p.Reason is not null).Select(p => $"{p.Actor}: {p.Reason}").ToList();
-                args = args with
-                {
-                    Actor = string.Join(", ", people.Select(p => p.Actor)),
-                    Reason = reasons.Count == 0 ? null : string.Join("; ", reasons),
-                };
-            }
-
-            var answerText = JsonSerializer.Serialize(args, Stored);
-            return await DeliverAndRecordAsync(run.RunId, RunWorkflowNames.Answer, args,
-                (state, result) => new RecordBatch(Answers: [new AnswerRecord(run.RunId, wait.WaitId, caller.Actor, answerText, result, DateTimeOffset.UtcNow, args.Reason, state)]),
-                result => new AnswerResponse(result), ct);
-        }
-
-        /// <summary>
-        /// The answers to a wait that count towards <c>min_count</c>: each person's latest, where it still waits for more
-        /// people. A later answer replaces the person's earlier one, whichever way it went.
-        /// </summary>
-        static IEnumerable<AnswerRecord> PendingAnswers(WaitRecord wait, IEnumerable<AnswerRecord> answers) =>
-            answers.Where(a => a.WaitId == wait.WaitId).GroupBy(a => a.Actor, StringComparer.Ordinal).Select(g => g.Last())
-                .Where(a => a.State == DeliveryStates.Pending);
-
-        /// <summary>Whether a recorded answer is the same answer as <paramref name="args"/>, whoever gave it and whatever their reason.</summary>
-        static bool SameWay(string recorded, AnswerArgs args)
-        {
-            try
-            {
-                return JsonSerializer.Deserialize<AnswerArgs>(recorded, Stored) is { } other
-                    && JsonSerializer.Serialize(other with { Actor = "", Reason = null }, Stored) == JsonSerializer.Serialize(args with { Actor = "", Reason = null }, Stored);
-            }
-            catch (JsonException)
-            {
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// A 400 when a person gives no reason where one is <paramref name="required"/> (a choice that routes the step as a
-        /// failure, merges without evidence or ends the run, an abort, a library override, raising a work-item limit, and granting or withdrawing a role;
-        /// docs/05 section 5; LOG 502), or a reason over <see cref="MaxReasonBytes"/>: it is carried in the run's state and its context for the next agent.
-        /// </summary>
-        static IResult? ReasonRefused(string? reason, bool required) =>
-            required && string.IsNullOrWhiteSpace(reason) ? Error(400, "reason is required: a rejection, merging without evidence, ending a run, an abort, a library override, raising a work-item limit and granting or withdrawing a role are recorded with the person's reason (docs/05 section 5)")
-            : reason is not null && Encoding.UTF8.GetByteCount(reason) > MaxReasonBytes ? Error(400, $"reason may be at most {MaxReasonBytes} bytes of UTF-8 text")
-            : null;
 
         /// <summary>The most an answer may carry: a person's triage or another small document, not a repository's files.</summary>
         const int AnswerArtifacts = 16, AnswerArtifactBytes = 1 << 20;
@@ -384,11 +286,11 @@ public static partial class ApiApp
             var (body, malformed) = await BodyAsync<AbortRequest>(context);
             if (body is null)
                 return malformed!;
-            if (ReasonRefused(body.Reason, required: true) is { } refusedReason)
+            if (Decisions.ReasonRefused(body.Reason, required: true) is { } refusedReason)
                 return refusedReason;
             var args = new AbortArgs(caller.Actor, body.Reason, body.ClosePullRequests);
             var text = args.ClosePullRequests ? args.Reason + " (close pull requests)" : args.Reason;
-            return await DeliverAndRecordAsync(id, RunWorkflowNames.Abort, args,
+            return await decisions.DeliverAndRecordAsync(id, RunWorkflowNames.Abort, args,
                 (state, result) => new RecordBatch(Answers: [new AnswerRecord(id, "abort", caller.Actor, text, result, DateTimeOffset.UtcNow, args.Reason, state)]),
                 result => new AnswerResponse(result), context.RequestAborted);
         }
