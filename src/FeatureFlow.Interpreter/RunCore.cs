@@ -7,7 +7,7 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// The interpreter's pure core (docs/02 section 2.1; LOG 66). It coordinates: it enters ready steps, applies what happened and
+/// The interpreter's pure core. It coordinates: it enters ready steps, applies what happened and
 /// follows the routes, and gives the rest to a class for each part, which all work on the same <see cref="RunData"/> and never
 /// call back: <see cref="Joins"/>, <see cref="Waits"/>, <see cref="Answers"/>, <see cref="RunOverrides"/>, <see cref="PlanPatches"/>,
 /// <see cref="StepSpecs"/> and the others below. It does no I/O and reads no clock: its behaviour is a function of the plan, the
@@ -90,7 +90,8 @@ public sealed partial class RunCore
     /// Rebuilds a core from carried state: the template is loaded with the carried patches, and the state is
     /// restored as it was. Nothing is entered; the shell calls <see cref="Advance"/>.
     /// </summary>
-    public static RunCore Resume(LibrarySet libraries, LibraryReference template, CarriedCore carried, RunOptions? options = null, IFindingsSource? findings = null)
+    public static RunCore Resume(
+        LibrarySet libraries, LibraryReference template, CarriedCore carried, RunOptions? options = null, IFindingsSource? findings = null)
     {
         var info = carried.Run.ToRunInfo();
         var patches = carried.Patches.Select(PatchReader.ReadWritten).ToList();
@@ -123,7 +124,7 @@ public sealed partial class RunCore
 
     /// <summary>
     /// Starts every ready step and returns what the shell must do. When nothing is ready, in flight or waiting
-    /// for a person and no end route was reached, the run is <c>incomplete</c> (F9).
+    /// for a person and no end route was reached, the run is <c>incomplete</c>.
     /// </summary>
     public IReadOnlyList<Command> Advance()
     {
@@ -155,7 +156,8 @@ public sealed partial class RunCore
 
     void Progressed() => enteredWithoutProgress.Clear();
 
-    bool WaitingOn(string stepId) => run.State.Waits.Any(w => w.StepId == stepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint && !waits.IsActionDecision(w));
+    bool WaitingOn(string stepId) =>
+        run.State.Waits.Any(w => w.StepId == stepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint && !waits.IsActionDecision(w));
 
     // ---- What the shell and the engine ask of the parts, each documented where it is carried out -----------
 
@@ -173,7 +175,8 @@ public sealed partial class RunCore
 
     // What a step, an action or a child run is given.
     public (StepSpec? Spec, string? Error) StepSpec(string stepId, bool atStart = true) => specs.StepSpec(stepId, atStart);
-    public ScopeFacts ScopeFacts(string stepId, (string SessionStepId, IReadOnlyDictionary<string, string> Artifacts)? submitted = null) => specs.ScopeFacts(stepId, submitted);
+    public ScopeFacts ScopeFacts(string stepId, (string SessionStepId, IReadOnlyDictionary<string, string> Artifacts)? submitted = null) =>
+        specs.ScopeFacts(stepId, submitted);
     public (ChildSpec? Spec, string? Error) ChildSpec(string stepId, int execution) => specs.ChildSpec(stepId, execution);
     public Dictionary<string, object?> ChildParameters(string template, IReadOnlyDictionary<string, object?> given) => specs.ChildParameters(template, given);
     public Dictionary<string, object?> ResolveInputs(string stepId) => specs.ResolveInputs(stepId);
@@ -233,7 +236,7 @@ public sealed partial class RunCore
     public static string BlockYaml(YNode node) => YamlBlocks.BlockYaml(node);
     public static StartCheck CheckStart(LibrarySet libraries, LibraryReference template, RunInfo run) => StartChecks.CheckStart(libraries, template, run);
 
-    // ---- What the shell reads and notes (docs/02 section 2.1; ShellRuleTests) ----------------------
+    // ---- What the shell reads and notes (ShellRuleTests) ----------------------
 
     /// <summary>The run's status.</summary>
     public RunStatus Status => run.State.Status;
@@ -287,7 +290,7 @@ public sealed partial class RunCore
             if (Paused(entry, step))
                 return;
             // A clean_up aimed at a container is the clean_up of the first step it starts: the step that touches the
-            // repository and records where it started (re-check R3).
+            // repository and records where it started.
             FinishJoin(step, joins.EnterContainer(step, entry.CleanUp));
             return;
         }
@@ -295,8 +298,8 @@ public sealed partial class RunCore
         var record = run.Record(step.Id);
         if (step.ConsumesAttempts)
         {
-            // F4: the allowance, the race allowance and the run ceiling are checked before every execution,
-            // whatever route led here (docs/01 section 4).
+            // The step's allowance, the race allowance and the run ceiling are checked before every execution, whatever route
+            // led here.
             if (Exhausted(step, record) is { } reason)
             {
                 record.MoveAside();
@@ -309,7 +312,7 @@ public sealed partial class RunCore
             if (Paused(entry, step))
                 return;
 
-            // Re-entry clears the current outcome, outputs and artifacts; the earlier execution stays readable (DR12).
+            // Re-entry clears the current outcome, outputs and artifacts; the earlier execution stays readable.
             CleanUpFor(entry, step);
             record.MoveAside();
             record.Executions++;
@@ -324,7 +327,7 @@ public sealed partial class RunCore
             return;
         }
 
-        // A decision: no attempts (docs/01 section 3.2). Re-entry clears it like any step.
+        // A decision: no attempts. Re-entry clears it like any step.
         if (Paused(entry, step))
             return;
         CleanUpFor(entry, step);
@@ -334,7 +337,7 @@ public sealed partial class RunCore
         run.TraceExecution("started", step.Id, record.Executions);
         if (step.Decision is { Auto: { } auto, Type: { } type } && run.Options.AutoResolve(type))
         {
-            // The actor of an automatic answer is policy, never a person (docs/04 section 4.2).
+            // The actor of an automatic answer is policy, never a person.
             run.Trace("auto_resolved", step.Id, $"{auto} by {PeopleRoles.PolicyActor}");
             Finish(step, record, auto);
             return;
@@ -357,8 +360,8 @@ public sealed partial class RunCore
         step.Descriptor?.Handling == ActionHandling.ChildRun ? new StartChild(step.Id, execution) : new StartStep(step.Id, execution);
 
     /// <summary>
-    /// Starts an interrupted execution again (LOG 139). It is the same execution, not a new one, so the allowance is not
-    /// checked and no attempt is counted (F4 counts executions); the shell gives it the same identity and records.
+    /// Starts an interrupted execution again. It is the same execution, not a new one, so the allowance is not
+    /// checked and no attempt is counted; the shell gives it the same identity and records.
     /// </summary>
     void ResumeExecution(Step step)
     {
@@ -378,15 +381,18 @@ public sealed partial class RunCore
         run.Outbox.Add(new CleanUp(step.Id));
     }
 
-    /// <summary>Whether the step merges (<see cref="ActionDescriptor.CountsRaces"/>): its executions count against races or attempts by how they ended (LOG 61).</summary>
+    /// <summary>
+    /// Whether the step merges (<see cref="ActionDescriptor.CountsRaces"/>): its executions count against races or attempts by
+    /// how they ended.
+    /// </summary>
     static bool CountsRaces(Step step) => step.Descriptor?.CountsRaces == true;
 
-    /// <summary>How many races a merge may lose: the installation's default, held to the organisation's per-step ceiling (LOG 348).</summary>
+    /// <summary>How many races a merge may lose: the installation's default, held to the organisation's per-step ceiling.</summary>
     public long RaceAllowance => Math.Min(run.Options.DefaultRaces, run.Options.StepCeiling ?? long.MaxValue);
 
     /// <summary>
     /// What sent a step back when its allowance is spent: the run context's summary of the execution of another step whose route
-    /// made the entry, such as <c>implement reported blocked: ...</c>, or null (LOG 510).
+    /// made the entry, such as <c>implement reported blocked: ...</c>, or null.
     /// </summary>
     string? SentBackBy(Entry entry, Step step) =>
         entry.From is { } from && from != step.Id && run.State.Steps.GetValueOrDefault(from) is { } source
@@ -413,7 +419,8 @@ public sealed partial class RunCore
     {
         if (run.State.Status != RunStatus.Running)
             // A proposal its step could never make is refused for that reason, even when its step's end also ended the run.
-            return ApplyResult.Refused(input is LibraryOverrideProposed p && overrides.SteeringError(p) is { } why ? why.Error : $"the run has ended ({run.State.Status.Name()})");
+            return ApplyResult.Refused(
+                input is LibraryOverrideProposed p && overrides.SteeringError(p) is { } why ? why.Error : $"the run has ended ({run.State.Status.Name()})");
         return input switch
         {
             StepCompleted c => Completed(c),
@@ -435,14 +442,15 @@ public sealed partial class RunCore
             WaitTimerFired t => waits.TimerFired(t),
             ReminderDue r => waits.Remind(r),
             GateSessionOpened s => waits.OpenSession(s),
-            BreakpointSet or StepSkipped or AttemptsGranted or RoleChanged or LibraryOverridden or LibraryOverrideProposed or RunMoved or StepInstructed or WorkItemsRaised => overrides.Steer(input),
+            BreakpointSet or StepSkipped or AttemptsGranted or RoleChanged or LibraryOverridden or LibraryOverrideProposed or RunMoved
+                or StepInstructed or WorkItemsRaised => overrides.Steer(input),
             _ => ApplyResult.Refused($"unknown input {input.GetType().Name}"),
         };
     }
 
     /// <summary>
     /// The commands produced since the last call, without entering any ready step. A shell that is draining for
-    /// continue-as-new calls this instead of <see cref="Advance"/>, so it starts nothing new (docs/02 section 3).
+    /// continue-as-new calls this instead of <see cref="Advance"/>, so it starts nothing new.
     /// </summary>
     public IReadOnlyList<Command> Flush()
     {
@@ -474,7 +482,7 @@ public sealed partial class RunCore
 
         if (c.PatchToParent)
         {
-            // docs/03 section 9.4: the patch goes to the parent, and this step ends as reported.
+            // The patch goes to the parent, and this step ends as reported.
             if (c.Patch is null)
                 return ApplyResult.Refused($"{step.Id}: a patch to the parent needs a patch");
             if (patches.ParentRefusal(step) is { } refusal)
@@ -493,7 +501,7 @@ public sealed partial class RunCore
             return ApplyResult.Ok;
         }
 
-        // The proposer is the reporting step's form, never the document's claim (B2 of the M2 review).
+        // The proposer is the reporting step's form, never the document's claim.
         var patch = c.Patch is null ? null : c.Patch with { ProposedBy = new Proposer(PlanPatches.ProposerOf(step), step.Id) };
         PatchResult? result = null;
         if (patch is not null)
@@ -501,8 +509,8 @@ public sealed partial class RunCore
             result = patches.Propose(patch, step);
             if (result.Status == PatchStatus.Rejected && patch.ProposedBy.Type == "agent")
             {
-                // An invalid patch is an output contract error: the agent corrects it in correction turns
-                // (docs/03 section 10.3; M4). Nothing is recorded and no attempt is used.
+                // An invalid patch is an output contract error: the agent corrects it in correction turns.
+                // Nothing is recorded and no attempt is used.
                 return new ApplyResult(false,
                     result.Diagnostics.Where(d => d.Blocks).Select(d => $"{step.Id}: patch check {d.Check}: {d.Message}").ToList(), result);
             }
@@ -517,7 +525,7 @@ public sealed partial class RunCore
         lookup.Hold(step, record, c.Artifacts);
         if (CountsRaces(step))
         {
-            // LOG 61: an execution that lost a race counts against the race allowance, any other against attempts.
+            // An execution that lost a race counts against the race allowance, any other against attempts.
             if (c.Outcome == "base_moved")
                 record.RacesUsed++;
             else
@@ -546,11 +554,12 @@ public sealed partial class RunCore
         return new ApplyResult(true, [], result);
     }
 
-    /// <summary>An agent step's report summary goes into the run context, at most <see cref="RunContexts.MaxSummaryBytes"/> (LOG 19).</summary>
+    /// <summary>An agent step's report summary goes into the run context, at most <see cref="RunContexts.MaxSummaryBytes"/>.</summary>
     void Summarise(Step step, StepRecord record, StepCompleted c)
     {
         if (step.Form == StepForm.Agent && !string.IsNullOrWhiteSpace(c.Summary))
-            run.AddContext(new ContextEntry(ContextKinds.Summary, step.Id, record.Executions, RunContexts.Bounded(c.Summary.Trim(), RunContexts.MaxSummaryBytes))
+            run.AddContext(new ContextEntry(
+                ContextKinds.Summary, step.Id, record.Executions, RunContexts.Bounded(c.Summary.Trim(), RunContexts.MaxSummaryBytes))
                 { ByStep = step.Id, Outcome = c.Outcome });
     }
 
@@ -561,7 +570,7 @@ public sealed partial class RunCore
         var record = run.Record(step.Id);
         if (f.Class == ErrorClass.Infrastructure)
         {
-            // Free: the same execution is tried again and nothing is counted (docs/01 section 4).
+            // Free: the same execution is tried again and nothing is counted.
             run.Trace("retried", step.Id, f.Reason);
             run.Outbox.Add(Start(step, record.Executions));
             return ApplyResult.Ok;
@@ -572,7 +581,7 @@ public sealed partial class RunCore
         if (CountsRaces(step))
             record.AttemptsUsed++;
         run.Trace("attempt_failed", step.Id, f.Reason);
-        // A work failure is the next attempt's to put right, so its agent is told why; an infrastructure retry is not (LOG 405).
+        // A work failure is the next attempt's to put right, so its agent is told why; an infrastructure retry is not.
         run.AddContext(ContextKinds.RetryCause, step.Id, record.Executions, $"attempt {record.Executions} of {step.Id} failed: {f.Reason}");
         run.State.Pending.Add(new Entry(step.Id, false));
         return ApplyResult.Ok;
@@ -641,7 +650,7 @@ public sealed partial class RunCore
         var route = step.ResolvedRoutes.FirstOrDefault(r => r.Outcome == outcome);
         if (route is null)
         {
-            // Nothing is entered. If nothing else is running, the run ends incomplete (F9).
+            // Nothing is entered. If nothing else is running, the run ends incomplete.
             run.Trace("unrouted", step.Id, outcome);
             return;
         }
@@ -660,7 +669,7 @@ public sealed partial class RunCore
         }
         catch (EvaluationException e)
         {
-            // A step that cannot produce a trustworthy route raises an intervention (docs/04 section 1).
+            // A step that cannot produce a trustworthy route raises an intervention.
             run.Trace("evaluation_failed", step.Id, e.Message);
             Intervene(step.Id, outcome, "a route guard could not be evaluated: " + e.Message);
         }
@@ -680,9 +689,10 @@ public sealed partial class RunCore
 
                 throw new EvaluationException("no guard held and the list has no fallback");
             case ResolvedStep to:
-                // A failure's reason is the next execution's to put right, so it is addressed to the agent step it routes to (LOG 513).
+                // A failure's reason is the next execution's to put right, so it is addressed to the agent step it routes to.
                 if (cls != OutcomeClass.Success && !string.IsNullOrWhiteSpace(said) && run.StepById(to.StepId) is { Form: StepForm.Agent })
-                    run.AddContext(new ContextEntry(ContextKinds.RetryCause, to.StepId, run.Executions(to.StepId), said.Trim()) { ByStep = from.Id, Outcome = outcome });
+                    run.AddContext(new ContextEntry(ContextKinds.RetryCause, to.StepId, run.Executions(to.StepId), said.Trim())
+                        { ByStep = from.Id, Outcome = outcome });
                 run.State.Pending.Add(new Entry(to.StepId, to.CleanUp, From: from.Id));
                 break;
             case ResolvedEnd end:
@@ -714,14 +724,15 @@ public sealed partial class RunCore
     }
 
     /// <summary>
-    /// Pauses before a step with a breakpoint (docs/02 section 2.1: after the allowance check, before the step starts), unless
+    /// Pauses before a step with a breakpoint (after the allowance check, before the step starts), unless
     /// a person's answer let this entry through. The breakpoint decision keeps the entry's <c>clean_up</c>.
     /// </summary>
     bool Paused(Entry entry, Step step)
     {
         if (entry.PastBreakpoint || !run.State.Breakpoints.Contains(step.Id))
             return false;
-        var wait = waits.AddWait(new OpenWait(waits.NewWaitId("breakpoint"), WaitKind.Breakpoint, step.Id, null, $"a person set a breakpoint before {step.Id}") { CleanUp = entry.CleanUp });
+        var wait = waits.AddWait(new OpenWait(
+            waits.NewWaitId("breakpoint"), WaitKind.Breakpoint, step.Id, null, $"a person set a breakpoint before {step.Id}") { CleanUp = entry.CleanUp });
         run.Trace("paused", step.Id, wait.Id);
         Progressed();
         return true;
@@ -745,7 +756,7 @@ public sealed partial class RunCore
 
     /// <summary>
     /// Routes an answer and applies it: the wait closes as answered, with the answer's key, actor and reason, the timeline says
-    /// who answered and why, and the run context keeps it for the next agent (docs/04 section 3.5). A submission
+    /// who answered and why, and the run context keeps it for the next agent. A submission
     /// (<see cref="Submits"/>) needs the files the shell imported as <paramref name="imported"/>. A duplicate changes nothing.
     /// </summary>
     public ApplyResult Answer(AnswerArgs a, IReadOnlyDictionary<string, string>? imported = null)
@@ -825,7 +836,8 @@ public sealed partial class RunCore
                 case Applies p:
                     var applied = Apply(p.Input);
                     if (!applied.Accepted || applied.Patch is { Status: not PatchStatus.Applied })
-                        return new(string.Join("; ", applied.Errors.Concat(applied.Patch?.Diagnostics.Where(d => d.Blocks).Select(d => $"check {d.Check}: {d.Message}") ?? [])));
+                        return new(string.Join("; ", applied.Errors.Concat(
+                            applied.Patch?.Diagnostics.Where(d => d.Blocks).Select(d => $"check {d.Check}: {d.Message}") ?? [])));
                     result = o.Key switch
                     {
                         Overrides.Amend or Overrides.ChangeRole => $"applied: plan revision {run.State.Revision}",
@@ -900,11 +912,11 @@ public sealed partial class RunCore
         return ApplyResult.Ok;
     }
 
-    // ---- The decision an action raises while it runs (docs/04 section 4.5) ------------------------------
+    // ---- The decision an action raises while it runs ------------------------------
     //
     // It is a decision-kind wait on the action step, not a step of its own, so approval rules on its type apply as on any
     // decision. The step goes on watching the code host while it is open: an approval restarts the same execution so the engine
-    // merges, a rejection ends the step declined, and a step that ends first (a merge on the code host, LOG 341) closes it as
+    // merges, a rejection ends the step declined, and a step that ends first (a merge on the code host) closes it as
     // answered there. An approval that did not merge (the code host refused, or the branch moved) is followed by another
     // decision in the same execution, saying why.
 
@@ -930,7 +942,7 @@ public sealed partial class RunCore
 
     /// <summary>
     /// A person answered the action's decision. Approve or merge anyway: the running watch is stopped and the same execution
-    /// started again, now to merge. Reject: the step ends <c>declined</c> and its watch is cancelled (LOG 349); check again
+    /// started again, now to merge. Reject: the step ends <c>declined</c> and its watch is cancelled; check again
     /// ends it <c>checks_failed</c> the same way.
     /// </summary>
     ApplyResult AnswerActionDecision(Step step, OpenWait wait, DecisionAnswered a)
@@ -958,14 +970,15 @@ public sealed partial class RunCore
 
     /// <summary>
     /// An action ended while its decision was open: the decision closes. Ended with an outcome (a person merged or closed
-    /// the pull request on the code host) it is answered there, not through Feature Flow, and nothing else is raised (LOG 341).
+    /// the pull request on the code host) it is answered there, not through Feature Flow, and nothing else is raised.
     /// </summary>
     void CloseActionDecision(string stepId, string? outcome)
     {
         if (waits.ActionDecisionOf(stepId) is not { } wait)
             return;
         if (outcome is not null)
-            run.Trace("answered", wait.Id, $"on the code host, not through Feature Flow: {stepId} ended {outcome} before {waits.ActionDecisionTypeOf(stepId)} was answered");
+            run.Trace("answered", wait.Id,
+                $"on the code host, not through Feature Flow: {stepId} ended {outcome} before {waits.ActionDecisionTypeOf(stepId)} was answered");
         waits.CloseWaitFor(wait, outcome is null ? WaitEnds.StepEnded : WaitEnds.AnsweredOnCodeHost);
     }
 
@@ -986,7 +999,7 @@ public sealed partial class RunCore
         var wait = run.State.Waits.FirstOrDefault(w => w.Id == answer.WaitId && w.Kind == WaitKind.PatchApproval);
         if (wait is { LibraryItem: { } item })
         {
-            // An agent's library override (docs/05 section 6): approved, the shell carries it out with the approver as the actor.
+            // An agent's library override: approved, the shell carries it out with the approver as the actor.
             waits.RemoveWait(wait, WaitEnds.Answered);
             run.Trace(answer.Approve ? "library_override_approved" : "library_override_rejected", wait.StepId, $"{item} by {answer.Actor}");
             if (answer.Approve)
@@ -1020,10 +1033,9 @@ public sealed partial class RunCore
     }
 
     /// <summary>
-    /// A patch a child run sent (docs/03 section 9.4). The child checked its step's authority over the parent's
-    /// plan (<c>planning.targets</c>); here it takes the path of any agent patch, may omit <c>resume_at</c> (the
-    /// parent continues where it was, check 26), and a rejection is recorded. The run.child step keeps running:
-    /// the child's branch counts towards a join only when the child ends.
+    /// A patch a child run sent. The child checked its step's authority over the parent's plan (<c>planning.targets</c>); here it
+    /// takes the path of any agent patch, may omit <c>resume_at</c> (the parent continues where it was), and a rejection is
+    /// recorded. The run.child step keeps running: the child's branch counts towards a join only when the child ends.
     /// </summary>
     ApplyResult ProposeFromChild(ChildPatchProposed input)
     {
@@ -1049,12 +1061,12 @@ public sealed partial class RunCore
             Route(proposer, run.State.Steps[proposer.Id].Current?.Outcome ?? "");
     }
 
-    // ---- Child runs (docs/03 section 9) -----------------------------------------------------------
+    // ---- Child runs -----------------------------------------------------------
     //
     // The core decides when a run.child step starts its child (StartChild) and when one is no longer needed (CancelChild), and holds
     // the children that run (RunState.Children), so they are carried with the rest of its state over a hand-over.
 
-    /// <summary>Every child run this run started, running or ended: one per execution of each <c>run.child</c> step (LOG 215).</summary>
+    /// <summary>Every child run this run started, running or ended: one per execution of each <c>run.child</c> step.</summary>
     public IReadOnlyList<string> ChildrenStarted() =>
         run.State.Steps.Where(kv => run.StepById(kv.Key)?.Descriptor?.Handling == ActionHandling.ChildRun).OrderBy(kv => kv.Key, StringComparer.Ordinal)
             .SelectMany(kv => Enumerable.Range(1, kv.Value.Executions).Select(n => $"{run.Info.Id}.{kv.Key}.{n}")).ToList();
@@ -1084,7 +1096,7 @@ public sealed partial class RunCore
         return ApplyResult.Ok;
     }
 
-    /// <summary>A <c>run.child</c> step's outcome from the child's run status (docs/03 section 9.3).</summary>
+    /// <summary>A <c>run.child</c> step's outcome from the child's run status.</summary>
     public static string ChildOutcome(RunStatus status) => status switch
     {
         RunStatus.Completed => "completed",

@@ -11,8 +11,8 @@ public enum ScopeKind
 
 /// <summary>
 /// Where a step or expression came from after expansion. Inside a fragment, <c>params</c> is the
-/// fragment's parameters and <c>steps.&lt;id&gt;</c> its own steps (LOG 62); inside a <c>for_each</c>
-/// branch, <c>item</c> is the branch's item and step ids carry the branch prefix (docs/03 section 8.2).
+/// fragment's parameters and <c>steps.&lt;id&gt;</c> its own steps; inside a <c>for_each</c>
+/// branch, <c>item</c> is the branch's item and step ids carry the branch prefix.
 /// </summary>
 public sealed class Scope
 {
@@ -38,7 +38,7 @@ public sealed class Scope
 
     public SourceLocation? UseLocation { get; init; }
 
-    /// <summary>A fragment used as a branch's only step: its exits end the branch (docs/03 section 8.2).</summary>
+    /// <summary>A fragment used as a branch's only step: its exits end the branch.</summary>
     public bool BranchRoot { get; init; }
 
     /// <summary>A fragment validated on its own, with no caller.</summary>
@@ -88,12 +88,12 @@ public sealed class DocumentInfo
     public string? BranchPattern { get; init; }
     public SourceLocation? BranchPatternLocation { get; init; }
 
-    /// <summary>The parameter whose value is a root run's tracker issue (<c>metadata.tracker_parameter</c>, LOG 501).</summary>
+    /// <summary>The parameter whose value is a root run's tracker issue (<c>metadata.tracker_parameter</c>).</summary>
     public string? TrackerParameter { get; init; }
 
     /// <summary>
     /// Set by a template that delivers one repository: the template to use for several, which the refusal of a run over
-    /// several names (<c>metadata.multi_repository_template</c>, check 38).
+    /// several names (<c>metadata.multi_repository_template</c>).
     /// </summary>
     public ItemRef? MultiRepositoryTemplate { get; init; }
 

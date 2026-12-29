@@ -9,7 +9,7 @@ public sealed record TierResult(string Format, string Path);
 public sealed record TierCi(string? Instance, string Job);
 
 /// <summary>
-/// One test tier of a repository (docs/07 section 4): templates select it by tag, never by name. <see cref="Targets"/>
+/// One test tier of a repository: templates select it by tag, never by name. <see cref="Targets"/>
 /// says where it may run: <c>sandbox</c>, <c>local</c>, <c>ci</c>.
 /// </summary>
 public sealed record TestTier(
@@ -28,9 +28,9 @@ public sealed record StaticAnalysis(string Analyser, string? Command, string? Sa
 public sealed record IntegrationEnvironment(string? Image, string? Start, string? Health, long? Port, string? ReadyTimeout);
 
 /// <summary>
-/// The repository manifest, <c>feature-flow.yaml</c> (docs/07 section 4), read fresh from the branch at every step and
-/// recorded by <see cref="Hash"/> (RW11). <see cref="Image"/> is <c>environment.image</c>: the image the repository's sandboxes are
-/// made from, or null for the installation's (LOG 440).
+/// The repository manifest, <c>feature-flow.yaml</c>, read fresh from the branch at every step and
+/// recorded by <see cref="Hash"/>. <see cref="Image"/> is <c>environment.image</c>: the image the repository's sandboxes are
+/// made from, or null for the installation's.
 /// </summary>
 public sealed record RepositoryManifest(
     string Hash,
@@ -48,7 +48,7 @@ public sealed record RepositoryManifest(
     public IReadOnlyList<TestTier> TiersTagged(IReadOnlyCollection<string> tags) =>
         tags.Count == 0 ? Tiers : Tiers.Where(t => t.Tags.Any(tags.Contains)).ToList();
 
-    /// <summary>Check 33: the tags that match no tier.</summary>
+    /// <summary>The tags that match no tier, which check 33 reports.</summary>
     public IReadOnlyList<string> UnknownTags(IEnumerable<string> tags) =>
         tags.Where(tag => !Tiers.Any(t => t.Tags.Contains(tag))).Distinct().ToList();
 
@@ -66,8 +66,8 @@ public sealed record RepositoryManifest(
     }
 
     /// <summary>
-    /// Reads a manifest, refusing unknown keys (docs/07 section 4: a misspelt section stops the step that reads it).
-    /// Errors are check 1 diagnostics; null when the text is not a map.
+    /// Reads a manifest, refusing unknown keys (a misspelt section stops the step that reads it).
+    /// Errors are schema diagnostics (check 1); null when the text is not a map.
     /// </summary>
     public static RepositoryManifest? Read(string text, string hash, string file, DiagnosticBag d)
     {
@@ -80,7 +80,7 @@ public sealed record RepositoryManifest(
         if (kind is not null and not "repository")
             r.Error($"kind must be repository, not '{kind}'", r.Map.Location);
 
-        // The repository's sandbox image (LOG 440). Only `image` is built: `from` (a devcontainer.json), `os` and `docker` are refused (LOG 442).
+        // The repository's sandbox image. Only `image` is built: `from` (a devcontainer.json), `os` and `docker` are refused.
         string? image = null;
         if (MapReader.Of(r.Node("environment"), d, "environment") is { } env)
         {
@@ -150,7 +150,7 @@ public sealed record RepositoryManifest(
             i.Finish();
         }
 
-        // A default template and added content were checked and never applied, so the section is refused (LOG 487).
+        // A default template and added content were checked and never applied, so the section is refused.
         ConfigurationReader.NotInVersion1(r, "library", "library");
         var manifest = new RepositoryManifest(hash, Commands(r, "setup", d), Commands(r, "after_changes", d), tiers, analysis, integration, image);
         r.Finish();
@@ -168,7 +168,7 @@ public sealed record RepositoryManifest(
 }
 
 /// <summary>
-/// Repository patterns such as <c>acme/poc-*</c> (F1's <c>engine_may_merge</c>): <c>*</c> matches any run of characters.
+/// Repository patterns such as <c>acme/poc-*</c> (<c>engine_may_merge</c>): <c>*</c> matches any run of characters.
 /// Repository names match ignoring case, as the code host treats them; an image name, which is case-sensitive, passes
 /// <see cref="StringComparison.Ordinal"/>.
 /// </summary>

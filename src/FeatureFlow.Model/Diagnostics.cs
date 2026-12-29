@@ -13,7 +13,7 @@ public enum Severity
 }
 
 /// <summary>
-/// One finding of a check of docs/09 section 2. <see cref="Check"/> is the stable check number.
+/// One finding of a numbered check. <see cref="Check"/> is the check's number, which never changes.
 /// </summary>
 public sealed record Diagnostic(int Check, Severity Severity, string Message, SourceLocation? Location = null, string? StepId = null)
 {
@@ -28,7 +28,7 @@ public sealed record Diagnostic(int Check, Severity Severity, string Message, So
     }
 }
 
-/// <summary>The check numbers and titles of docs/09 section 2.</summary>
+/// <summary>The numbers and titles of the checks on templates, plans and patches. <c>docs/09</c> section 2 says what each one checks.</summary>
 public static class Checks
 {
     public const int Schema = 1;
@@ -50,7 +50,7 @@ public static class Checks
     public const int PlanSize = 17;
     public const int RequiredParameters = 18;
     public const int ReferenceResolves = 19;
-    // 20 (a repository's library section adds only) is retired with the section (LOG 487); numbers are not reused.
+    // 20 (a repository's library section adds only) is retired with the section; numbers are not reused.
     public const int Providers = 21;
     public const int LockedCap = 22;
     public const int EngineMerge = 23;
@@ -93,7 +93,7 @@ public static class Checks
         [19] = "library reference resolves",
         [21] = "configured providers",
         [22] = "organisation cap",
-        [23] = "engine merge into a default branch (F1)",
+        [23] = "engine merge into a default branch",
         [24] = "default branch protection",
         [25] = "patch base revision current",
         [26] = "patch resume_at exists",
@@ -113,7 +113,7 @@ public static class Checks
 
     public static string Title(int check) => Titles.TryGetValue(check, out var title) ? title : "check";
 
-    /// <summary>Check 34 warns; every other check blocks (docs/09 section 1).</summary>
+    /// <summary>An unused parameter only warns, since it changes nothing in the run; every other check blocks.</summary>
     public static Severity SeverityOf(int check) => check is UnusedParameter ? Severity.Warning : Severity.Error;
 }
 

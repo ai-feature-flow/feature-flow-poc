@@ -214,9 +214,9 @@ public class WorkflowTestRunnerTests
     /// rejected, so the run goes on by the implementer's outcome.
     /// </summary>
     [Theory]
-    [InlineData("verify", "{ op: set, target: verify.tests, field: limits, value: { attempts: 1 } }", "set touches protected step verify.tests (F3)")]
+    [InlineData("verify", "{ op: set, target: verify.tests, field: limits, value: { attempts: 1 } }", "set touches protected step verify.tests")]
     [InlineData("verify", "{ op: insert, before: deliver.open_pr, step: { id: sneak, agent: { role: std:roles/implementer, task: std:tasks/implement_ticket }, with: { ticket_id: FF-1042 }, outcomes: { done: success } } }",
-        "adds deliver.sneak inside protected content (F3)")]
+        "adds deliver.sneak inside protected content")]
     public void An_implementers_patch_to_protected_content_is_held_even_where_tickets_are_autonomous(string resumeAt, string change, string reason)
     {
         var root = Path.Combine(Path.GetTempPath(), $"ff-implementer-auto-{Guid.NewGuid():N}");

@@ -395,7 +395,7 @@ public sealed class SourceControlActionTests
         Assert.Equal(StepOutcome.Decide, asked.Kind);
         Assert.Equal($"may acme/api#1 be merged into main at commit {Revisions.Short(head)}? Approve and the engine merges that commit; reject to decline", asked.Reason);
         Assert.Equal(before, w.Main);
-        Assert.Contains(asked.Events, e => e.StartsWith("F1 at merge time", StringComparison.Ordinal));
+        Assert.Contains(asked.Events, e => e.StartsWith("main is acme/api's default branch", StringComparison.Ordinal));
 
         w.Decision = Approved();
         var merged = await w.RunAsync("scm.merge", null, "merge", resume: true);

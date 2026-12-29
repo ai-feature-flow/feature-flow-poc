@@ -2,21 +2,21 @@ using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Model;
 
-/// <summary>One named provider instance of a type (docs/07 section 2). <see cref="Kind"/> selects the implementation.</summary>
+/// <summary>One named provider instance of a type. <see cref="Kind"/> selects the implementation.</summary>
 public sealed record ProviderInstanceConfig(string Type, string Name, string Kind, YMap Settings);
 
 /// <summary>
 /// A provider type's instances. <see cref="Default"/> is used unless a setting names another;
-/// <see cref="DryRun"/> is the instance a <c>dry_run</c> run uses instead (docs/07 section 5).
+/// <see cref="DryRun"/> is the instance a <c>dry_run</c> run uses instead.
 /// </summary>
 public sealed record ProviderTypeConfig(string Type, string? Default, string? DryRun, IReadOnlyDictionary<string, ProviderInstanceConfig> Instances);
 
 /// <summary>
-/// API authentication (docs/02 section 7, docs/07 section 2): the local token, whose actor and roles are fixed here, and with
+/// API authentication: the local token, whose actor and roles are fixed here, and with
 /// mode <c>oidc</c> bearer tokens from <see cref="Issuer"/> for <see cref="Audience"/>, the actor from the
 /// <see cref="ActorClaim"/> claim and the identity-provider groups from <see cref="GroupsClaim"/> (<c>role_claim</c>). With
 /// OIDC, a <see cref="TokenRef"/> keeps the local token working beside it. Mode <c>none</c> signs nobody in: every request
-/// is the actor with the roles here, and the API must listen only on loopback (LOG 457).
+/// is the actor with the roles here, and the API must listen only on loopback.
 /// </summary>
 public sealed record ApiAuthConfig(string Mode, string? TokenRef, string Actor, IReadOnlyList<string> Roles)
 {
@@ -30,7 +30,7 @@ public sealed record ApiAuthConfig(string Mode, string? TokenRef, string Actor, 
 }
 
 /// <summary>
-/// The agent worker's endpoint (docs/02 section 4.2; LOG 68, LOG 91): where it listens, the URLs at which sandboxes
+/// The agent worker's endpoint: where it listens, the URLs at which sandboxes
 /// reach its replicas, the model proxy's base URL as sandboxes see it, the secret every replica signs step tokens
 /// with, and the sandbox client executable it copies into each sandbox.
 /// </summary>
@@ -43,11 +43,11 @@ public sealed record AgentWorkerConfig(
 {
     public static readonly AgentWorkerConfig None = new(null, [], null, null, null);
 
-    /// <summary>How often an agent's commits are pushed to the hidden reference. A fixed default, not a setting (LOG 91); tests shorten it.</summary>
+    /// <summary>How often an agent's commits are pushed to the hidden reference. A fixed default, not a setting; tests shorten it.</summary>
     public TimeSpan CommitInterval { get; init; } = TimeSpan.FromSeconds(30);
 }
 
-/// <summary>The installation layer (docs/07 section 2), as far as M3 reads it.</summary>
+/// <summary>The installation layer.</summary>
 public sealed record InstallationConfig(
     string TemporalAddress,
     string TemporalNamespace,
@@ -61,10 +61,10 @@ public sealed record InstallationConfig(
     bool Development = false,
     AgentWorkerConfig? AgentWorker = null)
 {
-    /// <summary><c>temporal.payload_codec</c> (docs/02 section 5): encrypts what the engine sends Temporal. Null: payloads as they are.</summary>
+    /// <summary><c>temporal.payload_codec</c>: encrypts what the engine sends Temporal. Null: payloads as they are.</summary>
     public PayloadCodecConfig? PayloadCodec { get; init; }
 
-    /// <summary><c>observability.otlp_endpoint</c> (docs/02 section 8): where traces are exported with OTLP; null exports none.</summary>
+    /// <summary><c>observability.otlp_endpoint</c>: where traces are exported with OTLP; null exports none.</summary>
     public string? OtlpEndpoint { get; init; }
 }
 
@@ -72,21 +72,21 @@ public sealed record InstallationConfig(
 public sealed record PayloadCodecConfig(string Name, string KeyRef);
 
 /// <summary>
-/// A library source of the organisation layer (docs/08 section 3): a <c>directory</c> at <see cref="Path"/>, relative to the
+/// A library source of the organisation layer: a <c>directory</c> at <see cref="Path"/>, relative to the
 /// organisation file, or a <c>git</c> <see cref="Repository"/> at <see cref="Ref"/>, a branch or tag (its default branch when null).
 /// </summary>
 public sealed record LibrarySourceConfig(string Name, string Source, string Path, string? Repository = null, string? Ref = null);
 
-/// <summary>A cap: a value, and whether a request may exceed it (docs/05 section 3.1).</summary>
+/// <summary>A cap: a value, and whether a request may exceed it.</summary>
 public sealed record Cap<T>(T Value, bool Locked);
 
-/// <summary>An approval rule (docs/05 section 3.2). <see cref="Auto"/> allows auto-resolution; a locked false refuses a template that asks for it.</summary>
+/// <summary>An approval rule. <see cref="Auto"/> allows auto-resolution; a locked false refuses a template that asks for it.</summary>
 public sealed record ApprovalRule(string Match, IReadOnlyList<string> Roles, long MinCount, bool FromChat, Cap<bool> Auto)
 {
     public bool Matches(string type) => new DecisionTypeItem(Match, null, new SourceLocation("", 0, 0)).Matches(type) || Match == "*";
 }
 
-/// <summary>The policy the organisation layer sets, as far as M3 enforces it (docs/05 section 3).</summary>
+/// <summary>The policy the organisation layer sets.</summary>
 public sealed record PolicyConfig(
     IReadOnlyList<ApprovalRule> Approval,
     long? AttemptsPerStep,
@@ -97,31 +97,32 @@ public sealed record PolicyConfig(
     long HardPerRun = ConfigurationReader.DefaultHardPerRun)
 {
     /// <summary>
-    /// F1 (docs/05 section 2): <c>merge.default_branch.engine_may_merge</c>, the repository patterns whose default branch
-    /// the engine may merge into without asking. Empty, the default: a person approves each merge into a default branch.
+    /// <c>merge.default_branch.engine_may_merge</c>: the repository patterns whose default branch the engine may merge into
+    /// without asking. Empty, the default: a person approves each merge into a default branch.
     /// </summary>
     public IReadOnlyList<string> EngineMayMerge { get; init; } = [];
 
     /// <summary>
     /// <c>merge.default_branch.require_protection</c>: a run on a repository whose default branch is unprotected is refused
-    /// (check 24). False, the default: the person starting the run may accept it.
+    /// at start. False, the default: the person starting the run may accept it.
     /// </summary>
     public bool RequireProtection { get; init; }
 
     /// <summary>
-    /// F11 (docs/05 section 1): <c>budgets.max_work_items.ceiling</c>, the most descendant runs a run tree may create unless an administrator raises its limit. A
-    /// root template's <c>budget.max_work_items</c> must not exceed it (check 22); with none, it is the tree's budget. Null: no ceiling.
+    /// <c>budgets.max_work_items.ceiling</c>: the most descendant runs a run tree may create unless an administrator raises its
+    /// limit. A root template's <c>budget.max_work_items</c> must not exceed it; with none, it is the tree's budget. Null: no
+    /// ceiling.
     /// </summary>
     public long? MaxWorkItems { get; init; }
 
     /// <summary>
-    /// <c>merge.require_tested</c> (docs/05 section 3.1): locked true, an <c>scm.merge</c> cannot turn <c>require_tested</c>
-    /// off, as <see cref="RequireChecks"/> holds <c>require_checks</c> (LOG 342). Null: not set.
+    /// <c>merge.require_tested</c>: locked true, an <c>scm.merge</c> cannot turn <c>require_tested</c>
+    /// off, as <see cref="RequireChecks"/> holds <c>require_checks</c>. Null: not set.
     /// </summary>
     public Cap<bool>? RequireTested { get; init; }
 
     /// <summary>
-    /// <c>admin_includes_approver</c> (docs/05 section 3.3): whether an administrator holds <c>approver</c> too, so may answer
+    /// <c>admin_includes_approver</c>: whether an administrator holds <c>approver</c> too, so may answer
     /// any decision. False keeps the two apart: an administrator then needs the approver role as well.
     /// </summary>
     public bool AdminIncludesApprover { get; init; } = true;
@@ -130,31 +131,31 @@ public sealed record PolicyConfig(
     public ApprovalRule? RuleFor(string type) => Approval.FirstOrDefault(r => r.Matches(type));
 
     /// <summary>
-    /// <c>policy.overrides</c> (docs/05 section 5): the people roles for a run-time override key, a variant included, replacing
+    /// <c>policy.overrides</c>: the people roles for a run-time override key, a variant included, replacing
     /// its default in <see cref="FeatureFlow.Model.Overrides"/>. Empty: the defaults.
     /// </summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> Overrides { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
 
     /// <summary>
-    /// <c>planning.levels</c> (docs/05 section 6): the levels set to <c>autonomous</c>, where agents plan and change their plan
+    /// <c>planning.levels</c>: the levels set to <c>autonomous</c>, where agents plan and change their plan
     /// without a person. At any other a person approves the plan and every change to it.
     /// </summary>
     public IReadOnlyList<string> AutonomousLevels { get; init; } = [];
 }
 
-/// <summary>A people role (docs/05 section 3.3) as the identity provider's groups that hold it.</summary>
+/// <summary>A people role as the identity provider's groups that hold it.</summary>
 public sealed record PeopleRoleConfig(IReadOnlyList<string> IdpGroups);
 
-/// <summary>A library agent role's runtime and model (<c>role_mapping</c>, docs/07 section 3). The <c>default</c> entry serves roles with none.</summary>
+/// <summary>A library agent role's runtime and model (<c>role_mapping</c>). The <c>default</c> entry serves roles with none.</summary>
 public sealed record AgentRoleMapping(string AgentRuntime, string? Model);
 
 /// <summary>Where one notification event goes (<c>notifications.routing</c>).</summary>
 public sealed record NotificationRoute(string Channel);
 
 /// <summary>
-/// <c>notifications</c> (docs/07 section 3, docs/06 section 3.10): the channel per event name, and which events are sent at
+/// <c>notifications</c>: the channel per event name, and which events are sent at
 /// all. Empty: nothing is sent. <see cref="ReminderInterval"/>, <c>reminder_interval</c>: how often an open wait is reminded;
-/// null, never (LOG 401).
+/// null, never.
 /// </summary>
 public sealed record NotificationsConfig(IReadOnlyDictionary<string, NotificationRoute> Routing, IReadOnlyList<string> Events)
 {
@@ -167,8 +168,8 @@ public sealed record NotificationsConfig(IReadOnlyDictionary<string, Notificatio
 }
 
 /// <summary>
-/// A team (<c>teams.&lt;name&gt;</c>, docs/07 section 3): the repositories it owns, by pattern, its approval rules, which come
-/// before the organisation's for a run in its scope, and its people roles, which apply only in its scope (docs/05 section 3.3).
+/// A team (<c>teams.&lt;name&gt;</c>): the repositories it owns, by pattern, its approval rules, which come
+/// before the organisation's for a run in its scope, and its people roles, which apply only in its scope.
 /// </summary>
 public sealed record TeamConfig(
     string Name,
@@ -176,13 +177,13 @@ public sealed record TeamConfig(
     IReadOnlyList<ApprovalRule> Approval,
     IReadOnlyDictionary<string, PeopleRoleConfig> Roles);
 
-/// <summary>The organisation layer (docs/07 section 3). The reader fills what it reads; the rest keeps the defaults below.</summary>
+/// <summary>The organisation layer. The reader fills what it reads; the rest keeps the defaults below.</summary>
 public sealed record OrganisationConfig(string Name, IReadOnlyList<LibrarySourceConfig> Libraries, PolicyConfig Policy, string Location)
 {
     /// <summary><c>roles</c>: people roles to identity-provider groups. Empty: only the local token's own roles exist.</summary>
     public IReadOnlyDictionary<string, PeopleRoleConfig> Roles { get; init; } = new Dictionary<string, PeopleRoleConfig>();
 
-    /// <summary><c>library_overrides</c>: a library's role, task or prompt to the one every run uses in its place (docs/08 section 4.1).</summary>
+    /// <summary><c>library_overrides</c>: a library's role, task or prompt to the one every run uses in its place.</summary>
     public IReadOnlyDictionary<LibraryReference, LibraryReference> LibraryOverrides { get; init; } = new Dictionary<LibraryReference, LibraryReference>();
 
     /// <summary><c>role_mapping</c>: library agent roles to runtime and model.</summary>
@@ -194,9 +195,9 @@ public sealed record OrganisationConfig(string Name, IReadOnlyList<LibrarySource
 }
 
 /// <summary>
-/// Reads installation and organisation files, refusing unknown keys (docs/07 section 1: a key set where it
-/// may not be is an error, never ignored). Keys the design defines and M3 does not yet read are refused with
-/// a message saying so, so a file never appears to configure something that has no effect.
+/// Reads installation and organisation files, refusing unknown keys: a key set where it may not be is an error, never ignored.
+/// Keys the design defines and this version does not read are refused with a message saying so, so a file never appears to
+/// configure something that has no effect.
 /// </summary>
 public static class ConfigurationReader
 {
@@ -215,7 +216,7 @@ public static class ConfigurationReader
     public const long MinimumHandOverEvents = 100;
 
     /// <summary>
-    /// The hard attempt ceilings when the organisation sets none (F4; docs/05 section 5): a steerer may grant
+    /// The hard attempt ceilings when the organisation sets none: a steerer may grant
     /// attempts up to them, an administrator beyond.
     /// </summary>
     public const long DefaultHardPerStep = 8;
@@ -253,7 +254,7 @@ public static class ConfigurationReader
             foreach (var (key, node) in p.Map.Entries)
             {
                 p.Node(key.Text);
-                // Toolsets are not in version 1 (F19, LOG 339): refused, not accepted and left unused.
+                // Toolsets are not in version 1: refused, not accepted and left unused.
                 if (key.Text == "toolset")
                 {
                     p.Error("providers.toolset is not supported in version 1; remove it", key.Location);
@@ -262,7 +263,8 @@ public static class ConfigurationReader
 
                 if (key.Text == "session_surface")
                 {
-                    p.Error("providers.session_surface is no longer a setting: every session hands off to the person's own agent tool; remove it", key.Location);
+                    p.Error("providers.session_surface is no longer a setting: every session hands off to the person's own agent tool; remove it",
+                        key.Location);
                     continue;
                 }
 
@@ -302,7 +304,7 @@ public static class ConfigurationReader
             {
                 var mode = a.Enum("mode", ["local_token", "oidc", "none"], required: true) ?? "local_token";
                 var oidc = mode == "oidc";
-                // No sign-in has no token and no identity provider: a key for either would have no effect, so it is refused (LOG 457).
+                // No sign-in has no token and no identity provider: a key for either would have no effect, so it is refused.
                 if (mode == "none")
                     foreach (var key in new[] { "token_ref", "issuer", "audience", "role_claim", "actor_claim" })
                         a.Refuse(key, $"api.auth.{key} has no use with mode none");
@@ -310,7 +312,7 @@ public static class ConfigurationReader
                 foreach (var role in roles.Where(x => !PeopleRoleNames.Contains(x)))
                     a.Error($"api.auth.roles: '{role}' is not a people role; the roles are {string.Join(", ", PeopleRoleNames)}", a.Map.Location);
                 var actor = a.String("actor") ?? "local";
-                // F8: actor policy is an automatic answer's, never a person's (docs/04 section 4.2).
+                // The policy actor marks an automatic answer, so no person's answer may carry it.
                 if (actor == PeopleRoles.PolicyActor)
                     a.Error($"api.auth.actor: '{PeopleRoles.PolicyActor}' is the actor of automatic answers and cannot be a person", a.Map.Location);
                 auth = new ApiAuthConfig(mode, mode == "none" ? null : a.String("token_ref", required: !oidc), actor, roles.Count == 0 ? auth.Roles : roles)
@@ -358,12 +360,13 @@ public static class ConfigurationReader
         if (MapReader.Of(r.Node("observability"), d, "observability") is { } o)
         {
             otlpEndpoint = o.String("otlp_endpoint", required: true);
-            if (otlpEndpoint is not null && (!Uri.TryCreate(otlpEndpoint, UriKind.Absolute, out var otlp) || otlp.Scheme != Uri.UriSchemeHttps && otlp.Scheme != Uri.UriSchemeHttp))
+            if (otlpEndpoint is not null
+                && (!Uri.TryCreate(otlpEndpoint, UriKind.Absolute, out var otlp) || otlp.Scheme != Uri.UriSchemeHttps && otlp.Scheme != Uri.UriSchemeHttp))
                 o.Error($"observability.otlp_endpoint must be an http or https URL, not '{otlpEndpoint}'", o.Map.Location);
             o.Finish();
         }
 
-        // A development installation may configure the test doubles; composition refuses them otherwise (LOG 107, L4).
+        // A development installation may configure the test doubles; composition refuses them otherwise.
         var development = r.Bool("development") ?? false;
         r.Finish();
         return new InstallationConfig(address, ns, queue, events, providers, auth, attempts, races, file, development, agentWorker)
@@ -414,7 +417,7 @@ public static class ConfigurationReader
             if (reference is not null && (reference.Length == 0 || reference.StartsWith('-')))
                 l.Error($"libraries.{libName}.ref must be a branch or tag name, not '{reference}'", l.Map.Location);
             var repository = l.String("repository", required: true) ?? "";
-            // Credentials come from the host's Git setup (LOG 286, 289): a URL holding one would reach logs and errors.
+            // Credentials come from the host's Git setup: a URL holding one would reach logs and errors.
             if (Uri.TryCreate(repository, UriKind.Absolute, out var url) && url.UserInfo.Length > 0
                 && (url.UserInfo.Contains(':') || url.Scheme is "http" or "https"))
                 l.Error($"libraries.{libName}.repository must not hold credentials; use the host's Git credentials", l.Map.Location);
@@ -437,7 +440,11 @@ public static class ConfigurationReader
         var policy = new PolicyConfig([], null, null, null, null);
         if (MapReader.Of(node, d, "policy") is not { } p)
             return policy;
-        policy = policy with { Approval = ReadApproval(p.Node("approval"), "policy.approval", d), AdminIncludesApprover = p.Bool("admin_includes_approver") ?? true };
+        policy = policy with
+        {
+            Approval = ReadApproval(p.Node("approval"), "policy.approval", d),
+            AdminIncludesApprover = p.Bool("admin_includes_approver") ?? true
+        };
         policy = ReadAttempts(p.Node("attempts"), policy, d);
         policy = ReadPlanning(p.Node("planning"), policy, d);
         policy = ReadMerge(p.Node("merge"), policy, d);
@@ -529,7 +536,8 @@ public static class ConfigurationReader
         {
             var roles = o.StringList(key.Text);
             if (!FeatureFlow.Model.Overrides.IsKey(key.Text))
-                o.Error($"policy.overrides.{key.Text}: not a run-time override key; the keys are {string.Join(", ", FeatureFlow.Model.Overrides.Configurable)}", key.Location);
+                o.Error($"policy.overrides.{key.Text}: not a run-time override key; "
+                    + $"the keys are {string.Join(", ", FeatureFlow.Model.Overrides.Configurable)}", key.Location);
             else if (key.Text is FeatureFlow.Model.Overrides.Answer or FeatureFlow.Model.Overrides.AnswerQuestion)
                 o.Error($"policy.overrides.{key.Text}: who may answer is set by policy.approval, not here", key.Location);
             else if (roles.Count == 0)
@@ -584,7 +592,8 @@ public static class ConfigurationReader
             if (Durations.Parse(every) is { } interval && interval >= NotificationsConfig.MinimumReminderInterval)
                 notifications = notifications with { ReminderInterval = interval };
             else
-                n.Error($"notifications.reminder_interval: '{every}' is not a duration of at least 1m (such as 30m, 4h or 1d)", n.Node("reminder_interval")!.Location);
+                n.Error($"notifications.reminder_interval: '{every}' is not a duration of at least 1m (such as 30m, 4h or 1d)",
+                    n.Node("reminder_interval")!.Location);
         }
 
         n.Finish();
@@ -620,7 +629,8 @@ public static class ConfigurationReader
         LibraryReference? Item(string text, SourceLocation at)
         {
             if (LibraryReference.TryParse(text) is not { } item)
-                r.Error("library_overrides: " + (LibraryReference.ConstraintRefusal(text) ?? $"'{text}' is not a library reference, such as std:tasks/review_change"), at);
+                r.Error("library_overrides: "
+                    + (LibraryReference.ConstraintRefusal(text) ?? $"'{text}' is not a library reference, such as std:tasks/review_change"), at);
             else if (!ReplaceableTypes.Contains(item.Type))
                 r.Error($"library_overrides: {item}: only {string.Join(", ", ReplaceableTypes)} can be replaced, not {item.Type}", at);
             else
@@ -641,14 +651,15 @@ public static class ConfigurationReader
 
         foreach (var (item, replacement) in overrides)
             if (overrides.ContainsKey(replacement))
-                r.Error($"library_overrides: {item} is replaced by {replacement}, which is itself replaced; name the item to use", r.Map[item.ToString()]!.Location);
+                r.Error($"library_overrides: {item} is replaced by {replacement}, which is itself replaced; name the item to use",
+                    r.Map[item.ToString()]!.Location);
         return overrides;
     }
 
-    /// <summary>The people roles of docs/05 section 3.3. No other name is a people role.</summary>
+    /// <summary>The people roles. No other name is one.</summary>
     public static readonly IReadOnlyList<string> PeopleRoleNames = [PeopleRoles.Viewer, PeopleRoles.Approver, PeopleRoles.Steerer, PeopleRoles.Admin];
 
-    /// <summary>Approval rules (docs/05 section 3.2), in order: the first matching rule applies.</summary>
+    /// <summary>Approval rules, in order: the first matching rule applies.</summary>
     static List<ApprovalRule> ReadApproval(YNode? node, string context, DiagnosticBag d)
     {
         var rules = new List<ApprovalRule>();
@@ -704,8 +715,8 @@ public static class ConfigurationReader
     }
 
     /// <summary>
-    /// A team (docs/07 section 3, LOG 204, 217): the repositories it owns, approval rules that may only raise <c>min_count</c>,
-    /// and people roles it adds holders to for its own runs. A team never relaxes the organisation (docs/07 section 1).
+    /// A team: the repositories it owns, approval rules that may only raise <c>min_count</c>,
+    /// and people roles it adds holders to for its own runs. A team never relaxes the organisation.
     /// </summary>
     static TeamConfig? ReadTeam(string name, YNode node, DiagnosticBag d)
     {
@@ -718,7 +729,7 @@ public static class ConfigurationReader
         var approval = new List<ApprovalRule>();
         if (MapReader.Of(t.Node("policy"), d, $"{context}.policy") is { } p)
         {
-            // A team's rule only raises min_count over the rule that governs the type (LOG 217): roles, chat and auto stay the organisation's.
+            // A team's rule only raises min_count over the rule that governs the type: roles, chat and auto stay the organisation's.
             foreach (var item in LibraryItemReader.Seq(p.Node("approval"), d, $"{context}.policy.approval"))
                 if (MapReader.Of(item, d, $"a {context}.policy.approval rule") is { } a)
                 {
@@ -729,7 +740,8 @@ public static class ConfigurationReader
                     foreach (var (key, _) in a.Map.Entries.Where(e => e.Key.Text is not ("match" or "min_count")))
                     {
                         a.Node(key.Text);
-                        a.Error($"{context}.policy.approval '{match}': a team's rule sets only match and min_count; {key.Text} is the organisation's; its keys are match, min_count", key.Location);
+                        a.Error($"{context}.policy.approval '{match}': a team's rule sets only match and min_count; "
+                            + $"{key.Text} is the organisation's; its keys are match, min_count", key.Location);
                     }
 
                     a.Finish();
@@ -740,7 +752,8 @@ public static class ConfigurationReader
             foreach (var (key, _) in p.Map.Entries.Where(e => e.Key.Text != "approval"))
             {
                 p.Node(key.Text);
-                p.Error($"{context}.policy.{key.Text}: a team's policy holds approval rules only; caps are the organisation's; its keys are approval", key.Location);
+                p.Error($"{context}.policy.{key.Text}: a team's policy holds approval rules only; caps are the organisation's; its keys are approval",
+                    key.Location);
             }
 
             p.Finish();
@@ -751,7 +764,7 @@ public static class ConfigurationReader
         return new TeamConfig(name, repositories, approval, roles);
     }
 
-    /// <summary>A key that once loaded and did nothing (LOG 339, 487): refused by name, its content unread. A key that never loaded is an unknown key.</summary>
+    /// <summary>A key that once loaded and did nothing: refused by name, its content unread. A key that never loaded is an unknown key.</summary>
     internal static void NotInVersion1(MapReader r, string key, string name) =>
         r.Refuse(key, $"{name} is not supported in version 1; remove it");
 
@@ -784,7 +797,7 @@ public static class ConfigurationReader
 }
 
 /// <summary>
-/// A host's refusal to start (docs/07 section 7): the configuration does not validate, or names something the host cannot
-/// use. Its message is for the operator, so a host prints it alone, with no stack trace, and exits 2 (LOG 494).
+/// A host's refusal to start: the configuration does not validate, or names something the host cannot
+/// use. Its message is for the operator, so a host prints it alone, with no stack trace, and exits 2.
 /// </summary>
 public sealed class StartupRefusal(string message) : Exception(message);

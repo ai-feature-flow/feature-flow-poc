@@ -30,7 +30,7 @@ internal sealed class RunRecords(RunData run, Waits waits, ArtifactLookup lookup
     }
 
     /// <summary>
-    /// The steps whose counters changed since the last take, by step id, for the record store's step states (A2): executions,
+    /// The steps whose counters changed since the last take, by step id, for the record store's step states: executions,
     /// attempts used, allowed with grants (null for a step that uses none) and granted. What was taken is this core's alone,
     /// not carried, so a core resumed after a hand-over gives every step again.
     /// </summary>
@@ -57,9 +57,9 @@ internal sealed class RunRecords(RunData run, Waits waits, ArtifactLookup lookup
     public int RevisionsTaken { get; set; }
 
     /// <summary>
-    /// The plan revisions accepted since the last take, revision 1 first, drained for the artifact index (LOG 404). The
+    /// The plan revisions accepted since the last take, revision 1 first, drained for the artifact index. The
     /// count taken is carried (<see cref="CarriedCore.RevisionsTaken"/>), so a hand-over takes only revisions not yet taken:
-    /// each revision holds every patch before it, and taking them all again would grow the history with each hand-over (LOG 430).
+    /// each revision holds every patch before it, and taking them all again would grow the history with each hand-over.
     /// </summary>
     public IReadOnlyList<PlanSource> TakeRevisions()
     {
@@ -77,7 +77,7 @@ internal sealed class RunRecords(RunData run, Waits waits, ArtifactLookup lookup
     /// <summary>
     /// The waits opened and closed since the shell last recorded, drained: each to record, opened with its description or
     /// closed, leaving out one that opened and closed in between, since no one saw it; and each question that closed answered or
-    /// timed out, whose record the agent endpoint long-polls for its answer (docs/04 section 3.4).
+    /// timed out, whose record the agent endpoint long-polls for its answer.
     /// </summary>
     public (IReadOnlyList<WaitShown> Waits, IReadOnlyList<QuestionClosed> Questions) TakeWaitChanges()
     {
@@ -89,7 +89,8 @@ internal sealed class RunRecords(RunData run, Waits waits, ArtifactLookup lookup
         {
             if (!changes.Any(c => c.Wait.Id == wait.Id && c.Open != opened))
                 waits.Add(new WaitShown(wait.Id, wait.StepId, opened ? Describe(wait) : null));
-            if (!opened && wait.Kind == WaitKind.Question && run.State.Closed.LastOrDefault(c => c.Id == wait.Id) is { How: WaitEnds.Answered or WaitEnds.TimedOut } closed)
+            if (!opened && wait.Kind == WaitKind.Question
+                && run.State.Closed.LastOrDefault(c => c.Id == wait.Id) is { How: WaitEnds.Answered or WaitEnds.TimedOut } closed)
                 questions.Add(new QuestionClosed(wait.Id, wait.StepKey!, wait.Reason, wait.Options ?? [], closed.How == WaitEnds.Answered, closed.Key));
         }
 
@@ -102,8 +103,8 @@ internal sealed class RunRecords(RunData run, Waits waits, ArtifactLookup lookup
     /// <summary>
     /// A wait as the record store shows it: its kind, its decision type at the run's level, the choices that answer it, and
     /// the text to show (a gate's rendered prompt, a question's text, else the core's reason), so Slack, the console and the
-    /// CLI show the same. A gate also names what its step consumes as it opens, the revisions the person ratifies (LOG 394).
-    /// The choices that need a person's reason (LOG 502) are those that route the step as a failure or end the run: a gate's
+    /// CLI show the same. A gate also names what its step consumes as it opens, the revisions the person ratifies.
+    /// The choices that need a person's reason are those that route the step as a failure or end the run: a gate's
     /// outcomes of class failure, an action decision's reject and merge_anyway, and <c>end</c> at an intervention or a breakpoint; the API
     /// refuses them without one. An intervention also says why it stopped its step (<see cref="CauseOf"/>), and a patch
     /// approval of a plan patch holds the patch (<see cref="PatchOf"/>).
@@ -116,21 +117,25 @@ internal sealed class RunRecords(RunData run, Waits waits, ArtifactLookup lookup
         var consumed = wait.Kind == WaitKind.Gate && step is not null ? lookup.Consumed(step.Id).Where(c => !c.LedgerView).ToList() : null;
         return wait.Kind switch
         {
-            WaitKind.Gate when step?.Form == StepForm.Action => new(kind, waits.ActionDecisionTypeOf(step.Id) ?? $"{level}.decision", Waits.ActionChoices(wait), wait.Reason, consumed,
+            WaitKind.Gate when step?.Form == StepForm.Action => new(
+                kind, waits.ActionDecisionTypeOf(step.Id) ?? $"{level}.decision", Waits.ActionChoices(wait), wait.Reason, consumed,
                 Waits.ActionChoices(wait).Where(c => c is ActionDecisions.Reject or ActionDecisions.MergeAnyway).ToList()),
-            WaitKind.Gate => new(kind, step?.Decision?.Type ?? $"{level}.decision", step?.DeclaredOutcomes.Select(o => o.Name).ToList() ?? [], GatePrompt(wait, step), consumed,
+            WaitKind.Gate => new(
+                kind, step?.Decision?.Type ?? $"{level}.decision", step?.DeclaredOutcomes.Select(o => o.Name).ToList() ?? [], GatePrompt(wait, step), consumed,
                 step?.DeclaredOutcomes.Where(o => o.Class == OutcomeClass.Failure).Select(o => o.Name).ToList() ?? []),
             WaitKind.Question => new(kind, $"{level}.question", wait.Options ?? [], wait.Reason),
             WaitKind.PatchApproval => new(kind, $"{level}.patch_approval", Answers.PatchChoices, PatchPrompt(wait), Patch: PatchOf(wait)),
-            WaitKind.Breakpoint => new(kind, $"{level}.breakpoint", Recoveries.For(wait.Kind), wait.Reason, ReasonRequired: [Recoveries.Name(RecoveryKind.End)]),
-            _ => new(kind, $"{level}.escalation", Recoveries.For(wait.Kind), wait.Reason, ReasonRequired: [Recoveries.Name(RecoveryKind.End)], Cause: CauseOf(wait)),
+            WaitKind.Breakpoint => new(
+                kind, $"{level}.breakpoint", Recoveries.For(wait.Kind), wait.Reason, ReasonRequired: [Recoveries.Name(RecoveryKind.End)]),
+            _ => new(
+                kind, $"{level}.escalation", Recoveries.For(wait.Kind), wait.Reason, ReasonRequired: [Recoveries.Name(RecoveryKind.End)], Cause: CauseOf(wait)),
         };
     }
 
     /// <summary>
-    /// Why an intervention stopped its step (A11): the core's reason and the outcome, the step's own last report summary, its
+    /// Why an intervention stopped its step: the core's reason and the outcome, the step's own last report summary, its
     /// attempts used and allowed with grants (null for a step that uses none), and every retry cause addressed to it, oldest
-    /// first, while the run context keeps them (LOG 513). A cause another step's failure made names that step and its outcome;
+    /// first, while the run context keeps them. A cause another step's failure made names that step and its outcome;
     /// a failed attempt's names neither.
     /// </summary>
     WaitCauseInfo CauseOf(OpenWait wait)
@@ -145,7 +150,7 @@ internal sealed class RunRecords(RunData run, Waits waits, ArtifactLookup lookup
     }
 
     /// <summary>
-    /// The plan patch a patch approval waits on (A8): who proposed it, its reason, why it needs a person, where the run
+    /// The plan patch a patch approval waits on: who proposed it, its reason, why it needs a person, where the run
     /// continues, its base revision, whether a child proposed it, and the patch as written. Null for a library override's
     /// approval, which holds no patch.
     /// </summary>
@@ -173,7 +178,7 @@ internal sealed class RunRecords(RunData run, Waits waits, ArtifactLookup lookup
     public const int MaxPatchPrompt = 8 * 1024;
 
     /// <summary>
-    /// A patch approval's prompt as plain text (design note s6): who proposes it against which revision, its reason, why it needs
+    /// A patch approval's prompt as plain text: who proposes it against which revision, its reason, why it needs
     /// a person, where the run continues, and the changes as YAML, at most <see cref="MaxPatchPrompt"/> bytes, with no control
     /// characters but line breaks. A library override's approval keeps the core's reason.
     /// </summary>
@@ -209,7 +214,7 @@ internal sealed class RunRecords(RunData run, Waits waits, ArtifactLookup lookup
 
     static string Plain(string text) => string.Concat(text.Where(c => c == '\n' || !char.IsControl(c)));
 
-    /// <summary>A patch operation as the patch document writes it (docs/03 section 10.2).</summary>
+    /// <summary>A patch operation as the patch document writes it.</summary>
     static YMap OpNode(PatchOp op)
     {
         var at = op.Location;

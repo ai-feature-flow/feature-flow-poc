@@ -3,9 +3,9 @@ using System.Text.RegularExpressions;
 namespace FeatureFlow.Model;
 
 /// <summary>
-/// A reference to a library content item: <c>&lt;library&gt;:&lt;type&gt;/&lt;name&gt;</c> (docs/08 section 1.1). It names an
+/// A reference to a library content item: <c>&lt;library&gt;:&lt;type&gt;/&lt;name&gt;</c>. It names an
 /// item, never a file. A version constraint (<c>acme@&gt;=2.0.0:tasks/x</c>) is not supported in version 1: such text is not a
-/// reference, and <see cref="ConstraintRefusal"/> says why (LOG 487).
+/// reference, and <see cref="ConstraintRefusal"/> says why.
 /// </summary>
 public sealed partial record LibraryReference(string Library, string Type, string Name)
 {

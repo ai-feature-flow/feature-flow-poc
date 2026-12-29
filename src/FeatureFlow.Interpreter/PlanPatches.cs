@@ -5,15 +5,15 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// The one path every patch takes (docs/03 section 10): checks 25 to 30 of docs/09 section 2, with checks 3
-/// and 17 on the plan as it will be after the patch. The patched plan is the template loaded again with every
-/// applied patch, so it gets defaults, routing and the load checks exactly as a written plan does.
+/// The one path every patch takes: the checks of a patch (25 to 30), with those for a reused step id (3) and the plan's size
+/// (17) on the plan as it will be after the patch. The patched plan is the template loaded again with every applied patch, so
+/// it gets defaults, routing and the load checks exactly as a written plan does.
 /// </summary>
 internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSteps protectedSteps, Waits waits)
 {
     /// <summary>
-    /// The parallel a <c>plan.expand</c> patch expanded again, when an earlier expansion filled it and it has run (docs/03
-    /// section 10.4), else null: a first expansion resumes at its target as any patch does.
+    /// The parallel a <c>plan.expand</c> patch expanded again, when an earlier expansion filled it and it has run, else null: a
+    /// first expansion resumes at its target as any patch does.
     /// </summary>
     public Step? ReExpanded(PatchDocument patch, string resumeAt)
     {
@@ -25,8 +25,8 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
     }
 
     /// <summary>
-    /// The one path every patch takes. A person's patch (<c>amend</c>) is not bound by F3 but touches protected content only
-    /// when <paramref name="mayTouchProtected"/>, may omit <c>resume_at</c> (the run continues where it was), and changes a
+    /// The one path every patch takes. A person's patch (<c>amend</c>) waits for nobody's approval but touches protected content
+    /// only when <paramref name="mayTouchProtected"/>, may omit <c>resume_at</c> (the run continues where it was), and changes a
     /// role only as <c>change_role</c> (<paramref name="roleChange"/>).
     /// </summary>
     public PatchResult Propose(PatchDocument patch, Step? proposer, bool approved = false, bool fromChild = false, string? childStepId = null,
@@ -41,7 +41,9 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
             foreach (var reason in reasons)
                 d.Add(Checks.PatchProtected, reason, patch.Location, proposer?.Id);
             var waitStep = fromChild ? childStepId ?? "" : proposer?.Id ?? "";
-            var wait = waits.AddWait(new OpenWait(waits.NewWaitId("patch_approval"), WaitKind.PatchApproval, waitStep, null, string.Join("; ", reasons), patch, fromChild) { NeedsApproval = reasons });
+            var wait = waits.AddWait(new OpenWait(
+                waits.NewWaitId("patch_approval"), WaitKind.PatchApproval, waitStep, null, string.Join("; ", reasons), patch, fromChild)
+                { NeedsApproval = reasons });
             run.Trace("patch_pending", waitStep, string.Join("; ", reasons));
             run.Outbox.Add(new RequestPatchApproval(wait.Id, patch));
             return new PatchResult(PatchStatus.Pending, d);
@@ -51,7 +53,7 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
         run.SetPlan(next!);
         foreach (var step in run.Plan.AllSteps)
             run.State.IdHistory.Add(step.Id);
-        // The record says which changes no person was asked about, what allowed it and the agent's reason (docs/05 section 6).
+        // The record says which changes no person was asked about, what allowed it and the agent's reason.
         var unattended = patch.ProposedBy.Type == "agent" && !approved ? $", without a person ({AutonomousLevel}): {patch.Reason}" : "";
         run.Trace("patch_applied", proposer?.Id ?? childStepId ?? "", $"revision {run.State.Revision}, by {patch.ProposedBy.Type}{unattended}");
         return new PatchResult(PatchStatus.Applied, d);
@@ -73,7 +75,8 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
         }
 
         if (patch.BaseRevision != run.State.Revision)
-            d.Add(Checks.PatchBaseRevision, $"base_revision {patch.BaseRevision} is not the current revision {run.State.Revision}; re-propose against it", patch.Location);
+            d.Add(Checks.PatchBaseRevision,
+                $"base_revision {patch.BaseRevision} is not the current revision {run.State.Revision}; re-propose against it", patch.Location);
         if (!fromChild)
             CheckProposer(patch, proposer, d, roleChange);
         else
@@ -142,7 +145,9 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
             case "human" when !roleChange:
                 foreach (var op in patch.Changes.Where(o => o.Op == "replace"))
                     if (run.StepById(op.Target)?.Agent?.Role?.Text is { } held && RoleOf(op.Step) != held)
-                        d.Add(Checks.PatchProposer, $"replace of {op.Target} changes its role from {held} to {RoleOf(op.Step) ?? "none"}; a person changes a role with change_role (docs/05 section 5)", op.Location);
+                        d.Add(Checks.PatchProposer,
+                            $"replace of {op.Target} changes its role from {held} to {RoleOf(op.Step) ?? "none"}; a person changes a role with change_role",
+                            op.Location);
                 break;
             case "agent":
                 if (proposer?.Agent?.Planning is not { } planning || !planning.Targets.Contains("self"))
@@ -153,7 +158,8 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
 
                 foreach (var op in patch.Changes.Where(o => o.Op == "replace"))
                     if (run.StepById(op.Target)?.Agent?.Role?.Text is { } role && RoleOf(op.Step) != role)
-                        d.Add(Checks.PatchProposer, $"replace of {op.Target} changes its role from {role} to {RoleOf(op.Step) ?? "none"}; an agent never changes a role (P8)", op.Location);
+                        d.Add(Checks.PatchProposer,
+                            $"replace of {op.Target} changes its role from {role} to {RoleOf(op.Step) ?? "none"}; an agent never changes a role", op.Location);
                 break;
             case "engine":
                 foreach (var op in patch.Changes.Where(o => o.Op is not ("add_branch" or "remove_branch" or "chain" or "insert")))
@@ -162,14 +168,15 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
         }
     }
 
-    public static string NoSelfAuthority(string stepId) => $"{stepId} has no planning authority over this run's plan (docs/04 section 6.1)";
+    public static string NoSelfAuthority(string stepId) => $"{stepId} has no planning authority over this run's plan";
 
     /// <summary>Check 27 for a patch whose authority was checked elsewhere (a child's): an agent never changes a role.</summary>
     void CheckRoleUnchanged(PatchDocument patch, DiagnosticBag d)
     {
         foreach (var op in patch.Changes.Where(o => o.Op == "replace"))
             if (run.StepById(op.Target)?.Agent?.Role?.Text is { } role && RoleOf(op.Step) != role)
-                d.Add(Checks.PatchProposer, $"replace of {op.Target} changes its role from {role} to {RoleOf(op.Step) ?? "none"}; an agent never changes a role (P8)", op.Location);
+                d.Add(Checks.PatchProposer,
+                    $"replace of {op.Target} changes its role from {role} to {RoleOf(op.Step) ?? "none"}; an agent never changes a role", op.Location);
     }
 
     static string? RoleOf(YMap? step) => (step?["agent"] as YMap)?["role"].ScalarText();
@@ -180,7 +187,7 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
         foreach (var op in patch.Changes)
         {
             if (op.Op is "add_branch" or "remove_branch" && run.State.Containers.TryGetValue(op.Target, out var container) && container.Active)
-                d.Add(Checks.PatchLoadChecks, $"{op.Op}: {op.Target} has started; branches change only before it starts (docs/03 section 10.2)", op.Location, op.Target);
+                d.Add(Checks.PatchLoadChecks, $"{op.Op}: {op.Target} has started; branches change only before it starts", op.Location, op.Target);
             // The proposing step is ending as its patch is applied, so it does not count as running.
             if (op.Op is "remove" or "replace" && position.BusyError(op.Op, op.Target, proposer?.Id) is { } busy)
                 d.Add(Checks.PatchLoadChecks, busy, op.Location, op.Target);
@@ -189,7 +196,7 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
 
     /// <summary>
     /// Check 22 on a patch: the steps it adds or changes are held to the organisation's caps by the same function as at run
-    /// start (<see cref="StepCaps"/>; LOG 78, F1). A breach a step already had is not the patch's: run start refused it.
+    /// start (<see cref="StepCaps"/>). A breach a step already had is not the patch's: run start refused it.
     /// </summary>
     void CheckCeilings(Plan next, DiagnosticBag d)
     {
@@ -204,7 +211,7 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
     }
 
     /// <summary>
-    /// Check 29: an agent's patch that touches protected content, adds or changes a step to use an unlisted role (F10) or a
+    /// Check 29: an agent's patch that touches protected content, adds or changes a step to use an unlisted role or a
     /// <c>run.child</c> to start a template not in the proposer's <c>planning.templates</c>, or changes a plan that agents may
     /// not change alone (<see cref="WhyApprove"/>). For a child's patch that is this run's plan, so this run's level decides.
     /// </summary>
@@ -227,8 +234,8 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
     }
 
     /// <summary>
-    /// Why a person approves every change an agent makes to this run's plan, or null when agents may change it alone (docs/05
-    /// section 6): the run's level is not autonomous, or a person wrote the plan in an interactive session of this run.
+    /// Why a person approves every change an agent makes to this run's plan, or null when agents may change it alone: the run's
+    /// level is not autonomous, or a person wrote the plan in an interactive session of this run.
     /// </summary>
     public string? WhyApprove() =>
         !Autonomous ? $"a person approves every change to a plan at level {Level}"
@@ -258,9 +265,9 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
 
     /// <summary>
     /// The steps a patch adds, or whose <c>planning</c> it changes, that would hold more planning authority than the proposer's
-    /// <paramref name="grant"/>: <c>targets</c> beyond its targets, or a <c>templates</c> entry outside its list (when it has one). A person decides, as for an unlisted role (F10): an agent does not widen
-    /// its own authority. With no grant (a child's patch at its parent, which does not hold the child step's grant) any
-    /// planning added or changed is held.
+    /// <paramref name="grant"/>: <c>targets</c> beyond its targets, or a <c>templates</c> entry outside its list (when it has
+    /// one). A person decides, as for an unlisted role: an agent does not widen its own authority. With no grant (a child's patch
+    /// at its parent, which does not hold the child step's grant) any planning added or changed is held.
     /// </summary>
     IEnumerable<string> WiderPlanning(Plan next, PlanningSpec? grant)
     {
@@ -277,16 +284,17 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
 
             if (planning.Targets.Except(grant.Targets).ToList() is { Count: > 0 } targets)
                 yield return $"{step.Id} gets planning.targets {string.Join(", ", targets)}, beyond the proposer's";
-            if (grant.Templates.Count > 0 && planning.Templates.Where(t => !grant.Templates.Any(g => g.Reference == t.Reference)).ToList() is { Count: > 0 } templates)
+            if (grant.Templates.Count > 0
+                && planning.Templates.Where(t => !grant.Templates.Any(g => g.Reference == t.Reference)).ToList() is { Count: > 0 } templates)
                 yield return $"{step.Id} gets planning.templates {string.Join(", ", templates.Select(t => t.Text))}, outside the proposer's";
         }
     }
 
     /// <summary>
     /// The <c>run.child</c> steps a patch adds, or whose <c>template</c> it changes, that start a template not in
-    /// <paramref name="granted"/> (the proposer's <c>planning.templates</c>): a person decides, as for an unlisted role (F10). A
+    /// <paramref name="granted"/> (the proposer's <c>planning.templates</c>): a person decides, as for an unlisted role. A
     /// template that is not a literal reference is unlisted. A child's patch is not held to it: the parent does not hold the
-    /// child step's grant, and consented to the child by starting its template (design note s4).
+    /// child step's grant, and consented to the child by starting its template.
     /// </summary>
     IEnumerable<string> TemplateReasons(Plan next, IReadOnlyList<ItemRef> granted)
     {
@@ -305,8 +313,8 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
     }
 
     /// <summary>
-    /// How a patch touches protected content (F3; docs/03 section 10.3): it removes or changes a protected step or a route out
-    /// of it, or it leaves a protected step unrun that the run would otherwise run (LOG 210): one the run is at, or one on
+    /// How a patch touches protected content: it removes or changes a protected step or a route out
+    /// of it, or it leaves a protected step unrun that the run would otherwise run: one the run is at, or one on
     /// every path from where the run is to <c>end: completed</c>, every guarded route counted as possible. After the patch the
     /// run continues from where it is, from <c>resume_at</c>, and from the proposer's own routes.
     /// </summary>
@@ -317,7 +325,7 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
                 yield return TouchesProtected(op.Op, target);
         // A step added inside protected content (a protected fragment, parallel or chain) changes it, whatever the operation.
         foreach (var added in next.AllSteps.Where(s => run.StepById(s.Id) is null && ProtectedSteps.InsideProtected(next, s)))
-            yield return $"adds {added.Id} inside protected content (F3)";
+            yield return $"adds {added.Id} inside protected content";
 
         var before = position.Positions().Concat(proposerId is null ? [] : [proposerId]).ToList();
         // The proposer stays a way on: its routes are how the run leaves it whenever it runs again.
@@ -325,10 +333,10 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
         if (patch.ResumeAt is { } at && RunData.FindIn(next, next.AllSteps.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First()), at) is { } resume)
             after.Add(resume);
         foreach (var left in protectedSteps.StillToRun(run.Plan, before).Except(protectedSteps.StillToRun(next, after)))
-            yield return $"leaves protected step {left} unrun (F3)";
+            yield return $"leaves protected step {left} unrun";
     }
 
-    public static string TouchesProtected(string op, Step target) => $"{op} touches protected step {target.Id} (F3)";
+    public static string TouchesProtected(string op, Step target) => $"{op} touches protected step {target.Id}";
 
     public static string NeedsAmendProtected(string reason) => $"{reason}: a person's patch to protected content needs {Model.Overrides.AmendProtected}";
 

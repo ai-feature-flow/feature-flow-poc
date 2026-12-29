@@ -89,7 +89,7 @@ internal sealed class RunData(RunInfo info, RunOptions options, LibrarySet? libr
     /// <summary>The identity of a step's execution, by which its activity is idempotent and its agent's questions are held.</summary>
     public string StepKey(string stepId, int execution) => $"{Info.Id}/{stepId}/{execution}";
 
-    /// <summary>The attempt allowance: the step's limit, else its own document's <c>defaults.limits</c>, else the engine default (LOG 77).</summary>
+    /// <summary>The attempt allowance: the step's limit, else its own document's <c>defaults.limits</c>, else the engine default.</summary>
     public long Allowance(Step step) =>
         step.Limits?.Attempts ?? step.Scope.DocumentScope.Document.Defaults.Limits?.Attempts ?? Options.DefaultAttempts;
 
@@ -98,9 +98,10 @@ internal sealed class RunData(RunInfo info, RunOptions options, LibrarySet? libr
     public void Trace(TraceEntry entry) => State.Trace.Add(entry);
 
     /// <summary>An entry that begins an execution of a step: <c>started</c> or <c>resumed</c>.</summary>
-    public void TraceExecution(string kind, string stepId, int execution) => Trace(new TraceEntry(kind, stepId, $"execution {execution}") { Execution = execution });
+    public void TraceExecution(string kind, string stepId, int execution) =>
+        Trace(new TraceEntry(kind, stepId, $"execution {execution}") { Execution = execution });
 
-    /// <summary>Who did something and why: <c>by &lt;actor&gt;</c>, with <c>: &lt;reason&gt;</c> only when the person gave one (LOG 502).</summary>
+    /// <summary>Who did something and why: <c>by &lt;actor&gt;</c>, with <c>: &lt;reason&gt;</c> only when the person gave one.</summary>
     public static string By(string actor, string? reason) => string.IsNullOrWhiteSpace(reason) ? $"by {actor}" : $"by {actor}: {reason}";
 
     public void AddContext(string kind, string stepId, int execution, string text) => AddContext(new ContextEntry(kind, stepId, execution, text));

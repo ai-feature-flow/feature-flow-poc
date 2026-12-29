@@ -115,7 +115,7 @@ public sealed partial class RunActivities
             descendants.Remove(reserved.RunId);
         var limit = request.Budget.Limit + await RaisedWorkItemsAsync(request.Budget.RootRunId, ct);
         if (descendants.Count + request.Adding > limit)
-            return $"F11: the run tree of {request.Budget.RootRunId} may create {limit} descendant run(s) (budget.max_work_items within the "
+            return $"the run tree of {request.Budget.RootRunId} may create {limit} descendant run(s) (budget.max_work_items within the "
                    + $"organisation's ceiling, and any raise); it has {descendants.Count}, and this would add {request.Adding}. An administrator may raise "
                    + $"the limit on {request.Budget.RootRunId} ({Overrides.RaiseWorkItems}); then retry";
         if (request.Child is { } record)

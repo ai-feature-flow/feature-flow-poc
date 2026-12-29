@@ -1,10 +1,10 @@
 namespace FeatureFlow.Model;
 
 /// <summary>
-/// The run-time override catalogue (docs/05 section 5): every key, its default people roles, and its variants for
+/// The run-time override catalogue: every key, its default people roles, and its variants for
 /// protected content (<c>_protected</c>) or beyond the hard attempt ceiling (<c>grant_attempts_beyond</c>). The one place
 /// both the API (who may) and the workflow (which variant the caller holds) read. The organisation may change the roles for
-/// any key, a variant included, in <c>policy.overrides</c> (docs/07 section 3).
+/// any key, a variant included, in <c>policy.overrides</c>.
 /// </summary>
 public static class Overrides
 {
@@ -34,7 +34,7 @@ public static class Overrides
     /// <summary>Merges a commit that lacks the evidence its merge step requires: an answer to the step's decision.</summary>
     public const string MergeAnyway = "merge_anyway";
 
-    /// <summary>Lets a run tree create more descendant runs than its work-item budget (F11): made on the root run.</summary>
+    /// <summary>Lets a run tree create more descendant runs than its work-item budget: made on the root run.</summary>
     public const string RaiseWorkItems = "raise_work_items";
 
     public const string SkipProtected = "skip_protected";
@@ -48,9 +48,10 @@ public static class Overrides
 
     /// <summary>
     /// Every key with its default roles. <see cref="Answer"/> and <see cref="AnswerQuestion"/> have none here: approval
-    /// rules decide who may answer (docs/05 section 3.2).
+    /// rules decide who may answer.
     /// </summary>
-    public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> DefaultRoles = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+    public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> DefaultRoles =
+        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
     {
         [Answer] = [],
         [AnswerQuestion] = [],
@@ -75,7 +76,10 @@ public static class Overrides
         [InstructProtected] = [Admin],
     };
 
-    /// <summary>The variants of a key, by the base key: what a caller must also hold to use the override on protected content or beyond the hard ceiling.</summary>
+    /// <summary>
+    /// The variants of a key, by the base key: what a caller must also hold to use the override on protected content or beyond
+    /// the hard ceiling.
+    /// </summary>
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> Variants = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
     {
         [Skip] = [SkipProtected],
@@ -92,7 +96,7 @@ public static class Overrides
 
     /// <summary>
     /// The roles that may use <paramref name="key"/>: the organisation's <c>policy.overrides</c> entry, else the default.
-    /// Where a steerer may, an administrator may too (docs/05 section 3.3).
+    /// Where a steerer may, an administrator may too.
     /// </summary>
     public static IReadOnlyList<string> RolesFor(string key, IReadOnlyDictionary<string, IReadOnlyList<string>> organisation)
     {

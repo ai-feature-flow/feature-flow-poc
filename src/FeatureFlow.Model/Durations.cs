@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace FeatureFlow.Model;
 
-/// <summary>Durations as plans and configuration write them (docs/03 section 2.1).</summary>
+/// <summary>Durations as plans and configuration write them.</summary>
 public static class Durations
 {
     /// <summary>

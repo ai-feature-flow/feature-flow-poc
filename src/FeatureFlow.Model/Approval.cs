@@ -1,7 +1,7 @@
 namespace FeatureFlow.Model;
 
 /// <summary>
-/// People roles (docs/05 section 3.3) and how they nest: an administrator holds what a steerer and an approver hold, and
+/// People roles and how they nest: an administrator holds what a steerer and an approver hold, and
 /// each of those what a viewer holds. <c>approver</c> stands apart from <c>steerer</c>: answering a decision is identity
 /// governance, so steering a run does not by itself let a person approve its gates. An organisation may keep it apart from
 /// <c>admin</c> too (<see cref="PolicyConfig.AdminIncludesApprover"/>).
@@ -13,7 +13,7 @@ public static class PeopleRoles
     public const string Steerer = "steerer";
     public const string Admin = "admin";
 
-    /// <summary>The actor of an automatic answer (docs/04 section 4.2). No authenticated person may have it (F8).</summary>
+    /// <summary>The actor of an automatic answer. No authenticated person may have it.</summary>
     public const string PolicyActor = "policy";
 
     /// <summary>The roles held, with every role they imply under the organisation's policy.</summary>
@@ -29,12 +29,13 @@ public static class PeopleRoles
 
         if (set.Contains(Steerer) || set.Contains(Approver))
             set.Add(Viewer);
-        return ConfigurationReader.PeopleRoleNames.Where(set.Contains).Concat(set.Where(r => !ConfigurationReader.PeopleRoleNames.Contains(r)).Order(StringComparer.Ordinal)).ToList();
+        return ConfigurationReader.PeopleRoleNames.Where(set.Contains)
+            .Concat(set.Where(r => !ConfigurationReader.PeopleRoleNames.Contains(r)).Order(StringComparer.Ordinal)).ToList();
     }
 
     /// <summary>
-    /// A person's roles from their identity-provider groups (docs/05 section 3.3): the organisation's <c>roles</c>, and in the
-    /// run's team's scope also the team's. A team adds holders for its own runs; it never takes a role away (LOG 217).
+    /// A person's roles from their identity-provider groups: the organisation's <c>roles</c>, and in the
+    /// run's team's scope also the team's. A team adds holders for its own runs; it never takes a role away.
     /// </summary>
     public static IReadOnlyList<string> FromGroups(IReadOnlyCollection<string> groups, OrganisationConfig organisation, TeamConfig? team)
     {
@@ -61,7 +62,10 @@ public static class PeopleRoles
 /// </summary>
 public sealed record EffectiveApproval(ApprovalRule Rule, string Source, ApprovalSource Kind);
 
-/// <summary>Where a governing approval rule is set: the organisation's <c>approval</c> rules, a library's <c>default_approval</c>, or the engine's default.</summary>
+/// <summary>
+/// Where a governing approval rule is set: the organisation's <c>approval</c> rules, a library's <c>default_approval</c>, or the
+/// engine's default.
+/// </summary>
 public enum ApprovalSource
 {
     Organisation,
@@ -70,28 +74,30 @@ public enum ApprovalSource
 }
 
 /// <summary>
-/// Who may answer a decision (docs/05 sections 3.2 and 4), in one place for the API, run start and the effective policy
+/// Who may answer a decision, in one place for the API, run start and the effective policy
 /// view: the first matching rule of the organisation, else the <c>default_approval</c> of the library that declares the type
-/// (an exact name before a pattern), else the engine's default. A team's matching rule can only raise its <c>min_count</c>
-/// (LOG 217), so a team never loosens who may answer.
+/// (an exact name before a pattern), else the engine's default. A team's matching rule can only raise its <c>min_count</c>,
+/// so a team never loosens who may answer.
 /// </summary>
 public static class Approval
 {
-    /// <summary>Every team whose repositories include one of the run's. Run start refuses a run with more than one (LOG 217).</summary>
+    /// <summary>Every team whose repositories include one of the run's. Run start refuses a run with more than one.</summary>
     public static IReadOnlyList<TeamConfig> TeamsFor(OrganisationConfig organisation, IReadOnlyList<string> repositories) =>
         organisation.Teams.Values.Where(t => repositories.Any(r => RepositoryPatterns.Any(t.Repositories, r))).ToList();
 
     /// <summary>
     /// Why a run may not start, or null: its repositories (or one repository) belong to more than one team, so it could pick
-    /// a looser team by adding a repository (LOG 217).
+    /// a looser team by adding a repository.
     /// </summary>
     public static string? MoreThanOneTeam(OrganisationConfig organisation, IReadOnlyList<string> repositories) =>
         TeamsFor(organisation, repositories) is { Count: > 1 } teams
-            ? $"the run's repositories ({string.Join(", ", repositories)}) belong to more than one team ({string.Join(", ", teams.Select(t => t.Name))}); start one run per team"
+            ? $"the run's repositories ({string.Join(", ", repositories)}) belong to more than one team "
+                + $"({string.Join(", ", teams.Select(t => t.Name))}); start one run per team"
             : null;
 
     /// <summary>The run's team, or null for none. A run in more than one team's scope never starts, so the first is the only one.</summary>
-    public static TeamConfig? TeamFor(OrganisationConfig organisation, IReadOnlyList<string> repositories) => TeamsFor(organisation, repositories).FirstOrDefault();
+    public static TeamConfig? TeamFor(OrganisationConfig organisation, IReadOnlyList<string> repositories) =>
+        TeamsFor(organisation, repositories).FirstOrDefault();
 
     /// <summary>
     /// The rule for <paramref name="type"/>. <paramref name="kind"/> is the wait's record kind, which picks the engine's default
@@ -101,7 +107,11 @@ public static class Approval
     {
         var governing = Governing(type, policy, declared, kind);
         if (team?.Approval.FirstOrDefault(r => r.Matches(type)) is { } teamRule && teamRule.MinCount > governing.Rule.MinCount)
-            return governing with { Rule = governing.Rule with { MinCount = teamRule.MinCount }, Source = $"{governing.Source}, min_count from team {team.Name}'s rule '{teamRule.Match}'" };
+            return governing with
+            {
+                Rule = governing.Rule with { MinCount = teamRule.MinCount },
+                Source = $"{governing.Source}, min_count from team {team.Name}'s rule '{teamRule.Match}'"
+            };
         return governing;
     }
 
@@ -117,7 +127,7 @@ public static class Approval
     }
 
     /// <summary>
-    /// What the run carries to decide auto-resolution in workflow code (docs/05 section 8), in the order <see cref="For"/>
+    /// What the run carries to decide auto-resolution in workflow code, in the order <see cref="For"/>
     /// reads them, so the first match in the list is the rule <see cref="For"/> finds. A team's rules do not take part.
     /// </summary>
     public static IReadOnlyList<(string Match, bool Auto)> AutoRules(PolicyConfig policy, IReadOnlyList<DecisionTypeItem> declared)

@@ -13,7 +13,7 @@ internal static class StartChecks
 {
     /// <summary>
     /// Before a root run starts: checks 18 and 38 alone, so the API refuses a start that the engine would refuse for its
-    /// parameters or repositories, with the same messages (LOG 495); and the run's tracker issue (LOG 501), the value of the parameter the template names
+    /// parameters or repositories, with the same messages; and the run's tracker issue, the value of the parameter the template names
     /// in <c>metadata.tracker_parameter</c>, or <c>run.TrackerIssue</c> when it names none. A requested tracker issue that is
     /// not that value is refused. A template that does not load is left to the engine, which reports why.
     /// </summary>
@@ -43,7 +43,7 @@ internal static class StartChecks
 
     /// <summary>
     /// Check 18 at run start: every required parameter is bound, and every literal value has its declared type,
-    /// a <c>number</c> being a whole number (LOG 76). A value given by an expression is checked when it is read.
+    /// a <c>number</c> being a whole number. A value given by an expression is checked when it is read.
     /// </summary>
     static void CheckParameters(Plan plan, RunInfo run, DiagnosticBag d)
     {

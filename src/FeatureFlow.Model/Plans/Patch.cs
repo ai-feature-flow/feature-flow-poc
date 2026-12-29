@@ -2,11 +2,11 @@ using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Model.Plans;
 
-/// <summary>Who proposed a patch: an agent step, a human, or the engine (docs/03 section 10.1).</summary>
+/// <summary>Who proposed a patch: an agent step, a human, or the engine.</summary>
 public sealed record Proposer(string Type, string? StepId);
 
 /// <summary>
-/// One operation of a patch (docs/03 section 10.2). <see cref="Target"/> is a full step id. A step given in
+/// One operation of a patch. <see cref="Target"/> is a full step id. A step given in
 /// <see cref="Step"/> is written in the scope of the target, as if in the template or fragment that holds it.
 /// </summary>
 public sealed record PatchOp(
@@ -20,7 +20,7 @@ public sealed record PatchOp(
     string? OnOther = null,
     string? Branch = null);
 
-/// <summary>A patch document (docs/03 section 10.1).</summary>
+/// <summary>A patch document.</summary>
 public sealed record PatchDocument(
     string? RunId,
     Proposer ProposedBy,
@@ -34,12 +34,12 @@ public static class PatchReader
 {
     public static readonly IReadOnlyList<string> Operations = ["insert", "replace", "remove", "set", "add_branch", "remove_branch", "chain"];
 
-    /// <summary>The fields <c>set</c> may change (docs/03 section 10.2); <c>routes.&lt;outcome&gt;</c> besides.</summary>
+    /// <summary>The fields <c>set</c> may change; <c>routes.&lt;outcome&gt;</c> besides.</summary>
     public static readonly IReadOnlyList<string> SetFields = ["with", "limits", "outputs", "consumes", "produces"];
 
     public static readonly IReadOnlyList<string> ProposerTypes = ["agent", "human", "engine"];
 
-    /// <summary>Reads a patch document. Schema errors are check 1.</summary>
+    /// <summary>Reads a patch document. A malformed one gives schema errors (check 1).</summary>
     public static PatchDocument? Read(YNode node, DiagnosticBag d)
     {
         if (MapReader.Of(node, d, "a patch") is not { } r)

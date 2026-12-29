@@ -7,7 +7,7 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// What rebuilds one revision of a run's plan with the run's library lock (docs/04 section 7; LOG 404): the run, the
+/// What rebuilds one revision of a run's plan with the run's library lock: the run, the
 /// template, the revision, the run's repositories and parameters (YAML text, as <see cref="CarriedRunInfo"/>), and the
 /// accepted patches before it, each as <see cref="PatchReader.Write"/> writes it. Stored as a <c>plan_revision</c> artifact for
 /// each revision.

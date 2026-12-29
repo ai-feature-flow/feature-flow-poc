@@ -32,7 +32,7 @@ public class DeliveryRunTests
         var middle = await ChildAsync(h, root);
         var reason = await WaitReasonAsync(h, middle);
 
-        Assert.Contains("F11", reason, StringComparison.Ordinal);
+        Assert.Contains("the run tree of", reason, StringComparison.Ordinal);
         var children = (await h.ShowAsync(middle))["children"]!.AsArray();
         Assert.Single(children);
         Assert.Contains((await h.ShowAsync(middle))["timeline"]!.AsArray(), e => e!["kind"]!.ToString() == "completed" && e["step_id"]!.ToString() == "first");
@@ -73,7 +73,7 @@ public class DeliveryRunTests
         // The first child is recorded when the budget allows it, before it can record itself, so the second is refused.
         var reason = await WaitReasonAsync(h, id);
 
-        Assert.Contains("F11", reason, StringComparison.Ordinal);
+        Assert.Contains("the run tree of", reason, StringComparison.Ordinal);
         Assert.Single((await h.ShowAsync(id))["children"]!.AsArray());
     }
 
@@ -96,7 +96,7 @@ public class DeliveryRunTests
 
         var reason = await WaitReasonAsync(h, id);
 
-        Assert.Contains("F11", reason, StringComparison.Ordinal);
+        Assert.Contains("the run tree of", reason, StringComparison.Ordinal);
         Assert.Contains("would add 3", reason, StringComparison.Ordinal);
         Assert.Empty((await h.ShowAsync(id))["children"]!.AsArray());
     }

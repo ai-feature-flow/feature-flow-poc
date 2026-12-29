@@ -2,7 +2,7 @@ namespace FeatureFlow.Model.Yaml;
 
 /// <summary>
 /// Reads one YAML map into the model. Every key read is remembered; <see cref="Finish"/> reports any key
-/// left unread as a check 1 error, so unknown keys are refused rather than ignored (docs/07 section 4).
+/// left unread as a schema error (check 1), so unknown keys are refused rather than ignored.
 /// </summary>
 public sealed class MapReader
 {

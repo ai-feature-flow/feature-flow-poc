@@ -5,10 +5,10 @@ using FeatureFlow.Validation;
 namespace FeatureFlow.Interpreter;
 
 /// <summary>
-/// An artifact a step consumes (docs/03 section 7.2): the key it goes by in the step's inputs and sandbox (its name from this
-/// run, else with its source in front: <c>parent/contract</c>, <c>previous/requirements</c>, <c>child/ticket_a/summary</c>), its name, whether it is
-/// <c>optional</c>, whether it is the run's findings ledger view (staged by the agent worker, never a produced artifact; LOG 63,
-/// 167), and its reference now, or null when there is none.
+/// An artifact a step consumes: the key it goes by in the step's inputs and sandbox (its name from this run, else with its
+/// source in front: <c>parent/contract</c>, <c>previous/requirements</c>, <c>child/ticket_a/summary</c>), its name, whether it
+/// is <c>optional</c>, whether it is the run's findings ledger view (staged by the agent worker, never a produced artifact),
+/// and its reference now, or null when there is none.
 /// </summary>
 public sealed record ConsumedArtifact(string Key, string Name, bool Optional, bool LedgerView, string? Reference);
 
@@ -17,7 +17,8 @@ public sealed record ConsumedArtifact(string Key, string Name, bool Optional, bo
 /// that produced it, <see cref="AnsweredBy"/> the person whose answer gave it. Of several of one name, the step reads the one of
 /// lowest <see cref="Rank"/>.
 /// </summary>
-public sealed record HeldArtifact(string StepId, string Name, string? Type, string Reference, string? Producer, bool Evidence, int Rank = 0, string? AnsweredBy = null);
+public sealed record HeldArtifact(
+    string StepId, string Name, string? Type, string Reference, string? Producer, bool Evidence, int Rank = 0, string? AnsweredBy = null);
 
 /// <summary>
 /// What an engine action knows of the run beyond its inputs, computed from the plan and state when it starts: the artifacts
@@ -35,7 +36,7 @@ public sealed record ScopeFacts(
     string? GateState,
     string? GateActor);
 
-/// <summary>The artifacts a run holds and produces, and what a step consumes of them (docs/03 section 7; check 32).</summary>
+/// <summary>The artifacts a run holds and produces, what a step consumes of them, and whether that exists (check 32).</summary>
 internal sealed class ArtifactLookup(RunData run)
 {
     /// <summary>Every artifact a step consumes, in the order it declares them, each resolved now.</summary>
@@ -49,13 +50,15 @@ internal sealed class ArtifactLookup(RunData run)
     }
 
     /// <summary>
-    /// Check 32 at step start (docs/09 section 2): every artifact the step consumes, and does not mark <c>optional</c>, exists:
+    /// Check 32 at step start: every artifact the step consumes, and does not mark <c>optional</c>, exists:
     /// from its own run, its parent or root as they were when this run started, or a child as it ended. Why not, or null.
     /// </summary>
     public string? MissingConsumed(string stepId)
     {
         var missing = Consumed(stepId).Where(c => c is { Optional: false, LedgerView: false, Reference: null }).Select(c => c.Key).Distinct().ToList();
-        return missing.Count == 0 ? null : $"check 32 ({Checks.Title(Checks.ConsumedArtifacts)}): {stepId} consumes {string.Join(", ", missing)}, which no step has produced";
+        return missing.Count == 0
+            ? null
+            : $"check 32 ({Checks.Title(Checks.ConsumedArtifacts)}): {stepId} consumes {string.Join(", ", missing)}, which no step has produced";
     }
 
     /// <summary>
@@ -103,7 +106,7 @@ internal sealed class ArtifactLookup(RunData run)
     }
 
     /// <summary>
-    /// The one rule for which of several artifacts of a name a step reads (docs/03 section 7.2): those produced in the step's own
+    /// The one rule for which of several artifacts of a name a step reads: those produced in the step's own
     /// scope (its branch or fragment, and what is nested in it) before the others, and of those the newest. Step ids only break
     /// the tie between artifacts with no order of production (state carried from before it was recorded).
     /// </summary>
@@ -149,8 +152,8 @@ internal sealed class ArtifactLookup(RunData run)
     }
 
     /// <summary>
-    /// The list a <c>plan.expand</c> step reads: the name its <c>from</c> evaluated to when check 31 passed its
-    /// <paramref name="inputs"/> at step start (<see cref="StepSpec"/>), and the latest artifact of it nearest the step, or null.
+    /// The list a <c>plan.expand</c> step reads: the name its <c>from</c> evaluated to when its <paramref name="inputs"/> were
+    /// checked at step start (<see cref="StepSpec"/>), and the latest artifact of it nearest the step, or null.
     /// </summary>
     public (string? Name, string? Reference) ExpandList(string stepId, IReadOnlyDictionary<string, object?> inputs)
     {
@@ -158,7 +161,7 @@ internal sealed class ArtifactLookup(RunData run)
         return (name, name is null ? null : LatestArtifact(run.StepById(stepId), name));
     }
 
-    /// <summary>Whether an artifact type is marked <c>evidence: true</c> (F7).</summary>
+    /// <summary>Whether an artifact type is marked <c>evidence: true</c>.</summary>
     public bool IsEvidence(ItemRef? type) => type?.Reference is { } typeRef && run.Libraries?.Resolve(typeRef)?.ArtifactType(typeRef.Name)?.Evidence == true;
 
     /// <summary>Indexes the artifacts a step's execution produced (<see cref="RunState.Produced"/>); a child's are not this run's.</summary>
@@ -175,7 +178,7 @@ internal sealed class ArtifactLookup(RunData run)
     }
 
     /// <summary>
-    /// The run's pull requests: the <c>pull_request</c> output of its steps whose action opens one (R1 F7; <c>scm.pull_request</c>
+    /// The run's pull requests: the <c>pull_request</c> output of its steps whose action opens one (<c>scm.pull_request</c>
     /// and <c>artifact.publish</c>), current and previous executions. Each updates the pull request its step already has open, so
     /// earlier executions name the same one unless it was closed or merged.
     /// </summary>
