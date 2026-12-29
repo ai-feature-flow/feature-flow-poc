@@ -177,44 +177,38 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     static string CommandKey(AgentTask task) => $"{task.Step.IdempotencyKey}/session-{task.Session}";
 
     public Task<ProviderResult<AgentSession>> StartAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, CancellationToken cancellationToken) =>
-        LaunchAsync(sandbox, task, limits, task.TaskText ?? "", resume: false, cancellationToken);
+        ProviderCall.RunAsync(() => LaunchAsync(sandbox, task, limits, task.TaskText ?? "", resume: false, cancellationToken));
 
     public Task<ProviderResult<AgentSession>> ContinueAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, string message, CancellationToken cancellationToken) =>
-        LaunchAsync(sandbox, task, limits, message, resume: true, cancellationToken);
+        ProviderCall.RunAsync(() => LaunchAsync(sandbox, task, limits, message, resume: true, cancellationToken));
 
     /// <summary>
     /// Anything the sandbox needs before the files are written (a folder only root may own), for a new session or, if
     /// <paramref name="resume"/>, a continuation of the step's session. None by default.
     /// </summary>
-    protected virtual Task<ProviderResult<Unit>> PrepareAsync(ISandboxProvider sandboxes, SandboxHandle sandbox, AgentTask task, bool resume, string key,
+    protected virtual Task PrepareAsync(ISandboxProvider sandboxes, SandboxHandle sandbox, AgentTask task, bool resume, string key,
         CancellationToken cancellationToken) =>
-        Task.FromResult(ProviderResult<Unit>.Success(default));
+        Task.CompletedTask;
 
-    async Task<ProviderResult<AgentSession>> LaunchAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, string prompt, bool resume,
+    async Task<AgentSession> LaunchAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, string prompt, bool resume,
         CancellationToken cancellationToken)
     {
         var provider = sandboxes();
         var key = CommandKey(task);
         if ((await provider.AttachCommandAsync(sandbox, key, cancellationToken)) is { Ok: true })
             return Session(sandbox, key);
-        var prepared = await PrepareAsync(provider, sandbox, task, resume, key, cancellationToken);
-        if (!prepared.Ok)
-            return new ProviderResult<AgentSession>(null, prepared.Error);
+        await PrepareAsync(provider, sandbox, task, resume, key, cancellationToken);
 
         var promptFile = $"{AgentFolder}/prompt-{task.Session}.md";
         foreach (var (path, content) in Files(task, limits).Append((promptFile, prompt)))
         {
-            var put = await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(content)), cancellationToken);
-            if (!put.Ok)
-                return new ProviderResult<AgentSession>(null, put.Error);
-            var copied = await provider.CopyInAsync(sandbox, put.Value!, path, readOnly: true, cancellationToken);
-            if (!copied.Ok)
-                return new ProviderResult<AgentSession>(null, copied.Error);
+            var stored = (await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(content)), cancellationToken)).Unwrap();
+            (await provider.CopyInAsync(sandbox, stored, path, readOnly: true, cancellationToken)).Unwrap();
         }
 
         var command = new SandboxCommand(["sh", "-c", CommandLine(task, promptFile, resume)], Environment(task, limits), task.Paths!.Checkout);
-        var started = await provider.StartCommandAsync(sandbox, command, key, cancellationToken);
-        return started.Ok ? Session(sandbox, key) : new ProviderResult<AgentSession>(null, started.Error);
+        (await provider.StartCommandAsync(sandbox, command, key, cancellationToken)).Unwrap();
+        return Session(sandbox, key);
     }
 
     /// <summary>
@@ -222,67 +216,66 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     /// or by this one on a retried attempt, reads the whole output again with a reader of its own: its entries are
     /// numbered as before (<see cref="ActivityEntry.Sequence"/>), so recording them again adds nothing.
     /// </summary>
-    ProviderResult<AgentSession> Session(SandboxHandle sandbox, string key)
+    AgentSession Session(SandboxHandle sandbox, string key)
     {
         progress[key] = (sandbox, 0, LiveReader(), 0);
-        return ProviderResult<AgentSession>.Success(new AgentSession(key, Kind));
+        return new AgentSession(key, Kind);
     }
 
-    public async Task<ProviderResult<AgentSession>> AttachAsync(SandboxHandle sandbox, AgentTask task, CancellationToken cancellationToken)
-    {
-        var key = CommandKey(task);
-        var found = await sandboxes().AttachCommandAsync(sandbox, key, cancellationToken);
-        return found.Ok ? Session(sandbox, key) : new ProviderResult<AgentSession>(null, found.Error);
-    }
+    public Task<ProviderResult<AgentSession>> AttachAsync(SandboxHandle sandbox, AgentTask task, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            var key = CommandKey(task);
+            (await sandboxes().AttachCommandAsync(sandbox, key, cancellationToken)).Unwrap();
+            return Session(sandbox, key);
+        });
 
     /// <summary>Reads the output written since the last call: the activity entries its complete lines hold, and whether the session has finished.</summary>
-    public async Task<ProviderResult<AgentProgress>> GetProgressAsync(AgentSession session, CancellationToken cancellationToken)
-    {
-        if (!progress.TryGetValue(session.Id, out var state))
-            return ProviderResult<AgentProgress>.Failure("not_found", $"no session {session.Id}");
-        var status = await sandboxes().GetCommandStatusAsync(new CommandHandle(state.Sandbox, session.Id), state.Cursor, cancellationToken);
-        if (!status.Ok)
-            return new ProviderResult<AgentProgress>(null, status.Error);
-        var activity = state.Reader.Feed(status.Value!.Output);
-        var turns = state.Turns + activity.Count(e => e.Kind == ActivityKinds.Message);
-        progress[session.Id] = state with { Cursor = status.Value.Cursor, Turns = turns };
-        return ProviderResult<AgentProgress>.Success(new AgentProgress(!status.Value.Running, turns) { Activity = activity });
-    }
-
-    public async Task<ProviderResult<AgentResult>> GetResultAsync(AgentSession session, CancellationToken cancellationToken)
-    {
-        if (!progress.TryGetValue(session.Id, out var state))
-            return ProviderResult<AgentResult>.Failure("not_found", $"no session {session.Id}");
-        var provider = sandboxes();
-        var status = await provider.GetCommandStatusAsync(new CommandHandle(state.Sandbox, session.Id), 0, cancellationToken);
-        if (!status.Ok)
-            return new ProviderResult<AgentResult>(null, status.Error);
-        var output = status.Value!.Output;
-        var put = await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(output)), cancellationToken);
-        var marker = await provider.RunAsync(state.Sandbox, new SandboxCommand(["sh", "-c", $"cat {StateFolder}/engine_unreachable 2>/dev/null; rm -f {StateFolder}/engine_unreachable"], AsRoot: true),
-            $"{session.Id}/marker/{Guid.NewGuid():N}", cancellationToken);
-        var parsed = Read(output);
-        var end = marker.Ok && marker.Value.Output.Trim().Length > 0 ? SessionEnd.EngineUnreachable
-            : parsed.ApiError is not null ? ApiEnd(parsed.ApiStatus)
-            : status.Value.Lost ? SessionEnd.Lost
-            : status.Value.ExitCode == 0 ? SessionEnd.Completed
-            : SessionEnd.Failed;
-        var detail = end switch
+    public Task<ProviderResult<AgentProgress>> GetProgressAsync(AgentSession session, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            SessionEnd.EngineUnreachable => "the sandbox client could not reach the engine",
-            SessionEnd.Lost => "the session's process was lost",
-            SessionEnd.ModelRefused => $"the model answered {parsed.ApiStatus}: {parsed.ApiError}",
-            SessionEnd.ModelUnreachable => "the model could not be reached: " + parsed.ApiError,
-            SessionEnd.Failed => parsed.ApiError is not null ? $"the model answered {parsed.ApiStatus}: {parsed.ApiError}" : $"{Path.GetFileName(options.Executable)} exited {status.Value.ExitCode}: {parsed.Result}",
-            _ => parsed.Result,
-        };
-        // Collected: the session's reader is no longer needed; collecting it again re-attaches.
-        progress.TryRemove(session.Id, out _);
-        return ProviderResult<AgentResult>.Success(new AgentResult(null, end, detail, put.Ok ? put.Value!.Id : null)
-        {
-            QuietWindow = options.Hold < options.Retry ? options.Hold : options.Retry,
+            if (!progress.TryGetValue(session.Id, out var state))
+                throw ProviderCall.Failure("not_found", $"no session {session.Id}");
+            var status = (await sandboxes().GetCommandStatusAsync(new CommandHandle(state.Sandbox, session.Id), state.Cursor, cancellationToken)).Unwrap();
+            var activity = state.Reader.Feed(status.Output);
+            var turns = state.Turns + activity.Count(e => e.Kind == ActivityKinds.Message);
+            progress[session.Id] = state with { Cursor = status.Cursor, Turns = turns };
+            return new AgentProgress(!status.Running, turns) { Activity = activity };
         });
-    }
+
+    public Task<ProviderResult<AgentResult>> GetResultAsync(AgentSession session, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (!progress.TryGetValue(session.Id, out var state))
+                throw ProviderCall.Failure("not_found", $"no session {session.Id}");
+            var provider = sandboxes();
+            var status = (await provider.GetCommandStatusAsync(new CommandHandle(state.Sandbox, session.Id), 0, cancellationToken)).Unwrap();
+            var output = status.Output;
+            var put = await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(output)), cancellationToken);
+            var marker = await provider.RunAsync(state.Sandbox, new SandboxCommand(["sh", "-c", $"cat {StateFolder}/engine_unreachable 2>/dev/null; rm -f {StateFolder}/engine_unreachable"], AsRoot: true),
+                $"{session.Id}/marker/{Guid.NewGuid():N}", cancellationToken);
+            var parsed = Read(output);
+            var end = marker.Ok && marker.Value.Output.Trim().Length > 0 ? SessionEnd.EngineUnreachable
+                : parsed.ApiError is not null ? ApiEnd(parsed.ApiStatus)
+                : status.Lost ? SessionEnd.Lost
+                : status.ExitCode == 0 ? SessionEnd.Completed
+                : SessionEnd.Failed;
+            var detail = end switch
+            {
+                SessionEnd.EngineUnreachable => "the sandbox client could not reach the engine",
+                SessionEnd.Lost => "the session's process was lost",
+                SessionEnd.ModelRefused => $"the model answered {parsed.ApiStatus}: {parsed.ApiError}",
+                SessionEnd.ModelUnreachable => "the model could not be reached: " + parsed.ApiError,
+                SessionEnd.Failed => parsed.ApiError is not null ? $"the model answered {parsed.ApiStatus}: {parsed.ApiError}" : $"{Path.GetFileName(options.Executable)} exited {status.ExitCode}: {parsed.Result}",
+                _ => parsed.Result,
+            };
+            // Collected: the session's reader is no longer needed; collecting it again re-attaches.
+            progress.TryRemove(session.Id, out _);
+            return new AgentResult(null, end, detail, put.Ok ? put.Value!.Id : null)
+            {
+                QuietWindow = options.Hold < options.Retry ? options.Hold : options.Retry,
+            };
+        });
 
     public async Task<ProviderResult<Unit>> StopAsync(AgentSession session, CancellationToken cancellationToken)
     {
