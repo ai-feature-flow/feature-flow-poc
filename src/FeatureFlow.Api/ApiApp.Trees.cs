@@ -51,7 +51,7 @@ public static partial class ApiApp
             var nodes = new List<RunTreeNode>();
             foreach (var child in children)
                 nodes.Add(await NodeAsync(caller, child, revisions, ct));
-            return new RunTreeNode(ViewOf(run, await PullRequestLinksAsync(run.RunId, ct)), loaded is null ? null : PlanViewOf(run.RunId, loaded, state),
+            return new RunTreeNode(RecordViews.ViewOf(run, await PullRequestLinksAsync(run.RunId, ct)), loaded is null ? null : PlanViewOf(run.RunId, loaded, state),
                 refusal?.Message, waits, nodes);
         }
     }

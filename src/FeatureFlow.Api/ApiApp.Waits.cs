@@ -115,7 +115,7 @@ public static partial class ApiApp
                 overrides ??= await QueryAsync<OverrideRecord>(Queries.Overrides, run.RunId);
                 var interventions = waits.Where(w => w.Kind == "intervention").GroupBy(w => w.WaitId).ToDictionary(g => g.Key, g => g.Last().StepId, StringComparer.Ordinal);
                 var answered = (await AnswersAsync()).Where(a => a.State == DeliveryStates.Delivered && interventions.ContainsKey(a.WaitId))
-                    .Select(a => (Record: a, Args: ArgsOf(a.Answer)))
+                    .Select(a => (Record: a, Args: RecordViews.ArgsOf(a.Answer)))
                     .Where(a => a.Args is { Action: Overrides.GrantAttempts } args && (args.StepId ?? interventions[a.Record.WaitId]) == stepId)
                     .Select(a => new GrantView(a.Args!.Attempts, a.Args.Actor, a.Record.Reason ?? a.Args.Reason, a.Record.At));
                 var overridden = overrides.GroupBy(o => o.OverrideId).Select(g => g.Last())
@@ -130,7 +130,7 @@ public static partial class ApiApp
             {
                 pullRequests ??= await QueryAsync<PullRequestRecord>(Queries.PullRequests, run.RunId);
                 var chosen = pullRequests.Where(r => r.StepId == stepId).MaxBy(r => r.ReadAt) ?? (pullRequests.Count == 1 ? pullRequests[0] : null);
-                return chosen is null ? null : PullRequestViewOf(chosen);
+                return chosen is null ? null : RecordViews.PullRequestViewOf(chosen);
             }
 
             /// <summary>How many of the run's own findings need a person (<see cref="FindingsLedger.NeedsPerson"/>), in the classes its plan's person triage decides.</summary>
@@ -168,7 +168,7 @@ public static partial class ApiApp
                 using var bytes = new MemoryStream();
                 await using (var stream = read.Value!)
                     await stream.CopyToAsync(bytes, ct);
-                return TextOf(bytes.ToArray()) is { } text ? ChangesOf(DocumentOf(text, format)) : null;
+                return ArtifactDocuments.TextOf(bytes.ToArray()) is { } text ? ArtifactDocuments.ChangesOf(ArtifactDocuments.DocumentOf(text, format)) : null;
             }
         }
 
@@ -181,7 +181,7 @@ public static partial class ApiApp
             var ways = new List<(AnswerArgs Way, List<string> Actors)>();
             foreach (var a in PendingAnswers(w, answers))
             {
-                if (ArgsOf(a.Answer) is not { } args)
+                if (RecordViews.ArgsOf(a.Answer) is not { } args)
                     continue;
                 if (ways.FindIndex(g => SameWay(a.Answer, g.Way)) is var i and >= 0)
                     ways[i].Actors.Add(a.Actor);
@@ -189,7 +189,7 @@ public static partial class ApiApp
                     ways.Add((args, [a.Actor]));
             }
 
-            return ways.Select(g => new AnswerProgress(ChoiceOf(g.Way), g.Actors, needed)).ToList();
+            return ways.Select(g => new AnswerProgress(RecordViews.ChoiceOf(g.Way), g.Actors, needed)).ToList();
         }
     }
 
@@ -203,8 +203,8 @@ public static partial class ApiApp
 
     /// <summary>The answer that closed the wait: the last one the run replied to, or null if it closed otherwise (a timeout, steering).</summary>
     static ClosedAnswer? ClosedAnswerOf(WaitRecord w, IReadOnlyList<AnswerRecord> answers) =>
-        answers.LastOrDefault(a => a.WaitId == w.WaitId && a.State == DeliveryStates.Delivered) is { } a && ArgsOf(a.Answer) is { } args
-            ? new ClosedAnswer(args.Actor, ChoiceOf(args), a.Reason ?? args.Reason, a.At)
+        answers.LastOrDefault(a => a.WaitId == w.WaitId && a.State == DeliveryStates.Delivered) is { } a && RecordViews.ArgsOf(a.Answer) is { } args
+            ? new ClosedAnswer(args.Actor, RecordViews.ChoiceOf(args), a.Reason ?? args.Reason, a.At)
             : null;
 
     /// <summary>
@@ -219,18 +219,6 @@ public static partial class ApiApp
     /// <summary>The patch a patch approval waits on, as the API shows it.</summary>
     static PatchView PatchViewOf(WaitPatch p) =>
         new(p.ProposerType, p.ProposerStepId, p.Reason, p.NeedsApproval, p.ResumeAt, p.BaseRevision, p.FromChild, p.Document);
-
-    /// <summary>A pull request as the run last read it, as the API shows it: files and checks empty where that read had none.</summary>
-    static PullRequestView PullRequestViewOf(PullRequestRecord r)
-    {
-        var s = r.State;
-        return new PullRequestView(r.Repository, r.Number, s.Url, s.Title, s.State, s.Draft, s.Mergeable, s.MergeableState, s.Head, s.HeadRevision, s.Base,
-            s.Additions, s.Deletions, s.ChangedFiles, (r.Files ?? []).Select(f => new PullRequestFileView(f.Path, f.Status, f.Additions, f.Deletions)).ToList(),
-            (r.Checks?.Checks ?? []).Select(c => new CheckView(c.Name, c.State, c.Conclusion, c.Url)).ToList(), s.ApprovedBy, s.ChangesRequestedBy, r.StepId, r.ReadAt);
-    }
-
-    /// <summary>A pull request as a link: where, its URL and state.</summary>
-    static PullRequestLink PullRequestLinkOf(PullRequestRecord r) => new(r.Repository, r.Number, r.State.Url, r.State.State);
 
     /// <summary>
     /// A wait's title (design-v2 s4.5): by kind, then for a gate by its session or its decision type's view (a triage of

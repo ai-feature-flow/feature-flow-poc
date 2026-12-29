@@ -58,7 +58,7 @@ public static partial class ApiApp
                 for (var i = 0; i < starts.Count; i++)
                 {
                     var (start, next) = (starts[i], i + 1 < starts.Count ? starts[i + 1] : null);
-                    var ended = entries.FirstOrDefault(t => t.Sequence > start.Sequence && (next is null || t.Sequence < next.Sequence) && ExecutionEnds.Contains(t.Kind))?.At;
+                    var ended = entries.FirstOrDefault(t => t.Sequence > start.Sequence && (next is null || t.Sequence < next.Sequence) && StepExecutions.ExecutionEnds.Contains(t.Kind))?.At;
                     var angles = new List<ReviewAngleView>();
                     foreach (var (angle, reviewer) in review.Angles)
                     {
@@ -127,7 +127,7 @@ public static partial class ApiApp
                 return null;
             try
             {
-                return JsonSerializer.Deserialize<TraceDocument>(await ReadTextAsync(trace.Ref, ct), WebJson) is { } read
+                return JsonSerializer.Deserialize<TraceDocument>(await ReadTextAsync(trace.Ref, ct), Stored) is { } read
                     ? new TraceView(trace.Ref, read.Traced, (read.Requirements ?? []).Select(r => new TracedRequirementView(r.Id, r.Traced, r.Tests ?? [], r.Gaps ?? [])).ToList())
                     : null;
             }

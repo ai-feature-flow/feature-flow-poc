@@ -248,11 +248,11 @@ public static partial class ApiApp
 
             return Results.Json(new RunList(visible.Select(r =>
             {
-                var links = pullRequests[r.RunId].Select(PullRequestLinkOf).ToList();
+                var links = pullRequests[r.RunId].Select(RecordViews.PullRequestLinkOf).ToList();
                 if (!trees.TryGetValue(r.RunId, out var members))
-                    return SummaryOf(r, links);
+                    return RecordViews.SummaryOf(r, links);
                 var steps = members.SelectMany(m => current[m.RunId]).ToList();
-                return SummaryOf(r, links, steps, members.Sum(m => needing.GetValueOrDefault(m.RunId)), steps.Count(s => s.Status == "running"));
+                return RecordViews.SummaryOf(r, links, steps, members.Sum(m => needing.GetValueOrDefault(m.RunId)), steps.Count(s => s.Status == "running"));
             }).ToList(), next is not null), Json);
         }
 
@@ -328,7 +328,7 @@ public static partial class ApiApp
         /// <summary>A run's pull requests as links, as the run last read them.</summary>
         async Task<IReadOnlyList<PullRequestLink>> PullRequestLinksAsync(string runId, CancellationToken ct) =>
             (await services.Records.QueryAsync<PullRequestRecord>(Queries.PullRequests, new Dictionary<string, string> { ["run_id"] = runId }, ct)).Unwrap()
-            .Select(PullRequestLinkOf).ToList();
+            .Select(RecordViews.PullRequestLinkOf).ToList();
 
         /// <summary>The run, if the caller is a viewer in its scope; null otherwise, so every read of a run refuses alike (404).</summary>
         async Task<RunRecord?> VisibleRunAsync(Caller caller, string id, CancellationToken ct)
@@ -376,9 +376,9 @@ public static partial class ApiApp
             await CollectAsync(run, children);
             var open = await OfRunsAsync<WaitRecord>(Queries.Waits, subtree, w => w.RunId, ct, ("open", "true"));
 
-            return Results.Json(new RunDetail(ViewOf(run, pullRequests.Select(PullRequestLinkOf).ToList()) with { RestartedAs = RestartedAs(overrides) }, views, timeline.Select(EntryOf).ToList(),
-                children.Select(SummaryOf).ToList(), answers.Select(AnswerViewOf).ToList(), overrides.Select(OverrideViewOf).ToList(),
-                OverridesAllowed(caller, ScopeOf(run)), pullRequests.Select(PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, open, lockOf: null, ct),
+            return Results.Json(new RunDetail(RecordViews.ViewOf(run, pullRequests.Select(RecordViews.PullRequestLinkOf).ToList()) with { RestartedAs = RestartedAs(overrides) }, views, timeline.Select(RecordViews.EntryOf).ToList(),
+                children.Select(RecordViews.SummaryOf).ToList(), answers.Select(RecordViews.AnswerViewOf).ToList(), overrides.Select(RecordViews.OverrideViewOf).ToList(),
+                OverridesAllowed(caller, ScopeOf(run)), pullRequests.Select(RecordViews.PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, open, lockOf: null, ct),
                 Active(run) ? (services.Providers.ForRun("sandbox", run.DryRun) as ISandboxProvider)?.NetworkAccess : null), Json);
         }
 
@@ -397,48 +397,4 @@ public static partial class ApiApp
                 .Concat(roles.Contains(PeopleRoles.Admin) ? [GrantRole] : []).ToList();
         }
     }
-
-    // Store records are not responses: each is mapped to the view the API answers with (docs/02 section 7).
-
-    static RunSummary SummaryOf(RunRecord r) => SummaryOf(r, null);
-
-    /// <summary>A run in a list, with its pull requests and, for the root of an active tree, the tree's current steps, waits needing the caller and running steps.</summary>
-    static RunSummary SummaryOf(RunRecord r, IReadOnlyList<PullRequestLink>? pullRequests, IReadOnlyList<CurrentStep>? current = null, int needsYou = 0, int running = 0) =>
-        new(r.RunId, r.ParentRunId, r.Template, r.Status, r.Requester, r.Repositories, r.DryRun, r.UpdatedAt,
-            r.Level, r.ParentStepId, TrackerIssueOf(r), r.TrackerTitle, r.StartedAt, pullRequests, current, needsYou, running);
-
-    static RunView ViewOf(RunRecord r) => ViewOf(r, null);
-
-    static RunView ViewOf(RunRecord r, IReadOnlyList<PullRequestLink>? pullRequests) =>
-        new(r.RunId, r.ParentRunId, r.Template, r.Status, r.Requester, r.Repositories, r.DryRun, r.UpdatedAt, r.Detail,
-            r.Level, r.ParentStepId, TrackerIssueOf(r), r.TrackerTitle, r.StartedAt, pullRequests, r.RestartedFrom);
-
-    /// <summary>The run's tracker issue, with its title and link where they were read; null for a run started for none.</summary>
-    static TrackerIssueView? TrackerIssueOf(RunRecord r) => r.TrackerIssue is { } key ? new TrackerIssueView(key, r.TrackerTitle, r.TrackerUrl) : null;
-
-    static TimelineEntry EntryOf(TimelineRecord t) => new(t.Sequence, t.Kind, t.StepId, t.Detail, t.At);
-
-    /// <summary>The answer a person gave, as recorded (JSON <see cref="AnswerArgs"/>), or null for text that is not one (an abort's reason).</summary>
-    static AnswerArgs? ArgsOf(string recorded)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<AnswerArgs>(recorded, Stored);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>What an answer chose: its outcome, else its action (an intervention's recovery, a patch approval's).</summary>
-    static string ChoiceOf(AnswerArgs args) => args.Outcome ?? args.Action ?? "";
-
-    /// <summary>An answer record as history shows it; an abort's text is its reason.</summary>
-    static AnswerView AnswerViewOf(AnswerRecord a) =>
-        a.WaitId == "abort" ? new AnswerView(a.WaitId, a.Actor, "abort", a.Reason ?? a.Answer, a.Result, a.At)
-        : ArgsOf(a.Answer) is { } args ? new AnswerView(a.WaitId, a.Actor, ChoiceOf(args), a.Reason ?? args.Reason, a.Result, a.At)
-        : new AnswerView(a.WaitId, a.Actor, "", a.Reason, a.Result, a.At);
-
-    static OverrideView OverrideViewOf(OverrideRecord o) => new(o.OverrideId, o.Key, o.Actor, o.Reason, o.StepId, o.Change, o.Result, o.At);
 }

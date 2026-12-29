@@ -328,7 +328,7 @@ public static partial class ApiApp
 
         /// <summary>The people of a run (F8): every actor its answers name, as the API authenticated them.</summary>
         static IReadOnlySet<string> PeopleOf(IEnumerable<AnswerRecord> answers) =>
-            answers.Select(a => ArgsOf(a.Answer)?.Actor).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            answers.Select(a => RecordViews.ArgsOf(a.Answer)?.Actor).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
         /// <summary>
         /// The classes a person decides in a run (<see cref="FindingsLedger.PersonClasses"/>), from its plan; the default

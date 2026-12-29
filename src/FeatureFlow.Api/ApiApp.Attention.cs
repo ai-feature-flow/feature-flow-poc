@@ -41,7 +41,7 @@ public static partial class ApiApp
                 var path = new List<RunSummary>();
                 for (var parent = item.Run.ParentRunId; parent is not null && path.Count < 32 && await RunAsync(parent) is { } above
                      && RolesIn(caller, ScopeOf(above)).Contains(PeopleRoles.Viewer); parent = above.ParentRunId)
-                    path.Insert(0, SummaryOf(above));
+                    path.Insert(0, RecordViews.SummaryOf(above));
                 items.Add(item with { Path = path });
             }
 
@@ -70,8 +70,8 @@ public static partial class ApiApp
                     waits[run.RunId] = runWaits = (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
                 var wait = runWaits.LastOrDefault(w => w.WaitId == a.WaitId);
                 var title = wait is null ? null : (await WaitViewsAsync(caller, run, [wait], answers: null, ct))[0].Title;
-                var shown = AnswerViewOf(a);
-                recent.Add(new RecentAnswerView(SummaryOf(run), a.WaitId, wait?.StepId ?? "", title, shown.Choice, shown.Reason, a.Result, a.At));
+                var shown = RecordViews.AnswerViewOf(a);
+                recent.Add(new RecentAnswerView(RecordViews.SummaryOf(run), a.WaitId, wait?.StepId ?? "", title, shown.Choice, shown.Reason, a.Result, a.At));
             }
 
             return recent;
@@ -96,7 +96,7 @@ public static partial class ApiApp
                     views[(run.Key, wait.WaitId)] = view;
             }
 
-            return open.Select(o => new AttentionItem(SummaryOf(o.Run), views[(o.Run.RunId, o.Wait.WaitId)]))
+            return open.Select(o => new AttentionItem(RecordViews.SummaryOf(o.Run), views[(o.Run.RunId, o.Wait.WaitId)]))
                 .Where(i => NeedsCaller(caller, i.Wait.CanAnswer, i.Wait.Progress)).ToList();
         }
 

@@ -134,12 +134,12 @@ public static partial class ApiApp
         /// </summary>
         async Task<IResult> StagedPlanAsync(RunRecord run, string step, LoadedPlan current, RunState state, CancellationToken ct)
         {
-            var latest = RunsOf(state.Timeline, step).LastOrDefault();
+            var latest = StepExecutions.RunsOf(state.Timeline, step).LastOrDefault();
             var events = latest is { EndedAt: null }
                 ? (await services.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents,
                     new Dictionary<string, string> { ["step_key"] = $"{run.RunId}/{step}/{latest.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)}" }, ct)).Unwrap()
                 : [];
-            if (latest is null || StagedOf(latest.Number, events) is not { Target: "self" } patch)
+            if (latest is null || StepExecutions.StagedOf(latest.Number, events) is not { Target: "self" } patch)
                 return Error(404, $"step {step} of run {run.RunId} has no plan change staged for this run");
             var (next, notLoaded) = await LoadPlanAsync(run, revision: null, extraPatch: patch.Patch, ct);
             return notLoaded is not null
