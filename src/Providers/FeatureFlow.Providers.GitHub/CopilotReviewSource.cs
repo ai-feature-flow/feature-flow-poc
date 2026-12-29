@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.GitHub;
 
@@ -54,83 +55,72 @@ public sealed class CopilotReviewSource(GitHubApi api, Func<IArtifactStoreProvid
     /// asked, so a repeated request asks once. With no pull request, or when GitHub refuses Copilot as a reviewer (not
     /// enabled for the repository), the handle says so and the request is <c>unavailable</c>.
     /// </summary>
-    public async Task<ProviderResult<CollectHandle>> RequestAsync(FindingsTarget target, string key, CancellationToken cancellationToken)
-    {
-        if (!GitHubApi.IsRevision(target.Revision))
-            return ProviderResult<CollectHandle>.Failure("validation_failed", $"{target.Revision} is not a commit SHA");
-        if (target.PullRequest is not { } pr)
-            return Handle(new Target(target.Repository, 0, target.Revision, "no-pull-request"));
-        var handle = new Target(pr.Repo, pr.Number, target.Revision, null);
+    public Task<ProviderResult<CollectHandle>> RequestAsync(FindingsTarget target, string key, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (!GitHubApi.IsRevision(target.Revision))
+                throw ProviderCall.Failure("validation_failed", $"{target.Revision} is not a commit SHA");
+            if (target.PullRequest is not { } pr)
+                return Handle(new Target(target.Repository, 0, target.Revision, "no-pull-request"));
+            var handle = new Target(pr.Repo, pr.Number, target.Revision, null);
 
-        var reviewed = await CopilotReviewAsync(handle, cancellationToken);
-        if (!reviewed.Ok)
-            return new ProviderResult<CollectHandle>(null, reviewed.Error);
-        if (reviewed.Value is not null)
-            return Handle(handle);
-        var asked = await AskedAsync(handle, cancellationToken);
-        if (!asked.Ok)
-            return new ProviderResult<CollectHandle>(null, asked.Error);
-        if (asked.Value)
-            return Handle(handle);
+            if (await CopilotReviewAsync(handle, cancellationToken) is not null || await AskedAsync(handle, cancellationToken))
+                return Handle(handle);
 
-        var requested = await api.SendAsync(pr.Repo, Write, HttpMethod.Post, $"/repos/{pr.Repo.FullName}/pulls/{pr.Number}/requested_reviewers",
-            new { reviewers = new[] { Reviewer } }, cancellationToken);
-        if (requested is { Ok: false, Error.Reason: "validation_failed" })
-            // 422: Copilot is not a reviewer this repository can ask for.
-            return Handle(handle with { Refused = "refused" });
-        if (!requested.Ok)
-            return new ProviderResult<CollectHandle>(null, requested.Error);
-        if (requested.Value!.Code != 201)
-            return GitHubApi.Unexpected<CollectHandle>(requested.Value, "POST requested_reviewers");
-        // GitHub may accept the request and leave Copilot out, as it does a reviewer it cannot ask.
-        return Handle(Names(requested.Value.Json?["requested_reviewers"]).Any(IsCopilot) ? handle : handle with { Refused = "ignored" });
-    }
+            GitHubResponse requested;
+            try
+            {
+                requested = await api.SendAsync(pr.Repo, Write, HttpMethod.Post, $"/repos/{pr.Repo.FullName}/pulls/{pr.Number}/requested_reviewers",
+                    new { reviewers = new[] { Reviewer } }, cancellationToken);
+            }
+            catch (ProviderException e) when (e.Error.Reason == "validation_failed")
+            {
+                // 422: Copilot is not a reviewer this repository can ask for.
+                return Handle(handle with { Refused = "refused" });
+            }
 
-    static ProviderResult<CollectHandle> Handle(Target target) => ProviderResult<CollectHandle>.Success(new CollectHandle(target.Id));
+            requested.Expect(201, "POST requested_reviewers");
+            // GitHub may accept the request and leave Copilot out, as it does a reviewer it cannot ask.
+            return Handle(Names(requested.Json?["requested_reviewers"]).Any(IsCopilot) ? handle : handle with { Refused = "ignored" });
+        });
+
+    static CollectHandle Handle(Target target) => new(target.Id);
 
     /// <summary><c>ready</c> once Copilot reviewed the revision; <c>pending</c> while it is asked; otherwise <c>unavailable</c>.</summary>
-    public async Task<ProviderResult<CollectStatus>> GetStatusAsync(CollectHandle handle, CancellationToken cancellationToken)
-    {
-        if (Target.Parse(handle.Id) is not { } target)
-            return ProviderResult<CollectStatus>.Failure("not_found", $"{handle.Id} is not a Copilot review request");
-        if (target.Refused is { } refused)
-            return ProviderResult<CollectStatus>.Success(new CollectStatus(CollectStates.Unavailable, refused switch
-            {
-                "no-pull-request" => "Copilot reviews pull requests, and none is open for this change",
-                "refused" => $"GitHub refused Copilot as a reviewer of {target.Repo.FullName} (422): Copilot code review is not enabled there",
-                _ => $"GitHub accepted the review request on {target.Repo.FullName} but did not add Copilot: Copilot code review is not enabled there",
-            }));
+    public Task<ProviderResult<CollectStatus>> GetStatusAsync(CollectHandle handle, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (Target.Parse(handle.Id) is not { } target)
+                throw ProviderCall.Failure("not_found", $"{handle.Id} is not a Copilot review request");
+            if (target.Refused is { } refused)
+                return new CollectStatus(CollectStates.Unavailable, refused switch
+                {
+                    "no-pull-request" => "Copilot reviews pull requests, and none is open for this change",
+                    "refused" => $"GitHub refused Copilot as a reviewer of {target.Repo.FullName} (422): Copilot code review is not enabled there",
+                    _ => $"GitHub accepted the review request on {target.Repo.FullName} but did not add Copilot: Copilot code review is not enabled there",
+                });
 
-        var reviewed = await CopilotReviewAsync(target, cancellationToken);
-        if (!reviewed.Ok)
-            return new ProviderResult<CollectStatus>(null, reviewed.Error);
-        if (reviewed.Value is not null)
-            return ProviderResult<CollectStatus>.Success(new CollectStatus(CollectStates.Ready));
-        var asked = await AskedAsync(target, cancellationToken);
-        if (!asked.Ok)
-            return new ProviderResult<CollectStatus>(null, asked.Error);
-        return ProviderResult<CollectStatus>.Success(asked.Value
-            ? new CollectStatus(CollectStates.Pending)
-            : new CollectStatus(CollectStates.Unavailable, $"Copilot is not asked to review {target.Repo.FullName}#{target.PullRequest} and has not reviewed {target.Revision[..10]}"));
-    }
+            if (await CopilotReviewAsync(target, cancellationToken) is not null)
+                return new CollectStatus(CollectStates.Ready);
+            return await AskedAsync(target, cancellationToken)
+                ? new CollectStatus(CollectStates.Pending)
+                : new CollectStatus(CollectStates.Unavailable, $"Copilot is not asked to review {target.Repo.FullName}#{target.PullRequest} and has not reviewed {target.Revision[..10]}");
+        });
 
     /// <summary>Copilot's review comments on the revision, as a findings report in the artifact store.</summary>
-    public async Task<ProviderResult<ArtifactRef>> ReadFindingsAsync(CollectHandle handle, CancellationToken cancellationToken)
-    {
-        if (Target.Parse(handle.Id) is not { } target)
-            return ProviderResult<ArtifactRef>.Failure("not_found", $"{handle.Id} is not a Copilot review request");
-        var reviewed = target.Refused is null ? await CopilotReviewAsync(target, cancellationToken) : ProviderResult<long?>.Success(null);
-        if (!reviewed.Ok)
-            return new ProviderResult<ArtifactRef>(null, reviewed.Error);
-        if (reviewed.Value is not { } review)
-            return ProviderResult<ArtifactRef>.Failure("validation_failed", $"{handle.Id} is not ready: Copilot has not reviewed {target.Revision[..10]}");
-        var comments = await api.ListAsync(target.Repo, Read,
-            $"/repos/{target.Repo.FullName}/pulls/{target.PullRequest}/reviews/{review.ToString(CultureInfo.InvariantCulture)}/comments", j => j as JsonArray, cancellationToken);
-        if (!comments.Ok)
-            return new ProviderResult<ArtifactRef>(null, comments.Error);
-        var report = new FindingsReport(1, comments.Value!.Select(c => FindingOf(target.Repo, c)).ToList(), "copilot");
-        return await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(ArtifactShapes.WriteLibrary(report))), cancellationToken);
-    }
+    public Task<ProviderResult<ArtifactRef>> ReadFindingsAsync(CollectHandle handle, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
+        {
+            if (Target.Parse(handle.Id) is not { } target)
+                throw ProviderCall.Failure("not_found", $"{handle.Id} is not a Copilot review request");
+            var reviewed = target.Refused is null ? await CopilotReviewAsync(target, cancellationToken) : null;
+            if (reviewed is not { } review)
+                throw ProviderCall.Failure("validation_failed", $"{handle.Id} is not ready: Copilot has not reviewed {target.Revision[..10]}");
+            var comments = await api.ListAsync(target.Repo, Read,
+                $"/repos/{target.Repo.FullName}/pulls/{target.PullRequest}/reviews/{review.ToString(CultureInfo.InvariantCulture)}/comments", j => j as JsonArray, cancellationToken);
+            var report = new FindingsReport(1, comments.Select(c => FindingOf(target.Repo, c)).ToList(), "copilot");
+            return (await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(ArtifactShapes.WriteLibrary(report))), cancellationToken)).Unwrap();
+        });
 
     /// <summary>One review comment as a finding: its first line as the title, the comment as the description, a suggestion as the correction.</summary>
     ReportedFinding FindingOf(RepoRef repo, JsonNode comment)
@@ -167,28 +157,23 @@ public sealed class CopilotReviewSource(GitHubApi api, Func<IArtifactStoreProvid
     }
 
     /// <summary>The id of Copilot's latest review of the revision, or null.</summary>
-    async Task<ProviderResult<long?>> CopilotReviewAsync(Target target, CancellationToken cancellationToken)
+    async Task<long?> CopilotReviewAsync(Target target, CancellationToken cancellationToken)
     {
         var reviews = await api.ListAsync(target.Repo, Read, $"/repos/{target.Repo.FullName}/pulls/{target.PullRequest}/reviews", j => j as JsonArray, cancellationToken);
-        if (!reviews.Ok)
-            return new ProviderResult<long?>(null, reviews.Error);
-        var id = reviews.Value!
+        return reviews
             .Where(r => IsCopilot(r["user"]?["login"]?.GetValue<string>()) && r["commit_id"]?.GetValue<string>() == target.Revision)
             .Select(r => r["id"]?.GetValue<long>())
             .Max();
-        return ProviderResult<long?>.Success(id);
     }
 
     /// <summary>Whether Copilot is among the pull request's requested reviewers.</summary>
-    async Task<ProviderResult<bool>> AskedAsync(Target target, CancellationToken cancellationToken)
+    async Task<bool> AskedAsync(Target target, CancellationToken cancellationToken)
     {
         var response = await api.SendAsync(target.Repo, Read, HttpMethod.Get, $"/repos/{target.Repo.FullName}/pulls/{target.PullRequest}/requested_reviewers", null,
             cancellationToken);
-        if (!response.Ok)
-            return new ProviderResult<bool>(false, response.Error);
-        return response.Value!.Code == 200
-            ? ProviderResult<bool>.Success(Names(response.Value.Json?["users"]).Any(IsCopilot))
-            : GitHubApi.Unexpected<bool>(response.Value, "GET requested_reviewers");
+        return response.Code == 200
+            ? Names(response.Json?["users"]).Any(IsCopilot)
+            : throw response.Unexpected("GET requested_reviewers");
     }
 
     static IEnumerable<string?> Names(JsonNode? users) => (users as JsonArray ?? []).Select(u => u?["login"]?.GetValue<string>());

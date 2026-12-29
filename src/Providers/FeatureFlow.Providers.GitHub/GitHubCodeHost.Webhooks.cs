@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.GitHub;
 
@@ -26,36 +27,35 @@ public sealed partial class GitHubCodeHost : IInboundEventSource
 
     public string Source => "github";
 
-    public async Task<ProviderResult<InboundEvent>> ReadEventAsync(InboundRequest request, CancellationToken cancellationToken)
-    {
-        if (WebhookSecret is null)
-            return ProviderResult<InboundEvent>.Failure("unauthenticated", "no webhook_secret_ref is configured for the GitHub code host: no delivery can be verified");
-        if (request.Header("X-Hub-Signature-256") is not { } signature)
-            return ProviderResult<InboundEvent>.Failure("unauthenticated", "the delivery is not signed (no X-Hub-Signature-256)");
-        var secret = await WebhookSecret(cancellationToken);
-        if (!secret.Ok)
-            return new ProviderResult<InboundEvent>(null, secret.Error);
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Sign(secret.Value!, request.Body)), Encoding.ASCII.GetBytes(signature)))
-            return ProviderResult<InboundEvent>.Failure("unauthenticated", "the delivery's signature does not verify");
-        if (request.Header("X-GitHub-Event") is not { Length: > 0 } name || request.Header("X-GitHub-Delivery") is not { Length: > 0 } delivery)
-            return ProviderResult<InboundEvent>.Failure("validation_failed", "the delivery has no X-GitHub-Event or X-GitHub-Delivery");
-        JsonObject? body;
-        try
+    public Task<ProviderResult<InboundEvent>> ReadEventAsync(InboundRequest request, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            body = JsonNode.Parse(request.Body) as JsonObject;
-        }
-        catch (JsonException)
-        {
-            body = null;
-        }
+            if (WebhookSecret is null)
+                throw ProviderCall.Failure("unauthenticated", "no webhook_secret_ref is configured for the GitHub code host: no delivery can be verified");
+            if (request.Header("X-Hub-Signature-256") is not { } signature)
+                throw ProviderCall.Failure("unauthenticated", "the delivery is not signed (no X-Hub-Signature-256)");
+            var secret = (await WebhookSecret(cancellationToken)).Unwrap();
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Sign(secret, request.Body)), Encoding.ASCII.GetBytes(signature)))
+                throw ProviderCall.Failure("unauthenticated", "the delivery's signature does not verify");
+            if (request.Header("X-GitHub-Event") is not { Length: > 0 } name || request.Header("X-GitHub-Delivery") is not { Length: > 0 } delivery)
+                throw ProviderCall.Failure("validation_failed", "the delivery has no X-GitHub-Event or X-GitHub-Delivery");
+            JsonObject? body;
+            try
+            {
+                body = JsonNode.Parse(request.Body) as JsonObject;
+            }
+            catch (JsonException)
+            {
+                body = null;
+            }
 
-        if (body is null)
-            return ProviderResult<InboundEvent>.Failure("validation_failed", "the delivery's body is not JSON: set the webhook's content type to application/json");
-        var action = body["action"]?.GetValueKind() == JsonValueKind.String ? body["action"]!.GetValue<string>() : null;
-        var repository = body["repository"]?["full_name"]?.GetValueKind() == JsonValueKind.String ? body["repository"]!["full_name"]!.GetValue<string>() : null;
-        return ProviderResult<InboundEvent>.Success(new InboundEvent(Source, delivery, action is null ? name : $"{name}.{action}",
-            WakingEvents.Contains(name) ? repository : null));
-    }
+            if (body is null)
+                throw ProviderCall.Failure("validation_failed", "the delivery's body is not JSON: set the webhook's content type to application/json");
+            var action = body["action"]?.GetValueKind() == JsonValueKind.String ? body["action"]!.GetValue<string>() : null;
+            var repository = body["repository"]?["full_name"]?.GetValueKind() == JsonValueKind.String ? body["repository"]!["full_name"]!.GetValue<string>() : null;
+            return new InboundEvent(Source, delivery, action is null ? name : $"{name}.{action}",
+                WakingEvents.Contains(name) ? repository : null);
+        });
 
     /// <summary>GitHub's delivery signature: <c>sha256=</c> and the lower-case hex HMAC-SHA256 of the body.</summary>
     public static string Sign(string secret, string body) =>

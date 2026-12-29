@@ -744,6 +744,7 @@ public sealed partial class RunCore
         RemoveWait(wait!, WaitEnds.Answered);
         var record = Record(step.Id);
         record.Current ??= new Execution { Number = record.Executions };
+        record.Current.AnsweredBy = a.Actor;
         Hold(step, record, a.Artifacts);
         Finish(step, record, a.Outcome);
         return ApplyResult.Ok;

@@ -194,6 +194,19 @@ public sealed class WaitingActionTests
     }
 
     [Fact]
+    public async Task What_a_wait_recorded_only_as_text_is_recorded_again()
+    {
+        await using var w = await WithPullRequestAsync();
+        w.Forge.ReportCheck(w.Repo, w.Work!, new CheckRun("unit", CheckStates.InProgress, null, null));
+        (await w.Records.AppendAsync(new RecordBatch(AgentEvents: [new AgentEventRecord($"{w.RunId}/checks/1", "checks_head", "0000000", DateTimeOffset.UtcNow)]),
+            TestContext.Current.CancellationToken)).Unwrap();
+
+        Assert.Equal(ActionResult.Wait, (await w.RunAsync("ci.checks", null, "checks", waits: 1)).Kind);
+
+        Assert.Equal([null, w.Work], (await w.EventsAsync("checks", 1)).Where(e => e.Kind == "checks_head").Select(e => e.Data?.Revision));
+    }
+
+    [Fact]
     public async Task Checks_that_do_not_finish_within_the_timeout_raise_an_intervention()
     {
         await using var w = await WithPullRequestAsync();

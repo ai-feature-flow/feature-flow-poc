@@ -29,6 +29,9 @@ public class CheckInputsTests
         // A map's order does not matter.
         var reordered = Scope with { Consumed = new Dictionary<string, string> { ["requirements"] = "sha256:r1" } };
         Assert.Equal(CheckInputs.Digest(Call(), Scope), CheckInputs.Digest(Call(), reordered));
+        // Before a session is submitted no one has given its files; the step's own run knows who did.
+        var submitted = Scope with { Artifacts = [Scope.Artifacts[0] with { AnsweredBy = "alice" }] };
+        Assert.Equal(CheckInputs.Digest(Call(), Scope), CheckInputs.Digest(Call(), submitted));
     }
 
     [Fact]

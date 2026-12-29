@@ -79,8 +79,7 @@ public sealed class FakeEngineReviewTests
         var patch = await world.Engine.StagedPatchAsync("ticket", stepId);
 
         var events = (await world.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = $"ticket/{stepId}/1" }, Ct)).Unwrap();
-        var staged = JsonDocument.Parse(Assert.Single(events).Detail).RootElement;
-        Assert.Equal(("self", 1, patch), (staged.GetProperty("target").GetString(), staged.GetProperty("revision").GetInt32(), staged.GetProperty("patch").GetString()));
+        Assert.Equal(new StagedPatch("self", patch, 1), Assert.Single(events).Data?.Patch);
 
         var artifacts = (await world.Records.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = "ticket" }, Ct)).Unwrap();
         await using var stream = (await world.Engine.Artifacts.GetAsync(new ArtifactRef(artifacts.Single(a => a is { StepId: "", Execution: 1, Name: ArtifactNames.PlanRevision }).Ref), Ct)).Unwrap();

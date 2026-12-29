@@ -7,9 +7,11 @@ namespace FeatureFlow.Engine.Actions;
 /// An artifact the run holds now: the step and name it was produced under, its declared type, its reference, the
 /// engine action that produced it (null for an agent step or decision), and whether its type is marked
 /// <c>evidence: true</c> (F7: only engine actions may produce such types, check 12). Of several of one name, the step reads the
-/// one of lowest <see cref="Rank"/>, which the workflow's rule gave it (<see cref="ActionScope.Latest"/>).
+/// one of lowest <see cref="Rank"/>, which the workflow's rule gave it (<see cref="ActionScope.Latest"/>). <see cref="AnsweredBy"/>
+/// is the person whose answer to a decision gave it, as the API authenticated them (F8), or null.
 /// </summary>
-public sealed record ArtifactEntry(string StepId, string Name, string? Type, string Ref, string? Action = null, bool Evidence = false, int Rank = 0);
+public sealed record ArtifactEntry(string StepId, string Name, string? Type, string Ref, string? Action = null, bool Evidence = false, int Rank = 0,
+    string? AnsweredBy = null);
 
 /// <summary>
 /// What an engine action knows of its run beyond its inputs, as the workflow computed it when the step started: the

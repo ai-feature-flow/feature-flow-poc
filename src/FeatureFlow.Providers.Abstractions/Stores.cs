@@ -392,6 +392,19 @@ public sealed record FindingEventRecord(
     bool? CodeChanged,
     DateTimeOffset At);
 
+/// <summary>A run's findings ledger with its history, read together (<see cref="Queries.Ledger"/>).</summary>
+public sealed record LedgerRecord(IReadOnlyList<FindingRecord> Findings, IReadOnlyList<FindingEventRecord> Events)
+{
+    /// <summary>
+    /// How many events the ledger holds. Events are only appended, and each write is one batch with an event per finding it
+    /// changes, so a later ledger has a higher version.
+    /// </summary>
+    public long Version => Events.Count;
+
+    /// <summary>A finding's events, in order.</summary>
+    public IEnumerable<FindingEventRecord> HistoryOf(FindingRecord finding) => Events.Where(e => e.RunId == finding.RunId && e.FindingId == finding.FindingId);
+}
+
 /// <summary>
 /// An artifact a run's step produced (the evidence index, docs/02 section 5): the step and execution, the name and
 /// declared type, the reference, the engine action that made it (null for an agent step or decision), and whether its
@@ -575,6 +588,12 @@ public static class Queries
     /// and <c>finding_id</c>; without <c>finding_id</c>, every finding's of that run, in the order appended.
     /// </summary>
     public const string FindingEvents = "finding_events";
+
+    /// <summary>
+    /// <see cref="LedgerRecord"/>, always one: what <see cref="Findings"/> returns for the run named by <c>run_id</c>, with every
+    /// event of the same runs in the order appended, both read as of one moment.
+    /// </summary>
+    public const string Ledger = "ledger";
 
     /// <summary><see cref="ArtifactRecord"/>: the artifacts of the run named by <c>run_id</c> and of every descendant run, in the order appended.</summary>
     public const string Artifacts = "artifacts";

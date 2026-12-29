@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.RegularExpressions;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.Testing;
 
@@ -181,29 +182,26 @@ public sealed class MemorySandbox(Func<IArtifactStoreProvider> store, InMemoryFo
 
     public Task<ProviderResult<Unit>> CancelCommandAsync(CommandHandle command, CancellationToken cancellationToken) => Done(ProviderResult<Unit>.Success(default));
 
-    public async Task<ProviderResult<Unit>> CopyInAsync(SandboxHandle sandbox, ArtifactRef source, string path, bool readOnly, CancellationToken cancellationToken)
-    {
-        var got = await store().GetAsync(source, cancellationToken);
-        if (!got.Ok)
-            return new ProviderResult<Unit>(default, got.Error);
-        string text;
-        await using (var stream = got.Value!)
-        using (var reader = new StreamReader(stream, Encoding.UTF8))
-            text = await reader.ReadToEndAsync(cancellationToken);
-        lock (gate)
+    public Task<ProviderResult<Unit>> CopyInAsync(SandboxHandle sandbox, ArtifactRef source, string path, bool readOnly, CancellationToken cancellationToken) =>
+        ProviderCall.RunAsync(async () =>
         {
-            if (!boxes.TryGetValue(sandbox.Id, out var box))
-                return ProviderResult<Unit>.Failure("not_found", $"no sandbox {sandbox.Id}");
-            box.Files[path] = text;
-            // A file copied into a checkout is a change to the in-memory working copy there, as on a real file system.
-            if (forge is not null)
-                lock (forge.Gate)
-                    foreach (var (copy, working) in forge.WorkingCopies)
-                        if (copy.Sandbox.Id == sandbox.Id && path.StartsWith(copy.Path.TrimEnd('/') + "/", StringComparison.Ordinal))
-                            working.Files[path[(copy.Path.TrimEnd('/').Length + 1)..]] = text;
-            return ProviderResult<Unit>.Success(default);
-        }
-    }
+            string text;
+            await using (var stream = (await store().GetAsync(source, cancellationToken)).Unwrap())
+            using (var reader = new StreamReader(stream, Encoding.UTF8))
+                text = await reader.ReadToEndAsync(cancellationToken);
+            lock (gate)
+            {
+                if (!boxes.TryGetValue(sandbox.Id, out var box))
+                    throw ProviderCall.Failure("not_found", $"no sandbox {sandbox.Id}");
+                box.Files[path] = text;
+                // A file copied into a checkout is a change to the in-memory working copy there, as on a real file system.
+                if (forge is not null)
+                    lock (forge.Gate)
+                        foreach (var (copy, working) in forge.WorkingCopies)
+                            if (copy.Sandbox.Id == sandbox.Id && path.StartsWith(copy.Path.TrimEnd('/') + "/", StringComparison.Ordinal))
+                                working.Files[path[(copy.Path.TrimEnd('/').Length + 1)..]] = text;
+            }
+        });
 
     public async Task<ProviderResult<ArtifactRef>> CopyOutAsync(SandboxHandle sandbox, string path, CancellationToken cancellationToken)
     {

@@ -91,7 +91,7 @@ public sealed partial class RunCore
                 if (step is { Decision.Session: null } && ArtifactsMissing(a, step) is { } missing)
                     return new Refused(missing);
                 // An answer's artifacts (a person's triage, LOG 202) become the decision step's, as a completed step's do.
-                input = new DecisionAnswered(wait.StepId, a.Outcome, a.Artifacts);
+                input = new DecisionAnswered(wait.StepId, a.Outcome, a.Artifacts, a.Actor);
                 break;
             case WaitKind.PatchApproval:
                 if (a.Action is not ("approve" or "reject"))
@@ -129,7 +129,7 @@ public sealed partial class RunCore
             case Submits when imported is null:
                 return ApplyResult.Refused($"{a.WaitId}: a submission's files are imported by the run before it is answered");
             case Submits s:
-                input = new DecisionAnswered(s.StepId, a.Outcome!, imported);
+                input = new DecisionAnswered(s.StepId, a.Outcome!, imported, a.Actor);
                 break;
             case Applies p:
                 input = p.Input;
