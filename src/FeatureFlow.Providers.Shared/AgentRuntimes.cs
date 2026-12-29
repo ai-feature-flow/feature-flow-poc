@@ -10,15 +10,15 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Shared;
 
 /// <summary>
-/// Settings of a sandboxed runtime instance (docs/07 section 2): <see cref="Model"/> and <see cref="Executable"/>.
-/// <see cref="HookHold"/> and <see cref="ClientRetry"/> are fixed defaults, not settings (LOG 91); only tests change them.
+/// Settings of a sandboxed runtime instance: <see cref="Model"/> and <see cref="Executable"/>. <see cref="HookHold"/> and
+/// <see cref="ClientRetry"/> are fixed defaults, not settings; only tests change them.
 /// </summary>
 public record AgentRuntimeOptions(string Model, string Executable, TimeSpan? HookHold = null, TimeSpan? ClientRetry = null)
 {
-    /// <summary>How long the hook command holds a call while no replica answers, before it stops the session (R19).</summary>
+    /// <summary>How long the hook command holds a call while no replica answers, before it stops the session.</summary>
     public TimeSpan Hold => HookHold ?? TimeSpan.FromSeconds(120);
 
-    /// <summary>How long the sandbox client retries an engine tool call before it ends the session (LOG 60).</summary>
+    /// <summary>How long the sandbox client retries an engine tool call before it ends the session.</summary>
     public TimeSpan Retry => ClientRetry ?? TimeSpan.FromMinutes(10);
 }
 
@@ -26,13 +26,13 @@ public record AgentRuntimeOptions(string Model, string Executable, TimeSpan? Hoo
 public sealed record Transcript(string? Result, string? ApiError, int? ApiStatus = null);
 
 /// <summary>
-/// An agent runtime whose CLI runs in a sandbox (docs/06 section 3.2), with the session lifecycle every such runtime
-/// shares: a session is the CLI started by key in the step's sandbox from files the engine writes read-only, found again
-/// by that key, polled for its activity as its output grows, read when it ends and stopped by cancelling it. A runtime supplies its command line,
-/// environment, files, transcript parser, transcript reader, hook table and hook reply (F12).
+/// An agent runtime whose CLI runs in a sandbox, with the session lifecycle every such runtime shares: a session is the
+/// CLI started by key in the step's sandbox from files the engine writes read-only, found again by that key, polled for
+/// its activity as its output grows, read when it ends and stopped by cancelling it. A runtime supplies its command
+/// line, environment, files, transcript parser, transcript reader, hook table and hook reply.
 /// <para>
-/// The runtime is given only the step's token and the model proxy's URL, never a model credential (F6, SP5). Reporting
-/// goes through the engine's MCP tools (SP3), served by the sandbox client; hooks call the hook endpoint through it.
+/// The runtime is given only the step's token and the model proxy's URL, never a model credential. Reporting goes
+/// through the engine's MCP tools, served by the sandbox client; hooks call the hook endpoint through it.
 /// </para>
 /// </summary>
 public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<ISandboxProvider> sandboxes, Func<IArtifactStoreProvider> store)
@@ -41,7 +41,7 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     public const string AgentFolder = "/ff/agent";
     public const string StateFolder = "/ff/state";
 
-    /// <summary>The sandbox client's hook command for an event: the same for every runtime (LOG 444).</summary>
+    /// <summary>The sandbox client's hook command for an event: the same for every runtime.</summary>
     public static string HookCommand(string hookEvent) => $"/ff/bin/ff-sandbox hook {hookEvent}";
 
     /// <summary>
@@ -61,7 +61,7 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     /// <summary>The provider kind, as configured (<c>claude_code</c>).</summary>
     protected abstract string Kind { get; }
 
-    /// <summary>The runtime's tools for each abstract tool class, as offered on its command line (LOG 65).</summary>
+    /// <summary>The runtime's tools for each abstract tool class, as offered on its command line.</summary>
     public abstract IReadOnlyDictionary<string, IReadOnlyList<string>> ToolClasses { get; }
 
     /// <summary>
@@ -84,7 +84,8 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
                 if (!classes.TryAdd(tool, toolClass))
                     throw new InvalidOperationException($"{Kind} offers the tool {tool} in two classes");
         foreach (var (tool, offered) in CompanionTools)
-            if (!classes.TryAdd(tool, classes.GetValueOrDefault(offered) ?? throw new InvalidOperationException($"{Kind}'s tool {tool} comes with {offered}, which it does not offer")))
+            if (!classes.TryAdd(tool, classes.GetValueOrDefault(offered)
+                ?? throw new InvalidOperationException($"{Kind}'s tool {tool} comes with {offered}, which it does not offer")))
                 throw new InvalidOperationException($"{Kind}'s companion tool {tool} is also offered");
         return classes;
     }
@@ -113,8 +114,8 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     public abstract HookReply Deny(string reason);
 
     /// <summary>
-    /// What the hook command prints and exits with when no replica answers for the hold (R19): the CLI's own way of
-    /// stopping the session or, failing that, blocking the call, without telling the agent of an engine error (LOG 60).
+    /// What the hook command prints and exits with when no replica answers for the hold: the CLI's own way of stopping
+    /// the session or, failing that, blocking the call, without telling the agent of an engine error.
     /// </summary>
     protected abstract HookReply Unreachable { get; }
 
@@ -131,10 +132,14 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
         return new Guid(bytes, bigEndian: true).ToString();
     }
 
-    /// <summary>DR16: the engine MCP server's tool timeout exceeds the longest a question may wait.</summary>
-    public static TimeSpan McpToolTimeout(AgentLimits limits) => (limits.QuestionsTimeout ?? AgentStepLimits.DefaultQuestionsTimeout) + TimeSpan.FromMinutes(15);
+    /// <summary>
+    /// The engine MCP server's tool timeout: longer than a question may wait, so the CLI does not give up on one still
+    /// open.
+    /// </summary>
+    public static TimeSpan McpToolTimeout(AgentLimits limits) => (limits.QuestionsTimeout ?? AgentStepLimits.DefaultQuestionsTimeout)
+        + TimeSpan.FromMinutes(15);
 
-    /// <summary>DR16: the hook command's timeout exceeds the client's hold.</summary>
+    /// <summary>The hook command's timeout: longer than the client's hold, so the client, not the CLI, decides what happens then.</summary>
     public TimeSpan HookTimeout => options.Hold + TimeSpan.FromSeconds(60);
 
     /// <summary>The role's tools; a role with no write access gets no file-editing tool (its checkout is read-only anyway).</summary>
@@ -143,7 +148,7 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
 
     /// <summary>
     /// The environment of the runtime and of the sandbox client it starts. It holds the step's token and the proxy's URL,
-    /// never a model credential (F6). <c>HOME</c> is the engine's (DR19).
+    /// never a model credential. <c>HOME</c> is the engine's.
     /// </summary>
     public IReadOnlyDictionary<string, string> Environment(AgentTask task, AgentLimits limits)
     {
@@ -180,7 +185,8 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     public Task<ProviderResult<AgentSession>> StartAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, CancellationToken cancellationToken) =>
         ProviderCall.RunAsync(() => LaunchAsync(sandbox, task, limits, task.TaskText ?? "", resume: false, cancellationToken));
 
-    public Task<ProviderResult<AgentSession>> ContinueAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, string message, CancellationToken cancellationToken) =>
+    public Task<ProviderResult<AgentSession>> ContinueAsync(SandboxHandle sandbox, AgentTask task, AgentLimits limits, string message,
+        CancellationToken cancellationToken) =>
         ProviderCall.RunAsync(() => LaunchAsync(sandbox, task, limits, message, resume: true, cancellationToken));
 
     /// <summary>
@@ -253,7 +259,8 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
             var status = (await provider.GetCommandStatusAsync(new CommandHandle(state.Sandbox, session.Id), 0, cancellationToken)).Unwrap();
             var output = status.Output;
             var put = await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(output)), cancellationToken);
-            var marker = await provider.RunAsync(state.Sandbox, new SandboxCommand(["sh", "-c", $"cat {StateFolder}/engine_unreachable 2>/dev/null; rm -f {StateFolder}/engine_unreachable"], AsRoot: true),
+            var marker = await provider.RunAsync(state.Sandbox,
+                new SandboxCommand(["sh", "-c", $"cat {StateFolder}/engine_unreachable 2>/dev/null; rm -f {StateFolder}/engine_unreachable"], AsRoot: true),
                 $"{session.Id}/marker/{Guid.NewGuid():N}", cancellationToken);
             var parsed = Read(output);
             var end = marker.Ok && marker.Value.Output.Trim().Length > 0 ? SessionEnd.EngineUnreachable
@@ -267,7 +274,8 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
                 SessionEnd.Lost => "the session's process was lost",
                 SessionEnd.ModelRefused => $"the model answered {parsed.ApiStatus}: {parsed.ApiError}",
                 SessionEnd.ModelUnreachable => "the model could not be reached: " + parsed.ApiError,
-                SessionEnd.Failed => parsed.ApiError is not null ? $"the model answered {parsed.ApiStatus}: {parsed.ApiError}" : $"{Path.GetFileName(options.Executable)} exited {status.ExitCode}: {parsed.Result}",
+                SessionEnd.Failed => parsed.ApiError is not null ? $"the model answered {parsed.ApiStatus}: {parsed.ApiError}"
+                    : $"{Path.GetFileName(options.Executable)} exited {status.ExitCode}: {parsed.Result}",
                 _ => parsed.Result,
             };
             // Collected: the session's reader is no longer needed; collecting it again re-attaches.
@@ -286,8 +294,8 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     }
 
     /// <summary>
-    /// How a model API error ends the session (LOG 98): no status (the connection failed), 429 and 5xx are transient,
-    /// so resumable; 401 and 403 are a configuration fault; any other 4xx (a request too large, a prompt too long) is
+    /// How a model API error ends the session: no status (the connection failed), 429 and 5xx are transient, so
+    /// resumable; 401 and 403 are a configuration fault; any other 4xx (a request too large, a prompt too long) is
     /// permanent, a failed session.
     /// </summary>
     public static string ApiEnd(int? status) => status switch

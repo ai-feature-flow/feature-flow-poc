@@ -4,7 +4,10 @@ using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Validation;
 
-/// <summary>One line of the effective policy view: for a step and a topic, what the workflow asks, the organisation's cap, the result and the setting that decided it.</summary>
+/// <summary>
+/// One line of the effective policy view: for a step and a topic, what the workflow asks, the organisation's cap, the
+/// result and the setting that decided it.
+/// </summary>
 public sealed record PolicyRow(string StepId, string Topic, string Request, string Cap, string Result, string From)
 {
     public override string ToString() => $"{StepId} {Topic}: {Result} (asks {Request}; cap {Cap}; from {From})";
@@ -14,10 +17,10 @@ public sealed record PolicyRow(string StepId, string Topic, string Request, stri
 public sealed record MergeTarget(string Repository, string? DefaultBranch);
 
 /// <summary>
-/// The effective policy view (docs/05 section 7, docs/09 section 2.3): for every merge step and decision step, the
-/// request, the cap, the result and which setting decided it. Information, not a check: anything it would block is
-/// already a run-start check. Run start gives each merge step's targets and its resolved <c>engine_can_merge</c>;
-/// <c>ff show</c>, which has no run, describes the request as the plan states it.
+/// The effective policy view: for every merge step and decision step, the request, the cap, the result and which
+/// setting decided it. Information, not a check: anything it would block is already a run-start check. Run start gives
+/// each merge step's targets and its resolved <c>engine_can_merge</c>; <c>ff show</c>, which has no run, describes the
+/// request as the plan states it.
 /// </summary>
 public static class EffectivePolicy
 {
@@ -60,7 +63,10 @@ public static class EffectivePolicy
         return rows;
     }
 
-    /// <summary>Whether a person approves a plan: a decision that ratifies, by its run's level and what whoever starts the run asks (docs/05 section 6).</summary>
+    /// <summary>
+    /// Whether a person approves a plan: a decision that ratifies, by its run's level and what whoever starts the run
+    /// asks.
+    /// </summary>
     static PolicyRow PlanApproval(Step step, string level, PolicyConfig policy, bool approvePlans)
     {
         var autonomous = policy.AutonomousLevels.Contains(level);
@@ -77,13 +83,14 @@ public static class EffectivePolicy
     {
         var (rule, source, _) = approval(type);
         var chat = rule.FromChat ? "chat or console" : "console or CLI only";
-        return new PolicyRow(step.Id, "who answers", type, "-", $"{string.Join(" or ", rule.Roles)}, {rule.MinCount} {(rule.MinCount == 1 ? "person" : "people")}, {chat}", source);
+        return new PolicyRow(step.Id, "who answers", type, "-",
+            $"{string.Join(" or ", rule.Roles)}, {rule.MinCount} {(rule.MinCount == 1 ? "person" : "people")}, {chat}", source);
     }
 
     static PolicyRow WhoMerges(Step step, PolicyConfig policy, (bool? EngineCanMerge, IReadOnlyList<MergeTarget> Targets)? known)
     {
         var cap = policy.EngineMayMerge.Count == 0 ? "engine_may_merge: none" : $"engine_may_merge: {string.Join(", ", policy.EngineMayMerge)}";
-        const string from = "F1: policy.merge.default_branch.engine_may_merge";
+        const string from = "policy.merge.default_branch.engine_may_merge";
         if (known is not { } k)
         {
             var value = step.With?["engine_can_merge"];
@@ -101,7 +108,10 @@ public static class EffectivePolicy
         return new PolicyRow(step.Id, "who merges", asked, cap, string.Join("; ", results.DefaultIfEmpty("no repository")), from);
     }
 
-    /// <summary>A merge evidence floor, <c>require_checks</c> or <c>require_tested</c>: what the step asks and what its locked or default cap makes of it.</summary>
+    /// <summary>
+    /// A merge evidence floor, <c>require_checks</c> or <c>require_tested</c>: what the step asks and what its locked
+    /// or default cap makes of it.
+    /// </summary>
     static PolicyRow Floor(Step step, string topic, string input, string key, Cap<bool>? floor)
     {
         var value = step.With?[input];
@@ -113,7 +123,8 @@ public static class EffectivePolicy
             ? ("refused at run start (check 22)", $"{key}, locked")
             : value is not null && literal is null ? ("as the expression gives at the step (true unless it gives false)", "the workflow's request")
             : (literal ?? true) ? ($"{noun} required", value is null ? "scm.merge's default" : "the workflow's request")
-            : ($"{noun} not required", floor is { Value: true } ? "the workflow's request (the organisation's default is not locked)" : "the workflow's request");
+            : ($"{noun} not required", floor is { Value: true } ? "the workflow's request (the organisation's default is not locked)"
+                : "the workflow's request");
         return new PolicyRow(step.Id, topic, request, cap, result, from);
     }
 

@@ -7,10 +7,10 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.GitHub;
 
 /// <summary>
-/// The GitHub code host provider (docs/06 section 3.4), over GitHub's REST API, with GraphQL where REST has no
-/// equivalent (draft state, reverts). Every method maps the success statuses GitHub documents for its endpoints;
-/// any other success is <c>unexpected_response</c>, a work error, so it is never retried forever. Creates write the
-/// key as a hidden marker in the body, <c>&lt;!-- feature-flow:KEY --&gt;</c>, and adopt what a retry finds.
+/// The GitHub code host provider, over GitHub's REST API, with GraphQL where REST has no equivalent (draft state,
+/// reverts). Every method maps the success statuses GitHub documents for its endpoints; any other success is
+/// <c>unexpected_response</c>, a work error, so it is never retried forever. Creates write the key as a hidden marker
+/// in the body, <c>&lt;!-- feature-flow:KEY --&gt;</c>, and adopt what a retry finds.
 /// </summary>
 public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
 {
@@ -51,9 +51,9 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
 
     /// <summary>
     /// Read from the branch (classic protection's status checks) and the rules that apply to it (rulesets), both
-    /// readable without <c>administration</c>, which the engine never holds (F5). Classic protection's review
-    /// requirements are visible only to an administrator: a classically protected branch counts as protected, with the
-    /// approvals its rulesets require (LOG 147).
+    /// readable without <c>administration</c>, which the engine never holds. Classic protection's review requirements
+    /// are visible only to an administrator: a classically protected branch counts as protected, with the approvals its
+    /// rulesets require.
     /// </summary>
     public Task<ProviderResult<BranchProtection>> GetBranchProtectionAsync(RepoRef repo, string branch, CancellationToken cancellationToken) =>
         ProviderCall.RunAsync(async () =>
@@ -160,7 +160,8 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
             try
             {
                 created = await Send(repo, HttpMethod.Post, "/pulls",
-                    new Dictionary<string, object> { ["title"] = spec.Title, ["body"] = WithMarker(spec.Body, key), ["head"] = spec.Head, ["base"] = spec.Base, ["draft"] = spec.Draft },
+                    new Dictionary<string, object> { ["title"] = spec.Title, ["body"] = WithMarker(spec.Body, key), ["head"] = spec.Head, ["base"] = spec.Base,
+                        ["draft"] = spec.Draft },
                     cancellationToken);
             }
             catch (ProviderException e) when (e.Error.Message.Contains("already exists", StringComparison.OrdinalIgnoreCase))
@@ -231,7 +232,8 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
 
             var latest = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var review in reviews)
-                if (review["user"]?["login"]?.GetValue<string>() is { } login && review["state"]?.GetValue<string>() is "APPROVED" or "CHANGES_REQUESTED" or "DISMISSED")
+                if (review["user"]?["login"]?.GetValue<string>() is { } login
+                    && review["state"]?.GetValue<string>() is "APPROVED" or "CHANGES_REQUESTED" or "DISMISSED")
                     latest[login] = review["state"]!.GetValue<string>();
 
             var merged = p["merged"]?.GetValue<bool>() == true || p["merged_at"] is JsonValue;
@@ -266,7 +268,8 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
                 return;
             if (comment is not null)
             {
-                var commented = await Send(pullRequest.Repo, HttpMethod.Post, $"/issues/{pullRequest.Number}/comments", new { body = comment }, cancellationToken);
+                var commented = await Send(pullRequest.Repo, HttpMethod.Post, $"/issues/{pullRequest.Number}/comments", new { body = comment },
+                    cancellationToken);
                 commented.Expect(201, "POST a comment");
             }
 
@@ -276,10 +279,10 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
 
     /// <summary>
     /// A merged pull request is reverted by GitHub itself (GraphQL <c>revertPullRequest</c>, as the "Revert" button). An
-    /// engine squash leaves its pull request closed and not merged (docs/04 section 7.3); its revert is built from the
-    /// squash commit (<see cref="RevertSquashAsync"/>). A closed pull request with no engine squash, or an open one, is
-    /// refused with <c>validation_failed</c>. A revert opened earlier with the key is adopted: pull requests into the base
-    /// created since the merge are searched for the marker, newest first.
+    /// engine squash leaves its pull request closed and not merged; its revert is built from the squash commit
+    /// (<see cref="RevertSquashAsync"/>). A closed pull request with no engine squash, or an open one, is refused with
+    /// <c>validation_failed</c>. A revert opened earlier with the key is adopted: pull requests into the base created
+    /// since the merge are searched for the marker, newest first.
     /// </summary>
     public Task<ProviderResult<PullRequestRef>> CreateRevertPullRequestAsync(PullRequestRef pullRequest, string key, CancellationToken cancellationToken) =>
         ProviderCall.RunAsync(async () =>
@@ -299,7 +302,8 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
             var baseBranch = p["base"]!["ref"]!.GetValue<string>();
             for (var page = 1; page <= 10; page++)
             {
-                var list = await Send(pullRequest.Repo, HttpMethod.Get, $"/pulls?state=all&base={GitHubApi.Escape(baseBranch)}&sort=created&direction=desc&per_page=100&page={page}",
+                var list = await Send(pullRequest.Repo, HttpMethod.Get,
+                    $"/pulls?state=all&base={GitHubApi.Escape(baseBranch)}&sort=created&direction=desc&per_page=100&page={page}",
                     null, cancellationToken);
                 list.Expect(200, "GET the pull requests");
                 var items = list.Json as JsonArray ?? [];
@@ -319,7 +323,8 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
                   revertPullRequest(input: { pullRequestId: $id, title: $title, body: $body }) { revertPullRequest { number } }
                 }
                 """;
-            var reverted = await api.GraphQlAsync(pullRequest.Repo, Permissions, mutation, new { id = p["node_id"]!.GetValue<string>(), title, body }, cancellationToken);
+            var reverted = await api.GraphQlAsync(pullRequest.Repo, Permissions, mutation, new { id = p["node_id"]!.GetValue<string>(), title, body },
+                cancellationToken);
             return reverted["revertPullRequest"]?["revertPullRequest"]?["number"]?.GetValue<int>() is { } number
                 ? new PullRequestRef(pullRequest.Repo, number)
                 : throw ProviderCall.Failure("unexpected_response", "GitHub's revert answered without a pull request");
@@ -334,12 +339,15 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
     {
         var head = await Send(repo, HttpMethod.Get, $"/git/commits/{GitHubApi.Escape(p["head"]!["sha"]!.GetValue<string>())}", null, cancellationToken);
         var tree = head.Json?["tree"]?["sha"]?.GetValue<string>();
-        var since = DateTimeOffset.Parse(p["closed_at"]!.GetValue<string>(), CultureInfo.InvariantCulture).AddHours(-1).ToString("O", CultureInfo.InvariantCulture);
+        var since = DateTimeOffset.Parse(p["closed_at"]!.GetValue<string>(), CultureInfo.InvariantCulture).AddHours(-1)
+            .ToString("O", CultureInfo.InvariantCulture);
         var commits = await api.ListAsync(repo, ReadPermissions,
-            $"/repos/{repo.FullName}/commits?sha={GitHubApi.Escape(p["base"]!["ref"]!.GetValue<string>())}&since={GitHubApi.Escape(since)}", j => j as JsonArray, cancellationToken, maxPages: 3);
+            $"/repos/{repo.FullName}/commits?sha={GitHubApi.Escape(p["base"]!["ref"]!.GetValue<string>())}&since={GitHubApi.Escape(since)}",
+            j => j as JsonArray, cancellationToken, maxPages: 3);
         var squash = commits.FirstOrDefault(c => c["commit"]?["tree"]?["sha"]?.GetValue<string>() == tree
                                                         && (c["parents"] as JsonArray)?.Count == 1
-                                                        && (c["commit"]?["message"]?.GetValue<string>() ?? "").Contains("\nFeature-Flow-Merge: ", StringComparison.Ordinal));
+                                                        && (c["commit"]?["message"]?.GetValue<string>() ?? "").Contains("\nFeature-Flow-Merge: ",
+                                                            StringComparison.Ordinal));
         return squash is null
             ? null
             : (squash["sha"]!.GetValue<string>(), squash["parents"]![0]!["sha"]!.GetValue<string>());
@@ -410,7 +418,8 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
             if (comments.FirstOrDefault(c => KeyOf(c["body"]?.GetValue<string>()) == key)?["id"]?.GetValue<long>() is { } existing)
                 return new CommentRef(existing.ToString(CultureInfo.InvariantCulture));
 
-            var posted = await Send(pullRequest.Repo, HttpMethod.Post, $"/issues/{pullRequest.Number}/comments", new { body = WithMarker(body, key) }, cancellationToken);
+            var posted = await Send(pullRequest.Repo, HttpMethod.Post, $"/issues/{pullRequest.Number}/comments", new { body = WithMarker(body, key) },
+                cancellationToken);
             return posted.Code == 201 && posted.Json?["id"]?.GetValue<long>() is { } id
                 ? new CommentRef(id.ToString(CultureInfo.InvariantCulture))
                 : throw posted.Unexpected("POST a comment");
@@ -427,14 +436,17 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
             if (!GitHubApi.IsRevision(revision))
                 throw ProviderCall.Failure("not_found", $"{revision} is not a commit SHA");
             var runs = await OfCommitAsync(repo, revision,
-                () => api.ListAsync(repo, ReadPermissions, $"/repos/{repo.FullName}/commits/{revision}/check-runs", j => j["check_runs"] as JsonArray, cancellationToken));
-            var statuses = await OfCommitAsync(repo, revision, () => Send(repo, HttpMethod.Get, $"/commits/{revision}/status?per_page=100", null, cancellationToken));
+                () => api.ListAsync(repo, ReadPermissions, $"/repos/{repo.FullName}/commits/{revision}/check-runs", j => j["check_runs"] as JsonArray,
+                    cancellationToken));
+            var statuses = await OfCommitAsync(repo, revision,
+                () => Send(repo, HttpMethod.Get, $"/commits/{revision}/status?per_page=100", null, cancellationToken));
             statuses.Expect(200, "GET the commit's statuses");
 
             var suites = new Dictionary<long, string>();
             if (runs.Any(r => r["app"]?["slug"]?.GetValue<string>() == "github-actions"))
             {
-                var workflows = await api.ListAsync(repo, ReadPermissions, $"/repos/{repo.FullName}/actions/runs?head_sha={revision}", j => j["workflow_runs"] as JsonArray,
+                var workflows = await api.ListAsync(repo, ReadPermissions, $"/repos/{repo.FullName}/actions/runs?head_sha={revision}",
+                    j => j["workflow_runs"] as JsonArray,
                     cancellationToken);
                 foreach (var w in workflows)
                     if (w["check_suite_id"]?.GetValue<long>() is { } suite && w["path"]?.GetValue<string>() is { } path)
@@ -446,7 +458,8 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
                 var status = r["status"]?.GetValue<string>();
                 var state = status == "completed" ? CheckStates.Completed : status == "in_progress" ? CheckStates.InProgress : CheckStates.Queued;
                 var suite = r["check_suite"]?["id"]?.GetValue<long>() is { } id && suites.TryGetValue(id, out var name) ? name : null;
-                return new CheckRun(r["name"]!.GetValue<string>(), state, state == CheckStates.Completed ? Conclusion(r["conclusion"]?.GetValue<string>()) : null, suite,
+                return new CheckRun(r["name"]!.GetValue<string>(), state,
+                    state == CheckStates.Completed ? Conclusion(r["conclusion"]?.GetValue<string>()) : null, suite,
                     r["html_url"]?.GetValue<string>());
             }).ToList();
             foreach (var s in statuses.Json?["statuses"] as JsonArray ?? [])
@@ -454,7 +467,8 @@ public sealed partial class GitHubCodeHost(GitHubApi api) : ICodeHostProvider
                 var state = s!["state"]?.GetValue<string>();
                 checks.Add(state == "pending"
                     ? new CheckRun(s["context"]!.GetValue<string>(), CheckStates.InProgress, null, null, s["target_url"]?.GetValue<string>())
-                    : new CheckRun(s["context"]!.GetValue<string>(), CheckStates.Completed, state == "success" ? Conclusions.Success : Conclusions.Failure, null,
+                    : new CheckRun(s["context"]!.GetValue<string>(), CheckStates.Completed, state == "success" ? Conclusions.Success : Conclusions.Failure,
+                        null,
                         s["target_url"]?.GetValue<string>()));
             }
 

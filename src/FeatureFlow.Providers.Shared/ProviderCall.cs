@@ -3,7 +3,7 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Shared;
 
 /// <summary>
-/// How a provider passes errors on (docs/06 section 1.1): the code inside it throws a <see cref="ProviderException"/>, its own
+/// How a provider passes errors on: the code inside it throws a <see cref="ProviderException"/>, its own
 /// (<see cref="Failure"/>) or another provider's (<see cref="ProviderResult{T}.Unwrap"/>), and each public method turns it into
 /// its result once, with <see cref="RunAsync{T}"/>. Any other exception, a cancellation among them, passes through.
 /// </summary>

@@ -6,12 +6,11 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Library;
 
 /// <summary>
-/// Expands a document's steps into the plan: fragments replaced by their steps with ids prefixed (docs/03 section 11;
-/// LOG 62), and <c>for_each</c> expanded into a <c>parallel</c> or a chain (section 8.2).
+/// Expands a document's steps into the plan: fragments replaced by their steps with ids prefixed, and <c>for_each</c>
+/// expanded into a <c>parallel</c> or a chain.
 /// </summary>
 sealed partial class StepExpander(LibrarySet libraries, DiagnosticBag d, LoadOptions options, Plan plan, PlanLayout layout, FragmentParameters parameters)
 {
-    /// <summary>Fragments may nest to a depth of 3 (docs/03 section 11).</summary>
     const int MaxFragmentDepth = 3;
 
     [GeneratedRegex(@"^params\.([a-z][a-z0-9_]*)$")]
@@ -106,7 +105,7 @@ sealed partial class StepExpander(LibrarySet libraries, DiagnosticBag d, LoadOpt
         var routes = new List<RouteSpec>();
         var routesNode = r.Node("routes");
         if (routesNode is not null && branchRoot)
-            d.Add(Checks.ParallelRoutes, "a branch has no routes: its outcome's class is reported to the join (docs/03 section 8.1)", routesNode.Location, fullId);
+            d.Add(Checks.ParallelRoutes, "a branch has no routes: its outcome's class is reported to the join", routesNode.Location, fullId);
         else if (MapReader.Of(routesNode, d, "routes", fullId) is { } rr)
             foreach (var (key, value) in rr.Map.Entries)
                 if (StepReader.ReadTarget(value, scope, d, fullId, $"route {key.Text}") is { } target)
@@ -137,7 +136,8 @@ sealed partial class StepExpander(LibrarySet libraries, DiagnosticBag d, LoadOpt
         var depth = scope.DocumentScope.Depth + 1;
         if (depth > MaxFragmentDepth)
         {
-            d.Add(Checks.Fragment, $"fragment {reference.Text} is nested {depth} deep; fragments nest at most {MaxFragmentDepth} deep", reference.Location, fullId);
+            d.Add(Checks.Fragment, $"fragment {reference.Text} is nested {depth} deep; fragments nest at most {MaxFragmentDepth} deep", reference.Location,
+                fullId);
             return;
         }
 
@@ -218,10 +218,12 @@ sealed partial class StepExpander(LibrarySet libraries, DiagnosticBag d, LoadOpt
                 break;
         }
 
-        // docs/03 section 8.2: the list is known when the plan is bound (a parameter, or the run's repositories). One
-        // known only later, such as a step's output, is plan.expand's; bound without it, the run would take one item.
+        // The list is known when the plan is bound (a parameter, or the run's repositories). One known only later, such
+        // as a step's output, is plan.expand's; bound without it, the run would take one item.
         if (known is null && items is not null && options.Repositories is not null)
-            d.Add(Checks.Expression, $"for_each.items '{items.Text}' is not known when the run starts: use a parameter or run.repositories, or plan.expand for a list made at run time",
+            d.Add(Checks.Expression,
+                $"for_each.items '{items.Text}' is not known when the run starts: use a parameter or run.repositories, or plan.expand for a list made at run " +
+                "time",
                 items.Location, fullId);
 
         container.Container = new Container
@@ -291,7 +293,7 @@ sealed partial class StepExpander(LibrarySet libraries, DiagnosticBag d, LoadOpt
             ContainerId = branchScope.ContainerId,
         };
         if (map.Has("routes"))
-            d.Add(Checks.ParallelRoutes, "a branch has no routes: its outcome's class is reported to the join (docs/03 section 8.1)",
+            d.Add(Checks.ParallelRoutes, "a branch has no routes: its outcome's class is reported to the join",
                 map["routes"]!.Location, flatScope.Prefix + branchId);
         var stripped = new YMap(map.Entries.Where(e => e.Key.Text != "routes").ToList(), map.Location);
         ExpandEntry(stripped, flatScope, lane, laneId, branchId);
@@ -358,7 +360,7 @@ sealed partial class StepExpander(LibrarySet libraries, DiagnosticBag d, LoadOpt
             layout.Lanes[branchLane] = branch.Steps;
             if (entries[i] is YMap m && m.Has("routes"))
             {
-                d.Add(Checks.ParallelRoutes, "a branch has no routes: its outcome's class is reported to the join (docs/03 section 8.1)",
+                d.Add(Checks.ParallelRoutes, "a branch has no routes: its outcome's class is reported to the join",
                     m["routes"]!.Location, scope.Prefix + m["id"].ScalarText());
                 ExpandEntry(new YMap(m.Entries.Where(e => e.Key.Text != "routes").ToList(), m.Location), branchScope, branch.Steps, branchLane, null);
             }

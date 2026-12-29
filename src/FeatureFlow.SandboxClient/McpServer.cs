@@ -5,8 +5,8 @@ using System.Text.Json.Nodes;
 namespace FeatureFlow.SandboxClient;
 
 /// <summary>
-/// Which of the engine tools a step is offered (docs/04 section 3.3), and where its output folder and checkout are.
-/// <see cref="Planning"/> (<c>FF_PLANNING</c>) offers <c>inspect_plan</c> and <c>propose_patch</c>.
+/// Which of the engine tools a step is offered, and where its output folder and checkout are. <see cref="Planning"/>
+/// (<c>FF_PLANNING</c>) offers <c>inspect_plan</c> and <c>propose_patch</c>.
 /// </summary>
 public sealed record McpSettings(string Output, string? Checkout, bool Questions, bool Checkpoint, bool Planning = false)
 {
@@ -19,11 +19,11 @@ public sealed record McpSettings(string Output, string? Checkout, bool Questions
 }
 
 /// <summary>
-/// The client in the sandbox (docs/02 section 4.2): a local stdio MCP server that serves the engine tools to the
-/// runtime and forwards each call to an agent worker replica. It assigns each question's id once, before the
-/// first attempt, so a retry against another replica resumes the same question (LOG 59). It never returns an
-/// infrastructure error to the agent: when the engine stays unreachable it ends the session resumably (LOG 60).
-/// A wrong argument is not such an error: the agent is told what to correct, here or by the endpoint's answer.
+/// The client in the sandbox: a local stdio MCP server that serves the engine tools to the runtime and forwards each
+/// call to an agent worker replica. It assigns each question's id once, before the first attempt, so a retry against
+/// another replica resumes the same question. It never returns an infrastructure error to the agent: when the engine
+/// stays unreachable it ends the session resumably. A wrong argument is not such an error: the agent is told what to
+/// correct, here or by the endpoint's answer.
 /// </summary>
 public sealed class McpServer(EngineClient engine, McpSettings settings, ClientLog log, Action? onUnreachable = null)
 {
@@ -107,7 +107,8 @@ public sealed class McpServer(EngineClient engine, McpSettings settings, ClientL
                 }, ["outcome", "summary"]),
         };
         if (settings.Questions)
-            tools.Add(Tool("ask_human", "Ask a person one question and wait for the answer. It may take hours. If no answer comes, you are told so: then use your judgement.",
+            tools.Add(Tool("ask_human",
+                "Ask a person one question and wait for the answer. It may take hours. If no answer comes, you are told so: then use your judgement.",
                 new JsonObject
                 {
                     ["question"] = new JsonObject { ["type"] = "string" },
@@ -124,22 +125,26 @@ public sealed class McpServer(EngineClient engine, McpSettings settings, ClientL
                 ["type"] = "string", ["enum"] = new JsonArray("self", "parent"),
                 ["description"] = "self (default): this run's plan; parent: the plan of the run that started this one",
             };
-            tools.Add(Tool("inspect_plan", "Read the run's plan as you may see it: its revision, your step and authority, the readable form, where the run is, " +
+            tools.Add(Tool("inspect_plan",
+                "Read the run's plan as you may see it: its revision, your step and authority, the readable form, where the run is, " +
                                            "and each step with its outcomes, routes and the step as written.",
                 new JsonObject { ["target"] = target.DeepClone() }, []));
-            tools.Add(Tool("propose_patch", "Propose a small change to the plan, checked now and sent with your next report. It takes effect only when you report: " +
+            tools.Add(Tool("propose_patch",
+                "Propose a small change to the plan, checked now and sent with your next report. It takes effect only when you report: " +
                                             "finish your work and call report as usual. A step you add must be reachable: re-route the step before it " +
                                             "(set routes.<outcome>). A later proposal that passes replaces this one; withdraw: true clears it.",
                 new JsonObject
                 {
                     ["target"] = target.DeepClone(),
                     ["base_revision"] = new JsonObject { ["type"] = "integer", ["description"] = "The plan revision inspect_plan showed you" },
-                    ["resume_at"] = new JsonObject { ["type"] = "string", ["description"] = "The step the run continues at once the change applies; required for self" },
+                    ["resume_at"] = new JsonObject { ["type"] = "string",
+                        ["description"] = "The step the run continues at once the change applies; required for self" },
                     ["reason"] = new JsonObject { ["type"] = "string", ["description"] = "Why the plan must change, for the person who reviews it" },
                     ["changes"] = new JsonObject
                     {
                         ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" },
-                        ["description"] = "The operations: insert (before or after, step), replace (target, step), remove (target), set (target, field, value), " +
+                        ["description"] =
+                            "The operations: insert (before or after, step), replace (target, step), remove (target), set (target, field, value), " +
                                           "add_branch, remove_branch, chain; each with op",
                     },
                     ["withdraw"] = new JsonObject { ["type"] = "boolean", ["description"] = "Clear your staged proposal instead" },
@@ -179,8 +184,8 @@ public sealed class McpServer(EngineClient engine, McpSettings settings, ClientL
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            // LOG 60: the agent is never given an engine error. The session ends, resumably. An unexpected fault in
-            // this client is treated the same way: an agent told of it might improvise a result (SP2 N1).
+            // The agent is never given an engine error. The session ends, resumably. An unexpected fault in this client
+            // is treated the same way: an agent told of it might improvise a result.
             log.Write("engine_unreachable", ("tool", name), ("error", e.GetType().Name + ": " + e.Message));
             SessionStop.Mark(e.Message);
             (onUnreachable ?? SessionStop.EndRuntime)();
@@ -247,7 +252,7 @@ public sealed class McpServer(EngineClient engine, McpSettings settings, ClientL
         return reply["message"]?.GetValue<string>() ?? "The engine did not answer the proposal.";
     }
 
-    /// <summary>The question's id is fixed here, once, before the first attempt (LOG 59).</summary>
+    /// <summary>The question's id is fixed here, once, before the first attempt.</summary>
     async Task<string> AskAsync(JsonObject arguments, CancellationToken cancellationToken)
     {
         var questionId = Guid.NewGuid().ToString();

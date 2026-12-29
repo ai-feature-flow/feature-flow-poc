@@ -6,8 +6,8 @@ using FeatureFlow.Validation;
 namespace FeatureFlow.Cli;
 
 /// <summary>
-/// The <c>ff</c> command line. M1: <c>ff validate &lt;library or template&gt;</c> and
-/// <c>ff show &lt;template&gt;</c>. M2: <c>ff test &lt;test file or folder&gt;</c>.
+/// The <c>ff</c> command line: <c>ff validate &lt;library or template&gt;</c>, <c>ff show &lt;template&gt;</c>,
+/// <c>ff test &lt;test file or folder&gt;</c>.
 /// </summary>
 public static class CliApp
 {
@@ -102,7 +102,7 @@ public static class CliApp
         return errors == 0 ? 0 : 1;
     }
 
-    /// <summary>Runs workflow test files (docs/09 section 4.3) against the library they sit in and any others.</summary>
+    /// <summary>Runs workflow test files against the library they sit in and any others.</summary>
     static int Test(string path, List<string> others, bool trace, TextWriter output, TextWriter error)
     {
         if (!File.Exists(path) && !Directory.Exists(path))
@@ -134,8 +134,8 @@ public static class CliApp
     }
 
     /// <summary>
-    /// The readable form with the effective policy view (docs/05 section 7): against the organisation file given, in the scope
-    /// of the team owning the repositories given, else against no organisation (the engine's and the libraries' defaults).
+    /// The readable form with the effective policy view: against the organisation file given, in the scope of the team owning
+    /// the repositories given, else against no organisation (the engine's and the libraries' defaults).
     /// </summary>
     static int Show(string path, List<string> others, string? organisationFile, List<string> repositories, TextWriter output, TextWriter error)
     {
@@ -159,7 +159,9 @@ public static class CliApp
         if (organisationFile is not null)
         {
             var d = new DiagnosticBag();
-            if (!File.Exists(organisationFile) || ConfigurationReader.ReadOrganisation(File.ReadAllText(organisationFile), Path.GetFullPath(organisationFile), d) is not { } read || d.HasErrors)
+            if (!File.Exists(organisationFile)
+                || ConfigurationReader.ReadOrganisation(File.ReadAllText(organisationFile), Path.GetFullPath(organisationFile), d) is not { } read
+                || d.HasErrors)
             {
                 error.WriteLine($"{organisationFile} is not a valid organisation file");
                 foreach (var diagnostic in d.Where(x => x.Blocks))

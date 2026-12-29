@@ -65,17 +65,16 @@ public sealed record SqlDialect
 }
 
 /// <summary>
-/// The record store over a SQL database (docs/06 section 3.12). Every kind is written by its declared rule and every named
-/// query built from its declaration (<see cref="RecordKinds"/>, <see cref="RecordQueries"/>); the open waits, the ledger with
-/// its history and the changes are written here. A database adds its <see cref="SqlDialect"/>, how it is opened, with the
-/// tables of <see cref="SqlRecordSchema"/> made, and which of its errors are expected. Every key starts with <c>org_id</c>
-/// (docs/02 section 5).
+/// The record store over a SQL database. Every kind is written by its declared rule and every named query built from its
+/// declaration (<see cref="RecordKinds"/>, <see cref="RecordQueries"/>); the open waits, the ledger with its history and the
+/// changes are written here. A database adds its <see cref="SqlDialect"/>, how it is opened, with the tables of
+/// <see cref="SqlRecordSchema"/> made, and which of its errors are expected. Every key starts with <c>org_id</c>.
 /// </summary>
 public abstract class SqlRecordStore(SqlDialect dialect) : IRecordStoreProvider
 {
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>One organisation per installation; the key is there from the start (docs/02 section 5).</summary>
+    /// <summary>One organisation per installation; the key is there from the start.</summary>
     const string Org = "default";
 
     public abstract ProviderDescription Describe();
@@ -83,7 +82,7 @@ public abstract class SqlRecordStore(SqlDialect dialect) : IRecordStoreProvider
     /// <summary>An open connection to a database that has its tables.</summary>
     protected abstract Task<DbConnection> OpenAsync(CancellationToken cancellationToken);
 
-    /// <summary>The provider error a database error is passed on as (docs/06 section 1.1), or null to let it through.</summary>
+    /// <summary>The provider error a database error is passed on as, or null to let it through.</summary>
     protected virtual ProviderException? Expected(DbException error) => null;
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) =>
@@ -105,7 +104,8 @@ public abstract class SqlRecordStore(SqlDialect dialect) : IRecordStoreProvider
             return default(Unit);
         }, cancellationToken);
 
-    public Task<ProviderResult<IReadOnlyList<T>>> QueryAsync<T>(string queryName, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
+    public Task<ProviderResult<IReadOnlyList<T>>> QueryAsync<T>(string queryName, IReadOnlyDictionary<string, string> parameters,
+        CancellationToken cancellationToken)
     {
         var (sql, args) = queryName switch
         {
@@ -158,7 +158,8 @@ public abstract class SqlRecordStore(SqlDialect dialect) : IRecordStoreProvider
         return command;
     }
 
-    async Task ExecuteAsync(DbConnection connection, DbTransaction? transaction, string sql, IEnumerable<(string, object?)> parameters, CancellationToken cancellationToken)
+    async Task ExecuteAsync(DbConnection connection, DbTransaction? transaction, string sql, IEnumerable<(string, object?)> parameters,
+        CancellationToken cancellationToken)
     {
         await using var command = Command(connection, transaction, sql, parameters);
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -246,7 +247,8 @@ public abstract class SqlRecordStore(SqlDialect dialect) : IRecordStoreProvider
     string RunTrees(string isActive, string page = "")
     {
         var order = $"ORDER BY updated_at DESC, run_id{dialect.Ordinal}";
-        var roots = $"SELECT run_id FROM runs WHERE org_id = @o AND parent_run_id IS NULL AND {dialect.Field("body", "status")} {isActive} ('starting', 'running') {order}{page}";
+        var roots = $"SELECT run_id FROM runs WHERE org_id = @o AND parent_run_id IS NULL AND {dialect.Field("body", "status")} {isActive} ('starting', " +
+            $"'running') {order}{page}";
         return $"{Tree($"SELECT run_id FROM ({roots}) AS roots")}SELECT body FROM runs WHERE org_id = @o AND run_id IN (SELECT id FROM tree) {order}";
     }
 
@@ -254,7 +256,8 @@ public abstract class SqlRecordStore(SqlDialect dialect) : IRecordStoreProvider
     string Ledger()
     {
         string Bodies(string table, string order) =>
-            $"(SELECT coalesce({dialect.JsonArray}({dialect.Json("body")} ORDER BY {order}), '[]') FROM {table} WHERE org_id = @o AND run_id IN (SELECT id FROM tree))";
+            $"(SELECT coalesce({dialect.JsonArray}({dialect.Json("body")} ORDER BY {order}), '[]') FROM {table} WHERE org_id = @o AND run_id IN (SELECT id " +
+            "FROM tree))";
         return $"""
             {Tree(Named("@r"))}SELECT {dialect.JsonObject}(
                 'findings', {dialect.Json(Bodies("findings", $"run_id{dialect.Ordinal}, finding_id{dialect.Ordinal}"))},
@@ -287,13 +290,15 @@ public abstract class SqlRecordStore(SqlDialect dialect) : IRecordStoreProvider
         if (dialect.LockChanges is { } hold)
             await ExecuteAsync(connection, transaction, hold, [], cancellationToken);
         foreach (var (runId, kind, waitId, stepId) in changes)
-            await ExecuteAsync(connection, transaction, $"INSERT INTO changes (org_id, run_id, kind, wait_id, step_id, at) VALUES (@o, @r, @k, @w, @s, {dialect.Now})",
+            await ExecuteAsync(connection, transaction,
+                $"INSERT INTO changes (org_id, run_id, kind, wait_id, step_id, at) VALUES (@o, @r, @k, @w, @s, {dialect.Now})",
                 [("@r", runId), ("@k", kind), ("@w", waitId), ("@s", stepId)], cancellationToken);
     }
 
     (string, (string, object?)[]) Changes(string queryName, IReadOnlyDictionary<string, string> parameters)
     {
-        var select = $"SELECT {dialect.JsonObject}('sequence', id, 'runId', run_id, 'kind', kind, 'waitId', wait_id, 'at', at, 'stepId', step_id) FROM changes WHERE org_id = @o";
+        var select = $"SELECT {dialect.JsonObject}('sequence', id, 'runId', run_id, 'kind', kind, 'waitId', wait_id, 'at', at, 'stepId', step_id) FROM " +
+            "changes WHERE org_id = @o";
         return queryName == Queries.LatestChange
             ? (select + " ORDER BY id DESC LIMIT 1", [])
             : (select + " AND id > @a ORDER BY id LIMIT @l",

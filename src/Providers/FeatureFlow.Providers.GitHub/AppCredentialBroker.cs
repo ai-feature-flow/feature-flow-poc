@@ -9,16 +9,15 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.GitHub;
 
 /// <summary>
-/// The GitHub App credential broker (docs/06 section 3.13), ported from Spike 2. The App's private key is read
-/// through the secrets provider or from a key file outside the repository; it is minted into a short JWT and
-/// exchanged for an installation token scoped to the requested repositories and permissions, for at most an
-/// hour.
+/// The GitHub App credential broker. The App's private key is read through the secrets provider or from a key file
+/// outside the repository; it is minted into a short JWT and exchanged for an installation token scoped to the
+/// requested repositories and permissions, for at most an hour.
 /// <para>
 /// It refuses, never narrows: a request for a repository it may not grant, a permission above the actor's
 /// ceiling, or a lifetime over an hour is refused before any call to GitHub, as a work error (<c>rejected</c>),
 /// so it is never retried. The engine may
-/// read and write contents and pull requests, and dispatch workflows (actions); an agent step may only read contents (F5). No actor is ever
-/// granted <c>administration</c>, so no credential can change branch protection.
+/// read and write contents and pull requests, and dispatch workflows (actions); an agent step may only read contents.
+/// No actor is ever granted <c>administration</c>, so no credential can change branch protection.
 /// </para>
 /// </summary>
 public sealed class AppCredentialBroker(
@@ -35,18 +34,19 @@ public sealed class AppCredentialBroker(
     public static readonly TimeSpan MaxTtl = TimeSpan.FromHours(1);
 
     /// <summary>The highest access each actor kind may hold, by permission. Anything not listed is never granted.</summary>
-    public static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Ceilings = new Dictionary<string, IReadOnlyDictionary<string, string>>
+    public static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Ceilings =
+        new Dictionary<string, IReadOnlyDictionary<string, string>>
     {
         ["engine"] = new Dictionary<string, string>
         {
             ["contents"] = "write", ["pull_requests"] = "write", ["metadata"] = "read", ["checks"] = "read", ["actions"] = "write",
-            // The tracker (LOG 184). Agents get no issues access at all (F5).
+            // The tracker. Agents get no issues access at all.
             ["issues"] = "write",
         },
         ["agent"] = new Dictionary<string, string> { ["contents"] = "read", ["metadata"] = "read" },
     };
 
-    // DR20: the default handler validates against the platform's trust store.
+    // The default handler validates against the platform's trust store, so networks with TLS inspection work.
     readonly HttpClient http = new(handler ?? new SocketsHttpHandler(), disposeHandler: handler is null) { Timeout = TimeSpan.FromSeconds(15) };
     readonly Func<DateTimeOffset> now = clock ?? (() => DateTimeOffset.UtcNow);
 
@@ -77,7 +77,8 @@ public sealed class AppCredentialBroker(
 
     static int Level(string access) => access switch { "read" => 1, "write" => 2, _ => 3 };
 
-    public async Task<ProviderResult<Credential>> IssueAsync(Actor actor, string targetSystem, CredentialScope scope, TimeSpan ttl, CancellationToken cancellationToken) =>
+    public async Task<ProviderResult<Credential>> IssueAsync(Actor actor, string targetSystem, CredentialScope scope, TimeSpan ttl,
+        CancellationToken cancellationToken) =>
         (await ProviderCall.RunAsync(() => IssueOnceAsync(actor, targetSystem, scope, ttl, cancellationToken))).WithFaultHint(GitHubApi.FaultHint);
 
     async Task<Credential> IssueOnceAsync(Actor actor, string targetSystem, CredentialScope scope, TimeSpan ttl, CancellationToken cancellationToken)
@@ -92,7 +93,8 @@ public sealed class AppCredentialBroker(
             repositories = scope.Repositories.Select(r => r[(r.IndexOf('/') + 1)..]).ToArray(),
             permissions,
         });
-        var response = await SendAsync(HttpMethod.Post, $"/app/installations/{Uri.EscapeDataString(installationId)}/access_tokens", jwt, body, cancellationToken);
+        var response = await SendAsync(HttpMethod.Post, $"/app/installations/{Uri.EscapeDataString(installationId)}/access_tokens", jwt, body,
+            cancellationToken);
         using var json = JsonDocument.Parse(response);
         if (!json.RootElement.TryGetProperty("token", out var token) || !json.RootElement.TryGetProperty("expires_at", out var expires))
             throw ProviderCall.Failure("unexpected_response", "GitHub's token response has no token or expiry");
@@ -131,7 +133,7 @@ public sealed class AppCredentialBroker(
         }, unreachable: "", timeout: "GitHub did not answer in time", cancellationToken);
     }
 
-    /// <summary>docs/06 section 1.1. The response body is not quoted: it can echo request content.</summary>
+    /// <summary>An error status as its provider error reason. The response body is not quoted: it can echo request content.</summary>
     static ProviderError Map(HttpStatusCode status, TimeSpan? retryAfter) => (int)status switch
     {
         401 => new ProviderError("unauthenticated", "GitHub refused the App's credentials"),

@@ -2,7 +2,7 @@ using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.Postgres;
 
-/// <summary>The factories of this package, by type and kind, for a host to register (docs/06 section 4).</summary>
+/// <summary>The factories of this package, by type and kind, for a host to register.</summary>
 public static class PostgresProviders
 {
     public static IReadOnlyList<ProviderFactory> Factories { get; } =
@@ -19,7 +19,8 @@ public static class PostgresProviders
     {
         var reference = c.RequiredSetting("connection_ref");
         return new PostgresRecordStore(ct => (c.Provider("secrets") as ISecretsProvider
-                                              ?? throw new InvalidOperationException($"providers.record_store.instances.{c.Instance.Name} needs a secrets provider"))
+                                              ?? throw new InvalidOperationException(
+                                                  $"providers.record_store.instances.{c.Instance.Name} needs a secrets provider"))
             .ResolveAsync(reference, ct));
     }
 }

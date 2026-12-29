@@ -3,12 +3,12 @@ using System.Text.Json.Nodes;
 namespace FeatureFlow.SandboxClient;
 
 /// <summary>
-/// The hook command (docs/02 section 4.1): sends the runtime's hook input to a replica and applies its decision.
-/// Unreachable is not denied (risk R19): it holds and retries across replicas for the hold time, then marks the session
-/// stopped in a resumable state and, on the pre-tool-use hook, applies the reply the step's runtime gave it in
-/// <c>FF_HOOK_UNREACHABLE</c>, or blocks the call with exit 2 when it gave none. It knows no runtime: a denial carries the
-/// step's runtime's reply (what to print and the exit code), and a call with no decision is blocked with exit 2 and the
-/// reason on standard error, which every runtime's CLI reads as blocked (LOG 444).
+/// The hook command: sends the runtime's hook input to a replica and applies its decision. Unreachable is not denied: it
+/// holds and retries across replicas for the hold time, then marks the session stopped in a resumable state and, on the
+/// pre-tool-use hook, applies the reply the step's runtime gave it in <c>FF_HOOK_UNREACHABLE</c>, or blocks the call with
+/// exit 2 when it gave none. It knows no runtime: a denial carries the step's runtime's reply (what to print and the exit
+/// code), and a call with no decision is blocked with exit 2 and the reason on standard error, which every runtime's CLI
+/// reads as blocked.
 /// </summary>
 public static class HookCommand
 {

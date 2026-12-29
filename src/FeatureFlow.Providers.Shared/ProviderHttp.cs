@@ -3,7 +3,7 @@ using System.Net.Sockets;
 
 namespace FeatureFlow.Providers.Shared;
 
-/// <summary>The HTTP failures every remote system has in common, by docs/06 section 1.1's reasons.</summary>
+/// <summary>The HTTP failures every remote system has in common, as provider error reasons.</summary>
 public static class ProviderHttp
 {
     /// <summary>

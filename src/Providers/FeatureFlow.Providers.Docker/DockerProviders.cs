@@ -3,12 +3,13 @@ using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.Docker;
 
-/// <summary>The factories of this package, by type and kind, for a host to register (docs/06 section 4).</summary>
+/// <summary>The factories of this package, by type and kind, for a host to register.</summary>
 public static class DockerProviders
 {
     public static IReadOnlyList<ProviderFactory> Factories { get; } =
     [
-        new("sandbox", "docker", ["image", "allowed_images", "user", "cpu", "memory", "pids", "docker", "network_access", "allowed_hosts"], c => new DockerSandbox(
+        new("sandbox", "docker", ["image", "allowed_images", "user", "cpu", "memory", "pids", "docker", "network_access", "allowed_hosts"],
+            c => new DockerSandbox(
             c.RequiredSetting("image"),
             c.Setting("user") ?? "node",
             Cpu(c),
@@ -34,7 +35,8 @@ public static class DockerProviders
         return hosts.Select(host => Uri.TryCreate("https://" + host, UriKind.Absolute, out var uri) && uri is { PathAndQuery: "/", UserInfo: "", Fragment: "" }
                 && Uri.CheckHostName(uri.IdnHost) != UriHostNameType.Unknown
             ? uri
-            : throw new InvalidOperationException($"{where}: '{host}' is not a host name or address, or one with a port, such as registry.npmjs.org or nuget.internal:8443")).ToList();
+            : throw new InvalidOperationException(
+                $"{where}: '{host}' is not a host name or address, or one with a port, such as registry.npmjs.org or nuget.internal:8443")).ToList();
     }
 
     static decimal Cpu(ProviderContext c) =>

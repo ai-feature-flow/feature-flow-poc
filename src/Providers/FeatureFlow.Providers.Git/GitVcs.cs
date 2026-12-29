@@ -7,11 +7,11 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.Git;
 
 /// <summary>
-/// The Git VCS provider (docs/06 section 3.3). The remote is reached from a cache of bare
-/// clones on the worker (docs/02 section 6), in a folder of this process's own under the cache root,
-/// with a credential from the broker given to <c>git</c> in its environment, never in a command line or a URL. A working copy in a sandbox is reached through the sandbox
-/// provider; commits leave it as a bundle (LOG 34). Every push names the revision it expects the reference to
-/// have, so the remote refuses it if anything moved (<c>base_moved</c>).
+/// The Git VCS provider. The remote is reached from a cache of bare clones on the worker, in a folder of this process's
+/// own under the cache root, with a credential from the broker given to <c>git</c> in its environment, never in a
+/// command line or a URL. A working copy in a sandbox is reached through the sandbox provider; commits leave it as a
+/// bundle. Every push names the revision it expects the reference to have, so the remote refuses it if anything moved
+/// (<c>base_moved</c>).
 /// </summary>
 public sealed class GitVcs(
     string remoteTemplate,
@@ -25,7 +25,7 @@ public sealed class GitVcs(
 
     /// <summary>
     /// This process's folder under the cache root: its id and a random suffix (process ids repeat across containers and
-    /// restarts), so no other process uses its clones and only the in-process gate per clone is needed (LOG 147).
+    /// restarts), so no other process uses its clones and only the in-process gate per clone is needed.
     /// </summary>
     static readonly string ProcessFolder = $"p{Environment.ProcessId}-{Guid.NewGuid().ToString("N")[..8]}";
 
@@ -98,7 +98,7 @@ public sealed class GitVcs(
             var inSandbox = "/ff/tmp/checkout.bundle";
             (await sandboxes().CopyInAsync(target.Sandbox, bundle, inSandbox, readOnly: false, cancellationToken)).Unwrap();
             var path = target.Path;
-            // A repository with no remote: the agent has nothing to push to (F5).
+            // A repository with no remote: the agent has nothing to push to.
             var script = $"set -e; git init -q {Q(path)}; cd {Q(path)}; git fetch -q {Q(inSandbox)} {Q(bundled)}; " +
                          $"git checkout -q -B {Q(branch)} {Q(revision)}; rm -f {Q(inSandbox)}";
             await ShAsync(target.Sandbox, new SandboxCommand(["sh", "-c", script]), $"checkout/{Guid.NewGuid():N}", cancellationToken);
@@ -113,7 +113,8 @@ public sealed class GitVcs(
     public Task<ProviderResult<string?>> CommitAllAsync(WorkingCopyRef copy, string message, CancellationToken cancellationToken) =>
         ProviderCall.RunAsync<string?>(async () =>
         {
-            var run = await InCopyAsync(copy, $"git add -A && if git diff --cached --quiet; then echo NONE; else git commit -q -m {Q(message)} && git rev-parse HEAD; fi", cancellationToken);
+            var run = await InCopyAsync(copy,
+                $"git add -A && if git diff --cached --quiet; then echo NONE; else git commit -q -m {Q(message)} && git rev-parse HEAD; fi", cancellationToken);
             var text = run.Trim();
             return text == "NONE" ? null : text.Split('\n').Last().Trim();
         });
@@ -123,7 +124,8 @@ public sealed class GitVcs(
         {
             var file = $"/ff/tmp/commits-{Guid.NewGuid():N}.bundle";
             var run = await InCopyAsync(copy,
-                $"mkdir -p /ff/tmp && git rev-parse HEAD && git rev-list --count {Q(sinceRevision)}..HEAD && git bundle create -q {Q(file)} HEAD ^{Q(sinceRevision)}", cancellationToken);
+                $"mkdir -p /ff/tmp && git rev-parse HEAD && git rev-list --count {Q(sinceRevision)}..HEAD && git bundle create -q {Q(file)} HEAD " +
+                $"^{Q(sinceRevision)}", cancellationToken);
             var lines = run.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             var bundle = await sandboxes().CopyOutAsync(copy.Sandbox, file, cancellationToken);
             // The file is of no more use, copied or not; one left behind harms nothing.
@@ -162,14 +164,17 @@ public sealed class GitVcs(
 
     public Task<ProviderResult<int>> CountCommitsAsync(WorkingCopyRef copy, string fromRevision, string toRevision, CancellationToken cancellationToken) =>
         ProviderCall.RunAsync(async () => int.Parse(
-            (await InCopyAsync(copy, $"git rev-list --count {Q(fromRevision)}..{Q(toRevision)}", cancellationToken)).Trim(), System.Globalization.CultureInfo.InvariantCulture));
+            (await InCopyAsync(copy, $"git rev-list --count {Q(fromRevision)}..{Q(toRevision)}", cancellationToken)).Trim(),
+            System.Globalization.CultureInfo.InvariantCulture));
 
-    public Task<ProviderResult<IReadOnlyList<string>>> ChangedFilesAsync(WorkingCopyRef copy, string fromRevision, string toRevision, CancellationToken cancellationToken) =>
+    public Task<ProviderResult<IReadOnlyList<string>>> ChangedFilesAsync(WorkingCopyRef copy, string fromRevision, string toRevision,
+        CancellationToken cancellationToken) =>
         ProviderCall.RunAsync<IReadOnlyList<string>>(async () =>
             (await InCopyAsync(copy, $"git diff --name-only {Q(fromRevision)} {Q(toRevision)}", cancellationToken))
             .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).ToList());
 
-    public Task<ProviderResult<IReadOnlyList<string>>> FilesAtAsync(WorkingCopyRef copy, string revision, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
+    public Task<ProviderResult<IReadOnlyList<string>>> FilesAtAsync(WorkingCopyRef copy, string revision, IReadOnlyList<string> paths,
+        CancellationToken cancellationToken) =>
         ProviderCall.RunAsync<IReadOnlyList<string>>(async () =>
         {
             if (paths.Count == 0)
@@ -251,8 +256,8 @@ public sealed class GitVcs(
         }, write: true, cancellationToken);
 
     /// <summary>
-    /// DR18: the already-landed check runs before anything else, and again when the push is refused or its answer is
-    /// lost, so a merge that landed is reported as merged, never as a failure.
+    /// The already-landed check runs before anything else, and again when the push is refused or its answer is lost, so
+    /// a merge that landed is reported as merged, never as a failure.
     /// </summary>
     public Task<ProviderResult<MergeResult>> MergeAsync(RepoRef repo, string testedRevision, string targetReference, string expectedTargetRevision,
         string method, string message, string key, CancellationToken cancellationToken) =>
@@ -319,7 +324,8 @@ public sealed class GitVcs(
     /// write a trailer (an agent's commit merged earlier), but no one can make a commit with the tested tree before the
     /// tested revision exists.
     /// </summary>
-    static async Task<bool> LandedAsync(string dir, string tested, string target, string key, IReadOnlyDictionary<string, string> env, CancellationToken cancellationToken)
+    static async Task<bool> LandedAsync(string dir, string tested, string target, string key, IReadOnlyDictionary<string, string> env,
+        CancellationToken cancellationToken)
     {
         if (await IsAncestorAsync(dir, tested, target, env, cancellationToken))
             return true;
@@ -337,9 +343,13 @@ public sealed class GitVcs(
     static async Task<string?> RevParseTreeAsync(string dir, string revision, IReadOnlyDictionary<string, string> env, CancellationToken cancellationToken) =>
         (await TryGitAsync(dir, ["rev-parse", "--verify", "-q", revision + "^{tree}"], env, cancellationToken))?.Output.Trim();
 
-    /// <summary>Fetches every branch and engine reference, for a revision that may be on the remote only; what reads the revision next reports one that is not.</summary>
+    /// <summary>
+    /// Fetches every branch and engine reference, for a revision that may be on the remote only; what reads the
+    /// revision next reports one that is not.
+    /// </summary>
     Task FetchAllAsync(string dir, RepoRef repo, IReadOnlyDictionary<string, string> env, CancellationToken cancellationToken) =>
-        TryGitAsync(dir, ["fetch", "--no-tags", UrlOf(repo), "+refs/heads/*:refs/ff-cache/heads/*", "+refs/feature-flow/*:refs/ff-cache/ff/*"], env, cancellationToken);
+        TryGitAsync(dir, ["fetch", "--no-tags", UrlOf(repo), "+refs/heads/*:refs/ff-cache/heads/*", "+refs/feature-flow/*:refs/ff-cache/ff/*"], env,
+            cancellationToken);
 
     async Task FetchAsync(string dir, RepoRef repo, IReadOnlyDictionary<string, string> env, CancellationToken cancellationToken,
         params (string Remote, string Local)[] references)
@@ -375,7 +385,8 @@ public sealed class GitVcs(
     static string RefusalOf(string text)
     {
         var lines = text.Split('\n').Select(l => l.Trim()).ToList();
-        var said = string.Join(" ", lines.Where(l => l.StartsWith("remote:", StringComparison.Ordinal)).Select(l => l["remote:".Length..].Trim()).Where(l => l.Length > 0));
+        var said = string.Join(" ", lines.Where(l => l.StartsWith("remote:", StringComparison.Ordinal)).Select(l => l["remote:".Length..].Trim())
+            .Where(l => l.Length > 0));
         return said.Length > MaxRefusalLength ? said[..MaxRefusalLength] + "..."
             : said.Length > 0 ? said
             : lines.FirstOrDefault(l => l.StartsWith('!')) ?? FirstLine(text);
@@ -402,7 +413,8 @@ public sealed class GitVcs(
     static async Task<bool> PresentAsync(string dir, string revision, IReadOnlyDictionary<string, string> env, CancellationToken cancellationToken) =>
         await TryGitAsync(dir, ["cat-file", "-e", revision + "^{commit}"], env, cancellationToken) is not null;
 
-    static async Task<bool> IsAncestorAsync(string dir, string ancestor, string revision, IReadOnlyDictionary<string, string> env, CancellationToken cancellationToken) =>
+    static async Task<bool> IsAncestorAsync(string dir, string ancestor, string revision, IReadOnlyDictionary<string, string> env,
+        CancellationToken cancellationToken) =>
         await TryGitAsync(dir, ["merge-base", "--is-ancestor", ancestor, revision], env, cancellationToken) is not null;
 
     static bool Moved(string text) =>
@@ -462,7 +474,8 @@ public sealed class GitVcs(
             }
             finally
             {
-                if (await TryGitAsync(dir, ["for-each-ref", "--format=delete %(refname)", op + "/"], withDir, CancellationToken.None) is { Output.Length: > 0 } scratch)
+                if (await TryGitAsync(dir, ["for-each-ref", "--format=delete %(refname)", op + "/"], withDir, CancellationToken.None)
+                    is { Output.Length: > 0 } scratch)
                     await TryGitAsync(dir, ["update-ref", "--stdin"], withDir, CancellationToken.None, scratch.Output);
             }
         }
@@ -488,7 +501,8 @@ public sealed class GitVcs(
         var cacheKey = $"{repo.FullName}|{write}";
         if (fresh || !credentials.TryGetValue(cacheKey, out var credential) || credential.ExpiresAt < DateTimeOffset.UtcNow.AddMinutes(5))
         {
-            var issued = (await credentialBroker.IssueAsync(Actor.Engine, "github", write ? CredentialScope.Write(repo.FullName) : CredentialScope.Read(repo.FullName),
+            var issued = (await credentialBroker.IssueAsync(Actor.Engine, "github",
+                write ? CredentialScope.Write(repo.FullName) : CredentialScope.Read(repo.FullName),
                 TimeSpan.FromHours(1), cancellationToken)).Unwrap();
             credentials[cacheKey] = credential = issued;
         }
@@ -499,9 +513,9 @@ public sealed class GitVcs(
     }
 
     /// <summary>
-    /// Review finding 10: the engine's git reads no system or global configuration and no configuration passed down by
-    /// the worker's own environment, so no credential helper (which could offer a person's credential after a 401), URL
-    /// rewrite or hooks path of the worker's user reaches it.
+    /// The engine's git reads no system or global configuration and no configuration passed down by the worker's own
+    /// environment, so no credential helper (which could offer a person's credential after a 401), URL rewrite or hooks
+    /// path of the worker's user reaches it.
     /// </summary>
     static readonly (string Key, string Value)[] Isolation = [("credential.helper", ""), ("core.hooksPath", OperatingSystem.IsWindows() ? "NUL" : "/dev/null")];
 
@@ -552,7 +566,8 @@ public sealed class GitVcs(
     {
         var start = new ProcessStartInfo("git")
         {
-            WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = input is not null, UseShellExecute = false,
+            WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = input is not null,
+            UseShellExecute = false,
         };
         foreach (var a in arguments)
             start.ArgumentList.Add(a);
@@ -578,7 +593,7 @@ public sealed class GitVcs(
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            // Review R6: a hung git must not hold the clone's gate for ever.
+            // A hung git must not hold the clone's gate for ever.
             Kill(process);
             throw ProviderCall.Failure("timeout", $"git {arguments.FirstOrDefault()} did not finish in {limit.TotalSeconds:F0} s");
         }
@@ -625,7 +640,10 @@ public sealed class GitVcs(
     /// <summary>The running operation's <see cref="CommandTimeout"/>, for the static git helpers.</summary>
     static readonly AsyncLocal<TimeSpan?> OperationTimeout = new();
 
-    /// <summary>The run when it exited 0; otherwise its classified error is thrown. Git's message is kept to its first line, which never holds the header.</summary>
+    /// <summary>
+    /// The run when it exited 0; otherwise its classified error is thrown. Git's message is kept to its first line,
+    /// which never holds the header.
+    /// </summary>
     static GitRun Succeeded(GitRun run, string what)
     {
         if (run.Exit == 0)
@@ -635,8 +653,8 @@ public sealed class GitVcs(
     }
 
     /// <summary>
-    /// docs/06 section 1.1 for git's own messages. Credentials and HTTP refusals are checked first, because git reports
-    /// them as "unable to access", which alone means the remote could not be reached.
+    /// The provider error reason for git's own messages. Credentials and HTTP refusals are checked first, because git
+    /// reports them as "unable to access", which alone means the remote could not be reached.
     /// </summary>
     internal static string Classify(string text, string otherwise)
     {
@@ -660,7 +678,7 @@ public sealed class GitVcs(
     static string Q(string value) => "'" + value.Replace("'", "'\"'\"'") + "'";
 }
 
-/// <summary>The factories of this package, by type and kind, for a host to register (docs/06 section 4).</summary>
+/// <summary>The factories of this package, by type and kind, for a host to register.</summary>
 public static class GitProviders
 {
     public static IReadOnlyList<ProviderFactory> Factories { get; } =
@@ -668,7 +686,8 @@ public static class GitProviders
         new("vcs", "git", ["remote", "cache"], c => new GitVcs(
             c.Setting("remote") ?? "https://github.com/{repo}.git",
             c.PathSetting("cache") ?? Path.Combine(Path.GetTempPath(), "feature-flow-clones"),
-            () => c.Provider("sandbox") as ISandboxProvider ?? throw new InvalidOperationException("the Git provider needs a sandbox provider for working copies"),
+            () => c.Provider("sandbox") as ISandboxProvider
+                ?? throw new InvalidOperationException("the Git provider needs a sandbox provider for working copies"),
             () => c.Provider("artifact_store") as IArtifactStoreProvider ?? throw new InvalidOperationException("the Git provider needs an artifact store"),
             () => c.Provider("credential_broker") as ICredentialBroker)),
     ];

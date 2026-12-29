@@ -14,16 +14,19 @@ namespace FeatureFlow.Validation;
 /// </summary>
 public static class RunStartChecks
 {
-    /// <summary>The plan schema this engine reads (docs/08 section 2, <c>requires.plan_schema</c>).</summary>
+    /// <summary>The plan schema this engine reads (<c>requires.plan_schema</c>).</summary>
     public const long PlanSchema = 1;
 
-    /// <summary>What an agent step needs (docs/04 section 3): a sandbox, a VCS provider and the agent runtime its role maps to.</summary>
+    /// <summary>What an agent step needs: a sandbox, a VCS provider and the agent runtime its role maps to.</summary>
     public static readonly IReadOnlyList<string> AgentNeeds = ["sandbox", "vcs", "agent_runtime"];
 
-    /// <summary>What every run needs: the stores (docs/02 section 5).</summary>
+    /// <summary>What every run needs: the stores.</summary>
     public static readonly IReadOnlyList<string> RunNeeds = ["artifact_store", "record_store"];
 
-    /// <summary>One need of a plan: the provider type, who needs it, and whether an agent step does, with its role (which picks the runtime instance).</summary>
+    /// <summary>
+    /// One need of a plan: the provider type, who needs it, and whether an agent step does, with its role (which picks
+    /// the runtime instance).
+    /// </summary>
     public sealed record Need(string Type, string By, bool AgentStep = false, string? Role = null);
 
     /// <summary>
@@ -51,7 +54,8 @@ public static class RunStartChecks
             IEnumerable<string> stepNeeds = step.Form switch
             {
                 StepForm.Agent => AgentNeeds,
-                StepForm.Action => step.Descriptor?.NeedsFor(step.With?.Entries.Where(e => e.Value is not YScalar { IsNull: true }).Select(e => e.Key.Text) ?? []) ?? [],
+                StepForm.Action => step.Descriptor?.NeedsFor(
+                    step.With?.Entries.Where(e => e.Value is not YScalar { IsNull: true }).Select(e => e.Key.Text) ?? []) ?? [],
                 _ => [],
             };
             if (step.Tracker is not null)
@@ -81,7 +85,8 @@ public static class RunStartChecks
             var mapped = need.AgentStep && need.Type == "agent_runtime" ? runtimeOfRole(need.Role) : null;
             if (configured(need.Type, mapped?.Instance) || !reported.Add((need.Type, mapped?.Instance)))
                 continue;
-            var what = mapped is { } m ? $"{need.Type} instance '{m.Instance}' (role_mapping.{m.Key}) is not configured" : $"no {need.Type} provider is configured";
+            var what = mapped is { } m ? $"{need.Type} instance '{m.Instance}' (role_mapping.{m.Key}) is not configured"
+                : $"no {need.Type} provider is configured";
             d.Add(Checks.Providers, $"{what}; needed by {need.By}");
         }
     }
@@ -111,12 +116,12 @@ public static class RunStartChecks
         var used = TrackerStatuses(plan);
         if (used.Count > 0 && !used.Overlaps(mapped))
             d.Add(Checks.Providers, $"the status_map of tracker instance '{instance}' maps none of the statuses this plan moves issues to " +
-                                       $"({string.Join(", ", used.Order(StringComparer.Ordinal))}); map them to the tracker's (docs/07 section 2)");
+                                       $"({string.Join(", ", used.Order(StringComparer.Ordinal))}); map them to the tracker's statuses");
     }
 
     /// <summary>
     /// Check 19's requirements: each library's <c>requires.engine</c> range holds for this engine's version and
-    /// its <c>requires.plan_schema</c> is one this engine reads (docs/08 section 2).
+    /// its <c>requires.plan_schema</c> is one this engine reads.
     /// </summary>
     public static void LibraryRequirements(LibrarySet libraries, string engineVersion, DiagnosticBag d)
     {
@@ -137,9 +142,9 @@ public static class RunStartChecks
     }
 
     /// <summary>
-    /// Check 23, F1 (docs/05 section 2): a merge step into a repository's default branch may ask to merge without
-    /// a person's approval only where <paramref name="engineMayMerge"/> matches the repository. <paramref name="engineCanMerge"/> is null
-    /// when it cannot be decided at run start; that is refused too, because a safety floor is not left to chance.
+    /// Check 23: a merge step into a repository's default branch may ask to merge without a person's approval only
+    /// where <paramref name="engineMayMerge"/> matches the repository. <paramref name="engineCanMerge"/> is null when
+    /// it cannot be decided at run start; that is refused too, because a safety floor is not left to chance.
     /// </summary>
     public static void EngineMerge(string stepId, string repository, string defaultBranch, bool? engineCanMerge, IReadOnlyList<string> engineMayMerge,
         SourceLocation? location, DiagnosticBag d)
@@ -147,15 +152,18 @@ public static class RunStartChecks
         if (engineCanMerge == false || RepositoryPatterns.Any(engineMayMerge, repository))
             return;
         d.Add(Checks.EngineMerge, engineCanMerge is null
-            ? $"{stepId} merges into {repository}'s default branch {defaultBranch}, and whether it asks for an engine merge cannot be decided at run start; set engine_can_merge from parameters"
-            : $"{stepId} asks for an engine merge into {repository}'s default branch {defaultBranch} without a person's approval; the organisation does not allow it (policy.merge.default_branch.engine_may_merge). Set engine_can_merge: false so a person approves the merge",
+            ? $"{stepId} merges into {repository}'s default branch {defaultBranch}, and whether it asks for an engine merge cannot be decided at run start; " +
+              "set engine_can_merge from parameters"
+            : $"{stepId} asks for an engine merge into {repository}'s default branch {defaultBranch} without a person's approval; the organisation does not " +
+              "allow it (policy.merge.default_branch.engine_may_merge). Set engine_can_merge: false so a person approves the merge",
             location, stepId);
     }
 
     /// <summary>
-    /// Check 24: the default branch of each repository the run targets is protected (docs/05 section 2, the final
-    /// fallback). Any protection counts, classic or rulesets (LOG 147). An unprotected one is a warning where the person who
-    /// started the run accepted it (<paramref name="acceptedBy"/>), unless the organisation requires protection (<paramref name="required"/>).
+    /// Check 24: the default branch of each repository the run targets is protected, the last thing that stops an
+    /// unwanted merge. Any protection counts, classic or rulesets. An unprotected one is a warning where the person who
+    /// started the run accepted it (<paramref name="acceptedBy"/>), unless the organisation requires protection
+    /// (<paramref name="required"/>).
     /// </summary>
     public static void BranchProtection(string repository, string defaultBranch, bool isProtected, bool required, string? acceptedBy, DiagnosticBag d)
     {
@@ -163,30 +171,35 @@ public static class RunStartChecks
             return;
         var what = $"{repository}'s default branch {defaultBranch} has no branch protection";
         if (required)
-            d.Add(Checks.BranchProtection, $"{what}, which the organisation requires (policy.merge.default_branch.require_protection); protect it on the code host before running");
+            d.Add(Checks.BranchProtection,
+                $"{what}, which the organisation requires (policy.merge.default_branch.require_protection); protect it on the code host before running");
         else if (acceptedBy is null)
-            d.Add(Checks.BranchProtection, $"{what}, so the code host does not stop an unwanted push or merge; protect it, or accept this when starting the run (accept_unprotected)");
+            d.Add(Checks.BranchProtection,
+                $"{what}, so the code host does not stop an unwanted push or merge; protect it, or accept this when starting the run (accept_unprotected)");
         else
             d.AddRange([new Diagnostic(Checks.BranchProtection, Severity.Warning, $"{what}; accepted by {acceptedBy}, who started the run")]);
     }
 
     /// <summary>
-    /// Check 22 at run start: no step exceeds a locked organisation cap (docs/05 section 3.1). Covered here: each
-    /// step's caps (<see cref="StepCaps"/>, the same function a patch is checked with); a decision asking for
-    /// auto-resolution where the matching approval rule locks <c>auto</c> off.
+    /// Check 22 at run start: no step exceeds a locked organisation cap. Covered here: each step's caps
+    /// (<see cref="StepCaps"/>, the same function a patch is checked with); a decision asking for auto-resolution where
+    /// the matching approval rule locks <c>auto</c> off.
     /// </summary>
     /// <para>
     /// <paramref name="approval"/> finds the rule that governs a decision type (<see cref="Approval.For"/>); by default the
     /// organisation's rules. Where the rule does not allow auto-resolution and does not lock it off, the request is not
-    /// refused but has no effect, and a warning says so (docs/05 section 3.1: validation reports where a request was capped).
+    /// refused but has no effect, and a warning says so.
     /// </para>
-    public static void Caps(Plan plan, PolicyConfig policy, Func<Step, long> allowance, DiagnosticBag d, bool root = true, Func<string, EffectiveApproval>? approval = null)
+    public static void Caps(Plan plan, PolicyConfig policy, Func<Step, long> allowance, DiagnosticBag d, bool root = true,
+        Func<string, EffectiveApproval>? approval = null)
     {
         approval ??= type => Approval.For(type, policy, null, []);
-        // F11 is a floor: no template exceeds the organisation's ceiling, so it is locked whatever the file says. Only a root's
-        // budget counts (LOG 187): a child's own is not read, so it is not checked.
+        // No template exceeds the organisation's ceiling on work items, so it is locked whatever the file says. Only a root's
+        // budget counts: a child's own is not read, so it is not checked.
         if (root && plan.Document.MaxWorkItems is { } asked && policy.MaxWorkItems is { } workItems && asked > workItems)
-            d.Add(Checks.LockedCap, $"budget.max_work_items {asked.ToString(CultureInfo.InvariantCulture)} is above policy.budgets.max_work_items.ceiling {workItems.ToString(CultureInfo.InvariantCulture)} (F11)");
+            d.Add(Checks.LockedCap,
+                $"budget.max_work_items {asked.ToString(CultureInfo.InvariantCulture)} is above policy.budgets.max_work_items.ceiling " +
+                $"{workItems.ToString(CultureInfo.InvariantCulture)}");
         var caps = StepCaps.Of(policy);
         foreach (var step in plan.AllSteps)
         {

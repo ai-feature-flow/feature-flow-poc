@@ -8,10 +8,10 @@ using FeatureFlow.Interpreter.Wire;
 namespace FeatureFlow.Cli;
 
 /// <summary>
-/// <c>ff session</c>: a person's side of an interactive session (docs/04 section 4.4), over the API and authenticated as
-/// the person (the token, where the API needs one, from <c>--token-file</c> or <c>FF_API_TOKEN</c>). <c>ff session mcp</c> serves the same fetch,
-/// check and submit to the person's agent tool as an MCP server on stdio. A check and a submission name a full commit,
-/// by default the working copy's <c>HEAD</c>, which must be pushed to the session's branch.
+/// <c>ff session</c>: a person's side of an interactive session, over the API and authenticated as the person (the
+/// token, where the API needs one, from <c>--token-file</c> or <c>FF_API_TOKEN</c>). <c>ff session mcp</c> serves the
+/// same fetch, check and submit to the person's agent tool as an MCP server on stdio. A check and a submission name a
+/// full commit, by default the working copy's <c>HEAD</c>, which must be pushed to the session's branch.
 /// </summary>
 public static class SessionCommands
 {
@@ -97,7 +97,10 @@ public sealed class SessionClient(HttpClient http)
         return (0, text.ToString());
     }
 
-    /// <summary>The workspace: where to work, the files to write, the checks, the prompt; with <paramref name="folder"/>, also written there with the drafts and the context.</summary>
+    /// <summary>
+    /// The workspace: where to work, the files to write, the checks, the prompt; with <paramref name="folder"/>, also
+    /// written there with the drafts and the context.
+    /// </summary>
     public async Task<(int, string)> FetchAsync(string sid, string? folder)
     {
         if (NotAnId(sid) is { } refused)
@@ -173,7 +176,8 @@ public sealed class SessionClient(HttpClient http)
             return refused;
         if (Revision(revision) is not { } commit)
             return (2, "no commit to submit: give --revision <full commit id>, or run this in a git working copy\n");
-        var (reply, failure) = await PostAsync<SessionSubmitRequest, AnswerResponse>($"sessions/{Uri.EscapeDataString(sid)}/submit", new SessionSubmitRequest(commit, reason));
+        var (reply, failure) = await PostAsync<SessionSubmitRequest, AnswerResponse>($"sessions/{Uri.EscapeDataString(sid)}/submit",
+            new SessionSubmitRequest(commit, reason));
         return reply is null ? (1, failure) : (0, $"submitted {commit}: {reply.Result}\n");
     }
 
@@ -181,11 +185,12 @@ public sealed class SessionClient(HttpClient http)
     {
         if (NotAnId(sid) is { } refused)
             return refused;
-        var (reply, failure) = await PostAsync<SessionAbandonRequest, AnswerResponse>($"sessions/{Uri.EscapeDataString(sid)}/abandon", new SessionAbandonRequest(reason));
+        var (reply, failure) = await PostAsync<SessionAbandonRequest, AnswerResponse>($"sessions/{Uri.EscapeDataString(sid)}/abandon",
+            new SessionAbandonRequest(reason));
         return reply is null ? (1, failure) : (0, $"abandoned: {reply.Result}\n");
     }
 
-    /// <summary>A session id comes from text an agent may have read (LOG 242): anything not of its form is refused, never sent.</summary>
+    /// <summary>A session id comes from text an agent may have read: anything not of its form is refused, never sent.</summary>
     static (int, string)? NotAnId(string sid) => SessionNames.IsId(sid) ? null : (2, $"'{sid}' is not a session id (<run id>.<wait id>)\n");
 
     /// <summary>The commit named, or the working copy's HEAD; null when there is neither.</summary>
@@ -240,9 +245,8 @@ public sealed class SessionClient(HttpClient http)
 }
 
 /// <summary>
-/// The engine's MCP server for a person's agent tool (docs/04 section 4.4): stdio JSON-RPC with tools <c>session_fetch</c>,
-/// <c>session_check</c> and <c>session_submit</c>, each the <c>ff session</c> command of that name, authenticated as the
-/// person through the API.
+/// The engine's MCP server for a person's agent tool: stdio JSON-RPC with tools <c>session_fetch</c>, <c>session_check</c>
+/// and <c>session_submit</c>, each the <c>ff session</c> command of that name, authenticated as the person through the API.
 /// </summary>
 public sealed class SessionMcpServer(SessionClient client)
 {
@@ -279,7 +283,8 @@ public sealed class SessionMcpServer(SessionClient client)
             if (id is null)
                 continue;
             var reply = result is null
-                ? new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["error"] = new JsonObject { ["code"] = -32601, ["message"] = $"method not found: {message?["method"]}" } }
+                ? new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id,
+                    ["error"] = new JsonObject { ["code"] = -32601, ["message"] = $"method not found: {message?["method"]}" } }
                 : new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["result"] = result };
             await output.WriteLineAsync(reply.ToJsonString());
             await output.FlushAsync();
@@ -324,7 +329,8 @@ public sealed class SessionMcpServer(SessionClient client)
         const string Revision = "The full id of a commit pushed to the session's branch; default the working copy's HEAD";
         return
         [
-            Tool("session_fetch", "Fetch the session: the repository, branch and folder to work in, the files to write, the checks you may run, and the prompt.",
+            Tool("session_fetch",
+                "Fetch the session: the repository, branch and folder to work in, the files to write, the checks you may run, and the prompt.",
                 ("session_id", "The session's id", true)),
             Tool("session_check", "Run the check of a later step on a commit, as that step will run it after submission, and wait for its result.",
                 ("session_id", "The session's id", true), ("step", "A step the session's checks name", true), ("revision", Revision, false)),

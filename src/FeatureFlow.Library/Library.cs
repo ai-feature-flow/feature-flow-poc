@@ -4,9 +4,9 @@ using FeatureFlow.Model.Yaml;
 namespace FeatureFlow.Library;
 
 /// <summary>
-/// One library: from a folder (the <c>directory</c> source, docs/08 section 3), or from a snapshot of its
-/// files, which is how workflow code loads the libraries a run's lock names. Content items are named by
-/// reference, never by path: the folder layout of docs/08 section 1 maps names to files.
+/// One library: from a folder (the <c>directory</c> source), or from a snapshot of its files, which is how workflow
+/// code loads the libraries a run's lock names. Content items are named by reference, never by path: the folder layout
+/// maps names to files.
 /// </summary>
 public sealed class Library
 {
@@ -133,7 +133,7 @@ public sealed class Library
 
         foreach (var (key, path) in items)
             if (!Model.Plans.StepReader.SnakeCase().IsMatch(key.Name))
-                diagnostics.Add(Checks.Schema, $"item name '{key.Name}' must be snake_case (LOG 43)", new SourceLocation(Relative(path), 1, 1));
+                diagnostics.Add(Checks.Schema, $"item name '{key.Name}' must be snake_case", new SourceLocation(Relative(path), 1, 1));
 
         var decisionTypes = new List<DecisionTypeItem>();
         var decisionTypeErrors = new DiagnosticBag();
@@ -224,7 +224,8 @@ public sealed class LibrarySet
 
     /// <summary>The names of the parameters a template declares; none when it does not resolve.</summary>
     public IReadOnlyList<string> ParametersOf(string? template) =>
-        LibraryReference.TryParse(template ?? "") is { } reference && (Resolve(reference)?.Yaml(reference.Type, reference.Name) as YMap)?["parameters"] is YMap parameters
+        LibraryReference.TryParse(template ?? "") is { } reference
+            && (Resolve(reference)?.Yaml(reference.Type, reference.Name) as YMap)?["parameters"] is YMap parameters
             ? parameters.Keys.ToList()
             : [];
 

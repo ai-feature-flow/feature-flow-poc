@@ -101,7 +101,8 @@ public sealed class FakeScript
     public ScriptVisit? Visit(StepIdentity step)
     {
         List<ScriptVisit>? Find(Dictionary<string, List<ScriptVisit>> visits) =>
-            visits.GetValueOrDefault($"{step.Template}:{step.StepId}") ?? visits.GetValueOrDefault(step.StepId) ?? visits.GetValueOrDefault($"{step.Template}:*");
+            visits.GetValueOrDefault($"{step.Template}:{step.StepId}") ?? visits.GetValueOrDefault(step.StepId)
+            ?? visits.GetValueOrDefault($"{step.Template}:*");
         var visits = Find(steps) ?? Find(defaults);
         return visits is null || visits.Count == 0 ? null : visits[Math.Min(step.Execution - 1, visits.Count - 1)];
     }
@@ -184,7 +185,8 @@ sealed partial class Reporter(Func<IArtifactStoreProvider> store)
                 return new ProviderError("cannot_answer", $"scripted: {step.StepId} cannot answer");
             case "infrastructure":
                 var count = failures.AddOrUpdate(step.IdempotencyKey, 1, (_, n) => n + 1);
-                return count <= visit.Times ? new ProviderError("unreachable", $"scripted infrastructure failure {count} of {visit.Times} at {step.StepId}") : null;
+                return count <= visit.Times ? new ProviderError("unreachable", $"scripted infrastructure failure {count} of {visit.Times} at {step.StepId}")
+                    : null;
             default:
                 return null;
         }
@@ -195,12 +197,13 @@ sealed partial class Reporter(Func<IArtifactStoreProvider> store)
 /// What the scripted and recording runtimes do in the sandbox an agent step runs in, through the sandbox provider's own
 /// calls, so the step's real path (commit, push to the hidden reference, move the branch, copy artifacts out) runs as with
 /// a real agent in any sandbox: a step with write access changes the checkout, one file per run and step
-/// (<c>work/&lt;run id&gt;/&lt;step id&gt;.txt</c>, so sibling runs do not edit the same file) rewritten each execution, as an agent's edit
-/// would (unless its step id is in <c>no_edits</c>, such as a fixer that commits no fix); the hook calls of an agent that
-/// reads every file of the checkout are recorded, as the hook endpoint would, so std's reviewers do not re-read for ever
-/// (<c>changed_files_unread</c>); and the artifacts the report names are copied into the sandbox's output folder. The
-/// sandbox is the <c>memory</c> one of the runtime's <c>world</c> when that holds it, else the installation's default
-/// sandbox provider's (LOG 371). With no sandbox (no step paths) the report keeps its artifact store references.
+/// (<c>work/&lt;run id&gt;/&lt;step id&gt;.txt</c>, so sibling runs do not edit the same file) rewritten each execution,
+/// as an agent's edit would (unless its step id is in <c>no_edits</c>, such as a fixer that commits no fix); the hook
+/// calls of an agent that reads every file of the checkout are recorded, as the hook endpoint would, so std's reviewers do
+/// not re-read for ever (<c>changed_files_unread</c>); and the artifacts the report names are copied into the sandbox's
+/// output folder. The sandbox is the <c>memory</c> one of the runtime's <c>world</c> when that holds it, else the
+/// installation's default sandbox provider's. With no sandbox (no step paths) the report keeps its artifact store
+/// references.
 /// </summary>
 sealed class SandboxActing(InMemoryForge forge, MemorySandbox memory, Func<ISandboxProvider?> installed, Func<IArtifactStoreProvider> store,
     Func<IRecordStoreProvider?> records, IReadOnlySet<string> noEdits)
@@ -224,16 +227,19 @@ sealed class SandboxActing(InMemoryForge forge, MemorySandbox memory, Func<ISand
         var checkout = task.Paths!.Checkout;
         if (task.WriteAccess != "none" && !noEdits.Contains(task.Step.StepId))
         {
-            var edit = (await store().PutAsync(new MemoryStream(Encoding.UTF8.GetBytes($"{task.Step.StepId} execution {task.Step.Execution}, session {task.Session}\n")),
+            var edit = (await store()
+                .PutAsync(new MemoryStream(Encoding.UTF8.GetBytes($"{task.Step.StepId} execution {task.Step.Execution}, session {task.Session}\n")),
                 cancellationToken)).Unwrap();
-            (await sandboxes.CopyInAsync(sandbox, edit, $"{checkout}/work/{task.Step.RunId}/{task.Step.StepId}.txt", readOnly: false, cancellationToken)).Unwrap();
+            (await sandboxes.CopyInAsync(sandbox, edit, $"{checkout}/work/{task.Step.RunId}/{task.Step.StepId}.txt", readOnly: false, cancellationToken))
+                .Unwrap();
         }
 
         var read = await FilesAsync(sandboxes, sandbox, task, cancellationToken);
         if (records() is not { } recordStore)
             return;
         var at = DateTimeOffset.UtcNow;
-        var hooks = read.Select(p => new AgentEventRecord(task.Step.IdempotencyKey, "hook_post_tool_use", $"Read {checkout}/{p}", at, new() { File = $"{checkout}/{p}" }))
+        var hooks = read.Select(p => new AgentEventRecord(task.Step.IdempotencyKey, "hook_post_tool_use", $"Read {checkout}/{p}", at,
+            new() { File = $"{checkout}/{p}" }))
             .Prepend(new AgentEventRecord(task.Step.IdempotencyKey, "hook_pre_tool_use", "Read", at)).ToList();
         (await recordStore.AppendAsync(new RecordBatch(AgentEvents: hooks), cancellationToken)).Unwrap();
     }
@@ -249,7 +255,8 @@ sealed class SandboxActing(InMemoryForge forge, MemorySandbox memory, Func<ISand
                 return files.Keys.ToList();
         }
 
-        var (exit, output) = (await sandboxes.RunAsync(sandbox, new SandboxCommand(["git", "ls-files", "--cached", "--others", "--exclude-standard"], WorkingDirectory: task.Paths!.Checkout),
+        var (exit, output) = (await sandboxes.RunAsync(sandbox, new SandboxCommand(["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+            WorkingDirectory: task.Paths!.Checkout),
             $"scripted-files/{Guid.NewGuid():N}", cancellationToken)).Unwrap();
         return exit == 0
             ? output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -280,10 +287,11 @@ sealed class SandboxActing(InMemoryForge forge, MemorySandbox memory, Func<ISand
 
     /// <summary>
     /// A scripted artifact <c>{ triage_each_open: &lt;state&gt; }</c> becomes a triage of every open finding in the ledger
-    /// view the engine staged for the step (LOG 63), as a triager or verifying reviewer would write from it. With
+    /// view the engine staged for the step, as a triager or verifying reviewer would write from it. With
     /// <c>non_blocking: &lt;state&gt;</c> too, open findings that are not blocking get that state instead.
     /// </summary>
-    async Task<string> TriageEachOpenAsync(ISandboxProvider sandboxes, SandboxHandle sandbox, AgentTask task, string content, CancellationToken cancellationToken)
+    async Task<string> TriageEachOpenAsync(ISandboxProvider sandboxes, SandboxHandle sandbox, AgentTask task, string content,
+        CancellationToken cancellationToken)
     {
         if (!content.Contains("triage_each_open", StringComparison.Ordinal))
             return content;
@@ -303,9 +311,9 @@ sealed class SandboxActing(InMemoryForge forge, MemorySandbox memory, Func<ISand
 }
 
 /// <summary>
-/// A fake agent runtime driven by a script (M3: "the agent step backed by a scripted fake runtime"). A session
-/// finishes after the visit's delay; sessions are kept in memory, keyed by the step's idempotency key, so a
-/// retried start re-attaches. In a <c>memory</c> sandbox of its <c>world</c> it acts as <see cref="SandboxActing"/> says.
+/// A fake agent runtime driven by a script. A session finishes after the visit's delay; sessions are kept in memory,
+/// keyed by the step's idempotency key, so a retried start re-attaches. In a <c>memory</c> sandbox of its <c>world</c> it
+/// acts as <see cref="SandboxActing"/> says.
 /// </summary>
 public sealed class ScriptedAgentRuntime(FakeScript script, Func<IArtifactStoreProvider> store) : IAgentRuntimeProvider
 {
@@ -357,7 +365,7 @@ public sealed class ScriptedAgentRuntime(FakeScript script, Func<IArtifactStoreP
 }
 
 /// <summary>
-/// What the recording runtime a <c>dry_run</c> run uses writes (docs/07 section 5): each call, with its inputs, to
+/// What the recording runtime a <c>dry_run</c> run uses writes: each call, with its inputs, to
 /// <c>&lt;folder&gt;/&lt;run id&gt;.jsonl</c>. It reports what its <c>script</c> says for the step, else the step's first
 /// success outcome.
 /// </summary>
@@ -372,7 +380,8 @@ public sealed class Recorder(string folder, Func<IArtifactStoreProvider> store, 
         StepContract contract, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Folder);
-        var line = JsonSerializer.Serialize(new { kind, run = step.RunId, template = step.Template, step = step.StepId, execution = step.Execution, what, inputs });
+        var line = JsonSerializer.Serialize(new { kind, run = step.RunId, template = step.Template, step = step.StepId, execution = step.Execution,
+            what, inputs });
         lock (Gate)
             File.AppendAllText(Path.Combine(Folder, SafeName(step.RunId) + ".jsonl"), line + "\n");
         return await reporter.ReportAsync(step, contract, inputs, script?.Visit(step), cancellationToken);
@@ -382,9 +391,9 @@ public sealed class Recorder(string folder, Func<IArtifactStoreProvider> store, 
 }
 
 /// <summary>
-/// The agent runtime a <c>dry_run</c> run uses (docs/07 section 5): it records each step it is given, with its inputs, and
-/// reports as its <see cref="Recorder"/> says; in a <c>memory</c> sandbox of its <c>world</c> it acts as
-/// <see cref="SandboxActing"/> says, so the dry run's own steps run on its memory world.
+/// The agent runtime a <c>dry_run</c> run uses: it records each step it is given, with its inputs, and reports as its
+/// <see cref="Recorder"/> says; in a <c>memory</c> sandbox of its <c>world</c> it acts as <see cref="SandboxActing"/>
+/// says, so the dry run's own steps run on its memory world.
 /// </summary>
 public sealed class RecordingAgentRuntime(Recorder recorder) : IAgentRuntimeProvider
 {
@@ -422,15 +431,15 @@ public sealed class RecordingAgentRuntime(Recorder recorder) : IAgentRuntimeProv
             return new AgentResult(report, SessionEnd.Completed);
         });
 
-    public Task<ProviderResult<Unit>> StopAsync(AgentSession session, CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
+    public Task<ProviderResult<Unit>> StopAsync(AgentSession session, CancellationToken cancellationToken) =>
+        Task.FromResult(ProviderResult<Unit>.Success(default));
 }
 
 /// <summary>
-/// A provider of any type that only describes itself (kind <c>fake</c>), so
-/// check 21 (a provider of every needed type is configured) passes for a type the installation cannot serve. It is never called: a step that
-/// reaches it stops at an intervention. It is used where a plan needs a type its runs never call: the k3d smoke
-/// installation's <c>code_host</c> (<c>deploy/k3d/smoke</c>; std requires a <c>code_host</c>) and the
-/// integration tests' agent harness (<c>AgentHarness</c>).
+/// A provider of any type that only describes itself (kind <c>fake</c>), so the run-start check that a provider of every
+/// needed type is configured passes for a type the installation cannot serve. It is never called: a step that reaches it
+/// stops at an intervention. It is used where a plan needs a type its runs never call: the k3d smoke installation's
+/// <c>code_host</c> (<c>deploy/k3d/smoke</c>; std requires a <c>code_host</c>) and the integration tests' agent harness (<c>AgentHarness</c>).
 /// </summary>
 public sealed class DescribedOnlyProvider(string type) : IProvider
 {
@@ -440,8 +449,8 @@ public sealed class DescribedOnlyProvider(string type) : IProvider
 }
 
 /// <summary>
-/// The test doubles' factories, by type and kind, for a host or test to register (docs/06 section 4). Every one is
-/// development-only: composition refuses it unless the installation sets <c>development: true</c>.
+/// The test doubles' factories, by type and kind, for a host or test to register. Every one is development-only:
+/// composition refuses it unless the installation sets <c>development: true</c>.
 /// </summary>
 public static class TestingProviders
 {
@@ -450,27 +459,27 @@ public static class TestingProviders
     static IReadOnlyList<ProviderFactory> Build()
     {
         IArtifactStoreProvider Store(ProviderContext c) =>
-            c.Provider("artifact_store") as IArtifactStoreProvider ?? throw new InvalidOperationException("the fake and recording providers need an artifact store");
+            c.Provider("artifact_store") as IArtifactStoreProvider
+            ?? throw new InvalidOperationException("the fake and recording providers need an artifact store");
         FakeScript Script(ProviderContext c) => c.PathSetting("script") is { } path ? FakeScript.Read(path) : FakeScript.Empty;
 
         var list = new List<ProviderFactory>
         {
-            new("agent_runtime", "scripted", ["script", "world", "no_edits"], c => new ScriptedAgentRuntime(Script(c), () => Store(c)) { Acting = SandboxActing.Of(c, () => Store(c)) }),
+            new("agent_runtime", "scripted", ["script", "world", "no_edits"],
+                c => new ScriptedAgentRuntime(Script(c), () => Store(c)) { Acting = SandboxActing.Of(c, () => Store(c)) }),
             new("agent_runtime", "recording", ["folder", "script", "world", "no_edits"], c => new RecordingAgentRuntime(
                 new Recorder(c.PathSetting("folder") ?? c.RequiredSetting("folder"), () => Store(c), Script(c)))
             {
                 Acting = SandboxActing.Of(c, () => Store(c)),
             }),
-            // M5: in-memory source control for engine tests; providers with the same world share it.
+            // In-memory source control for engine tests; providers with the same world share it.
             new("vcs", "memory", ["world"], c => new InMemoryVcs(InMemoryForge.Named(c.Setting("world") ?? "default"))),
             new("code_host", "memory", ["world"], c => new InMemoryCodeHost(InMemoryForge.Named(c.Setting("world") ?? "default"))),
             new("ci", "memory", ["world"], c => new InMemoryCi(InMemoryForge.Named(c.Setting("world") ?? "default"), () => Store(c))),
             new("sandbox", "memory", ["world"], c => MemorySandbox.Named(c.Setting("world") ?? "default", () => Store(c))),
-            // M6: in-memory tracker, findings source and validators for engine tests.
             new("tracker", "memory", ["world"], c => InMemoryTracker.Named(c.Setting("world") ?? "default")),
             new("findings_source", "memory", ["world"], c => InMemoryFindingsSource.Named(c.Setting("world") ?? "default", () => Store(c))),
             new("validator", "memory", [], _ => new InMemoryValidators()),
-            // M7: in-memory notifications for engine tests.
             new("notifications", "memory", ["world"], c => InMemoryNotifications.Named(c.Setting("world") ?? "default")),
         };
         foreach (var type in ConfigurationReader.ProviderTypes.Where(t => t is not ("artifact_store" or "record_store" or "secrets")))

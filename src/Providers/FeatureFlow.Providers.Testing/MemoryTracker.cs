@@ -5,10 +5,9 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Providers.Testing;
 
 /// <summary>
-/// A tracker in memory (docs/06 section 3.6), for engine tests: issues keyed <c>MEM-n</c>, created in status <c>to_do</c>,
-/// moved to any status, or, given <c>statuses</c>, only to those.
-/// Providers configured with the same <c>world</c> share one tracker. <see cref="Fail"/> makes the next calls of an
-/// operation fail, as the forge's faults do.
+/// A tracker in memory, for engine tests: issues keyed <c>MEM-n</c>, created in status <c>to_do</c>, moved to any status,
+/// or, given <c>statuses</c>, only to those. Providers configured with the same <c>world</c> share one tracker.
+/// <see cref="Fail"/> makes the next calls of an operation fail, as the forge's faults do.
 /// </summary>
 public sealed class InMemoryTracker(IReadOnlyCollection<string>? statuses = null) : ITrackerProvider
 {
@@ -44,7 +43,10 @@ public sealed class InMemoryTracker(IReadOnlyCollection<string>? statuses = null
 
     public Task<ProviderResult<Unit>> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
 
-    /// <summary>The next <paramref name="times"/> calls of <paramref name="operation"/> (a method name without <c>Async</c>, such as <c>Transition</c>) fail with <paramref name="error"/>.</summary>
+    /// <summary>
+    /// The next <paramref name="times"/> calls of <paramref name="operation"/> (a method name without <c>Async</c>,
+    /// such as <c>Transition</c>) fail with <paramref name="error"/>.
+    /// </summary>
     public void Fail(string operation, ProviderError error, int times = 1)
     {
         lock (gate)
@@ -120,7 +122,8 @@ public sealed class InMemoryTracker(IReadOnlyCollection<string>? statuses = null
             if (Find(issue) is not { } stored)
                 return NotFound<Unit>(issue);
             if (mapped is not null && !mapped.Contains(status))
-                return ProviderResult<Unit>.Failure("validation_failed", $"status '{status}' is not mapped to a tracker status ({string.Join(", ", mapped.Order())})");
+                return ProviderResult<Unit>.Failure("validation_failed",
+                    $"status '{status}' is not mapped to a tracker status ({string.Join(", ", mapped.Order())})");
             stored.Status = status;
             return ProviderResult<Unit>.Success(default);
         });
@@ -162,7 +165,8 @@ public sealed class InMemoryTracker(IReadOnlyCollection<string>? statuses = null
     }
 
     static Issue View(Stored s) =>
-        new(new IssueRef(s.Key), s.Title, s.Body, s.Status, s.Labels.ToList(), s.Parent, new Dictionary<string, string>(s.Fields, StringComparer.Ordinal), $"memory://tracker/{s.Key}");
+        new(new IssueRef(s.Key), s.Title, s.Body, s.Status, s.Labels.ToList(), s.Parent, new Dictionary<string, string>(s.Fields, StringComparer.Ordinal),
+            $"memory://tracker/{s.Key}");
 
     Stored? Find(IssueRef issue) => issues.FirstOrDefault(i => i.Key == issue.Key);
 

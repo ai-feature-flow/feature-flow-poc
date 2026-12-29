@@ -11,7 +11,7 @@ namespace FeatureFlow.Validation;
 /// </summary>
 public static class PlanValidator
 {
-    /// <summary>The reserved artifact name that stages the findings ledger's current view (LOG 63).</summary>
+    /// <summary>The reserved artifact name that stages the findings ledger's current view.</summary>
     public const string FindingsLedger = "findings_ledger";
 
     public static void Validate(Plan plan, LibrarySet libraries, DiagnosticBag diagnostics)

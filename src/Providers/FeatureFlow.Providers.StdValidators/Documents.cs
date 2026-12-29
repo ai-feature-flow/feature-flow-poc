@@ -32,7 +32,7 @@ public sealed record ClaimedTest(string? Repository, string? Tier, string? Id, s
 {
     /// <summary>
     /// What the test's source must contain: the last part of its id. Not the claim's own <c>symbol</c>, which is free text an
-    /// agent could set to anything in the file (review F2).
+    /// agent could set to anything in the file.
     /// </summary>
     public string? Symbol => Id?.Split('.', '/', ':').LastOrDefault(p => p.Length > 0);
 }

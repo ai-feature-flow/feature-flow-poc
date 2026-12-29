@@ -3,7 +3,7 @@ using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.Docker;
 
-/// <summary>Runs the <c>docker</c> command line. A failure to reach the daemon is an infrastructure error (docs/06 section 1.1).</summary>
+/// <summary>Runs the <c>docker</c> command line. A failure to reach the daemon is an infrastructure error.</summary>
 public sealed class DockerCli(string executable = "docker")
 {
     public sealed record Run(int Exit, byte[] Output, string Error)
@@ -11,7 +11,8 @@ public sealed class DockerCli(string executable = "docker")
         public string Text => System.Text.Encoding.UTF8.GetString(Output);
     }
 
-    public async Task<ProviderResult<Run>> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken, Stream? input = null, TimeSpan? timeout = null)
+    public async Task<ProviderResult<Run>> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken, Stream? input = null,
+        TimeSpan? timeout = null)
     {
         var start = new ProcessStartInfo(executable)
         {
@@ -50,7 +51,8 @@ public sealed class DockerCli(string executable = "docker")
                 await process.WaitForExitAsync(cancel.Token);
                 await copy;
                 var err = await error;
-                if (process.ExitCode != 0 && (err.Contains("Cannot connect to the Docker daemon", StringComparison.Ordinal) || err.Contains("error during connect", StringComparison.Ordinal)))
+                if (process.ExitCode != 0 && (err.Contains("Cannot connect to the Docker daemon", StringComparison.Ordinal)
+                    || err.Contains("error during connect", StringComparison.Ordinal)))
                     return ProviderResult<Run>.Failure("unreachable", err.Trim());
                 return ProviderResult<Run>.Success(new Run(process.ExitCode, output.ToArray(), err));
             }

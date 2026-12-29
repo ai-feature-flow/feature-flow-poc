@@ -13,14 +13,14 @@ public sealed record ShellRun(int Exit, byte[] Output, string Error)
 }
 
 /// <summary>
-/// The part of a sandbox provider that is the same for every Linux container platform (docs/06 section 3.1): commands,
-/// copies and the agent's user, over one primitive, <see cref="ExecAsync"/>, which runs a shell script as root in the
-/// sandbox. The Docker and Kubernetes sandboxes differ only in how a sandbox is created, found, reached and removed.
+/// The part of a sandbox provider that is the same for every Linux container platform: commands, copies and the agent's
+/// user, over one primitive, <see cref="ExecAsync"/>, which runs a shell script as root in the sandbox. The Docker and
+/// Kubernetes sandboxes differ only in how a sandbox is created, found, reached and removed.
 /// <para>
 /// Commands are started detached in their own process group, with their output, process id and exit code in files
-/// under <c>/ff/cmd/&lt;id&gt;</c>, so they are polled rather than awaited and survive the worker (risk R18). The
-/// files are root's and the command alone drops to the agent's user, so the agent can neither forge its transcript
-/// or exit code nor end the script that records them (LOG 105).
+/// under <c>/ff/cmd/&lt;id&gt;</c>, so they are polled rather than awaited and survive the worker. The files are root's
+/// and the command alone drops to the agent's user, so the agent can neither forge its transcript or exit code nor end
+/// the script that records them.
 /// </para>
 /// </summary>
 public abstract class ShellSandbox(string user, Func<IArtifactStoreProvider> store, string networkAccess) : ISandboxProvider
@@ -48,17 +48,19 @@ public abstract class ShellSandbox(string user, Func<IArtifactStoreProvider> sto
     /// <summary>A sandbox's name for a step's key: stable, so a new worker finds it again, and a valid name on every platform.</summary>
     public static string NameOf(string key) => "ff-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..20];
 
-    /// <summary>Creates the sandbox's folders and an empty home with empty shell startup files (DR19), owned by the agent's user.</summary>
+    /// <summary>Creates the sandbox's folders and an empty home with empty shell startup files, owned by the agent's user.</summary>
     protected Task PrepareAsync(SandboxHandle handle, SandboxSpec spec, CancellationToken cancellationToken)
     {
         var folders = string.Join(" ", spec.Folders.Append(spec.Home).Select(Quote));
         var homeFiles = string.Join(" ", new[] { ".profile", ".bashrc", ".bash_profile", ".zshenv", ".zshrc" }.Select(f => Quote($"{spec.Home}/{f}")));
-        return Root(handle, $"mkdir -p /ff/cmd /ff/bin {folders} && touch {homeFiles} && chown -R {User} {folders} && chmod 755 /ff /ff/bin", cancellationToken);
+        return Root(handle, $"mkdir -p /ff/cmd /ff/bin {folders} && touch {homeFiles} && chown -R {User} {folders} && chmod 755 /ff /ff/bin",
+            cancellationToken);
     }
 
     static string CommandId(string key) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..16];
 
-    public Task<ProviderResult<CommandHandle>> StartCommandAsync(SandboxHandle sandbox, SandboxCommand command, string key, CancellationToken cancellationToken) =>
+    public Task<ProviderResult<CommandHandle>> StartCommandAsync(SandboxHandle sandbox, SandboxCommand command, string key,
+        CancellationToken cancellationToken) =>
         ProviderCall.RunAsync(async () =>
         {
             var id = CommandId(key);
@@ -74,11 +76,13 @@ public abstract class ShellSandbox(string user, Func<IArtifactStoreProvider> sto
                 script.Append($"cd {Quote(wd)}\n");
             script.Append("exec ").Append(command.AsRoot ? "" : $"setpriv --reuid={User} --regid={User} --init-groups --no-new-privs -- ")
                 .Append(string.Join(" ", command.Arguments.Select(Quote))).Append('\n');
-            var start = $"echo $$ > {dir}/waiter\ncd {dir}\nsetsid sh {dir}/run.sh > {dir}/out 2>&1 < /dev/null &\nchild=$!\necho $child > {dir}/pid\nset +e\nwait $child\necho $? > {dir}/exit\n";
+            var start = $"echo $$ > {dir}/waiter\ncd {dir}\nsetsid sh {dir}/run.sh > {dir}/out 2>&1 < /dev/null &\n" +
+                $"child=$!\necho $child > {dir}/pid\nset +e\nwait $child\necho $? > {dir}/exit\n";
             foreach (var (file, content) in new[] { ("run.sh", script.ToString()), ("start.sh", start) })
                 await Write(sandbox, $"{dir}/{file}", Encoding.UTF8.GetBytes(content), cancellationToken);
             // The start script is detached from this exec (its own session, no inherited streams), so it outlives it.
-            await Root(sandbox, $"touch {dir}/out && chown -R root {dir} && chmod 700 {dir} && (setsid sh {dir}/start.sh > /dev/null 2>&1 < /dev/null &)", cancellationToken);
+            await Root(sandbox, $"touch {dir}/out && chown -R root {dir} && chmod 700 {dir} && (setsid sh {dir}/start.sh > /dev/null 2>&1 < /dev/null &)",
+                cancellationToken);
             // The process id is written by the detached start script; wait for it so a status read never sees a half-started command.
             // The command has started, so a look that fails is only not an answer yet.
             for (var i = 0; i < 50; i++)
@@ -154,8 +158,11 @@ public abstract class ShellSandbox(string user, Func<IArtifactStoreProvider> sto
                 var entry = new PaxTarEntry(TarEntryType.RegularFile, Path.GetFileName(path))
                 {
                     DataStream = content,
-                    Mode = readOnly ? UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute
-                        : UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.OtherRead | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute,
+                    Mode = readOnly
+                        ? UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead
+                            | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute
+                        : UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                            | UnixFileMode.GroupRead | UnixFileMode.OtherRead | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute,
                 };
                 await writer.WriteEntryAsync(entry, cancellationToken);
             }
@@ -214,7 +221,8 @@ public abstract class ShellSandbox(string user, Func<IArtifactStoreProvider> sto
     public static string NetworkScript(IEnumerable<Uri> reach, bool internet)
     {
         var s = new StringBuilder("set -e\n");
-        s.Append("for t in iptables ip6tables; do $t -F OUTPUT; $t -A OUTPUT -o lo -j ACCEPT; $t -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT; done\n");
+        s.Append("for t in iptables ip6tables; do $t -F OUTPUT; $t -A OUTPUT -o lo -j ACCEPT; $t -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j " +
+            "ACCEPT; done\n");
         s.Append("allow() { case $1 in *:*) t=ip6tables;; *) t=iptables;; esac; $t -A OUTPUT -d \"$1\" -p \"$2\" --dport \"$3\" -j ACCEPT; }\n");
         if (internet)
             s.Append("for ns in $(awk '/^nameserver/{print $2}' /etc/resolv.conf); do allow \"$ns\" udp 53; allow \"$ns\" tcp 53; done\n");
@@ -231,8 +239,8 @@ public abstract class ShellSandbox(string user, Func<IArtifactStoreProvider> sto
     /// <summary>
     /// <see cref="NetworkScript"/>, run only when the last rule of each family is missing: for every attach, so a container
     /// restarted without its rules (by a crash, a failed or cancelled attach) is closed again, while a running agent's network
-    /// is never flushed and reopened (review R2, F1). The last rule of either kind counts, so a running sandbox keeps the
-    /// access it was created with when the installation's setting changes.
+    /// is never flushed and reopened. The last rule of either kind counts, so a running sandbox keeps the access it was
+    /// created with when the installation's setting changes.
     /// </summary>
     public static string EnsureNetworkScript(IEnumerable<Uri> reach, bool internet) =>
         "closed() { $1 -C OUTPUT -d \"$2\" -j REJECT 2>/dev/null || $1 -C OUTPUT -d \"$3\" -j REJECT 2>/dev/null; }\n"

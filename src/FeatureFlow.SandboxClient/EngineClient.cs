@@ -5,13 +5,13 @@ using System.Text.Json.Nodes;
 
 namespace FeatureFlow.SandboxClient;
 
-/// <summary>The engine stayed unreachable for the whole retry budget. Never shown to the agent (LOG 60).</summary>
+/// <summary>The engine stayed unreachable for the whole retry budget. Never shown to the agent.</summary>
 public sealed class EngineUnreachableException(string message) : Exception(message);
 
 /// <summary>
 /// Calls the agent worker's endpoint for one step, with the step's token, moving to the next replica on any
-/// connection error or server error and retrying for up to <see cref="Budget"/> of failures in a row
-/// (docs/02 section 4.2). A client error (4xx) is an answer, not a failure.
+/// connection error or server error and retrying for up to <see cref="Budget"/> of failures in a row. A client error
+/// (4xx) is an answer, not a failure.
 /// </summary>
 public sealed class EngineClient(IReadOnlyList<string> urls, string token, TimeSpan budget, ClientLog log, HttpMessageHandler? handler = null)
 {
@@ -94,9 +94,9 @@ public sealed class ClientLog(string? path)
 }
 
 /// <summary>
-/// Ends the session in a resumable state when the engine stays unreachable (LOG 60): it leaves a marker the
-/// agent worker reads as an infrastructure stop, then ends the runtime, its parent process. The agent is never
-/// told an engine error, because SP2 showed an agent given one improvises a result and reports success.
+/// Ends the session in a resumable state when the engine stays unreachable: it leaves a marker the agent worker reads
+/// as an infrastructure stop, then ends the runtime, its parent process. The agent is never told an engine error,
+/// because an agent given one improvises a result and reports success.
 /// </summary>
 public static class SessionStop
 {

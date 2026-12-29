@@ -8,7 +8,7 @@ namespace FeatureFlow.Validation;
 /// <summary>Every library reference the plan writes resolves (check 19), to an item of the type its field takes (check 1).</summary>
 sealed class ReferenceChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
 {
-    // ---- Check 19, and reference types (check 1) -----------------------------------------------
+    // ---- References (check 19) and their types (check 1) ---------------------------------------
 
     public void CheckReferences()
     {
@@ -99,7 +99,8 @@ sealed class ReferenceChecks(Plan plan, LibrarySet libraries, DiagnosticBag d)
             return;
         if (reference.Reference is not { } r)
         {
-            d.Add(Checks.Schema, LibraryReference.ConstraintRefusal(reference.Text) ?? $"'{reference.Text}' is not a library reference (<library>:<type>/<name>)",
+            d.Add(Checks.Schema, LibraryReference.ConstraintRefusal(reference.Text)
+                ?? $"'{reference.Text}' is not a library reference (<library>:<type>/<name>)",
                 reference.Location, stepId);
             return;
         }

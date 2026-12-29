@@ -7,11 +7,11 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.GitHub;
 
 /// <summary>
-/// The GitHub Actions CI provider (docs/06 section 3.5). A run is dispatched on the repository's default branch with
-/// the revision as the workflow's <c>commit_sha</c> input, so the workflow definition, and what it does with the
-/// repository's secrets, always comes from the reviewed default branch, never from a file the agent could edit.
-/// The dispatch returns the run's id (<c>return_run_details</c>), which the engine records (LOG 147); a trigger retried
-/// after a lost answer dispatches again, and the rare duplicate run is accepted. Runs are polled, never awaited.
+/// The GitHub Actions CI provider. A run is dispatched on the repository's default branch with the revision as the
+/// workflow's <c>commit_sha</c> input, so the workflow definition, and what it does with the repository's secrets,
+/// always comes from the reviewed default branch, never from a file the agent could edit. The dispatch returns the
+/// run's id (<c>return_run_details</c>), which the engine records; a trigger retried after a lost answer dispatches
+/// again, and the rare duplicate run is accepted. Runs are polled, never awaited.
 /// </summary>
 public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> store) : ICiProvider
 {
@@ -26,8 +26,8 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
     public long MaxDownloadBytes { get; init; } = 100L * 1024 * 1024;
 
     /// <summary>
-    /// How long after its dispatch a run GitHub answers 404 for is still reported queued (LOG 500): GitHub's run lookup
-    /// can miss a run for a few seconds after the dispatch returned its id. After this, 404 is <c>not_found</c>.
+    /// How long after its dispatch a run GitHub answers 404 for is still reported queued: GitHub's run lookup can miss
+    /// a run for a few seconds after the dispatch returned its id. After this, 404 is <c>not_found</c>.
     /// </summary>
     public TimeSpan DispatchGrace { get; init; } = TimeSpan.FromMinutes(5);
 
@@ -37,7 +37,8 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
 
     Task<GitHubResponse> Send(RepoRef repo, HttpMethod method, string path, object? body, CancellationToken cancellationToken,
         IReadOnlyDictionary<string, string>? permissions = null) =>
-        api.SendAsync(repo, permissions ?? (method == HttpMethod.Get ? ReadPermissions : Permissions), method, $"/repos/{repo.FullName}{path}", body, cancellationToken);
+        api.SendAsync(repo, permissions ?? (method == HttpMethod.Get ? ReadPermissions : Permissions), method, $"/repos/{repo.FullName}{path}", body,
+            cancellationToken);
 
     /// <summary>
     /// The workflow must declare a <c>commit_sha</c> input: it runs from the default branch and must check out the
@@ -84,7 +85,8 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
             {
                 return Status(await RunAsync(run, cancellationToken));
             }
-            catch (ProviderException e) when (e.Error.Reason == "not_found" && IsRunId(run.Id) && run.DispatchedAt is { } at && DateTimeOffset.UtcNow - at < DispatchGrace)
+            catch (ProviderException e) when (e.Error.Reason == "not_found" && IsRunId(run.Id) && run.DispatchedAt is { } at
+                && DateTimeOffset.UtcNow - at < DispatchGrace)
             {
                 return new CiRunStatus(CheckStates.Queued, null);
             }
@@ -108,14 +110,18 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
             if (status.State != CheckStates.Completed)
                 throw ProviderCall.Failure("validation_failed", $"run {run.Id} has not completed");
 
-            var jobs = await api.ListAsync(run.Repo, ReadPermissions, $"/repos/{run.Repo.FullName}/actions/runs/{run.Id}/jobs", j => j["jobs"] as JsonArray, cancellationToken);
-            var artifacts = await api.ListAsync(run.Repo, ReadPermissions, $"/repos/{run.Repo.FullName}/actions/runs/{run.Id}/artifacts", j => j["artifacts"] as JsonArray,
+            var jobs = await api.ListAsync(run.Repo, ReadPermissions, $"/repos/{run.Repo.FullName}/actions/runs/{run.Id}/jobs", j => j["jobs"] as JsonArray,
+                cancellationToken);
+            var artifacts = await api.ListAsync(run.Repo, ReadPermissions, $"/repos/{run.Repo.FullName}/actions/runs/{run.Id}/artifacts",
+                j => j["artifacts"] as JsonArray,
                 cancellationToken);
 
             var files = new List<CiResultFile>();
-            foreach (var artifact in artifacts.Where(a => a["expired"]?.GetValue<bool>() != true && (a["size_in_bytes"]?.GetValue<long>() ?? 0) <= MaxDownloadBytes))
+            foreach (var artifact in artifacts.Where(a => a["expired"]?.GetValue<bool>() != true
+                && (a["size_in_bytes"]?.GetValue<long>() ?? 0) <= MaxDownloadBytes))
             {
-                await using var zip = await DownloadAsync(run.Repo, $"/actions/artifacts/{artifact["id"]!.GetValue<long>()}/zip", MaxDownloadBytes, cancellationToken);
+                await using var zip = await DownloadAsync(run.Repo, $"/actions/artifacts/{artifact["id"]!.GetValue<long>()}/zip", MaxDownloadBytes,
+                    cancellationToken);
                 ZipArchive archive;
                 try
                 {
@@ -133,7 +139,8 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
                     using var reader = new MemoryStream();
                     await using (var source = entry.Open())
                         if (!await GitHubApi.CopyCappedAsync(source, reader, MaxDownloadBytes, cancellationToken))
-                            throw ProviderCall.Failure("validation_failed", $"{entry.FullName} in artifact {artifact["name"]} is larger than {MaxDownloadBytes} bytes");
+                            throw ProviderCall.Failure("validation_failed",
+                                $"{entry.FullName} in artifact {artifact["name"]} is larger than {MaxDownloadBytes} bytes");
                     if (FormatOf(entry.FullName, reader.ToArray()) is not { } format)
                         continue;
                     reader.Position = 0;
@@ -207,7 +214,8 @@ public sealed class GitHubActionsCi(GitHubApi api, Func<IArtifactStoreProvider> 
             GitHubResponse listing;
             try
             {
-                listing = await Send(repo, HttpMethod.Get, $"/contents/.github/workflows?ref={GitHubApi.Escape(revision)}", null, cancellationToken, ReadPermissions);
+                listing = await Send(repo, HttpMethod.Get, $"/contents/.github/workflows?ref={GitHubApi.Escape(revision)}", null, cancellationToken,
+                    ReadPermissions);
             }
             catch (ProviderException e) when (e.Error.Reason == "not_found")
             {

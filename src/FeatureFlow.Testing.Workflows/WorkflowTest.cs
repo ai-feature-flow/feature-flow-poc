@@ -4,25 +4,28 @@ using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Testing.Workflows;
 
-/// <summary>What a step does on one visit: an outcome, or an error class first (docs/09 section 4.3); a gate's outcome may carry the person's reason.</summary>
+/// <summary>What a step does on one visit: an outcome, or an error class first; a gate's outcome may carry the person's reason.</summary>
 public sealed record Visit(string? Outcome, string? Error = null, int Times = 1, string? Reason = null);
 
 /// <summary>
-/// A person's run-time override in a test (docs/05 section 5), applied at the run's start as an administrator would:
-/// <c>breakpoint</c>, <c>skip</c> (with <c>outcome</c>) or <c>grant_attempts</c> (with <c>attempts</c>) on a step.
+/// A person's run-time override in a test, applied at the run's start as an administrator would: <c>breakpoint</c>,
+/// <c>skip</c> (with <c>outcome</c>) or <c>grant_attempts</c> (with <c>attempts</c>) on a step.
 /// </summary>
 public sealed record TestOverride(string Key, string StepId, string? Outcome = null, long Attempts = 0);
 
-/// <summary>A person's answer to a breakpoint, intervention or patch approval in a test: a recovery action (docs/01 section 7.2), or <c>approve</c> or <c>reject</c>.</summary>
+/// <summary>
+/// A person's answer to a breakpoint, intervention or patch approval in a test: a recovery action, or <c>approve</c> or
+/// <c>reject</c>.
+/// </summary>
 public sealed record TestAnswer(string Action, string? StepId = null, bool CleanUp = false, long Attempts = 0, string? Status = null);
 
 /// <summary>
-/// An agent's question while its step runs, in a test (docs/04 section 3.4): asked on a <see cref="Visit"/> of the step, then
-/// answered with <see cref="Answer"/>, timed out (<see cref="TimesOut"/>), or with neither left open until the step ends.
+/// An agent's question while its step runs, in a test: asked on a <see cref="Visit"/> of the step, then answered with
+/// <see cref="Answer"/>, timed out (<see cref="TimesOut"/>), or with neither left open until the step ends.
 /// </summary>
 public sealed record TestQuestion(string Id, int Visit, string Ask, IReadOnlyList<string> Options, string? Answer, bool TimesOut);
 
-/// <summary>A workflow test file (docs/09 section 4.3; LOG 75).</summary>
+/// <summary>A workflow test file.</summary>
 public sealed class WorkflowTest
 {
     public required string Name { get; init; }
@@ -74,10 +77,10 @@ public sealed class WorkflowTest
     /// <summary>The steps a person's skip ended without running, in order.</summary>
     public List<string>? ExpectSkipped { get; init; }
 
-    /// <summary>Agent step id to execution to the texts its run context must contain when that execution starts (docs/04 section 3.5).</summary>
+    /// <summary>Agent step id to execution to the texts its run context must contain when that execution starts.</summary>
     public Dictionary<string, Dictionary<int, List<string>>> ExpectContext { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Step id to execution to keys it must have consumed, resolved, when that execution started (docs/03 section 7.2).</summary>
+    /// <summary>Step id to execution to keys it must have consumed, resolved, when that execution started.</summary>
     public Dictionary<string, Dictionary<int, List<string>>> ExpectConsumed { get; } = new(StringComparer.Ordinal);
 
     /// <summary>A <c>parallel</c> or chain's id to its branches in the final plan, each by its first step's id, exactly and in order.</summary>
@@ -160,7 +163,7 @@ public static class WorkflowTestReader
             foreach (var (key, value) in script.Map.Entries)
             {
                 script.Node(key.Text);
-                // A work error fails `times` executions, each a visit of its own, then `then` (LOG 75).
+                // A work error fails `times` executions, each a visit of its own, then `then`.
                 var visits = (value is YSeq seq ? seq.Items : [value]).Select(v => ReadVisit(v, d)).OfType<Visit>()
                     .SelectMany(v => v.Error == "work"
                         ? Enumerable.Repeat(new Visit(null, "work"), v.Times).Concat(v.Outcome is null ? [] : [new Visit(v.Outcome)])

@@ -1,5 +1,5 @@
-// ff-sandbox: the client in the sandbox (LOG 67). `ff-sandbox mcp` is the stdio MCP server for the engine tools;
-// `ff-sandbox hook <event>` is the hook command. Both read FF_ENGINE_URLS and FF_STEP_TOKEN.
+// ff-sandbox: the client in the sandbox. `ff-sandbox mcp` is the stdio MCP server for the engine tools; `ff-sandbox
+// hook <event>` is the hook command. Both read FF_ENGINE_URLS and FF_STEP_TOKEN.
 using System.Globalization;
 using FeatureFlow.SandboxClient;
 
