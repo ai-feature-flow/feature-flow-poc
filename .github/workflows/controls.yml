@@ -13,9 +13,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: controls
-
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
@@ -73,7 +70,7 @@ jobs:
         # bash, for pipefail: the script's exit status decides the job.
         shell: bash
         run: |
-          first=$(cd tools && python3 -c "import importlib, sys; print(importlib.import_module(sys.argv[1][:-3]).CONTROLS[0]['name'])" "${{ matrix.script }}")
+          first=$(cd tools && python3 -c "import importlib, sys; print(importlib.import_module(sys.argv[1][:-3]).CONTROLS[0 if 'findings' in sys.argv[1] else -1]['name'])" "${{ matrix.script }}")
           python3 "tools/${{ matrix.script }}" "$first" 2>&1 | tee "$RUNNER_TEMP/controls.log"
       - name: Summarise
         if: always()
