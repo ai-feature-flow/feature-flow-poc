@@ -7,7 +7,7 @@ using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Engine.Actions;
 
-/// <summary>An <c>artifact.import</c>'s provenance (LOG 151): the repository and exact commit, and each file with the artifact it became.</summary>
+/// <summary>An <c>artifact.import</c>'s provenance: the repository and exact commit, and each file with the artifact it became.</summary>
 public sealed record ImportRecord(string Repository, string Commit, string Folder, IReadOnlyList<ImportedFile> Files);
 
 /// <summary>One imported file: its path in the repository, the artifact's name and declared type, its reference, and the content's hash.</summary>
@@ -25,8 +25,8 @@ public sealed record Publication(string Repository, string Base, string Branch, 
 public sealed record PublishedFile(string Path, string Artifact, string Ref);
 
 /// <summary>
-/// The artifact actions (docs/04 section 12): <c>artifact.import</c> (from a repository at an exact commit; a session
-/// submission is M7's) and <c>artifact.publish</c>, whose files are named artifacts of this run.
+/// The artifact actions: <c>artifact.import</c> (from a repository at an exact commit) and <c>artifact.publish</c>, whose
+/// files are named artifacts of this run.
 /// </summary>
 static class Artifacts
 {
@@ -37,14 +37,15 @@ static class Artifacts
     /// <c>artifact.import</c>: reads <c>files</c> (each <c>{ path, name, type }</c>, relative to <c>folder</c>) from
     /// <c>repository</c> at <c>commit</c>, a full commit id, so the content is pinned; registers each as the artifact it names,
     /// which the step must declare for <c>imported</c>. A YAML or JSON file must parse. Every other artifact the step declares
-    /// for <c>imported</c> receives the <see cref="ImportRecord"/>. Importing is not approval (docs/01 section 5.3).
+    /// for <c>imported</c> receives the <see cref="ImportRecord"/>. Importing is not approval.
     /// </summary>
     public static async Task<ActionResult> ImportAsync(ActionRun run)
     {
         var repo = run.Repository();
         var commit = run.String("commit") ?? throw ActionStop.CannotAnswer("artifact.import needs commit: a full commit id");
         if (!IsCommit(commit))
-            throw ActionStop.CannotAnswer($"artifact.import's commit must be a full commit id (40 or 64 hexadecimal characters), not '{commit}': a branch or tag can move");
+            throw ActionStop.CannotAnswer(
+                $"artifact.import's commit must be a full commit id (40 or 64 hexadecimal characters), not '{commit}': a branch or tag can move");
         var folder = SafePath(run.String("folder") ?? "", "folder", allowEmpty: true);
         var files = Maps(run, "files");
         if (files.Count is 0 or > MaxFiles)
@@ -85,7 +86,7 @@ static class Artifacts
     }
 
     /// <summary>
-    /// A typed file checked against the run's version of its type, as an agent's report is (LOG 246): its errors. Unchecked
+    /// A typed file checked against the run's version of its type, as an agent's report is: its errors. Unchecked
     /// without a type, or without a lock (<see cref="ActionScope.None"/>).
     /// </summary>
     static async Task<IReadOnlyList<string>> CheckTypeAsync(ActionRun run, string name, string? declared, string path, string text, string reference)
@@ -95,12 +96,13 @@ static class Artifacts
         var lockDocument = JsonSerializer.Deserialize<Library.LibraryLock>(await run.ReadTextAsync(lockRef), ActionRun.JsonOptions)!;
         var type = await lockDocument.ArtifactTypeAsync(declared, run.ReadTextAsync)
                    ?? throw ActionStop.CannotAnswer($"{path}'s type {declared} is not in the run's libraries, so it cannot be checked");
-        // A type set by an expression is known only now; a literal one was refused at load (check 12, L9).
+        // A type set by an expression is known only now; a literal one was refused at load.
         if (type.Evidence)
-            throw ActionStop.CannotAnswer($"artifact.import may not import {path} as evidence type {declared}; an imported file is not evidence the engine made (F7)");
+            throw ActionStop.CannotAnswer(
+                $"artifact.import may not import {path} as evidence type {declared}; an imported file is not evidence the engine made");
         try
         {
-            // The ledger is for a type's validators (LOG 511); a type with none is not given it.
+            // The ledger is for a type's validators, which may check that a finding exists in it; a type with none is not given it.
             IReadOnlyList<FindingRecord> findings = type.Validators.Count == 0
                 ? []
                 : ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store").QueryAsync<FindingRecord>(Queries.Findings,
@@ -160,12 +162,14 @@ static class Artifacts
         if (branchHead is null || branchHead != commit)
         {
             if (branchHead is not null && !await run.RecordedAsync(CommitEvent, branchHead))
-                return await ConflictAsync($"{branch} is at {Revisions.Short(branchHead)}, a commit this step did not make; keep that work elsewhere, delete the branch, and run the step again");
+                return await ConflictAsync($"{branch} is at {Revisions.Short(branchHead)}, a commit this step did not make; "
+                    + "keep that work elsewhere, delete the branch, and run the step again");
             await using var session = await SandboxSession.OpenAsync(run, repo, "refs/heads/" + baseBranch, baseHead, branch, null, "publish");
             foreach (var source in sources)
                 await session.CopyInAsync(source.Ref, source.Path);
             commit = ActionRun.Must(await run.Vcs.CommitAllAsync(session.Copy,
-                $"Publish {string.Join(", ", sources.Select(s => s.Path))}\n\nPublished by Feature Flow for run {run.Call.Step.RunId}, step {run.Call.Step.StepId}.", run.Ct),
+                $"Publish {string.Join(", ", sources.Select(s => s.Path))}\n\n" +
+                $"Published by Feature Flow for run {run.Call.Step.RunId}, step {run.Call.Step.StepId}.", run.Ct),
                 "commit the publication");
             if (commit is null)
             {
@@ -186,7 +190,8 @@ static class Artifacts
         var spec = new PullRequestSpec(run.String("title") ?? $"Publish {string.Join(", ", sources.Select(s => s.Artifact))} from {run.Call.Step.RunId}",
             run.String("body") ?? $"Published by Feature Flow: {string.Join(", ", sources.Select(s => $"`{s.Path}` from {s.Artifact}"))}.", branch, baseBranch);
         // Keyed by run and branch: the step's open pull request is updated; a closed or merged one is not found, so another opens.
-        var pr = ActionRun.Format(ActionRun.Must(await run.CodeHost.OpenPullRequestAsync(repo, spec, $"{run.WorkRunId}/{branch}", run.Ct), "open the pull request"));
+        var pr = ActionRun.Format(ActionRun.Must(
+            await run.CodeHost.OpenPullRequestAsync(repo, spec, $"{run.WorkRunId}/{branch}", run.Ct), "open the pull request"));
         run.Events.Add($"published {sources.Count} file(s) to {repo.FullName} {branch} at {Revisions.Short(commit)}, pull request {pr}");
         return run.Report("published", new Dictionary<string, object?> { ["pull_request"] = pr, ["commit"] = commit },
             await run.PutJsonAsync(new Publication(repo.FullName, baseBranch, branch, commit, pr, published)));
@@ -196,7 +201,8 @@ static class Artifacts
     const string CommitEvent = "publish_commit";
 
     static async Task<string> PutTextAsync(ActionRun run, string text) =>
-        ActionRun.Must(await run.Provider<IArtifactStoreProvider>("artifact_store").PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), run.Ct), "store the artifact").Id;
+        ActionRun.Must(await run.Provider<IArtifactStoreProvider>("artifact_store")
+            .PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), run.Ct), "store the artifact").Id;
 
     static string Hash(string text) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 

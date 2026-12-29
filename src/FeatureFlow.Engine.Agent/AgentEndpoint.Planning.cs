@@ -8,11 +8,11 @@ using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Engine.Agent;
 
-/// <summary>A query to the run's workflow failed: an engine fault, answered 503 so the client retries (LOG 60).</summary>
+/// <summary>A query to the run's workflow failed: an engine fault, answered 503 so the client retries.</summary>
 public sealed class EngineFaultException(string message, Exception inner) : Exception(message, inner);
 
 /// <summary>
-/// The planning tools (design note s1, s3): <c>inspect_plan</c> and <c>propose_patch</c> ask the run's workflow by query, so
+/// The planning tools: <c>inspect_plan</c> and <c>propose_patch</c> ask the run's workflow by query, so
 /// nothing enters its history. A proposal that passes is staged in the record store as an agent event, which any replica and a
 /// later session of the same attempt read; the next accepted <c>report</c> re-checks it and carries it as the report's patch,
 /// which the core then applies, holds for a person or refuses as any agent patch.
@@ -25,7 +25,7 @@ public static partial class AgentEndpoint
     public const string PatchRefusedEvent = "patch_refused";
     public const string PatchWithdrawnEvent = "patch_withdrawn";
 
-    /// <summary>At most this many proposals (staged or refused) per attempt (design note s2).</summary>
+    /// <summary>At most this many proposals (staged or refused) per attempt.</summary>
     public const int MaxProposals = 5;
 
     /// <summary>The largest patch document accepted, in bytes of its text.</summary>
@@ -74,7 +74,8 @@ public static partial class AgentEndpoint
             return new PatchReply(PatchReply.Refused, null, [], [e.Message], 0, $"The proposal does not read: {e.Message}");
         }
 
-        var events = (await s.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = claims.StepKey }, cancellationToken)).Unwrap();
+        var events = (await s.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents,
+            new Dictionary<string, string> { ["step_key"] = claims.StepKey }, cancellationToken)).Unwrap();
         var staged = Staged(events);
         if (request is { Withdraw: true })
         {
@@ -90,7 +91,8 @@ public static partial class AgentEndpoint
         if (request is null || target is not (Self or Parent))
             return await RefuseAsync(s, claims, staged, 0, [$"target must be {Self} or {Parent}, not '{target}'"]);
         if (target == Self && request.ResumeAt is not { Length: > 0 })
-            return await RefuseAsync(s, claims, staged, request.BaseRevision, ["resume_at is required for target self: the step the run continues at once the change applies"]);
+            return await RefuseAsync(s, claims, staged, request.BaseRevision,
+                ["resume_at is required for target self: the step the run continues at once the change applies"]);
 
         var text = PatchText(claims, request);
         if (System.Text.Encoding.UTF8.GetByteCount(text) > MaxPatchBytes)
@@ -109,10 +111,12 @@ public static partial class AgentEndpoint
         {
             case PatchPreview.Applies or PatchPreview.NeedsApproval:
                 await AppendAsync(s, new RecordBatch(AgentEvents: [new AgentEventRecord(claims.StepKey, PatchStagedEvent,
-                    $"for {target}, against revision {preview.Revision}", DateTimeOffset.UtcNow, new() { Patch = new StagedPatch(target, text, preview.Revision) })]));
+                    $"for {target}, against revision {preview.Revision}", DateTimeOffset.UtcNow,
+                    new() { Patch = new StagedPatch(target, text, preview.Revision) })]));
                 var applies = preview.Status == PatchPreview.Applies;
                 var effect = applies
-                    ? $"It passes the plan's checks and applies when you report; {(target == Parent ? "the parent run decides where it continues." : $"the run then continues at {request.ResumeAt}.")}"
+                    ? "It passes the plan's checks and applies when you report; "
+                      + (target == Parent ? "the parent run decides where it continues." : $"the run then continues at {request.ResumeAt}.")
                     : $"When you report, a person decides it, because: {string.Join("; ", preview.Reasons)}.";
                 return new PatchReply(PatchReply.Staged, preview.Status, preview.Reasons, preview.Messages, preview.Revision,
                     $"Staged against revision {preview.Revision}. {effect} Finish your work and call report with your outcome as usual.");
@@ -127,15 +131,18 @@ public static partial class AgentEndpoint
 
     async static Task<PatchReply> RefuseAsync(AgentEndpointServices s, StepClaims claims, StagedPatch? staged, int revision, IReadOnlyList<string> messages)
     {
-        await AppendAsync(s, new RecordBatch(AgentEvents: [new AgentEventRecord(claims.StepKey, PatchRefusedEvent, string.Join("\n", messages), DateTimeOffset.UtcNow)]));
+        await AppendAsync(s, new RecordBatch(AgentEvents:
+            [new AgentEventRecord(claims.StepKey, PatchRefusedEvent, string.Join("\n", messages), DateTimeOffset.UtcNow)]));
         return new PatchReply(PatchReply.Refused, null, [], messages, revision,
             $"Refused:\n{string.Join("\n", messages.Select(m => "- " + m))}\n" + StillStaged(staged, "Nothing is staged."));
     }
 
     static string StillStaged(StagedPatch? staged, string otherwise) =>
-        staged is null ? otherwise : $"Your earlier proposal (revision {staged.Revision}) is still staged; withdraw it with withdraw: true if it should not apply.";
+        staged is null
+            ? otherwise
+            : $"Your earlier proposal (revision {staged.Revision}) is still staged; withdraw it with withdraw: true if it should not apply.";
 
-    /// <summary>The patch document (docs/03 s10.1) for the agent's request, as JSON text, which reads as YAML.</summary>
+    /// <summary>The patch document for the agent's request, as JSON text, which reads as YAML.</summary>
     static string PatchText(StepClaims claims, PatchRequest request)
     {
         var document = new JsonObject
@@ -155,7 +162,7 @@ public static partial class AgentEndpoint
         return document.ToJsonString();
     }
 
-    /// <summary>The patch's schema errors (check 1), so a malformed proposal is refused before the run is asked.</summary>
+    /// <summary>The patch's schema errors, so a malformed proposal is refused before the run is asked.</summary>
     static List<string> Unreadable(string text)
     {
         var d = new DiagnosticBag();
@@ -170,9 +177,11 @@ public static partial class AgentEndpoint
     /// </summary>
     static async Task<PatchPreview> PreviewAsync(AgentEndpointServices s, StepClaims claims, string target, string text, CancellationToken cancellationToken)
     {
-        var preview = await QueryAsync(() => s.Signals.PreviewAsync(claims.WorkflowId, new PatchPreviewQuery(claims.StepKey, text, target == Parent), cancellationToken));
+        var preview = await QueryAsync(() =>
+            s.Signals.PreviewAsync(claims.WorkflowId, new PatchPreviewQuery(claims.StepKey, text, target == Parent), cancellationToken));
         if (preview.Status == PatchPreview.Forward && preview.ForwardTo is { } parent)
-            preview = await QueryAsync(() => s.Signals.ChildPreviewAsync(parent, new ChildPatchPreviewQuery(claims.WorkflowId, claims.StepId, text), cancellationToken));
+            preview = await QueryAsync(() =>
+                s.Signals.ChildPreviewAsync(parent, new ChildPatchPreviewQuery(claims.WorkflowId, claims.StepId, text), cancellationToken));
         return preview;
     }
 
@@ -197,7 +206,8 @@ public static partial class AgentEndpoint
     }
 
     static async Task<StagedPatch?> StagedAsync(AgentEndpointServices s, StepClaims claims, CancellationToken cancellationToken) =>
-        Staged((await s.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = claims.StepKey }, cancellationToken)).Unwrap());
+        Staged((await s.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents,
+            new Dictionary<string, string> { ["step_key"] = claims.StepKey }, cancellationToken)).Unwrap());
 
     /// <summary>The last proposal staged and not since withdrawn.</summary>
     static StagedPatch? Staged(IReadOnlyList<AgentEventRecord> events) =>

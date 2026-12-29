@@ -1,7 +1,7 @@
 namespace FeatureFlow.Engine;
 
 /// <summary>
-/// How a person reaches a session (docs/04 section 4.4): a hand-off to their own agent tool on their machine.
+/// How a person reaches a session: a hand-off to their own agent tool on their machine.
 /// The engine has made the branch; the person checks it out, fetches the session (prompt, drafts, context), runs the
 /// checks, commits, pushes and submits, through the CLI or the engine MCP server it serves, both authenticated as the
 /// person through the API.

@@ -9,13 +9,15 @@ static class FindingsComments
 {
     static string DeclineBody(FindingRecord finding, string? reason)
     {
-        var where = finding.Finding.Location.Symbol is { Length: > 0 } symbol ? $"`{finding.Finding.Location.File}` ({symbol})" : $"`{finding.Finding.Location.File}`";
+        var where = finding.Finding.Location.Symbol is { Length: > 0 } symbol
+            ? $"`{finding.Finding.Location.File}` ({symbol})"
+            : $"`{finding.Finding.Location.File}`";
         return $"**Finding {finding.FindingId} declined**: {finding.Finding.Title}\n\n{where}\n\n{reason}";
     }
 
     /// <summary>
-    /// The declines the ledger holds for a repository, posted when its pull request opens or is updated (M6 follow-up 5;
-    /// LOG 164, 249), unless the step says <c>post_declines: false</c>. Each is posted under the key of the triage that
+    /// The declines the ledger holds for a repository, posted when its pull request opens or is updated, because findings
+    /// may be triaged before it is open, unless the step says <c>post_declines: false</c>. Each is posted under the key of the triage that
     /// declined it, the key that triage posts under itself, so a decline is posted once whichever comes first. Only this
     /// run's own findings: a child's belong on its own pull request.
     /// </summary>
@@ -26,21 +28,23 @@ static class FindingsComments
         var runId = run.Call.Step.RunId;
         var ledger = await FindingsActions.LedgerAsync(run);
         var declined = ledger.Findings
-            .Where(f => f.RunId == runId && f.State == FindingStates.Declined && RepositoryNames.As(f.Finding.Location.Repository, [repo.FullName]) == repo.FullName);
+            .Where(f => f.RunId == runId && f.State == FindingStates.Declined
+                        && RepositoryNames.As(f.Finding.Location.Repository, [repo.FullName]) == repo.FullName);
         foreach (var finding in declined)
         {
             if (ledger.HistoryOf(finding).LastOrDefault(e => e.Kind == FindingEventKinds.Triaged && e.State == FindingStates.Declined) is not { } decline)
                 continue;
-            var comment = ActionRun.Must(await run.CodeHost.AddCommentAsync(pr, DeclineBody(finding, decline.Reason), $"{decline.Key}/{finding.FindingId}", run.Ct),
+            var comment = ActionRun.Must(
+                await run.CodeHost.AddCommentAsync(pr, DeclineBody(finding, decline.Reason), $"{decline.Key}/{finding.FindingId}", run.Ct),
                 "post a decline on the pull request");
             run.Events.Add($"the decline of {finding.FindingId} is posted on {ActionRun.Format(pr)} ({comment.Id})");
         }
     }
 
     /// <summary>
-    /// The review's summary on a pull request (E3), unless the step says <c>post_review: false</c>: each reviewer's current
+    /// The review's summary on a pull request, unless the step says <c>post_review: false</c>: each reviewer's current
     /// <c>findings_report</c> in this run (one per review branch: its latest), with its angle, verdict and what it checked
-    /// (E2's <c>summary</c>), its findings and blocking findings, and the run's ledger as it stands. Keyed by the reports
+    /// (its <c>summary</c>), its findings and blocking findings, and the run's ledger as it stands. Keyed by the reports
     /// themselves, so a retry or a re-entry with the same reports posts nothing twice, and a later review pass posts a new
     /// comment. A reviewer's text is shown in code spans, never as Markdown. With no report there is nothing to post; the
     /// timeline says so.
@@ -76,7 +80,8 @@ static class FindingsComments
         var ledger = (await FindingsActions.LedgerAsync(run)).Findings.Where(f => f.RunId == runId).ToList();
         var key = $"review/{run.WorkRunId}/{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(string.Join("\n", reports.Select(r => r.Ref).Order(StringComparer.Ordinal)))))[..16]}";
-        var comment = ActionRun.Must(await run.CodeHost.AddCommentAsync(pr, ReviewSummaryBody(runId, read, ledger), key, run.Ct), "post the review summary on the pull request");
+        var comment = ActionRun.Must(await run.CodeHost.AddCommentAsync(pr, ReviewSummaryBody(runId, read, ledger), key, run.Ct),
+            "post the review summary on the pull request");
         run.Events.Add($"the review summary of {reports.Count} report(s) is posted on {ActionRun.Format(pr)} ({comment.Id})");
     }
 
@@ -85,10 +90,12 @@ static class FindingsComments
     static string ReviewSummaryBody(string runId, IReadOnlyList<(ArtifactEntry Entry, FindingsReport? Report)> reports, IReadOnlyList<FindingRecord> ledger)
     {
         // On one line: a line break would end the table row or heading and let the rest be read as Markdown.
-        string Angle((ArtifactEntry Entry, FindingsReport? Report) r) => r.Report?.Angle is { Length: > 0 } angle ? angle.ReplaceLineEndings(" ") : r.Entry.StepId;
+        string Angle((ArtifactEntry Entry, FindingsReport? Report) r) =>
+            r.Report?.Angle is { Length: > 0 } angle ? angle.ReplaceLineEndings(" ") : r.Entry.StepId;
         var text = new System.Text.StringBuilder("## Feature Flow review\n\n| Angle | Findings | Blocking |\n|---|---|---|\n");
         foreach (var r in reports)
-            text.Append($"| {Code(Angle(r)).Replace("|", "\\|", StringComparison.Ordinal)} | {Count(r.Report?.Findings.Count)} | {Count(r.Report?.Findings.Count(f => f.Blocking))} |\n");
+            text.Append($"| {Code(Angle(r)).Replace("|", "\\|", StringComparison.Ordinal)} | {Count(r.Report?.Findings.Count)} "
+                + $"| {Count(r.Report?.Findings.Count(f => f.Blocking))} |\n");
         foreach (var r in reports)
         {
             text.Append($"\n### {Code(Angle(r))}\n\n");
@@ -101,7 +108,8 @@ static class FindingsComments
                 foreach (var line in summary.Verdict.Split('\n').Where(l => l.Trim().Length > 0))
                     text.Append(Code(line.Trim())).Append("  \n");
                 if (summary.Checked.Count > 0)
-                    text.Append("\nChecked:\n\n").AppendJoin("", summary.Checked.Where(c => c.Trim().Length > 0).Select(c => $"- {Code(c.Trim().ReplaceLineEndings(" "))}\n"));
+                    text.Append("\nChecked:\n\n")
+                        .AppendJoin("", summary.Checked.Where(c => c.Trim().Length > 0).Select(c => $"- {Code(c.Trim().ReplaceLineEndings(" "))}\n"));
             }
         }
 
@@ -126,7 +134,7 @@ static class FindingsComments
 
     /// <summary>
     /// A decline's reason on the pull request of the finding's repository, once per triage and finding (the comment's
-    /// key). Before a pull request is open there is nowhere to post it; the timeline says so (LOG 164).
+    /// key). Before a pull request is open there is nowhere to post it; the timeline says so.
     /// </summary>
     internal static async Task PostDeclineAsync(ActionRun run, FindingRecord finding, TriageEntry entry)
     {

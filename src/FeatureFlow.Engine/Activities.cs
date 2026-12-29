@@ -19,7 +19,7 @@ public sealed record LibrarySnapshot(string Name, IReadOnlyDictionary<string, st
 
 /// <summary>
 /// What run start gives the workflow: the locked libraries, the run's policy, any blocking diagnostics, and the effective
-/// policy view (docs/05 section 7) for the run start record. <see cref="Ended"/> is the state a restart begins from.
+/// policy view for the run start record. <see cref="Ended"/> is the state a restart begins from.
 /// </summary>
 public sealed record Prepared(IReadOnlyList<LibrarySnapshot> Libraries, RunPolicy Policy, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings,
     IReadOnlyDictionary<string, string>? DefaultBranches = null, IReadOnlyList<string>? EffectivePolicy = null, CarriedCore? Ended = null);
@@ -27,14 +27,16 @@ public sealed record Prepared(IReadOnlyList<LibrarySnapshot> Libraries, RunPolic
 /// <summary>A child run as its parent reads it: its Temporal status, its result (its run status), and the latest artifact of each name it produced.</summary>
 public sealed record ChildRead(string Status, string? Result, IReadOnlyDictionary<string, string>? Artifacts = null);
 
-/// <summary>A <c>clean_up</c> reset: the step it resets for and how often it has run, the run's repositories and work branch, and every step that has run (their hidden references).</summary>
-public sealed record CleanUpCall(string RunId, string StepId, int Executions, IReadOnlyList<string> Repositories, string WorkBranch, IReadOnlyList<string> StepIds,
-    bool DryRun);
+/// <summary>
+/// A <c>clean_up</c> reset: the step it resets for and how often it has run, the run's repositories and work branch, and
+/// every step that has run (their hidden references).
+/// </summary>
+public sealed record CleanUpCall(string RunId, string StepId, int Executions, IReadOnlyList<string> Repositories, string WorkBranch,
+    IReadOnlyList<string> StepIds, bool DryRun);
 
 /// <summary>
-/// The engine's activities (docs/02 section 2.2). Provider errors are classified here (docs/06 section 1.1):
-/// an infrastructure error is thrown, so Temporal retries it and no attempt is used; a work error is returned
-/// for the core to count.
+/// The engine's activities. Provider errors are classified here: an infrastructure error is thrown, so Temporal retries it
+/// and no attempt is used; a work error is returned for the core to count.
 /// </summary>
 public sealed partial class RunActivities(EngineServices services, ITemporalClient? client)
 {
@@ -42,7 +44,8 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
     readonly EngineActions actions = new(services.Providers);
 
     /// <summary>
-    /// Run start (docs/07 section 7): load the locked libraries, then checks 18, 19, 21 and 22 against this worker's configuration.
+    /// Run start: load the locked libraries, then check the run against this worker's configuration (the libraries'
+    /// requirements, the providers its steps need, the tracker's statuses, the attempt caps and the repositories).
     /// A restart is checked as it will begin, from the ended run's state, and once it passes takes over what the ended run left.
     /// </summary>
     [Activity]
@@ -56,8 +59,8 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
         var libraries = Build(snapshots, d);
         var declared = libraries.All.SelectMany(l => l.DecisionTypes).ToList();
         var policy = start.Policy ?? services.Policy(declared, start.ApprovePlans);
-        // A child's approval follows its own repositories' team, like the API's for its waits; it may have one team at most
-        // (LOG 217), as the API checks for a run it starts.
+        // A child's approval follows its own repositories' team, like the API's for its waits. It may have one team at most, as the
+        // API checks for a run it starts: over two teams, the looser one's rules could apply.
         var oneTeam = Approval.MoreThanOneTeam(services.Organisation, start.Repositories);
         var team = Approval.TeamFor(services.Organisation, start.Repositories);
         EffectiveApproval ApprovalOf(string type) => Approval.For(type, services.Organisation.Policy, team, declared);
@@ -92,7 +95,8 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
                 RunStartChecks.Caps(core.Plan, services.Organisation.Policy, core.Allowance, d, root: start.ParentWorkflowId is null, approval: ApprovalOf);
                 if (services.Providers.ForRun("code_host", start.DryRun) is ICodeHostProvider host)
                     defaultBranches = await RepositoryChecksAsync(host, core, start, policy, services.Organisation.Policy.RequireProtection, d, ct);
-                effective = EffectivePolicy.Lines(EffectivePolicy.For(core.Plan, services.Organisation.Policy, ApprovalOf, step => MergeTargets(core, start, step, defaultBranches), start.ApprovePlans));
+                effective = EffectivePolicy.Lines(EffectivePolicy.For(core.Plan, services.Organisation.Policy, ApprovalOf,
+                    step => MergeTargets(core, start, step, defaultBranches), start.ApprovePlans));
             }
         }
 
@@ -107,8 +111,8 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
     }
 
     /// <summary>
-    /// A merge step's resolved <c>engine_can_merge</c> and targets for the effective policy view, as check 23 resolves them:
-    /// the step's repository or every repository of the run, each with its default branch where the merge goes into it.
+    /// A merge step's resolved <c>engine_can_merge</c> and targets for the effective policy view, as <see cref="RepositoryChecksAsync"/>
+    /// resolves them: the step's repository or every repository of the run, each with its default branch where the merge goes into it.
     /// </summary>
     static (bool? EngineCanMerge, IReadOnlyList<MergeTarget> Targets) MergeTargets(RunCore core, RunStart start, Model.Plans.Step step,
         IReadOnlyDictionary<string, string>? defaults)
@@ -138,10 +142,10 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
     }
 
     /// <summary>
-    /// The run-start checks that read the code host (docs/09 section 2), for each repository of the run: 24, its default
-    /// branch is protected, or the person who started the run accepted that it is not; and 23, F1, for a run whose parent
-    /// branch is the default branch: a merge step asking for an engine merge needs the organisation's leave for that
-    /// repository. The default branch is read from the code host, never the plan.
+    /// The run-start checks that read the code host, for each repository of the run: its default branch is protected, or the
+    /// person who started the run accepted that it is not; and, for a run whose parent branch is the default branch, a merge
+    /// step asking for an engine merge has the organisation's leave for that repository. The default branch is read from the
+    /// code host, never the plan, which an agent can edit.
     /// </summary>
     public static async Task<IReadOnlyDictionary<string, string>> RepositoryChecksAsync(ICodeHostProvider host, RunCore core, RunStart start, RunPolicy policy,
         bool requireProtection, DiagnosticBag d, CancellationToken ct)
@@ -154,17 +158,19 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
             if (Readable(branch, $"{name}: the default branch", Checks.BranchProtection, d) is not { } defaultBranch)
                 continue;
             defaults[name] = defaultBranch;
-            // Check 36: the engine writes to its work branch freely; one that is the default or parent branch would put
-            // those writes, and a clean_up's reset, straight onto it (review 11).
+            // The engine writes to its work branch freely; one that is the default or parent branch would put
+            // those writes, and a clean_up's reset, straight onto it.
             var work = core.WorkBranch();
             if (work == defaultBranch || work == start.ParentBranch)
-                d.Add(Checks.WorkBranch, $"{name}: the run's work branch '{work}' is its {(work == defaultBranch ? "default" : "parent")} branch; the engine writes only to a branch of its own (metadata.branch_pattern)");
-            if (Readable(await host.GetBranchProtectionAsync(repo, defaultBranch, ct), $"{name}: the protection of {defaultBranch}", Checks.BranchProtection, d) is { } protection)
+                d.Add(Checks.WorkBranch, $"{name}: the run's work branch '{work}' is its {(work == defaultBranch ? "default" : "parent")} branch; "
+                    + "the engine writes only to a branch of its own (metadata.branch_pattern)");
+            if (Readable(await host.GetBranchProtectionAsync(repo, defaultBranch, ct), $"{name}: the protection of {defaultBranch}",
+                    Checks.BranchProtection, d) is { } protection)
                 RunStartChecks.BranchProtection(name, defaultBranch, protection.Protected, requireProtection,
                     start.AcceptedUnprotected?.Contains(name) == true ? start.Requester : null, d);
         }
 
-        // F1 governs the step that merges (the action that counts races, LOG 61): who may merge into the default branch.
+        // The steps that merge are those whose action counts races; the organisation says where the engine may merge into the default branch.
         foreach (var step in core.Plan.AllSteps.Where(s => s.Descriptor is { CountsRaces: true }))
         {
             IReadOnlyList<string> targets;
@@ -187,8 +193,8 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
                 engineCanMerge = null;
             }
 
-            // F1 governs merges into the default branch only: a run whose parent branch is another (a child's, or one its
-            // start names, LOG 137) merges there.
+            // That rule governs merges into the default branch only: a run whose parent branch is another (a child's, or one its
+            // start names) merges there.
             foreach (var name in targets.Where(n => defaults.TryGetValue(n, out var branch) && (start.ParentBranch ?? branch) == branch))
                 RunStartChecks.EngineMerge(step.Id, name, defaults[name], engineCanMerge, policy.EngineMayMerge ?? [], step.Location, d);
         }
@@ -197,7 +203,7 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
     }
 
     /// <summary>
-    /// A code host read's value. A configuration fault (docs/06 section 1.1), like any work error, is a blocking
+    /// A code host read's value. A configuration fault, like any work error, is a blocking
     /// diagnostic of the check that needed it, so the start is refused; any other infrastructure error is retried.
     /// </summary>
     static T? Readable<T>(ProviderResult<T> result, string what, int check, DiagnosticBag d)
@@ -211,7 +217,7 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
         return default;
     }
 
-    /// <summary>The lock's libraries, each file resolved by its content hash from the artifact store (docs/08 section 3).</summary>
+    /// <summary>The lock's libraries, each file resolved by its content hash from the artifact store.</summary>
     [Activity]
     public async Task<IReadOnlyList<LibrarySnapshot>> LoadLibrariesAsync(string lockRef)
     {
@@ -249,12 +255,12 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
             start.ParentWorkflowId, start.TrackerIssue, start.ParentBranch, ParentArtifacts: start.ParentArtifacts, RootArtifacts: start.RootArtifacts,
             ParentContext: start.ParentContext);
 
-    // The agent step's activity, RunAgentStep, is the agent worker's: Engine.Agent's AgentActivities (M4).
+    // The agent step's activity, RunAgentStep, is the agent worker's: Engine.Agent's AgentActivities.
 
     /// <summary>
     /// An engine action, run by its handler against the providers the run uses: a dry run's are its <c>dry_run</c>
-    /// instances (docs/07 section 5). An action with no handler, or whose provider is not configured, cannot answer, so
-    /// the run raises an intervention rather than Temporal retrying it for ever (LOG 352). An action
+    /// instances. An action with no handler, or whose provider is not configured, cannot answer, so
+    /// the run raises an intervention rather than Temporal retrying it for ever. An action
     /// still waiting fails retryably with its poll interval as the next delay, so it holds no worker slot between reads.
     /// </summary>
     [Activity]
@@ -276,7 +282,7 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
         return result.ToOutcome() with { Inputs = CheckInputs.Digest(call, scope) };
     }
 
-    /// <summary>A <c>clean_up</c> route's branch reset before its target step runs again (docs/03 section 4.1; M3 follow-up 5).</summary>
+    /// <summary>A <c>clean_up</c> route's branch reset before its target step runs again.</summary>
     [Activity]
     public async Task<CleanUpResult> CleanUpAsync(CleanUpCall call)
     {
@@ -292,7 +298,7 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
         }
     }
 
-    /// <summary><c>plan.expand</c>'s read (docs/04 section 6.2): the list artifact's items, as JSON text, at most 500.</summary>
+    /// <summary><c>plan.expand</c>'s read: the list artifact's items, as JSON text, at most 500.</summary>
     [Activity]
     public async Task<string> ReadListAsync(string artifactRef)
     {
@@ -308,7 +314,7 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
         return YamlWriter.Write(items);
     }
 
-    /// <summary>The parent's confirm read of a child (docs/02 section 3): its status as Temporal holds it. The signal was a hint.</summary>
+    /// <summary>The parent's confirm read of a child: its status as Temporal holds it. The signal was a hint.</summary>
     [Activity]
     public async Task<ChildRead> ReadChildAsync(string workflowId)
     {
@@ -329,14 +335,17 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
 
         var description = await handle.DescribeAsync(new() { Rpc = new RpcOptions { CancellationToken = ct } });
         // The child's own artifacts from the artifact index (its run id is its workflow id): the latest of each name. Its
-        // transcripts, prompts and plan revisions are indexed for people to read, not for a parent to consume (LOG 393).
+        // transcripts, prompts and plan revisions are indexed for people to read, not for a parent to consume.
         var indexed = await services.RecordStore.QueryAsync<ArtifactRecord>(Queries.Artifacts, new Dictionary<string, string> { ["run_id"] = workflowId }, ct);
         if (!indexed.Ok)
             throw new ApplicationFailureException($"the artifact index cannot be read: {indexed.Error!.Message}", errorType: "infrastructure");
         return new ChildRead(description.Status.ToString(), result, ChildArtifacts(workflowId, indexed.Value!));
     }
 
-    /// <summary>The artifacts a parent may consume of a child: the latest of each name in the child's own index, less what is indexed for people only.</summary>
+    /// <summary>
+    /// The artifacts a parent may consume of a child: the latest of each name in the child's own index, less what is indexed
+    /// for people only.
+    /// </summary>
     internal static SortedDictionary<string, string> ChildArtifacts(string childId, IEnumerable<ArtifactRecord> indexed)
     {
         var artifacts = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -346,7 +355,7 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
     }
 
     /// <summary>
-    /// Watches child runs a parent carried over a hand-over, which it can no longer await as children (M3 follow-up 10):
+    /// Watches child runs a parent carried over a hand-over, which it can no longer await as children:
     /// returns, with the ids of those that have closed, as soon as one has, however it ended. A child that ends without
     /// signalling (terminated, or failed before it could) is noticed this way. It holds no state, so the parent cancels it
     /// at its next hand-over and the next run starts it again.
@@ -395,10 +404,10 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
     }
 
     /// <summary>
-    /// Writes records for the API to read (docs/02 section 5), and indexes each plan revision given: stored as JSON in the
-    /// artifact store and recorded under no step, its revision as the execution (LOG 404). <paramref name="ended"/>, a root
-    /// run's state when it ends, is indexed the same way with the record that ends it, for a restart;
-    /// it has a default so that a call scheduled without it still runs.
+    /// Writes records for the API to read, and indexes each plan revision given: stored as JSON in the artifact store and
+    /// recorded under no step, its revision as the execution, so that the API can rebuild the plan.
+    /// <paramref name="ended"/>, a root run's state when it ends, is indexed the same way with the record that ends it, for a
+    /// restart; it has a default so that a call scheduled without it still runs.
     /// </summary>
     [Activity]
     public async Task RecordAsync(RecordBatch batch, IReadOnlyList<PlanSource>? revisions, CarriedCore? ended = null)
@@ -439,7 +448,7 @@ public sealed partial class RunActivities(EngineServices services, ITemporalClie
     internal static readonly TimeSpan TrackerTitleTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// A run record with its tracker issue's title and link (A1): the stored record's while its issue is the same, else one
+    /// A run record with its tracker issue's title and link: the stored record's while its issue is the same, else one
     /// read of the tracker, at most <see cref="TrackerTitleTimeout"/>. A read that fails, or no tracker, leaves them unset and
     /// never fails the record.
     /// </summary>

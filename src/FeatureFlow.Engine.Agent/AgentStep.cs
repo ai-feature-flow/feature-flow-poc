@@ -63,7 +63,8 @@ internal sealed class AgentStep(StepCall call, ProviderSet providers, ISandboxPr
     public async Task<LibraryLock> LockAsync() => JsonSerializer.Deserialize<LibraryLock>(await TextAsync(Spec.LockRef), Json)!;
 
     public async Task<IReadOnlyList<AgentEventRecord>> EventsAsync(CancellationToken? cancellationToken = null) =>
-        Must(await Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = Key }, cancellationToken ?? Token));
+        Must(await Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = Key },
+            cancellationToken ?? Token));
 
     public async Task<IReadOnlyList<ReportRecord>> ReportsAsync() =>
         Must(await Records.QueryAsync<ReportRecord>(Queries.Reports, new Dictionary<string, string> { ["step_key"] = Key }, Token));
@@ -80,8 +81,8 @@ internal sealed class AgentStep(StepCall call, ProviderSet providers, ISandboxPr
     {
         foreach (var command in commands)
         {
-            var run = Must(await sandboxes.RunAsync(sandbox, new SandboxCommand(["sh", "-c", command], null, Paths.Checkout), $"{Key}/{section}/{Guid.NewGuid():N}", Token,
-                TimeSpan.FromMinutes(30)), $"run {section}");
+            var run = Must(await sandboxes.RunAsync(sandbox, new SandboxCommand(["sh", "-c", command], null, Paths.Checkout),
+                $"{Key}/{section}/{Guid.NewGuid():N}", Token, TimeSpan.FromMinutes(30)), $"run {section}");
             if (run.Exit != 0)
                 throw new StepWorkException($"the manifest's {section} command '{command}' exited {run.Exit}: {Trim(run.Output)}");
             Events.Add($"{section}: {command}");

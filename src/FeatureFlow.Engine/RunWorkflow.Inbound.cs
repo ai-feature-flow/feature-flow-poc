@@ -5,7 +5,7 @@ namespace FeatureFlow.Engine;
 
 /// <summary>
 /// Inbound wakes (<c>RunWorkflowNames.Wake</c>, <c>WakeSignal</c>): an event ends a wait's delay early; the wait reads again to
-/// confirm. M7, W3. And the agent endpoint's queries of the plan (design note s3), which change nothing.
+/// confirm. And the agent endpoint's queries of the plan, which change nothing.
 /// </summary>
 public partial class RunWorkflow
 {
@@ -13,12 +13,12 @@ public partial class RunWorkflow
     readonly Dictionary<string, (CancellationTokenSource Token, string Reason)> woken = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// docs/02 section 2.3, events wake and reads confirm: a wait (<see cref="Interpreter.RunCore.WaitsBetweenReads"/>) sits between reads in
-    /// its activity's retry delay, which only a new attempt ends. A wake cancels the wait's activity, as a hand-over does
-    /// (LOG 139), and the core restarts the same execution at once (<c>StepInterrupted</c>): no attempt is used, the
+    /// Events wake and reads confirm: a wait (<see cref="Interpreter.RunCore.WaitsBetweenReads"/>) sits between reads in
+    /// its activity's retry delay, which only a new attempt ends. A wake cancels the wait's activity, as a hand-over does,
+    /// and the core restarts the same execution at once (<c>StepInterrupted</c>): no attempt is used, the
     /// records the execution keeps carry over, and the restarted activity reads again. The event itself decides nothing,
     /// so a forged, wrong or repeated wake costs one read. A wake naming a step wakes only that step's wait; one naming
-    /// none wakes every wait of the run (coordinator decision, M7). Ignored before the core is ready and while draining,
+    /// none wakes every wait of the run. Ignored before the core is ready and while draining,
     /// when the waits are being interrupted anyway.
     /// </summary>
     [WorkflowSignal(RunWorkflowNames.Wake)]
@@ -43,19 +43,25 @@ public partial class RunWorkflow
     public AgentPlanView AgentPlan(AgentPlanQuery query) =>
         core?.AgentPlan(query) ?? Interpreter.RunCore.PlanUnavailable(input.RunId, "the run is starting");
 
-    /// <summary>Query <c>patch_preview</c>: what the core would do now with an agent step's patch (<see cref="Interpreter.RunCore.PreviewPatch"/>). Pure.</summary>
+    /// <summary>
+    /// Query <c>patch_preview</c>: what the core would do now with an agent step's patch
+    /// (<see cref="Interpreter.RunCore.PreviewPatch"/>). Pure.
+    /// </summary>
     [WorkflowQuery(RunWorkflowNames.PatchPreview)]
     public PatchPreview PatchPreview(PatchPreviewQuery query) =>
         core?.PreviewPatch(query) ?? Interpreter.RunCore.PreviewUnavailable(0, "the run is starting");
 
-    /// <summary>Query <c>child_patch_preview</c>: what the core would do now with a running child's patch (<see cref="Interpreter.RunCore.PreviewChildPatch"/>). Pure.</summary>
+    /// <summary>
+    /// Query <c>child_patch_preview</c>: what the core would do now with a running child's patch
+    /// (<see cref="Interpreter.RunCore.PreviewChildPatch"/>). Pure.
+    /// </summary>
     [WorkflowQuery(RunWorkflowNames.ChildPatchPreview)]
     public PatchPreview ChildPatchPreview(ChildPatchPreviewQuery query) =>
         core?.PreviewChildPatch(query) ?? Interpreter.RunCore.PreviewUnavailable(0, "the run is starting");
 
-    /// <summary>Why a step's activity was interrupted: a wake, if one cancelled this very activity; otherwise a hand-over (LOG 139).</summary>
+    /// <summary>Why a step's activity was interrupted: a wake, if one cancelled this very activity; otherwise a hand-over.</summary>
     string InterruptionReason(string stepId, CancellationTokenSource token) =>
         woken.Remove(stepId, out var wake) && wake.Token == token
             ? wake.Reason
-            : "interrupted to hand over to the next run; it resumes there (LOG 139)";
+            : "interrupted to hand over to the next run; it resumes there";
 }

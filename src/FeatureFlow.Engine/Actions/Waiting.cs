@@ -3,7 +3,7 @@ using FeatureFlow.Providers.Abstractions;
 namespace FeatureFlow.Engine.Actions;
 
 /// <summary>
-/// The waiting actions (docs/04 section 8). Each activity attempt reads once; while the condition is open it ends with
+/// The waiting actions. Each activity attempt reads once; while the condition is open it ends with
 /// <see cref="ActionResult.Wait"/>, and Temporal retries it after the poll interval, so a wait holds no worker slot. The
 /// time a wait began and the head it waits on are kept in the record store across those retries.
 /// </summary>
@@ -25,7 +25,7 @@ static class Waiting
     }
 
     /// <summary>
-    /// <c>ci.checks</c> (section 8.1): waits for every check on the head, including late ones, for every check the target
+    /// <c>ci.checks</c>: waits for every check on the head, including late ones, for every check the target
     /// branch requires (its protection: the pull request's base, else the parent branch) and every <c>expected</c> name,
     /// so an early third-party check cannot read as "all passed". When the CI provider says CI is configured, it does not
     /// pass within <c>grace</c> (default 2 minutes) of starting to wait, so any check that appears in that window is waited
@@ -43,7 +43,8 @@ static class Waiting
         var target = state?.Base ?? await run.ParentBranchAsync(repo);
         var waitedOn = (await run.RememberAsync("checks_head", () => Task.FromResult((head, new AgentEventData { Revision = head })))).Revision!;
         if (waitedOn != head)
-            throw ActionStop.CannotAnswer($"the head of {(pr is null ? run.Scope.WorkBranch : ActionRun.Format(pr))} changed from {Revisions.Short(waitedOn)} to {Revisions.Short(head)} while its checks were awaited");
+            throw ActionStop.CannotAnswer($"the head of {(pr is null ? run.Scope.WorkBranch : ActionRun.Format(pr))} changed from "
+                + $"{Revisions.Short(waitedOn)} to {Revisions.Short(head)} while its checks were awaited");
         var since = await run.SinceAsync();
         var elapsed = DateTimeOffset.UtcNow - since;
         var timeout = run.Duration("timeout", TimeSpan.FromHours(2));
@@ -65,8 +66,8 @@ static class Waiting
                 ? $"{repo.FullName} has CI configured, but no check appeared on {Revisions.Short(head)} within {grace}"
                 : $"{repo.FullName} has no CI and no checks on {Revisions.Short(head)}"
             : $"checks on {Revisions.Short(head)}: {string.Join(", ", status.Checks.Select(c => $"{c.Name} {c.Conclusion}"))}");
-        var evidence = await run.PutJsonAsync(new CheckEvidence(repo.FullName, head, pr is null ? null : ActionRun.Format(pr), failed.Count == 0, skipped, status.Checks,
-            failed.Count == 0 ? null : await ReadLogsAsync(run, repo, failed)));
+        var evidence = await run.PutJsonAsync(new CheckEvidence(repo.FullName, head, pr is null ? null : ActionRun.Format(pr), failed.Count == 0, skipped,
+            status.Checks, failed.Count == 0 ? null : await ReadLogsAsync(run, repo, failed)));
         return run.Report(failed.Count == 0 ? "passed" : "failed", new Dictionary<string, object?> { ["skipped"] = (long)skipped }, evidence);
     }
 
@@ -123,7 +124,7 @@ static class Waiting
     }
 
     /// <summary>
-    /// <c>wait.condition</c> (section 8.2): one condition on the run's pull request (<c>approved</c>, <c>merged</c>,
+    /// <c>wait.condition</c>: one condition on the run's pull request (<c>approved</c>, <c>merged</c>,
     /// <c>mergeable</c>), its checks, or a tracker issue. <c>met</c>; <c>unmet</c> when the pull request is closed unmerged,
     /// changes are requested, the checks fail, or the issue is in one of the condition's <c>unmet</c> statuses; the checks
     /// are judged as <c>ci.checks</c> judges them, with its default grace. The timeout (default 7 days) raises an intervention.
@@ -158,7 +159,8 @@ static class Waiting
         {
             null => [],
             string one => [one],
-            IEnumerable<object?> many => many.Select(x => x as string ?? throw ActionStop.CannotAnswer($"wait.condition's tracker {key} must name statuses")).ToList(),
+            IEnumerable<object?> many => many
+                .Select(x => x as string ?? throw ActionStop.CannotAnswer($"wait.condition's tracker {key} must name statuses")).ToList(),
             _ => throw ActionStop.CannotAnswer($"wait.condition's tracker {key} must name statuses"),
         };
         var statuses = Names("statuses");
@@ -180,7 +182,8 @@ static class Waiting
     static async Task<(string? Outcome, string Waiting, TimeSpan Elapsed)> PullRequestConditionAsync(ActionRun run)
     {
         var repo = run.Repository();
-        var pr = run.PullRequest(repo) ?? throw ActionStop.CannotAnswer($"wait.condition waits on this run's pull request in {repo.FullName}, and it has opened none");
+        var pr = run.PullRequest(repo)
+                 ?? throw ActionStop.CannotAnswer($"wait.condition waits on this run's pull request in {repo.FullName}, and it has opened none");
         var since = await run.SinceAsync();
         var elapsed = DateTimeOffset.UtcNow - since;
         var state = ActionRun.Must(await run.CodeHost.GetPullRequestAsync(pr, run.Ct), "read the pull request");

@@ -5,7 +5,7 @@ using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Engine;
 
-/// <summary>The engine's version, which library manifests' <c>requires.engine</c> is checked against (check 19).</summary>
+/// <summary>The engine's version, which library manifests' <c>requires.engine</c> is checked against at run start.</summary>
 public static class EngineInfo
 {
     public static string Version { get; } =
@@ -13,7 +13,7 @@ public static class EngineInfo
         ?? "0.0.0";
 }
 
-/// <summary>The task queues of docs/02 section 1.1, derived from the installation's orchestration queue.</summary>
+/// <summary>The task queue the agent worker serves, derived from the installation's orchestration queue.</summary>
 public static class TaskQueues
 {
     public static string Agent(string orchestrationQueue) =>
@@ -34,8 +34,8 @@ public sealed class EngineServices(ProviderSet providers, InstallationConfig ins
     public IRecordStoreProvider RecordStore => Providers.Required<IRecordStoreProvider>("record_store");
 
     /// <summary>
-    /// The policy a run starting now enforces (docs/05 section 8): engine defaults from the installation, ceilings
-    /// and allowed roles from the organisation, its <c>role_mapping</c>, and which decision types may be auto-resolved: the organisation's approval
+    /// The policy a run starting now enforces: engine defaults from the installation, ceilings and allowed roles from the
+    /// organisation, its <c>role_mapping</c>, and which decision types may be auto-resolved: the organisation's approval
     /// rules, then the <c>default_approval</c> of the libraries' <paramref name="declared"/> types, in the order
     /// <see cref="Approval.For"/> reads them. With <paramref name="approvePlans"/> no level is autonomous.
     /// </summary>

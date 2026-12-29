@@ -9,8 +9,9 @@ using Temporalio.Exceptions;
 namespace FeatureFlow.Engine;
 
 /// <summary>
-/// The stuck-run check's fixed timings (LOG 270): how long a run may make no progress before it is <c>stalled</c> (a provider
-/// unreachable) or <c>stuck</c> (nothing in flight), and how often runs are checked. Not settings; tests shorten them.
+/// The stuck-run check's timings: how long a run may make no progress before it is <c>stalled</c> (a provider unreachable) or
+/// <c>stuck</c> (nothing in flight), and how often runs are checked. Not settings, since nobody has needed to tune them; tests
+/// shorten them.
 /// </summary>
 public sealed record StuckRunTimings(TimeSpan StalledAfter, TimeSpan StuckAfter, TimeSpan Interval)
 {
@@ -21,10 +22,10 @@ public sealed record StuckRunTimings(TimeSpan StalledAfter, TimeSpan StuckAfter,
 public sealed record StuckFinding(string Kind, string Reason);
 
 /// <summary>
-/// Stuck-run detection (docs/02 section 8, docs/01 section 1.2): a periodic check, outside every run, that never changes
-/// one. The record store says which runs have made no progress (no timeline entry) for a while; Temporal's description of
-/// each says why. A run whose activity keeps failing with an infrastructure error is <c>stalled</c>: a provider is
-/// unreachable, and the run waits rather than failing (P5). A run with nothing in flight, nobody awaited and a workflow
+/// Stuck-run detection: a periodic check, outside every run, that never changes one. The record store says which runs have
+/// made no progress (no timeline entry) for a while; Temporal's description of each says why. A run whose activity keeps
+/// failing with an infrastructure error is <c>stalled</c>: a provider is unreachable, and the run waits rather than failing,
+/// because an outage is not the work's fault. A run with nothing in flight, nobody awaited and a workflow
 /// task failing or an activity no worker takes is <c>stuck</c>. Each shows as an open wait of that kind on the run, its
 /// notification sent when it opens; the wait closes, sending <c>resumed</c>, only when the run moves again (a new timeline
 /// entry) or ends. At most one wait opens per stretch without progress, so a check that sees an activity between attempts
@@ -100,7 +101,7 @@ public sealed class StuckRuns(EngineServices services, ITemporalClient? client, 
 
         // A wait belongs to a stretch without progress, named by the run's last timeline entry. It closes only when the run
         // has moved (a new entry) or ended, never because one check did not see the cause: a heartbeating retry between
-        // failures must not send a false "resumed" (LOG 307). At most one wait per stretch, and none reopens.
+        // failures must not send a false "resumed". At most one wait per stretch, and none reopens.
         var stretch = (last?.Sequence ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var batch = new List<WaitRecord>();
         foreach (var wait in opened.Where(w => !Active(run) || StretchOf(w.WaitId) != stretch))
@@ -125,7 +126,11 @@ public sealed class StuckRuns(EngineServices services, ITemporalClient? client, 
         {
             var temporal = client ?? throw new InvalidOperationException("stuck-run detection needs a Temporal client");
             description = await temporal.WorkflowService.DescribeWorkflowExecutionAsync(
-                new DescribeWorkflowExecutionRequest { Namespace = temporal.Options.Namespace, Execution = new Temporalio.Api.Common.V1.WorkflowExecution { WorkflowId = runId } },
+                new DescribeWorkflowExecutionRequest
+                {
+                    Namespace = temporal.Options.Namespace,
+                    Execution = new Temporalio.Api.Common.V1.WorkflowExecution { WorkflowId = runId },
+                },
                 new() { CancellationToken = ct });
         }
         catch (RpcException e) when (e.Code == RpcException.StatusCode.NotFound)
@@ -150,11 +155,13 @@ public sealed class StuckRuns(EngineServices services, ITemporalClient? client, 
     {
         static string? FailureType(PendingActivityInfo a) => a.LastFailure?.ApplicationFailureInfo?.Type;
         static bool Heartbeating(PendingActivityInfo a) =>
-            a.State == PendingActivityState.Started && a.LastHeartbeatTime is { } beat && a.LastStartedTime is { } started && beat.ToDateTimeOffset() > started.ToDateTimeOffset();
+            a.State == PendingActivityState.Started && a.LastHeartbeatTime is { } beat && a.LastStartedTime is { } started
+            && beat.ToDateTimeOffset() > started.ToDateTimeOffset();
 
         if (activities.FirstOrDefault(a => FailureType(a) == "infrastructure" && !Heartbeating(a)) is { } failing)
             return new StuckFinding(NotificationEvents.Stalled,
-                $"{failing.ActivityType?.Name} has failed {failing.Attempt} times with an infrastructure error and no progress for {Minutes(quiet)}: {failing.LastFailure.Message}. " +
+                $"{failing.ActivityType?.Name} has failed {failing.Attempt} times with an infrastructure error and no progress for {Minutes(quiet)}: " +
+                $"{failing.LastFailure.Message}. " +
                 "The run waits and goes on when the provider answers");
         if (quiet < timings.StuckAfter || personAwaited)
             return null;
