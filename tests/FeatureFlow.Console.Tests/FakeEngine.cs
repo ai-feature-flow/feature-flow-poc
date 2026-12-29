@@ -189,6 +189,9 @@ public sealed partial class FakeEngine : IClientInterceptor
 
     // Start: the run running, its plan indexed as the record activity indexes it, and for m7s:templates/decide its gate.
 
+    /// <summary>The core of each run started here, as it was at its start.</summary>
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, RunCore> cores = new(StringComparer.Ordinal);
+
     async Task StartAsync(RunStart start)
     {
         lock (Starts)
@@ -198,12 +201,15 @@ public sealed partial class FakeEngine : IClientInterceptor
         var parameters = start.Parameters.ToDictionary(p => p.Key, p => YamlWriter.Read(p.Value));
         if (LibraryReference.TryParse(start.Template) is { } template
             && RunCore.Start(Libraries, template, new RunInfo(start.RunId, start.Repositories, parameters)).Core is { } core)
+        {
+            cores[start.RunId] = core;
             foreach (var revision in core.TakeRevisions())
             {
                 var stored = (await Artifacts.PutAsync(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(revision.Write())), Ct)).Unwrap();
                 await AppendAsync(new RecordBatch(Artifacts:
                     [new ArtifactRecord(start.RunId, "", revision.Revision, ArtifactNames.PlanRevision, ArtifactNames.PlanRevision, stored.Id, null, false, Now())]));
             }
+        }
 
         if (start.Restart is { StepId: { } step } restart)
         {
@@ -313,8 +319,7 @@ public sealed partial class FakeEngine : IClientInterceptor
             Aborts.Add(abort);
         foreach (var wait in await OpenWaitsAsync(update.RunId))
             await CloseWaitAsync(update.RunId, wait.WaitId);
-        if (LibraryReference.TryParse(run.Template) is { } template
-            && RunCore.Start(Libraries, template, new RunInfo(run.RunId, run.Repositories, new Dictionary<string, YNode>())).Core is { } core)
+        if (cores.TryRemove(update.RunId, out var core))
         {
             // The run's state goes with the record that ends it, for a restart.
             core.Apply(new RunAborted(abort.Reason));
