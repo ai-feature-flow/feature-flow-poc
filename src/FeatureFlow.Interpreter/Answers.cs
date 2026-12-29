@@ -100,7 +100,7 @@ public sealed partial class RunCore
         wait = run.State.Waits.FirstOrDefault(w => w.Kind == WaitKind.Gate && w.StepId == a.StepId);
         if (wait is null || run.StepById(a.StepId) is not { } step)
             return $"no decision is open at {a.StepId}";
-        if (IsActionDecision(wait))
+        if (waits.IsActionDecision(wait))
             return ActionAnswerError(a, wait);
         return step.DeclaredOutcomes.Any(o => o.Name == a.Outcome)
             ? SessionArtifactsError(step, a)
@@ -119,9 +119,9 @@ public sealed partial class RunCore
 
     /// <summary>Why an answer to an action's decision would be refused, or null.</summary>
     static string? ActionAnswerError(DecisionAnswered a, OpenWait wait) =>
-        ActionChoices(wait).Contains(a.Outcome)
+        Waits.ActionChoices(wait).Contains(a.Outcome)
             ? a.Artifacts is { Count: > 0 } ? $"{a.StepId}: an answer to its decision produces no artifacts" : null
-            : $"{a.StepId}: '{a.Outcome}' is not an answer to its decision ({string.Join(", ", ActionChoices(wait))})";
+            : $"{a.StepId}: '{a.Outcome}' is not an answer to its decision ({string.Join(", ", Waits.ActionChoices(wait))})";
 
     /// <summary>
     /// Why an answer to a session's gate is refused, or null. Only a submission (an answer with the exact commit) takes the

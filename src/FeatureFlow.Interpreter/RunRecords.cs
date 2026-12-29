@@ -115,8 +115,8 @@ public sealed partial class RunCore
         var consumed = wait.Kind == WaitKind.Gate && step is not null ? Consumed(step.Id).Where(c => !c.LedgerView).ToList() : null;
         return wait.Kind switch
         {
-            WaitKind.Gate when step?.Form == StepForm.Action => new(kind, ActionDecisionTypeOf(step.Id) ?? $"{level}.decision", ActionChoices(wait), wait.Reason, consumed,
-                ActionChoices(wait).Where(c => c is ActionDecisions.Reject or ActionDecisions.MergeAnyway).ToList()),
+            WaitKind.Gate when step?.Form == StepForm.Action => new(kind, waits.ActionDecisionTypeOf(step.Id) ?? $"{level}.decision", Waits.ActionChoices(wait), wait.Reason, consumed,
+                Waits.ActionChoices(wait).Where(c => c is ActionDecisions.Reject or ActionDecisions.MergeAnyway).ToList()),
             WaitKind.Gate => new(kind, step?.Decision?.Type ?? $"{level}.decision", step?.DeclaredOutcomes.Select(o => o.Name).ToList() ?? [], GatePrompt(wait, step), consumed,
                 step?.DeclaredOutcomes.Where(o => o.Class == OutcomeClass.Failure).Select(o => o.Name).ToList() ?? []),
             WaitKind.Question => new(kind, $"{level}.question", wait.Options ?? [], wait.Reason),

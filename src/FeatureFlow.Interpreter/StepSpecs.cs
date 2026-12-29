@@ -363,10 +363,10 @@ public sealed partial class RunCore
             repository = null;
         }
 
-        var gateState = ActionDecisionState(stepId);
+        var gateState = waits.ActionDecisionState(stepId);
         var held = ranked.OrderBy(a => a.StepId, StringComparer.Ordinal).ThenBy(a => a.Name, StringComparer.Ordinal).ToList();
         return new ScopeFacts(held, pullRequests, repository, WorkBranch(), consumed, all.Select(c => c.Key).Distinct().ToList(),
-            gateState is null ? null : ActionDecisionTypeOf(stepId), gateState, ActionDecisionActor(stepId));
+            gateState is null ? null : waits.ActionDecisionTypeOf(stepId), gateState, waits.ActionDecisionActor(stepId));
     }
 
     /// <summary>

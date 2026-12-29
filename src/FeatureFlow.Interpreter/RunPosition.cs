@@ -50,7 +50,7 @@ public sealed partial class RunCore
     bool LeaveInFlight(string stepId)
     {
         foreach (var question in run.State.Waits.Where(w => w.Kind == WaitKind.Question && w.StepId == stepId).ToList())
-            RemoveWait(question, WaitEnds.StepEnded);
+            waits.RemoveWait(question, WaitEnds.StepEnded);
         return run.State.InFlight.Remove(stepId);
     }
 
@@ -85,7 +85,7 @@ public sealed partial class RunCore
 
         run.State.Pending.RemoveAll(e => run.InContainer(e.StepId, containerId));
         foreach (var wait in run.State.Waits.Where(w => !w.FromChild && run.InContainer(w.StepId, containerId)).ToList())
-            CloseWaitFor(wait, WaitEnds.Withdrawn);
+            waits.CloseWaitFor(wait, WaitEnds.Withdrawn);
     }
 
     /// <summary>
@@ -114,7 +114,7 @@ public sealed partial class RunCore
         run.State.Pending.Clear();
         foreach (var wait in run.State.Waits.ToList())
         {
-            CloseWaitFor(wait, WaitEnds.Withdrawn);
+            waits.CloseWaitFor(wait, WaitEnds.Withdrawn);
             stopped.Add(wait.Id);
         }
 
@@ -135,7 +135,7 @@ public sealed partial class RunCore
 
         run.State.Pending.Clear();
         foreach (var wait in run.State.Waits.ToList())
-            CloseWaitFor(wait, WaitEnds.Withdrawn);
+            waits.CloseWaitFor(wait, WaitEnds.Withdrawn);
         run.Trace("ended", stepId, $"{status.Name()} ({detail})");
         run.Outbox.Add(new EndRun(status));
     }

@@ -41,7 +41,7 @@ public sealed partial class RunCore
             foreach (var reason in reasons)
                 d.Add(Checks.PatchProtected, reason, patch.Location, proposer?.Id);
             var waitStep = fromChild ? childStepId ?? "" : proposer?.Id ?? "";
-            var wait = AddWait(new OpenWait(NewWaitId("patch_approval"), WaitKind.PatchApproval, waitStep, null, string.Join("; ", reasons), patch, fromChild) { NeedsApproval = reasons });
+            var wait = waits.AddWait(new OpenWait(waits.NewWaitId("patch_approval"), WaitKind.PatchApproval, waitStep, null, string.Join("; ", reasons), patch, fromChild) { NeedsApproval = reasons });
             run.Trace("patch_pending", waitStep, string.Join("; ", reasons));
             run.Outbox.Add(new RequestPatchApproval(wait.Id, patch));
             return new PatchResult(PatchStatus.Pending, d);

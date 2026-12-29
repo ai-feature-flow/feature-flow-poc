@@ -17,11 +17,13 @@ namespace FeatureFlow.Interpreter;
 public sealed partial class RunCore
 {
     readonly RunData run;
+    readonly Waits waits;
     readonly Evaluator evaluator;
 
     RunCore(Plan plan, RunInfo info, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
     {
         run = new RunData(info, options, libraries, template, findings);
+        waits = new Waits(run);
         evaluator = new Evaluator(run, WorkBranch);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
@@ -35,6 +37,9 @@ public sealed partial class RunCore
     public int Executions(string stepId) => run.Executions(stepId);
     public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
     public long Allowance(Step step) => run.Allowance(step);
+    public IReadOnlyList<Command> Timers() => waits.Timers();
+    public string? ActionDecisionTypeOf(string stepId) => waits.ActionDecisionTypeOf(stepId);
+    public string? ActionDecisionState(string stepId) => waits.ActionDecisionState(stepId);
 
     /// <summary>
     /// Loads and validates the template with the run's parameters and repositories (plan revision 1), and
@@ -166,7 +171,7 @@ public sealed partial class RunCore
 
     void Progressed() => enteredWithoutProgress.Clear();
 
-    bool WaitingOn(string stepId) => run.State.Waits.Any(w => w.StepId == stepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint && !IsActionDecision(w));
+    bool WaitingOn(string stepId) => run.State.Waits.Any(w => w.StepId == stepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint && !waits.IsActionDecision(w));
 
     // ---- What the shell reads and notes (docs/02 section 2.1; ShellRuleTests) ----------------------
 
@@ -282,7 +287,7 @@ public sealed partial class RunCore
             return;
         }
 
-        var gate = AddWait(new OpenWait(NewWaitId("gate"), WaitKind.Gate, step.Id, null, "decision"));
+        var gate = waits.AddWait(new OpenWait(waits.NewWaitId("gate"), WaitKind.Gate, step.Id, null, "decision"));
         run.Outbox.Add(new OpenGate(step.Id, record.Executions, gate.Id, step.Decision?.Session is not null));
         Progressed();
     }
@@ -365,11 +370,11 @@ public sealed partial class RunCore
             ChildPatchProposed p => ProposeFromChild(p),
             ChildStarted c => StartedChild(c),
             ChildEnded e => EndedChild(e),
-            QuestionOpened q => OpenQuestion(q),
-            QuestionAnswered q => AnswerQuestion(q),
-            WaitTimerFired t => TimerFired(t),
-            ReminderDue r => Remind(r),
-            GateSessionOpened s => OpenSession(s),
+            QuestionOpened q => waits.OpenQuestion(q),
+            QuestionAnswered q => waits.AnswerQuestion(q),
+            WaitTimerFired t => waits.TimerFired(t),
+            ReminderDue r => waits.Remind(r),
+            GateSessionOpened s => waits.OpenSession(s),
             BreakpointSet or StepSkipped or AttemptsGranted or RoleChanged or LibraryOverridden or LibraryOverrideProposed or RunMoved or StepInstructed or WorkItemsRaised => Steer(input),
             _ => ApplyResult.Refused($"unknown input {input.GetType().Name}"),
         };
@@ -528,9 +533,9 @@ public sealed partial class RunCore
         if (GateAnswerError(a, out var wait) is { } error)
             return ApplyResult.Refused(error);
         var step = run.StepById(a.StepId)!;
-        if (IsActionDecision(wait!))
+        if (waits.IsActionDecision(wait!))
             return AnswerActionDecision(step, wait!, a);
-        RemoveWait(wait!, WaitEnds.Answered);
+        waits.RemoveWait(wait!, WaitEnds.Answered);
         var record = run.Record(step.Id);
         record.Current ??= new Execution { Number = record.Executions };
         record.Current.AnsweredBy = a.Actor;
@@ -635,7 +640,7 @@ public sealed partial class RunCore
 
     void Intervene(string stepId, string? outcome, string reason)
     {
-        var wait = AddWait(new OpenWait(NewWaitId("intervention"), WaitKind.Intervention, stepId, outcome, reason));
+        var wait = waits.AddWait(new OpenWait(waits.NewWaitId("intervention"), WaitKind.Intervention, stepId, outcome, reason));
         run.Trace("escalated", stepId, reason);
         run.Outbox.Add(new RaiseIntervention(wait.Id, stepId, outcome, reason));
         Progressed();
@@ -649,7 +654,7 @@ public sealed partial class RunCore
     {
         if (entry.PastBreakpoint || !run.State.Breakpoints.Contains(step.Id))
             return false;
-        var wait = AddWait(new OpenWait(NewWaitId("breakpoint"), WaitKind.Breakpoint, step.Id, null, $"a person set a breakpoint before {step.Id}") { CleanUp = entry.CleanUp });
+        var wait = waits.AddWait(new OpenWait(waits.NewWaitId("breakpoint"), WaitKind.Breakpoint, step.Id, null, $"a person set a breakpoint before {step.Id}") { CleanUp = entry.CleanUp });
         run.Trace("paused", step.Id, wait.Id);
         Progressed();
         return true;
@@ -779,7 +784,7 @@ public sealed partial class RunCore
         var action = i.Action;
         if (action.Kind is RecoveryKind.GoTo or RecoveryKind.Replan)
             PassOver([wait!.StepId], run.FindIn(action.StepId!)!, action.Skips);
-        RemoveWait(wait!, WaitEnds.Answered);
+        waits.RemoveWait(wait!, WaitEnds.Answered);
         run.Trace("recovered", wait!.StepId, action.Kind switch
         {
             RecoveryKind.GoTo or RecoveryKind.Replan => $"{action.Kind.ToString().ToLowerInvariant()} {action.StepId}{(action.CleanUp ? " (clean_up)" : "")}",
@@ -835,13 +840,13 @@ public sealed partial class RunCore
     {
         if (run.StepById(r.StepId) is not { Form: StepForm.Action } step || !run.State.InFlight.Contains(r.StepId))
             return ApplyResult.Refused($"{r.StepId} is not a running action");
-        if (ActionDecisionOf(step.Id) is { } open)
+        if (waits.ActionDecisionOf(step.Id) is { } open)
             return ApplyResult.Refused($"{step.Id} already has a decision open ({open.Id})");
         run.Record(step.Id).Current!.ActionAnswer = null;
-        var wait = AddWait(new OpenWait(NewWaitId("gate"), WaitKind.Gate, step.Id, null, r.Reason) { Options = r.Choices });
+        var wait = waits.AddWait(new OpenWait(waits.NewWaitId("gate"), WaitKind.Gate, step.Id, null, r.Reason) { Options = r.Choices });
         LeaveInFlight(step.Id);
         run.State.Pending.Insert(0, new Entry(step.Id, false, Resumes: true));
-        run.Trace("decision_opened", step.Id, $"{wait.Id} ({ActionDecisionTypeOf(step.Id)}): {r.Reason}");
+        run.Trace("decision_opened", step.Id, $"{wait.Id} ({waits.ActionDecisionTypeOf(step.Id)}): {r.Reason}");
         Progressed();
         return ApplyResult.Ok;
     }
@@ -855,7 +860,7 @@ public sealed partial class RunCore
     {
         if (ActionAnswerError(a, wait) is { } error)
             return ApplyResult.Refused(error);
-        RemoveWait(wait, WaitEnds.Answered);
+        waits.RemoveWait(wait, WaitEnds.Answered);
         var record = run.Record(step.Id);
         var running = LeaveInFlight(step.Id);
         run.State.Pending.RemoveAll(e => e.StepId == step.Id && e.Resumes);
@@ -880,11 +885,11 @@ public sealed partial class RunCore
     /// </summary>
     void CloseActionDecision(string stepId, string? outcome)
     {
-        if (ActionDecisionOf(stepId) is not { } wait)
+        if (waits.ActionDecisionOf(stepId) is not { } wait)
             return;
         if (outcome is not null)
-            run.Trace("answered", wait.Id, $"on the code host, not through Feature Flow: {stepId} ended {outcome} before {ActionDecisionTypeOf(stepId)} was answered");
-        CloseWaitFor(wait, outcome is null ? WaitEnds.StepEnded : WaitEnds.AnsweredOnCodeHost);
+            run.Trace("answered", wait.Id, $"on the code host, not through Feature Flow: {stepId} ended {outcome} before {waits.ActionDecisionTypeOf(stepId)} was answered");
+        waits.CloseWaitFor(wait, outcome is null ? WaitEnds.StepEnded : WaitEnds.AnsweredOnCodeHost);
     }
 
     ApplyResult ProposeOutside(PatchProposed input)
@@ -903,7 +908,7 @@ public sealed partial class RunCore
         if (wait is { LibraryItem: { } item })
         {
             // An agent's library override (docs/05 section 6): approved, the shell carries it out with the approver as the actor.
-            RemoveWait(wait, WaitEnds.Answered);
+            waits.RemoveWait(wait, WaitEnds.Answered);
             run.Trace(answer.Approve ? "library_override_approved" : "library_override_rejected", wait.StepId, $"{item} by {answer.Actor}");
             if (answer.Approve)
                 run.Outbox.Add(new OverrideLibrary(wait.Id, item, wait.LibraryContent ?? "", answer.Actor, $"approved proposal of {wait.StepId}"));
@@ -912,7 +917,7 @@ public sealed partial class RunCore
 
         if (wait?.Patch is not { } patch)
             return ApplyResult.Refused($"no patch approval is open as {answer.WaitId}");
-        RemoveWait(wait, WaitEnds.Answered);
+        waits.RemoveWait(wait, WaitEnds.Answered);
         if (!answer.Approve)
         {
             run.Trace("patch_rejected", wait.StepId, "a person rejected it");

@@ -41,17 +41,15 @@ public sealed record StoresLibrary(string Item, string Content) : AnswerRoute;
 public sealed record OverrideOutcome(string? Error, string Result = "", bool ClosePullRequests = false);
 
 /// <summary>
-/// One routing for every human wait (docs/04 section 4): gates, agents' questions, interventions, patch approvals and
-/// breakpoints open here, are answered through <see cref="Route"/> and <see cref="Answer"/>, and close here, each close kept
-/// in <see cref="RunState.Closed"/> and each change in <see cref="RunState.WaitChanges"/> for the shell's records. The update
-/// validator calls <see cref="Route"/> alone; the handler calls <see cref="Answer"/>, which routes the same way, so the two
-/// cannot disagree.
+/// The run's open waits (docs/04 section 4): gates, agents' questions, interventions, patch approvals and breakpoints open
+/// and close here, each close kept in <see cref="RunState.Closed"/> and each change in <see cref="RunState.WaitChanges"/> for
+/// the shell's records, with their timers and reminders. Where an answer goes is <see cref="Answers"/>'s.
 /// </summary>
-public sealed partial class RunCore
+internal sealed class Waits(RunData run)
 {
     // ---- Opening and closing ----------------------------------------------------------------------
 
-    OpenWait AddWait(OpenWait wait)
+    public OpenWait AddWait(OpenWait wait)
     {
         run.State.Waits.Add(wait);
         run.State.WaitChanges.Add(new WaitChange(wait, true));
@@ -61,7 +59,7 @@ public sealed partial class RunCore
         return wait;
     }
 
-    void RemoveWait(OpenWait wait, string how)
+    public void RemoveWait(OpenWait wait, string how)
     {
         run.State.Waits.Remove(wait);
         run.State.Closed.Add(new ClosedWait(wait.Id, wait.Kind, wait.StepId, how));
@@ -69,7 +67,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>Closes a wait no one answered, on the timeline and for the shell.</summary>
-    void CloseWaitFor(OpenWait wait, string how)
+    public void CloseWaitFor(OpenWait wait, string how)
     {
         RemoveWait(wait, how);
         run.Trace("wait_closed", wait.StepId, wait.Id);
@@ -90,7 +88,7 @@ public sealed partial class RunCore
     /// A wait's reminder is due (docs/04 section 4): only the next reminder of a wait still open counts, so a repeated or late
     /// one, or a closed wait's, does nothing. It is traced <c>reminded</c> on the wait for the notifier, and the next is armed.
     /// </summary>
-    ApplyResult Remind(ReminderDue r)
+    public ApplyResult Remind(ReminderDue r)
     {
         var at = run.State.Waits.FindIndex(w => w.Id == r.WaitId);
         if (at < 0 || run.State.Waits[at].Reminders != r.Number - 1 || run.Options.ReminderInterval is not { } interval)
@@ -103,7 +101,7 @@ public sealed partial class RunCore
 
     // ---- Questions (docs/04 section 3.4; LOG 93 as amended by LOG 364) --------------------------------
 
-    ApplyResult OpenQuestion(QuestionOpened q)
+    public ApplyResult OpenQuestion(QuestionOpened q)
     {
         if (run.State.Waits.Any(w => w.Id == q.QuestionId) || run.State.Closed.Any(c => c.Id == q.QuestionId))
             return ApplyResult.Ok;
@@ -120,7 +118,7 @@ public sealed partial class RunCore
         return ApplyResult.Ok;
     }
 
-    ApplyResult AnswerQuestion(QuestionAnswered q)
+    public ApplyResult AnswerQuestion(QuestionAnswered q)
     {
         if (run.State.Waits.FirstOrDefault(w => w.Id == q.WaitId && w.Kind == WaitKind.Question) is not { } wait)
             return ApplyResult.Refused($"no question is open as {q.WaitId}");
@@ -129,7 +127,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>On timeout the agent is told no answer came, and carries on (docs/04 section 3.4; LOG 18). A timer for a closed wait does nothing.</summary>
-    ApplyResult TimerFired(WaitTimerFired t)
+    public ApplyResult TimerFired(WaitTimerFired t)
     {
         if (run.State.Waits.FirstOrDefault(w => w.Id == t.WaitId) is { Kind: WaitKind.Question, Deadline: { } deadline } question && t.At >= deadline)
         {
@@ -140,11 +138,9 @@ public sealed partial class RunCore
         return ApplyResult.Ok;
     }
 
-    // ---- Records ----------------------------------------------------------------------------------
+    public string NewWaitId(string kind) => $"{kind}-{run.State.NextWaitNumber++}";
 
-    string NewWaitId(string kind) => $"{kind}-{run.State.NextWaitNumber++}";
-
-    ApplyResult OpenSession(GateSessionOpened s)
+    public ApplyResult OpenSession(GateSessionOpened s)
     {
         var at = run.State.Waits.FindIndex(w => w.Id == s.WaitId && w.Kind == WaitKind.Gate);
         if (at < 0)
@@ -153,12 +149,14 @@ public sealed partial class RunCore
         return ApplyResult.Ok;
     }
 
+    // ---- The decision an action raises while it runs (docs/04 section 4.5) ------------------------------
+
     /// <summary>The open decision a running action raised, if any.</summary>
-    OpenWait? ActionDecisionOf(string stepId) =>
+    public OpenWait? ActionDecisionOf(string stepId) =>
         run.State.Waits.FirstOrDefault(w => w.Kind == WaitKind.Gate && w.StepId == stepId && run.StepById(stepId)?.Form == StepForm.Action);
 
     /// <summary>Whether a wait is a decision an action raised: its step goes on running while it is open.</summary>
-    bool IsActionDecision(OpenWait wait) => wait.Kind == WaitKind.Gate && run.StepById(wait.StepId)?.Form == StepForm.Action;
+    public bool IsActionDecision(OpenWait wait) => wait.Kind == WaitKind.Gate && run.StepById(wait.StepId)?.Form == StepForm.Action;
 
     /// <summary>The type of the decision a step's action raises, at the run's level: its descriptor's <see cref="ActionDescriptor.GateType"/>.</summary>
     public string? ActionDecisionTypeOf(string stepId) => run.StepById(stepId)?.Descriptor?.GateType(run.Plan.Document.Level ?? "run");
@@ -168,10 +166,10 @@ public sealed partial class RunCore
         ActionDecisionOf(stepId) is not null ? "open" : run.State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer;
 
     /// <summary>Who gave the answer <see cref="ActionDecisionState"/> says, or null while there is none.</summary>
-    string? ActionDecisionActor(string stepId) => run.State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer is null
+    public string? ActionDecisionActor(string stepId) => run.State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer is null
         ? null
         : run.State.Closed.LastOrDefault(c => c.Kind == WaitKind.Gate && c.StepId == stepId && c.How == WaitEnds.Answered)?.Actor;
 
     /// <summary>The choices that answer an action's decision.</summary>
-    static IReadOnlyList<string> ActionChoices(OpenWait wait) => wait.Options ?? ActionDecisions.Choices;
+    public static IReadOnlyList<string> ActionChoices(OpenWait wait) => wait.Options ?? ActionDecisions.Choices;
 }

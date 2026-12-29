@@ -215,7 +215,7 @@ public sealed partial class RunCore
                                               + (o.Entry.ProtectedSteps.Count > 0 ? $"; protected steps affected: {string.Join(", ", o.Entry.ProtectedSteps)}" : ""));
                 return ApplyResult.Ok;
             case LibraryOverrideProposed p:
-                var wait = AddWait(new OpenWait(NewWaitId("patch_approval"), WaitKind.PatchApproval, p.StepId, null,
+                var wait = waits.AddWait(new OpenWait(waits.NewWaitId("patch_approval"), WaitKind.PatchApproval, p.StepId, null,
                     $"{p.StepId} proposes a library override of {p.Item}; a person decides (docs/05 section 6)"
                     + (ProtectedResolving(p.Item) is { Count: > 0 } guarded ? $"; protected steps resolve it: {string.Join(", ", guarded)}" : ""))
                 {
@@ -348,11 +348,11 @@ public sealed partial class RunCore
         var running = Running().Contains(s.StepId);
         if (running)
             Stop(s.StepId);
-        var waits = run.State.Waits.Where(w => w.StepId == s.StepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint or WaitKind.Intervention).ToList();
-        if (waits.Count == 0 && !running)
+        var closing = run.State.Waits.Where(w => w.StepId == s.StepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint or WaitKind.Intervention).ToList();
+        if (closing.Count == 0 && !running)
             return;
-        foreach (var wait in waits)
-            CloseWaitFor(wait, WaitEnds.Withdrawn);
+        foreach (var wait in closing)
+            waits.CloseWaitFor(wait, WaitEnds.Withdrawn);
         run.State.Pending.Add(new Entry(s.StepId, false));
     }
 
