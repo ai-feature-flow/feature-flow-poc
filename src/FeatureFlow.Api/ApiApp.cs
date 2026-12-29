@@ -92,7 +92,7 @@ public static partial class ApiApp
         var plans = new PlanReading(services);
         var decisions = new Decisions(services, logger, access, plans);
         var waitReading = new WaitReading(services, plans, decisions);
-        var api = new Handlers(services, logger, access, plans, decisions);
+        var api = new Handlers(services, logger, access, plans);
 
         app.MapOpenApi(OpenApiPath);
         // The document lists the routes in the order they are mapped.
@@ -108,7 +108,7 @@ public static partial class ApiApp
         new GrantEndpoints(services, access, decisions).Map(app);
         new SessionEndpoints(services, access, decisions).Map(app);
         new AttentionEndpoints(services, access, waitReading).Map(app);
-        api.MapInbound(app);
+        new InboundEndpoints(services, logger, access, decisions).Map(app);
         api.MapConsole(app);
         api.MapEvents(app);
         api.MapTemplates(app);
@@ -191,7 +191,14 @@ public static partial class ApiApp
     public static IReadOnlyList<string> RolesToAnswer(PolicyConfig policy, IReadOnlyList<DecisionTypeItem> types, WaitRecord wait, TeamConfig? team = null) =>
         PeopleRoles.WithAdmin(Approval.For(wait.DecisionType, policy, team, types, wait.Kind).Rule.Roles, policy);
 
-    sealed partial class Handlers(ApiServices services, ILogger logger, RunAccess access, PlanReading plans, Decisions decisions);
+    /// <summary>Where an inbound route keeps the request as it arrived, for the provider to verify.</summary>
+    public const string InboundRequestItem = "ff.inbound_request";
+
+    /// <summary>The first provider instance of any type that is a <typeparamref name="T"/> and matches.</summary>
+    public static T? Find<T>(ApiServices services, Func<T, bool> match) where T : class =>
+        services.Providers.Types.SelectMany(services.Providers.Instances).Select(i => i.Provider).OfType<T>().FirstOrDefault(match);
+
+    sealed partial class Handlers(ApiServices services, ILogger logger, RunAccess access, PlanReading plans);
 
     /// <summary>The most a person's reason may be, in UTF-8 bytes (LOG 432).</summary>
     public const int MaxReasonBytes = 4 * 1024;
