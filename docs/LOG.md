@@ -804,7 +804,7 @@ Entries 586 to 592, apart from 590, are the product owner's answers to the revie
 yet built: until the issues that build them close, `docs/00` and `docs/05`
 describe the engine as it is.
 
-Entries 595 to 676 are judgement calls made while building the review's issues.
+Entries 595 to 677 are judgement calls made while building the review's issues.
 
 | # | Where | Decision | Why | Needs a look? |
 |---|---|---|---|---|
@@ -899,3 +899,4 @@ Entries 595 to 676 are judgement calls made while building the review's issues.
 | 674 | 02 (API routes); 05 s5; `OverrideEndpoints.cs`, `RunCore.Steering` | **`GET /runs/{id}/actions` says which overrides the caller would be refused at each step now, and why. The API answers for the roles and asks the run for the rest by query; an ended run, or one that does not answer within 5 s, refuses all of them and says so** (issue 112). Unreviewed | The rule exists once, so no client can drift from it. The records do not hold all the run decides from | Low: the page asks the run each time the run changes |
 | 675 | 05 s5; `RunOverrides.cs` | **Skipping a parallel or chain with protected steps inside, or a step inside a protected one, needs `skip_protected`, and the protected steps inside are confirmed and recorded** (issue 112). Unreviewed | Skipping the whole left protected steps unrun without the right that skipping each one needs | Low: a steerer who skipped such a parallel now needs an administrator |
 | 676 | CONTRIBUTING | **C# lines in `src/` are at most 160 characters and cite no LOG number.** An architecture test enforces both (issue 124). Unreviewed | A reader should not have to look up a citation to follow the code. A test needs no extra tool | Low |
+| 677 | PLAN s5; `.gitignore` | **`spikes/` and `archive/` are deleted from `main`; `docs/PLAN.md` links to their last state, and paths under them in LOG, `docs/build/` and `docs/spikes/` mean that commit** (issue 126). Deletion decided by the product owner, 2026-12-29; treating `docs/spikes/` as a record is unreviewed | They held more files than source and tests together, and slowed searching. The records stay as written | Low: a top-level `spikes/` is now ignored, so a new spike's code needs another place or a change to that rule |
