@@ -12,7 +12,8 @@ namespace FeatureFlow.Engine;
 /// identity): the action or role, the rendered inputs (an action's task), the contract, the agent's settings (task, tools,
 /// write access; its model follows from its role, docs/07 section 3, <c>role_mapping</c>) and an engine action's scope,
 /// whose consumed artifacts are content references and so pin the commit the session's files were imported at. A session's
-/// check and the later step's own run record it; equal digests mean the check was given what the step was.
+/// check and the later step's own run record it; equal digests mean the check was given what the step was. Who answered a
+/// decision (<see cref="ArtifactEntry.AnsweredBy"/>) is left out: before the submission no one has.
 /// </summary>
 public static class CheckInputs
 {
@@ -20,6 +21,7 @@ public static class CheckInputs
 
     public static string Digest(StepCall call, ActionScope? scope)
     {
+        scope = scope is null ? null : scope with { Artifacts = [.. scope.Artifacts.Select(a => a with { AnsweredBy = null })] };
         var given = new JsonObject
         {
             ["form"] = call.Form,

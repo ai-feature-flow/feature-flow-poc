@@ -12,6 +12,9 @@ public sealed class Execution
     /// <summary>An engine action's answered decision in this execution (<see cref="ActionDecisions.Approve"/> or <see cref="ActionDecisions.MergeAnyway"/>), or null.</summary>
     public string? ActionAnswer { get; set; }
 
+    /// <summary>Who answered the decision step in this execution, as the API authenticated them (F8), or null: what its artifacts are attributed to.</summary>
+    public string? AnsweredBy { get; set; }
+
     public Dictionary<string, object?> Outputs { get; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> Artifacts { get; } = new(StringComparer.Ordinal);
 

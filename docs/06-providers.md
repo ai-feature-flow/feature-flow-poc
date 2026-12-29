@@ -571,11 +571,11 @@ interface ISecretsProvider : IProvider {
   `FeatureFlow.Providers.Abstractions/RecordKinds.cs`; F17): its `RecordBatch`
   list, table (and `kind` value in a shared table), key and other columns,
   write rule and the change it makes. Every named query but `open_waits`,
-  `changes` and `latest_change` is declared over its kind (`RecordQueries`): its
+  `ledger`, `changes` and `latest_change` is declared over its kind (`RecordQueries`): its
   forms by the parameters given, filters, order and limit. The SQL stores have
   one writer and one query builder that read the declarations, and keep only
   their dialect (JSON extraction, the closing wait's body patch, `COLLATE "C"`,
-  Postgres's NUL escape) and the three store-native queries. A new kind is one
+  Postgres's NUL escape) and the four store-native queries. A new kind is one
   batch list and one declaration, with no store code. Text orders ordinally in
   every store. The declarations name today's tables and columns, so existing
   databases open unchanged. There is no in-memory record store; tests use
@@ -606,6 +606,10 @@ interface ISecretsProvider : IProvider {
   its place misses nothing: SQLite has one writer; Postgres takes a
   transaction-scoped advisory lock before writing the changes, held to the
   commit, since identity order alone is not commit order. Rows are not pruned.
+- `ledger` answers a run's findings ledger, its descendants' included, with
+  every event of it, in one statement, so both are of one moment. The findings
+  actions take a finding's history, the counts and the ledger's version (the
+  number of events) from it, so their queries do not grow with the findings.
 - `open_waits` answers across runs: every open wait of a `starting` or
   `running` run, with its run, oldest first, at most 500, for `GET /attention`
   (`docs/02` section 7). It joins waits to runs on the run's status, so a run

@@ -204,7 +204,7 @@ public sealed record StepInterrupted(string StepId, string Reason) : RunInput;
 /// declared name (docs/04 section 4.4): when given, they must be exactly the artifacts the outcome promises, and are the
 /// step's, as a completed step's are. Null: the answer produces nothing.
 /// </summary>
-public sealed record DecisionAnswered(string StepId, string Outcome, IReadOnlyDictionary<string, string>? Artifacts = null) : RunInput;
+public sealed record DecisionAnswered(string StepId, string Outcome, IReadOnlyDictionary<string, string>? Artifacts = null, string? Actor = null) : RunInput;
 
 /// <summary>
 /// A running engine action needs a person's decision before it acts (docs/04 section 4.5): <c>scm.merge</c>, when the engine

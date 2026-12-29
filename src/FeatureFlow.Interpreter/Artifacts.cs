@@ -15,9 +15,10 @@ public sealed record ConsumedArtifact(string Key, string Name, bool Optional, bo
 
 /// <summary>
 /// An artifact the run holds, as an engine action sees it (<see cref="ScopeFacts"/>); <see cref="Producer"/> is the engine action
-/// that produced it. Of several of one name, the step reads the one of lowest <see cref="Rank"/>.
+/// that produced it, <see cref="AnsweredBy"/> the person whose answer gave it. Of several of one name, the step reads the one of
+/// lowest <see cref="Rank"/>.
 /// </summary>
-public sealed record HeldArtifact(string StepId, string Name, string? Type, string Reference, string? Producer, bool Evidence, int Rank = 0);
+public sealed record HeldArtifact(string StepId, string Name, string? Type, string Reference, string? Producer, bool Evidence, int Rank = 0, string? AnsweredBy = null);
 
 /// <summary>
 /// What an engine action knows of the run beyond its inputs, computed from the plan and state when it starts: the artifacts
@@ -194,7 +195,8 @@ public sealed partial class RunCore
             foreach (var (name, reference) in current.Artifacts.Where(_ => !HoldsChildArtifacts(other.Id)).OrderBy(kv => kv.Key, StringComparer.Ordinal))
             {
                 var type = other.Produces.FirstOrDefault(p => p.Name == name)?.Type;
-                artifacts.Add((new HeldArtifact(other.Id, name, type?.Text, reference, other.Form == StepForm.Action ? other.Action : null, IsEvidence(type)), current.ArtifactsAt));
+                artifacts.Add((new HeldArtifact(other.Id, name, type?.Text, reference, other.Form == StepForm.Action ? other.Action : null, IsEvidence(type),
+                    AnsweredBy: current.AnsweredBy), current.ArtifactsAt));
             }
 
             if (other.Descriptor?.OpensPullRequest == PullRequestKind.Work && current.Outputs.GetValueOrDefault("pull_request") is string pr && pr.Length > 0)
