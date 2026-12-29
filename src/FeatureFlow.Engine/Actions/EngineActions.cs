@@ -190,20 +190,13 @@ public sealed class EngineActions(ProviderSet providers, ActionOptions? options 
         Must(await providers.Required<IRecordStoreProvider>("record_store").QueryAsync<AgentEventRecord>(Queries.AgentEvents,
             new Dictionary<string, string> { ["step_key"] = stepKey }, ct), "read the step's events");
 
-    /// <summary>
-    /// A provider result's value. A configuration fault stops the step for a person (docs/06 section 1.1); any other
-    /// infrastructure error is thrown for a retry; any other error ends the step as a work failure.
-    /// </summary>
+    /// <summary>A provider result's value, or its error thrown as <see cref="ProviderError.ForStep"/> classifies it.</summary>
     internal static T Must<T>(ProviderResult<T> result, string what)
     {
         if (result.Ok)
             return result.Value!;
-        var error = result.Error!;
-        if (error.IsConfigurationFault)
-            throw new ActionStop(StepOutcome.CannotAnswer, $"{what}: {error.DescribeFault()}");
-        if (error.Class == ProviderErrorClass.Infrastructure)
-            throw new ActionInfrastructureException($"{what}: {error.Reason}: {error.Message}");
-        throw new ActionStop(error.Reason == "cannot_answer" ? StepOutcome.CannotAnswer : StepOutcome.WorkFailed, $"{what}: {error.Reason}: {error.Message}");
+        var (kind, reason) = result.Error!.ForStep();
+        throw kind is null ? new ActionInfrastructureException($"{what}: {reason}") : new ActionStop(kind, $"{what}: {reason}");
     }
 
     /// <summary>The name an action's own evidence has in the artifact index, apart from any artifact the step declares (LOG 180).</summary>
@@ -310,26 +303,17 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
     /// </summary>
     public async Task<string> WorkHeadAsync(RepoRef repo)
     {
-        var vcs = Vcs;
-        for (var tries = 0; ; tries++)
+        var parent = "";
+        var branch = Must(await Vcs.EnsureBranchAsync(repo, scope.WorkBranch, async () =>
         {
-            var head = Must(await vcs.ResolveAsync(repo, WorkReference, ct), "read the work branch");
-            if (head is null)
-            {
-                var parent = await ParentBranchAsync(repo);
-                var start = Must(await vcs.ResolveAsync(repo, "refs/heads/" + parent, ct), "read the parent branch")
-                            ?? throw ActionStop.CannotAnswer($"{repo.FullName} has no branch {parent} to start the work branch from");
-                var pushed = await vcs.PushAsync(repo, WorkReference, start, null, null, ct);
-                if (pushed is { Ok: false, Error.Reason: "base_moved" } && tries < 3)
-                    continue;
-                Must(pushed, "create the work branch");
-                Events.Add($"created branch {scope.WorkBranch} in {repo.FullName} at {Revisions.Short(start)} from {parent}");
-                head = start;
-            }
-
-            await EventAsync(StartEvent, $"{repo.FullName} {head}");
-            return head;
-        }
+            parent = await ParentBranchAsync(repo);
+            return Must(await Vcs.ResolveAsync(repo, "refs/heads/" + parent, ct), "read the parent branch")
+                   ?? throw ActionStop.CannotAnswer($"{repo.FullName} has no branch {parent} to start the work branch from");
+        }, ct), "create the work branch");
+        if (branch.Created)
+            Events.Add($"created branch {scope.WorkBranch} in {repo.FullName} at {Revisions.Short(branch.Head)} from {parent}");
+        await EventAsync(StartEvent, $"{repo.FullName} {branch.Head}");
+        return branch.Head;
     }
 
     /// <summary>
@@ -338,21 +322,10 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
     /// </summary>
     public async Task<RepositoryManifest?> ManifestAsync(RepoRef repo, string revision)
     {
-        var file = Must(await CodeHost.ReadFileAsync(repo, RepositoryManifest.FileName, revision, ct), "read the repository manifest");
-        if (file is null)
+        if (Must(await CodeHost.ReadManifestAsync(repo, revision, ct), "read the repository manifest") is not { } manifest)
             return null;
-        RepositoryManifest manifest;
-        try
-        {
-            manifest = RepositoryManifest.Parse(file.Content, file.Hash, $"{repo.FullName}:{RepositoryManifest.FileName} at {Revisions.Short(revision)}");
-        }
-        catch (FormatException e)
-        {
-            throw ActionStop.CannotAnswer(e.Message);
-        }
-
-        await EventAsync("manifest", $"{repo.FullName} {file.Hash} at {revision}");
-        Events.Add($"manifest of {repo.FullName} at {Revisions.Short(revision)}: {file.Hash}");
+        await EventAsync("manifest", $"{repo.FullName} {manifest.Hash} at {revision}");
+        Events.Add($"manifest of {repo.FullName} at {Revisions.Short(revision)}: {manifest.Hash}");
         return manifest;
     }
 

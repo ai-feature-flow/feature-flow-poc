@@ -116,23 +116,19 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         }
     }
 
-    /// <summary>
-    /// A provider result's value, or the error thrown by class: a configuration fault stops the step for a person (docs/06
-    /// section 1.1), other infrastructure is for Temporal to retry, anything else is a work failure.
-    /// </summary>
+    /// <summary>A provider result's value, or its error thrown as <see cref="ProviderError.ForStep"/> classifies it; Temporal retries infrastructure.</summary>
     static T Must<T>(ProviderResult<T> result, string? what = null)
     {
         if (result.Ok)
             return result.Value!;
-        var error = result.Error!;
-        var message = (what is null ? "" : what + ": ") + $"{error.Reason}: {error.Message}";
-        if (error.Reason == "cannot_answer")
-            throw new StepCannotAnswerException(message);
-        if (error.IsConfigurationFault)
-            throw new StepCannotAnswerException((what is null ? "" : what + ": ") + error.DescribeFault());
-        if (error.Class == ProviderErrorClass.Infrastructure)
-            throw new ApplicationFailureException(message, errorType: "infrastructure");
-        throw new StepWorkException(message);
+        var (kind, reason) = result.Error!.ForStep();
+        var message = what is null ? reason : $"{what}: {reason}";
+        throw kind switch
+        {
+            null => new ApplicationFailureException(message, errorType: "infrastructure"),
+            StepOutcome.CannotAnswer => new StepCannotAnswerException(message),
+            _ => new StepWorkException(message),
+        };
     }
 
     /// <summary>One execution of the lifecycle. Its fields are rebuilt from durable state on every activity attempt.</summary>
@@ -288,29 +284,17 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
             var parent = parentBranch = spec.ParentBranches.GetValueOrDefault(repo.FullName) ?? await DefaultBranchAsync();
             var parentHead = Must(await vcs.ResolveAsync(repo, $"refs/heads/{parent}", ct), "read the parent branch")
                              ?? throw new StepCannotAnswerException($"{repo.FullName} has no branch {parent}");
-            var branchRevision = Must(await vcs.ResolveAsync(repo, $"refs/heads/{workBranch}", ct), "read the work branch");
-            if (branchRevision is null)
-            {
-                // The engine creates the run's work branch the first time a step touches the repository (docs/04 section 2).
-                var pushed = await vcs.PushAsync(repo, $"refs/heads/{workBranch}", parentHead, null, null, ct);
-                if (pushed is { Ok: false, Error.Reason: "base_moved" })
-                    // Another step created it meanwhile: this one uses that branch, as it is now.
-                    branchRevision = Must(await vcs.ResolveAsync(repo, $"refs/heads/{workBranch}", ct), "read the work branch")
-                                     ?? throw new ApplicationFailureException($"{workBranch} in {repo.FullName} was refused as moved, yet does not exist: retried", errorType: "infrastructure");
-                else
-                {
-                    Must(pushed, "create the work branch");
-                    events.Add($"created branch {workBranch} at {Revisions.Short(parentHead)}");
-                    branchRevision = parentHead;
-                }
-            }
+            // The engine creates the run's work branch the first time a step touches the repository (docs/04 section 2).
+            var branch = Must(await vcs.EnsureBranchAsync(repo, workBranch, () => Task.FromResult(parentHead), ct), "create the work branch");
+            if (branch.Created)
+                events.Add($"created branch {workBranch} at {Revisions.Short(parentHead)}");
 
             // The run's change is what the work branch adds to its parent: from where they part, which is the parent's head
             // only until a sibling merges into it (LOG 193). The work branch's history always holds it, so the checkout does.
-            baseline = Must(await vcs.MergeBaseAsync(repo, branchRevision, parentHead, ct), "find where the work branch parts from its parent")
+            baseline = Must(await vcs.MergeBaseAsync(repo, branch.Head, parentHead, ct), "find where the work branch parts from its parent")
                        ?? throw new StepCannotAnswerException($"{workBranch} shares no history with {parent} in {repo.FullName}");
 
-            startRevision = branchRevision;
+            startRevision = branch.Head;
             // Where the step started, for a later clean_up route's reset (docs/03 section 4.1).
             await EventAsync("start", $"{repo.FullName} {startRevision}");
             manifest = await ManifestAsync();
@@ -1011,19 +995,9 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
         {
             if (owner.Providers.ForRun("code_host", call.DryRun) is not ICodeHostProvider host)
                 return null;
-            if (Must(await host.ReadFileAsync(repo, RepositoryManifest.FileName, startRevision, ct), "read the repository manifest") is not { } file)
+            if (Must(await host.ReadManifestAsync(repo, startRevision, ct), "read the repository manifest") is not { } read)
                 return null;
-            RepositoryManifest read;
-            try
-            {
-                read = RepositoryManifest.Parse(file.Content, file.Hash, $"{repo.FullName}:{RepositoryManifest.FileName} at {Revisions.Short(startRevision)}");
-            }
-            catch (FormatException e)
-            {
-                throw new StepCannotAnswerException(e.Message);
-            }
-
-            await EventAsync("manifest", $"{repo.FullName} {file.Hash} at {startRevision}");
+            await EventAsync("manifest", $"{repo.FullName} {read.Hash} at {startRevision}");
             return read;
         }
 
