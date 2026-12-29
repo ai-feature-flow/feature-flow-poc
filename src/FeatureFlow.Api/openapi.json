@@ -5264,12 +5264,6 @@
           }
         }
       },
-      "TranscriptRuntime": {
-        "enum": [
-          "copilot_cli",
-          "claude_code"
-        ]
-      },
       "TranscriptTool": {
         "required": [
           "name",
@@ -5370,7 +5364,7 @@
         "type": "object",
         "properties": {
           "runtime": {
-            "$ref": "#/components/schemas/TranscriptRuntime"
+            "type": "string"
           },
           "model": {
             "type": [

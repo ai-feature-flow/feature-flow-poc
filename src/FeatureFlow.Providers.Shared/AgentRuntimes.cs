@@ -4,38 +4,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using FeatureFlow.Providers.Abstractions;
 
-namespace FeatureFlow.Providers.Abstractions;
-
-/// <summary>
-/// A tool call a hook reported, in the engine's terms (LOG 65): the runtime's tool name, its abstract tool class
-/// (<see cref="ToolClass"/>), the file it names and the command it runs. A null class is a tool the runtime does not map.
-/// </summary>
-public sealed record ToolCall(string Tool, string? Class, string? Path = null, string? Command = null);
-
-/// <summary>The abstract tool classes a role lists (LOG 65), and <see cref="Engine"/> for the engine's own MCP tools.</summary>
-public static class ToolClass
-{
-    public const string Read = "read";
-    public const string Search = "search";
-    public const string Edit = "edit";
-    public const string Shell = "shell";
-    public const string Engine = "engine";
-}
-
-/// <summary>What the hook command prints and exits with: the runtime's own way of refusing a tool call.</summary>
-public sealed record HookReply(int Exit, string? Output = null, string? Error = null);
-
-/// <summary>
-/// A runtime's side of the hooks (docs/02 section 4.1): it reads its CLI's hook input as a <see cref="ToolCall"/>, so
-/// the engine's policy sees tool classes only, and says how its CLI is told a call is refused (LOG 444).
-/// </summary>
-public interface IAgentHooks
-{
-    ToolCall Classify(JsonElement hookInput);
-
-    HookReply Deny(string reason);
-}
+namespace FeatureFlow.Providers.Shared;
 
 /// <summary>
 /// Settings of a sandboxed runtime instance (docs/07 section 2): <see cref="Model"/> and <see cref="Executable"/>.
@@ -57,7 +28,7 @@ public sealed record Transcript(string? Result, string? ApiError, int? ApiStatus
 /// An agent runtime whose CLI runs in a sandbox (docs/06 section 3.2), with the session lifecycle every such runtime
 /// shares: a session is the CLI started by key in the step's sandbox from files the engine writes read-only, found again
 /// by that key, polled for its activity as its output grows, read when it ends and stopped by cancelling it. A runtime supplies its command line,
-/// environment, files, transcript parser, output format, hook table and hook reply (F12).
+/// environment, files, transcript parser, transcript reader, hook table and hook reply (F12).
 /// <para>
 /// The runtime is given only the step's token and the model proxy's URL, never a model credential (F6, SP5). Reporting
 /// goes through the engine's MCP tools (SP3), served by the sandbox client; hooks call the hook endpoint through it.
@@ -123,8 +94,8 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     /// <summary>The prefix of the engine's MCP tools in the runtime's hook input.</summary>
     protected abstract string EngineToolPrefix { get; }
 
-    /// <summary>The format of the CLI's output, which the shared reader reads as it grows (<see cref="AgentTranscripts"/>).</summary>
-    protected abstract TranscriptFormat Format { get; }
+    /// <summary>A new reader of the CLI's output, read for its entries only (<see cref="TranscriptReader"/>'s <c>live</c>).</summary>
+    protected abstract TranscriptReader LiveReader();
 
     /// <summary>The command line, reading the prompt from a file so no task text sits in an argument.</summary>
     public abstract string CommandLine(AgentTask task, string promptFile, bool resume);
@@ -253,7 +224,7 @@ public abstract class SandboxedAgentRuntime(AgentRuntimeOptions options, Func<IS
     /// </summary>
     ProviderResult<AgentSession> Session(SandboxHandle sandbox, string key)
     {
-        progress[key] = (sandbox, 0, AgentTranscripts.Reader(Format, live: true), 0);
+        progress[key] = (sandbox, 0, LiveReader(), 0);
         return ProviderResult<AgentSession>.Success(new AgentSession(key, Kind));
     }
 

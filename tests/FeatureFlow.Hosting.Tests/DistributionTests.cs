@@ -48,6 +48,7 @@ public class DistributionTests
             var engine = libraries.Where(l => l.Name.StartsWith("FeatureFlow.", StringComparison.Ordinal)).ToList();
             Assert.Contains(("FeatureFlow.Hosting", "package"), engine);
             Assert.Contains(("FeatureFlow.Providers.Standard", "package"), engine);
+            Assert.Contains(("FeatureFlow.Providers.Shared", "package"), engine);
             Assert.Contains(("FeatureFlow.Providers.Testing", "package"), engine);
             Assert.All(engine, l => Assert.Equal("package", l.Type));
             Assert.All(libraries.Where(l => l.Type == "project"), l => Assert.StartsWith("Acme.", l.Name, StringComparison.Ordinal));

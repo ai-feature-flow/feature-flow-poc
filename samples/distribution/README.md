@@ -1,11 +1,11 @@
 # Sample distribution: Acme
 
 An organisation's distribution of Feature Flow, built from the engine's packages alone (`docs/06` section 4). Acme adds
-a provider of its own, a validator, without forking the engine, and tests a workflow that uses it.
+providers of its own, a validator and an agent runtime, without forking the engine, and tests a workflow that uses it.
 
 | Folder | What it is |
 |---|---|
-| `Acme.Providers/` | Acme's provider: a `validator` of kind `acme`, offering `acme_line_limit` (no subject longer than `max_lines` lines). References `FeatureFlow.Providers.Abstractions` only |
+| `Acme.Providers/` | Acme's providers: a `validator` of kind `acme`, offering `acme_line_limit` (no subject longer than `max_lines` lines). And an `agent_runtime` of kind `acme_agent`, for an imagined CLI: it shows what a runtime supplies, and is built but never run. References `FeatureFlow.Providers.Abstractions` and, for the runtime's base class, `FeatureFlow.Providers.Shared` |
 | `Acme.Host/` | Acme's host: one process running the orchestration worker, the agent worker and the API, composing `StandardProviders.Factories`, `TestingProviders.Factories` (refused outside `development: true`) and `AcmeProviders.Factories` |
 | `Acme.Host.Tests/` | Acme's workflow test: the host in process against a Temporal dev server, with a development installation, runs `acme:templates/checked_notes` twice; notes within the limit complete, notes over it are rejected, and the validator ran both times |
 | `library/` | Acme's library: `checked_notes` imports `notes.md` from a repository at a commit, then checks it with `acme_line_limit`. It needs nothing of std |

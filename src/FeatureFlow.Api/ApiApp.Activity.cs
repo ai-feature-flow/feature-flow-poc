@@ -75,7 +75,7 @@ public static partial class ApiApp
             using var bytes = new MemoryStream();
             await using (var stream = read.Value!)
                 await stream.CopyToAsync(bytes, ct);
-            return TextOf(bytes.ToArray()) is { } text ? Transcripts.Read(text) : null;
+            return TextOf(bytes.ToArray()) is { } text ? Transcripts.Read(text, services.TranscriptReaders) : null;
         }
     }
 

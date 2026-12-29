@@ -131,14 +131,7 @@ public sealed record StepOutcome(string Kind, StepReport? Report, string? Reason
 }
 
 /// <summary>The engine's endpoints as the agent in a sandbox reaches them, with the step's token (docs/02 section 4.2).</summary>
-public sealed record EngineEndpoints(IReadOnlyList<string> AgentUrls, string ModelBaseUrl, string StepToken)
-{
-    /// <summary>
-    /// The prefix a runtime may put before the step's token on a model request, for a CLI that accepts only a GitHub token
-    /// (Copilot CLI, LOG 496); the model route drops one.
-    /// </summary>
-    public const string GitHubTokenPrefix = "ghs_";
-}
+public sealed record EngineEndpoints(IReadOnlyList<string> AgentUrls, string ModelBaseUrl, string StepToken);
 
 /// <summary>Where an agent works in its sandbox: the checkout, its output folder, the inputs manifest and its home (DR17, DR19).</summary>
 public sealed record AgentPaths(string Checkout, string Output, string InputsManifest, string Home, string Client)
@@ -237,8 +230,8 @@ public sealed record AgentResult(
 /// <summary>
 /// The agent runtime (docs/06 section 3.2). From M4 it runs in a sandbox, with hooks and the engine MCP server
 /// configured from the task. A report through the engine's <c>report</c> tool is recorded by the engine; the
-/// result read here says how the session ended. <see cref="SandboxedAgentRuntime"/> holds the lifecycle of a runtime
-/// whose CLI runs in a sandbox.
+/// result read here says how the session ended. A runtime whose CLI runs in a sandbox takes
+/// its lifecycle from <c>SandboxedAgentRuntime</c> (<c>Providers.Shared</c>).
 /// </summary>
 public interface IAgentRuntimeProvider : IProvider
 {

@@ -121,6 +121,7 @@ public sealed class ApiWorld : IAsyncDisposable
         {
             Authenticators = authenticators ?? [new HeaderAuthenticator()],
             PeopleRoles = new OrganisationRoles(Organisation),
+            TranscriptReaders = Transcripts.Readers(FeatureFlow.Providers.Standard.StandardProviders.Factories),
             // The change feed polls only when a test says (ChangeFeed.PollAsync), and its heartbeat runs on Time.
             EventPoll = Timeout.InfiniteTimeSpan,
             Time = Time,

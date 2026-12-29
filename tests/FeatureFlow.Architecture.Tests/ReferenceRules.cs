@@ -18,7 +18,8 @@ public static class ReferenceRules
 
     public static readonly IReadOnlyList<string> Providers =
     [
-        "FeatureFlow.Providers.Abstractions",
+        Abstractions,
+        Shared,
         "FeatureFlow.Providers.Contracts",
         "FeatureFlow.Providers.Local",
         "FeatureFlow.Providers.Git",
@@ -78,7 +79,11 @@ public static class ReferenceRules
 
     public static IEnumerable<string> AllProjects => Core.Concat(Providers).Append(Standard).Concat(Engine).Append(ApiContracts).Concat(Hosts).Concat(ReDrive).Concat(Unconstrained);
 
-    const string Abstractions = "FeatureFlow.Providers.Abstractions";
+    /// <summary>The provider interfaces and records: the one provider package the engine references.</summary>
+    public const string Abstractions = "FeatureFlow.Providers.Abstractions";
+
+    /// <summary>The base classes providers may share (docs/06 section 4): only provider projects reference it, never the engine.</summary>
+    public const string Shared = "FeatureFlow.Providers.Shared";
 
     public static IEnumerable<string> Violations(string project, IEnumerable<string> projectReferences, IEnumerable<string> packageReferences)
     {
@@ -95,13 +100,18 @@ public static class ReferenceRules
         }
         else if (Providers.Contains(project))
         {
-            string[] allowed = [Abstractions, "FeatureFlow.Model"];
+            string[] allowed = project switch
+            {
+                Abstractions => ["FeatureFlow.Model"],
+                Shared => [Abstractions, "FeatureFlow.Model"],
+                _ => [Abstractions, Shared, "FeatureFlow.Model"],
+            };
             foreach (var reference in projects.Where(r => !allowed.Contains(r)))
-                yield return $"{project} references {reference}: a provider project may reference only Providers.Abstractions and Model";
+                yield return $"{project} references {reference}: it may reference only {string.Join(", ", allowed)}";
         }
         else if (project == Standard)
         {
-            var allowed = Providers.Except(["FeatureFlow.Providers.Contracts", TestDoubles]).ToHashSet();
+            var allowed = Providers.Except(["FeatureFlow.Providers.Contracts", Shared, TestDoubles]).ToHashSet();
             foreach (var reference in projects.Where(r => !allowed.Contains(r)))
                 yield return $"{project} references {reference}: the standard providers may reference only provider projects and Providers.Abstractions";
         }

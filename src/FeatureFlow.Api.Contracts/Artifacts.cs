@@ -36,21 +36,14 @@ public sealed record ArtifactView(
 /// </summary>
 public sealed record ArtifactDocument(string Format, string? Data, string? Body);
 
-/// <summary>The agent runtime whose output a transcript is.</summary>
-public enum TranscriptRuntime
-{
-    CopilotCli,
-    ClaudeCode,
-}
-
 /// <summary>
 /// <c>GET /runs/{id}/artifacts/{reference}/turns</c>: an agent session's transcript as turns, one shape for every runtime: the
-/// runtime, the model, when the session started (null where the runtime records no times), how long it took, its tool and
+/// runtime's provider kind (<c>claude_code</c>), the model, when the session started (null where the runtime records no times), how long it took, its tool and
 /// model calls, the tokens it used (input counting cached input; null where the transcript does not say), its turns in order,
 /// and the event types it holds that are not shown, with how many of each.
 /// </summary>
 public sealed record TranscriptTurns(
-    TranscriptRuntime Runtime,
+    string Runtime,
     string? Model,
     DateTimeOffset? Started,
     long? DurationMs,

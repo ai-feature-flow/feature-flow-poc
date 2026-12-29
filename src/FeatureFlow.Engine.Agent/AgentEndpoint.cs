@@ -163,6 +163,9 @@ public static partial class AgentEndpoint
     static string? Bearer(HttpContext http) =>
         http.Request.Headers.Authorization.FirstOrDefault() is { } value && value.StartsWith("Bearer ", StringComparison.Ordinal) ? value["Bearer ".Length..].Trim() : null;
 
+    /// <summary>What GitHub's tokens start with.</summary>
+    const string GitHubTokenPrefix = "ghs_";
+
     /// <summary>
     /// The step's token on a model request: a bearer token or <c>x-api-key</c>. Copilot CLI accepts only a GitHub-prefixed
     /// token, so its runtime sends <c>ghs_</c> and the step's token (LOG 496); one such prefix is dropped here, on the model
@@ -171,7 +174,7 @@ public static partial class AgentEndpoint
     static string? ModelToken(HttpContext http)
     {
         var token = Bearer(http) ?? http.Request.Headers["x-api-key"].FirstOrDefault();
-        return token?.StartsWith(EngineEndpoints.GitHubTokenPrefix, StringComparison.Ordinal) == true ? token[EngineEndpoints.GitHubTokenPrefix.Length..] : token;
+        return token?.StartsWith(GitHubTokenPrefix, StringComparison.Ordinal) == true ? token[GitHubTokenPrefix.Length..] : token;
     }
 
     static async Task<IResult> Authorised(HttpContext http, AgentEndpointServices s, Func<StepClaims, Task<IResult>> handle)
