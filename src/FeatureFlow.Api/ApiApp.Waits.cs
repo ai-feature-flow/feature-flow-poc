@@ -140,12 +140,8 @@ public static partial class ApiApp
                     return known;
                 var people = PeopleOf(await AnswersAsync());
                 var classes = PersonClassesOf((await api.LoadPlanAsync(run, null, null, ct)).Plan?.Plan);
-                var count = 0;
-                foreach (var f in (await QueryAsync<FindingRecord>(Queries.Findings, run.RunId)).Where(f => f.RunId == run.RunId && FindingsLedger.AgentMayNotClear(f, classes)))
-                    if (FindingsLedger.NeedsPerson(f, classes, (await api.Records.QueryAsync<FindingEventRecord>(Queries.FindingEvents,
-                            new Dictionary<string, string> { ["run_id"] = f.RunId, ["finding_id"] = f.FindingId }, ct)).Unwrap(), people))
-                        count++;
-                return (needPerson = count).Value;
+                var ledger = await api.LedgerAsync(run.RunId, ct);
+                return (needPerson = ledger.Findings.Count(f => f.RunId == run.RunId && FindingsLedger.NeedsPerson(f, classes, ledger.HistoryOf(f), people))).Value;
             }
 
             /// <summary>A consumed artifact with the type the run (or its parent) indexed it under, and its document's <c>changes</c> (LOG 508).</summary>

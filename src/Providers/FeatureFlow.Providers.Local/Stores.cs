@@ -117,6 +117,7 @@ public sealed class SqliteRecordStore : SqlRecordStore
         JsonArray = "json_group_array",
         Json = body => $"json({body})",
         Field = (body, field) => $"json_extract({body}, '$.{field}')",
+        Texts = array => $"SELECT value FROM json_each({array})",
         IsTrue = column => $"{column} = 1",
         Closed = table => $"json_set({table}.body, '$.open', json('false'), '$.updatedAt', json_extract(excluded.body, '$.updatedAt'))",
         Value = value => value is DateTimeOffset at ? at.ToUniversalTime().ToString("O") : value,

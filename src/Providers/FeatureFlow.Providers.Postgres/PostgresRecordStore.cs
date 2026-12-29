@@ -28,6 +28,7 @@ public sealed class PostgresRecordStore(Func<CancellationToken, Task<ProviderRes
         JsonObject = "jsonb_build_object",
         JsonArray = "jsonb_agg",
         Field = (body, field) => $"{body}->>'{field}'",
+        Texts = array => $"SELECT jsonb_array_elements_text(CAST({array} AS jsonb))",
         Closed = table => $"jsonb_set(jsonb_set({table}.body, '{{open}}', 'false'), '{{updatedAt}}', excluded.body->'updatedAt')",
         Body = WithoutNul,
         LockChanges = $"SELECT pg_advisory_xact_lock({ChangesLockKey})",

@@ -109,7 +109,7 @@ public sealed record PolicyConfig(
     public bool RequireProtection { get; init; }
 
     /// <summary>
-    /// F11 (docs/05 section 1): <c>budgets.max_work_items.ceiling</c>, the most descendant runs any run tree may create. A
+    /// F11 (docs/05 section 1): <c>budgets.max_work_items.ceiling</c>, the most descendant runs a run tree may create unless an administrator raises its limit. A
     /// root template's <c>budget.max_work_items</c> must not exceed it (check 22); with none, it is the tree's budget. Null: no ceiling.
     /// </summary>
     public long? MaxWorkItems { get; init; }

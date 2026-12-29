@@ -27,8 +27,8 @@ public static partial class ApiApp
     {
         app.MapPost("/runs", (Delegate)((HttpContext c) => api.Guard(c, caller => api.StartAsync(c, caller))))
             .Taking<StartRunRequest>().Described<StartRunResponse>("startRun", 201, 400, 403, 409, 503);
-        app.MapGet("/runs", (Delegate)((HttpContext c) => api.Guard(c, caller => api.ListAsync(c, caller))))
-            .Described<RunList>("listRuns", 200);
+        app.MapGet("/runs", (HttpContext c, int? page) => api.Guard(c, caller => api.ListAsync(c, caller, page ?? 1)))
+            .Described<RunList>("listRuns", 200, 400);
         app.MapGet("/runs/{id}", (HttpContext c, string id, string? after) => api.Guard(c, caller => api.ShowAsync(c, caller, id, after)))
             .Described<RunDetail>("getRun", 200, 404);
     }
@@ -207,38 +207,84 @@ public static partial class ApiApp
             return (await Artifacts.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(lockText)), ct)).Unwrap().Id;
         }
 
+        /// <summary>How many finished run trees a page of the run list has.</summary>
+        const int FinishedTreesPage = 50;
+
         /// <summary>
-        /// The runs the caller may read: those where it is a viewer in the run's scope (docs/05 section 3.3), each with its pull
-        /// requests; and for the root of an active tree (A1), the steps current across the tree's active runs the caller views,
-        /// how many of them run, and how many of its waits need the caller, as <c>GET /attention</c> decides it.
+        /// A page of the runs the caller may read (<see cref="RunList"/>): those where it is a viewer in the run's scope (docs/05
+        /// section 3.3), each with its pull requests; and for the root of an active tree (A1), the steps current across the tree's
+        /// active runs the caller views, how many of them run, and how many of its waits need the caller, as <c>GET /attention</c>
+        /// decides it. Each kind of record is read once for all the runs, so the queries do not grow with them.
         /// </summary>
-        public async Task<IResult> ListAsync(HttpContext context, Caller caller)
+        public async Task<IResult> ListAsync(HttpContext context, Caller caller, int page)
         {
+            if (page < 1)
+                return Error(400, "page must be 1 or more");
             var ct = context.RequestAborted;
-            var all = (await Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string>(), ct)).Unwrap();
-            bool Viewed(RunRecord r) => RolesIn(caller, ScopeOf(r)).Contains(PeopleRoles.Viewer);
-            var visible = all.Where(Viewed).ToList();
-            var roots = visible.Where(r => r.ParentRunId is null && Active(r)).ToList();
-            var needing = roots.Count == 0 ? [] : await NeedingAsync(caller, ct);
+            // The active trees are read first, so one that ends between the two reads is in both, not in neither.
+            var active = page == 1 ? (await Records.QueryAsync<RunRecord>(Queries.ActiveTrees, new Dictionary<string, string>(), ct)).Unwrap() : [];
+            // One tree more than the page tells whether another page follows.
+            var finished = (await Records.QueryAsync<RunRecord>(Queries.FinishedTrees, new Dictionary<string, string>
+            {
+                ["limit"] = $"{FinishedTreesPage + 1}",
+                ["offset"] = $"{(page - 1L) * FinishedTreesPage}",
+            }, ct)).Unwrap();
+            var all = active.Concat(finished).DistinctBy(r => r.RunId, StringComparer.Ordinal).ToList();
             var children = all.Where(r => r.ParentRunId is not null).ToLookup(r => r.ParentRunId!, StringComparer.Ordinal);
-            var activity = new Dictionary<string, (IReadOnlyList<CurrentStep> Current, int NeedsYou)>(StringComparer.Ordinal);
-            foreach (var root in roots)
-            {
-                var members = Subtree(root, r => children[r.RunId]).Where(r => Active(r) && Viewed(r)).ToList();
-                var ids = members.Select(r => r.RunId).ToHashSet(StringComparer.Ordinal);
-                activity[root.RunId] = (await CurrentStepsAsync(members, ct), needing.Count(i => ids.Contains(i.Run.RunId)));
-            }
+            var next = finished.Where(r => r.ParentRunId is null).Skip(FinishedTreesPage).FirstOrDefault();
+            var left = next is null ? [] : Subtree(next, r => children[r.RunId]).Select(r => r.RunId).ToHashSet(StringComparer.Ordinal);
 
-            var rows = new List<RunSummary>();
-            foreach (var r in visible)
-            {
-                var links = await PullRequestLinksAsync(r.RunId, ct);
-                rows.Add(activity.TryGetValue(r.RunId, out var a)
-                    ? SummaryOf(r, links, a.Current, a.NeedsYou, a.Current.Count(c => c.Status == "running"))
-                    : SummaryOf(r, links));
-            }
+            var visible = all.Where(r => !left.Contains(r.RunId) && RolesIn(caller, ScopeOf(r)).Contains(PeopleRoles.Viewer)).ToList();
+            var viewed = visible.Select(r => r.RunId).ToHashSet(StringComparer.Ordinal);
+            var trees = visible.Where(r => r.ParentRunId is null && Active(r))
+                .ToDictionary(r => r.RunId, root => Subtree(root, r => children[r.RunId]).Where(r => Active(r) && viewed.Contains(r.RunId)).ToList(), StringComparer.Ordinal);
+            var going = trees.Values.SelectMany(t => t).ToList();
+            var lockOf = await LocksOfAsync(all, ct);
+            var waits = await OfRunsAsync<WaitRecord>(Queries.Waits, going, w => w.RunId, ct, ("open", "true"));
+            var current = (await CurrentStepsAsync(going, waits, lockOf, ct)).ToLookup(s => s.RunId, StringComparer.Ordinal);
+            var needing = await NeedingAsync(caller, going, waits, lockOf, ct);
+            var pullRequests = await OfRunsAsync<PullRequestRecord>(Queries.PullRequests, visible, p => p.RunId, ct);
 
-            return Results.Json(new RunList(rows), Json);
+            return Results.Json(new RunList(visible.Select(r =>
+            {
+                var links = pullRequests[r.RunId].Select(PullRequestLinkOf).ToList();
+                if (!trees.TryGetValue(r.RunId, out var members))
+                    return SummaryOf(r, links);
+                var steps = members.SelectMany(m => current[m.RunId]).ToList();
+                return SummaryOf(r, links, steps, members.Sum(m => needing.GetValueOrDefault(m.RunId)), steps.Count(s => s.Status == "running"));
+            }).ToList(), next is not null), Json);
+        }
+
+        /// <summary>The runs' records of one kind, read in one query (<c>run_ids</c>), by run.</summary>
+        async Task<ILookup<string, T>> OfRunsAsync<T>(string query, IEnumerable<RunRecord> runs, Func<T, string> runOf, CancellationToken ct, params (string Key, string Value)[] others) =>
+            (await Records.QueryAsync<T>(query, others.Append(("run_ids", Queries.Many(runs.Select(r => r.RunId)))).ToDictionary(p => p.Item1, p => p.Item2), ct)).Unwrap()
+            .ToLookup(runOf, StringComparer.Ordinal);
+
+        /// <summary>What <see cref="LockOfAsync"/> answers for each of the runs of whole trees, read in one query.</summary>
+        async Task<Func<RunRecord, Task<string?>>> LocksOfAsync(IReadOnlyList<RunRecord> trees, CancellationToken ct)
+        {
+            var locks = await OfRunsAsync<LockRecord>(Queries.Lock, trees, l => l.RunId, ct);
+            var byId = trees.ToDictionary(r => r.RunId, StringComparer.Ordinal);
+            string? LockOf(RunRecord run) => locks[run.RunId].FirstOrDefault()?.LockRef
+                ?? (run.ParentRunId is { } parent && byId.TryGetValue(parent, out var above) ? LockOf(above) : null);
+            return run => Task.FromResult(LockOf(run));
+        }
+
+        /// <summary>How many of the runs' open waits need the caller, by run, for those with any (<see cref="NeedsCaller"/>).</summary>
+        async Task<IReadOnlyDictionary<string, int>> NeedingAsync(Caller caller, IReadOnlyList<RunRecord> runs, ILookup<string, WaitRecord> waits,
+            Func<RunRecord, Task<string?>> lockOf, CancellationToken ct)
+        {
+            var answers = await OfRunsAsync<AnswerRecord>(Queries.Answers, runs.Where(r => waits.Contains(r.RunId)), a => a.RunId, ct);
+            var needing = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var run in runs)
+                foreach (var wait in waits[run.RunId])
+                {
+                    var (canAnswer, minCount) = await MayAnswerAsync(caller, run, wait, ct, lockOf);
+                    if (NeedsCaller(caller, canAnswer, minCount > 1 ? ProgressOf(wait, [.. answers[run.RunId]], minCount) : null))
+                        needing[run.RunId] = needing.GetValueOrDefault(run.RunId) + 1;
+                }
+
+            return needing;
         }
 
         /// <summary>Whether a run is going: it may have current steps and waits that need someone.</summary>
@@ -257,23 +303,20 @@ public static partial class ApiApp
         /// The steps current in the runs, in the order given: each step whose status, as the plan shows it, is <c>running</c>,
         /// <c>retrying</c> or a wait. A container step (<c>chain</c>, <c>parallel</c>, <c>for_each</c>) and a <c>run.child</c>
         /// step are not counted: the console's tree shows their branches and child runs in their place, not them.
+        /// <paramref name="waits"/> are the runs' open waits, and <paramref name="lockOf"/> their locks where already read.
         /// </summary>
-        async Task<IReadOnlyList<CurrentStep>> CurrentStepsAsync(IEnumerable<RunRecord> runs, CancellationToken ct)
+        async Task<IReadOnlyList<CurrentStep>> CurrentStepsAsync(IReadOnlyList<RunRecord> runs, ILookup<string, WaitRecord> waits,
+            Func<RunRecord, Task<string?>>? lockOf, CancellationToken ct)
         {
             var current = new List<CurrentStep>();
-            IReadOnlyList<ArtifactRecord>? revisions = null;
-            var list = runs.ToList();
-            foreach (var run in list)
+            var timelines = await OfRunsAsync<TimelineRecord>(Queries.Timeline, runs, t => t.RunId, ct);
+            var artifacts = await OfRunsAsync<ArtifactRecord>(Queries.Artifacts, runs, a => a.RunId, ct);
+            foreach (var run in runs)
             {
-                var p = new Dictionary<string, string> { ["run_id"] = run.RunId };
-                var timeline = (await Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap();
-                var waits = (await Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string>(p) { ["open"] = "true" }, ct)).Unwrap().Where(w => w.Kind != "");
-                var steps = Statuses(timeline, waits).Where(s => s.Value is "running" or "retrying" || s.Value.StartsWith("waiting(", StringComparison.Ordinal)).ToList();
+                var steps = Statuses(timelines[run.RunId], waits[run.RunId].Where(w => w.Kind != "")).Where(s => s.Value is "running" or "retrying" || s.Value.StartsWith("waiting(", StringComparison.Ordinal)).ToList();
                 if (steps.Count == 0)
                     continue;
-                // The first run given is the root of the others, whose artifacts hold every descendant's plan revisions.
-                revisions ??= await PlanRevisionsAsync(list[0].RunId, ct);
-                var plan = (await LoadPlanAsync(run, null, null, ct, revisions)).Plan?.Plan;
+                var plan = (await LoadPlanAsync(run, null, null, ct, [.. artifacts[run.RunId]], lockOf)).Plan?.Plan;
                 current.AddRange(steps.Where(s => plan?.StepById(s.Key) is not ({ Container: not null } or { Form: FeatureFlow.Model.Plans.StepForm.Action, Action: "run.child" }))
                     .Select(s => new CurrentStep(run.RunId, s.Key, s.Value)));
             }
@@ -330,10 +373,11 @@ public static partial class ApiApp
             }
 
             await CollectAsync(run, children);
+            var open = await OfRunsAsync<WaitRecord>(Queries.Waits, subtree, w => w.RunId, ct, ("open", "true"));
 
             return Results.Json(new RunDetail(ViewOf(run, pullRequests.Select(PullRequestLinkOf).ToList()) with { RestartedAs = RestartedAs(overrides) }, views, timeline.Select(EntryOf).ToList(),
                 children.Select(SummaryOf).ToList(), answers.Select(AnswerViewOf).ToList(), overrides.Select(OverrideViewOf).ToList(),
-                OverridesAllowed(caller, ScopeOf(run)), pullRequests.Select(PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, ct),
+                OverridesAllowed(caller, ScopeOf(run)), pullRequests.Select(PullRequestViewOf).ToList(), inputs, await CurrentStepsAsync(subtree, open, lockOf: null, ct),
                 Active(run) ? (services.Providers.ForRun("sandbox", run.DryRun) as ISandboxProvider)?.NetworkAccess : null), Json);
         }
 

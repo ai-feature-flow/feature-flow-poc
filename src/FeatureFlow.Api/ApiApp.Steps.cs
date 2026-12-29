@@ -81,15 +81,14 @@ public static partial class ApiApp
                 .GroupBy(o => o.OverrideId).Select(g => g.Last()).Where(o => o.StepId == step).ToList();
 
             var findingSteps = FindingStepsOf(plan, step);
-            var reads = new FindingReads(this, ct);
+            var ledger = await LedgerAsync(id, ct);
+            var reads = new FindingReads(this, ledger, ct);
             reads.Know(id, plan, answers);
             var findings = new List<FindingView>();
             var findingEvents = new List<StepEventView>();
-            var ledger = (await Records.QueryAsync<FindingRecord>(Queries.Findings, p, ct)).Unwrap().Where(f => f.RunId == id).ToList();
-            var histories = await reads.RunHistoriesAsync(id, ledger);
-            foreach (var f in ledger)
+            foreach (var f in ledger.Findings.Where(f => f.RunId == id))
             {
-                var ours = histories[f.FindingId].Where(e => e.StepId is { } s && findingSteps.Contains(s)).ToList();
+                var ours = reads.HistoryOf(f).Where(e => e.StepId is { } s && findingSteps.Contains(s)).ToList();
                 if (ours.Count == 0 && !findingSteps.Contains(f.Source))
                     continue;
                 findings.Add(await reads.ViewAsync(f));

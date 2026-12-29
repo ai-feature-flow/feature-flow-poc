@@ -73,13 +73,14 @@ public static partial class ApiApp
 
             passes = [.. passes.OrderBy(x => x.StartedAt).Select((x, i) => x with { Pass = i + 1 })];
 
-            var reads = new FindingReads(this, ct);
+            var ledger = await LedgerAsync(id, ct);
+            var reads = new FindingReads(this, ledger, ct);
             var findings = new List<ReviewFindingView>();
             var external = new List<ReviewFindingView>();
-            foreach (var f in (await Records.QueryAsync<FindingRecord>(Queries.Findings, p, ct)).Unwrap().Where(f => f.RunId == id))
+            foreach (var f in ledger.Findings.Where(f => f.RunId == id))
             {
                 var view = await reads.ViewAsync(f);
-                var history = await reads.HistoryAsync(f);
+                var history = reads.HistoryOf(f).ToList();
                 var raised = history.FirstOrDefault(e => e.Kind == FindingEventKinds.Raised)?.At;
                 var triaged = history.LastOrDefault(e => e.Kind == FindingEventKinds.Triaged);
                 var pass = raised is { } at ? passes.LastOrDefault(x => x.StartedAt <= at && (x.EndedAt is null || at <= x.EndedAt))?.Pass : null;
