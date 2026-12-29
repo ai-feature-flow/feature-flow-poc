@@ -9,42 +9,39 @@ using static FeatureFlow.Api.ApiHttp;
 
 namespace FeatureFlow.Api;
 
-public static partial class ApiApp
+/// <summary>Templates (G10): the organisation libraries' entrypoints, with the parameters a start form asks for.</summary>
+sealed class TemplateEndpoints(ApiServices services, RunAccess access)
 {
-    sealed partial class Handlers
+    public void Map(WebApplication app)
     {
-        /// <summary>Templates (G10): the organisation libraries' entrypoints, with the parameters a start form asks for.</summary>
-        public void MapTemplates(WebApplication app)
-        {
-            app.MapGet("/templates", (Delegate)((HttpContext c) => access.Guard(c, _ => TemplatesAsync(c))))
-                .Described<TemplateList>("listTemplates", 200);
-        }
+        app.MapGet("/templates", (Delegate)((HttpContext c) => access.Guard(c, _ => TemplatesAsync(c))))
+            .Described<TemplateList>("listTemplates", 200);
+    }
 
-        readonly LibraryCache libraries = new(TimeProvider.System);
+    readonly LibraryCache libraries = new(TimeProvider.System);
 
-        /// <summary>
-        /// The entrypoints of each organisation library (docs/08 section 2), for any authenticated caller (LOG 400): listing
-        /// them shows no run's data, and starting a run is still authorised in its scope. A library that cannot be read is
-        /// listed with why, not a failure of the route.
-        /// </summary>
-        public async Task<IResult> TemplatesAsync(HttpContext context)
+    /// <summary>
+    /// The entrypoints of each organisation library (docs/08 section 2), for any authenticated caller (LOG 400): listing
+    /// them shows no run's data, and starting a run is still authorised in its scope. A library that cannot be read is
+    /// listed with why, not a failure of the route.
+    /// </summary>
+    public async Task<IResult> TemplatesAsync(HttpContext context)
+    {
+        var templates = new List<TemplateView>();
+        var unreadable = new List<UnreadableLibrary>();
+        foreach (var (source, library, problem) in await libraries.ReadAsync(services.Organisation, context.RequestAborted))
         {
-            var templates = new List<TemplateView>();
-            var unreadable = new List<UnreadableLibrary>();
-            foreach (var (source, library, problem) in await libraries.ReadAsync(services.Organisation, context.RequestAborted))
+            if (library is null)
             {
-                if (library is null)
-                {
-                    unreadable.Add(new UnreadableLibrary(source.Name, problem!));
-                    continue;
-                }
-
-                foreach (var entrypoint in library.Manifest.Entrypoints)
-                    templates.Add(TemplateOf(library, entrypoint));
+                unreadable.Add(new UnreadableLibrary(source.Name, problem!));
+                continue;
             }
 
-            return Results.Json(new TemplateList(templates, unreadable), Json);
+            foreach (var entrypoint in library.Manifest.Entrypoints)
+                templates.Add(TemplateOf(library, entrypoint));
         }
+
+        return Results.Json(new TemplateList(templates, unreadable), Json);
     }
 
     /// <summary>An entrypoint with its template's declared parameters.</summary>

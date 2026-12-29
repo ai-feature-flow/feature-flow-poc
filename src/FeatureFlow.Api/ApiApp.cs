@@ -112,7 +112,7 @@ public static partial class ApiApp
         ConsoleEndpoints.Map(app);
         new PlanEndpoints(services, access, plans).Map(app);
         new EventEndpoints(logger, access).Map(app);
-        api.MapTemplates(app);
+        new TemplateEndpoints(services, access).Map(app);
         api.MapRepositories(app);
         return app;
     }
