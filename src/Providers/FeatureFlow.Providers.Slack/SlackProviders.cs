@@ -3,7 +3,7 @@ using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.Slack;
 
-/// <summary>The factories of this package, by type and kind, for a host to register (docs/06 section 4).</summary>
+/// <summary>The factories of this package, by type and kind, for a host to register.</summary>
 public static class SlackProviders
 {
     public static IReadOnlyList<ProviderFactory> Factories { get; } =

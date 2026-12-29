@@ -11,12 +11,12 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.Slack;
 
 /// <summary>
-/// Notifications through Slack (docs/06 section 3.10), and the receiving side of its buttons. A message is posted with
-/// <c>chat.postMessage</c>, a reply with the thread's <c>ts</c>; a decision carries its choices as buttons whose value
-/// names the run, the wait and the choice. A button press reaches <see cref="ReadAnswerAsync"/> as a request Slack signed
-/// with the app's signing secret: it is verified (signature and a five-minute age) and the Slack user is mapped to a
-/// person by the installation's <c>users</c> setting, never by anything in the request. The bot token and signing secret
-/// come from the secrets provider. No Slack type leaves this class.
+/// Notifications through Slack, and the receiving side of its buttons. A message is posted with <c>chat.postMessage</c>,
+/// a reply with the thread's <c>ts</c>; a decision carries its choices as buttons whose value names the run, the wait and
+/// the choice. A button press reaches <see cref="ReadAnswerAsync"/> as a request Slack signed with the app's signing
+/// secret: it is verified (signature and a five-minute age) and the Slack user is mapped to a person by the
+/// installation's <c>users</c> setting, never by anything in the request. The bot token and signing secret come from the
+/// secrets provider. No Slack type leaves this class.
 /// </summary>
 public sealed class SlackNotifications(
     Func<CancellationToken, Task<ProviderResult<string>>> botToken,
@@ -37,7 +37,7 @@ public sealed class SlackNotifications(
     /// <summary>The action id prefix of an answer button; the console link button has another.</summary>
     public const string AnswerAction = "ff_answer";
 
-    /// <summary>What a person is told to check when Slack refuses the bot token (docs/06 section 1.1, LOG 451).</summary>
+    /// <summary>What a person is told to check when Slack refuses the bot token.</summary>
     public const string FaultHint = "Check the Slack instance's token_ref: the app's bot token, and that the app is still installed in the workspace";
 
     // Slack's limits: 25 elements in an actions block, 75 characters of button text, 2000 of a button's value, 3000 of a section.
@@ -67,7 +67,8 @@ public sealed class SlackNotifications(
     public Task<ProviderResult<MessageRef>> PostDecisionAsync(string channel, DecisionRequest request, MessageRef? thread, CancellationToken cancellationToken)
     {
         // The plain text is what a notification and a client without blocks show; it names everything an answer needs.
-        var text = Escape((request.Reminder > 0 ? $"*Reminder {request.Reminder}: a" : "*A") + $" person is needed ({request.Kind}): {request.DecisionType}* in run {request.RunId}, wait {request.WaitId}"
+        var text = Escape((request.Reminder > 0 ? $"*Reminder {request.Reminder}: a" : "*A")
+            + $" person is needed ({request.Kind}): {request.DecisionType}* in run {request.RunId}, wait {request.WaitId}"
                           + (request.StepId is null ? "" : $", step {request.StepId}")
                           + $"\n{request.Prompt}"
                           + (request.Choices.Count == 0 ? "" : $"\nChoices: {string.Join(", ", request.Choices)}"));
@@ -95,15 +96,16 @@ public sealed class SlackNotifications(
                 ["text"] = new JsonObject { ["type"] = "plain_text", ["text"] = "Open in the console" },
                 ["url"] = link,
             });
-        var blocks = new JsonArray { new JsonObject { ["type"] = "section", ["text"] = new JsonObject { ["type"] = "mrkdwn", ["text"] = Clip(text, MaxSection) } } };
+        var blocks = new JsonArray { new JsonObject { ["type"] = "section",
+            ["text"] = new JsonObject { ["type"] = "mrkdwn", ["text"] = Clip(text, MaxSection) } } };
         if (elements.Count > 0)
             blocks.Add(new JsonObject { ["type"] = "actions", ["block_id"] = "ff_decision", ["elements"] = elements });
         return ProviderCall.RunAsync(() => PostAsync(channel, text, blocks, thread, cancellationToken));
     }
 
     /// <summary>
-    /// The console link: the run's page, or for a decision its wait, <c>#/runs/{run}/waits/{run}/{wait}</c> (design-v2 s4.2);
-    /// the console resolves the run's tree from the run, so a child run's wait links the same way.
+    /// The console link: the run's page, or for a decision its wait, <c>#/runs/{run}/waits/{run}/{wait}</c>; the console
+    /// resolves the run's tree from the run, so a child run's wait links the same way.
     /// </summary>
     string? LinkOf(string runId, string? link, string? waitId = null)
     {
@@ -118,7 +120,8 @@ public sealed class SlackNotifications(
     /// (https://api.slack.com/reference/surfaces/formatting#escaping), so text from a run (an agent's question, a tool's
     /// output) cannot mention a channel, mention a person or add a link. Only the console link is built as markup.
     /// </summary>
-    public static string Escape(string text) => text.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
+    public static string Escape(string text) => text.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
+        .Replace(">", "&gt;", StringComparison.Ordinal);
 
     static string Clip(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
 
@@ -139,7 +142,7 @@ public sealed class SlackNotifications(
 
     /// <summary>
     /// Calls a Web API method with the bot token. Slack answers 200 with <c>ok</c> false for most errors; those map to
-    /// docs/06 section 1.1 by Slack's error name. A 429 is <c>rate_limited</c> with its <c>Retry-After</c>.
+    /// a provider error reason by Slack's error name. A 429 is <c>rate_limited</c> with its <c>Retry-After</c>.
     /// </summary>
     async Task<JsonObject> CallAsync(string method, JsonObject body, CancellationToken cancellationToken)
     {
@@ -176,7 +179,7 @@ public sealed class SlackNotifications(
         }, unreachable: $"slack {method}: ", timeout: $"slack {method} did not answer within {http.Timeout.TotalSeconds:0} s", cancellationToken);
     }
 
-    /// <summary>Slack's error names (https://api.slack.com/methods/chat.postMessage) by docs/06 section 1.1's reasons.</summary>
+    /// <summary>Slack's error names (https://api.slack.com/methods/chat.postMessage) as provider error reasons.</summary>
     public static string Classify(string error) => error switch
     {
         "channel_not_found" or "not_in_channel" or "is_archived" or "thread_not_found" => "not_found",
@@ -184,7 +187,7 @@ public sealed class SlackNotifications(
         "ratelimited" or "rate_limited" => "rate_limited",
         "msg_too_long" or "no_text" or "invalid_blocks" or "invalid_arguments" or "too_many_attachments" or "invalid_form_data" => "validation_failed",
         "internal_error" or "fatal_error" or "service_unavailable" or "request_timeout" => "server_error",
-        // A permission the app lacks does not heal: a configuration fault for a person (LOG 119).
+        // A permission the app lacks does not heal: a configuration fault for a person.
         _ => "rejected",
     };
 
