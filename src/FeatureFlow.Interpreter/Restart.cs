@@ -60,7 +60,7 @@ public sealed partial class RunCore
         var first = core.Plan.Steps[0].Id;
         var move = new RunMoved(at.StepId is { } step ? core.run.FindIn(step) ?? step : first, false, false, at.Actor, at.Reason, new Impact(at.Skips ?? [], []));
         // The ended run has stopped, so nothing is left to cancel.
-        if (move.StepId != first && core.MoveError(move, []) is { } error)
+        if (move.StepId != first && core.overrides.MoveError(move, []) is { } error)
             return (null, error);
         core.EnterRestarted(move);
         return (core, null);
@@ -68,7 +68,7 @@ public sealed partial class RunCore
 
     void EnterRestarted(RunMoved move)
     {
-        Move(move);
+        overrides.Move(move);
         // What the move stopped is the ended run's, on its own timeline; what it passed over is this run's.
         run.State.Trace.RemoveAll(t => t.Kind != "passed_over");
         run.Trace("restarted", move.StepId, RunData.By(move.Actor, move.Reason));

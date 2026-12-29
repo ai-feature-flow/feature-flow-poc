@@ -11,7 +11,7 @@ namespace FeatureFlow.Interpreter;
 /// override (docs/05 section 6). The API authorised the key and named the actor (F8); the core refuses what it alone can
 /// judge: protected content without the variant, a grant beyond the hard ceiling, and anything that relaxes a floor.
 /// </summary>
-public sealed partial class RunCore
+internal sealed class RunOverrides(RunData run, Waits waits, RunPosition position, ProtectedSteps protectedSteps, PlanPatches patches)
 {
     /// <summary>The library content types a mid-run override may replace: what steps resolve, never the plan's structure or a role (F10).</summary>
     public static readonly IReadOnlyList<string> OverridableTypes = ["tasks", "prompts", "skills", "artifact_types"];
@@ -161,7 +161,7 @@ public sealed partial class RunCore
 
     static bool Holds(OverrideArgs o, string variant) => o.Variants?.Contains(variant) == true;
 
-    static bool? Bool(IReadOnlyDictionary<string, string> change, string name) => change.GetValueOrDefault(name) switch
+    public static bool? Bool(IReadOnlyDictionary<string, string> change, string name) => change.GetValueOrDefault(name) switch
     {
         "true" => true,
         "false" => false,
@@ -169,7 +169,7 @@ public sealed partial class RunCore
     };
 
     /// <summary>Why a steering input would be refused now, or null; the update validator's check as well as the handler's.</summary>
-    Refused? SteeringError(RunInput input) => input switch
+    public Refused? SteeringError(RunInput input) => input switch
     {
         BreakpointSet b => BreakpointError(b),
         StepSkipped s => SkipError(s),
@@ -185,7 +185,7 @@ public sealed partial class RunCore
         _ => null,
     };
 
-    ApplyResult Steer(RunInput input)
+    public ApplyResult Steer(RunInput input)
     {
         if (SteeringError(input) is { } error)
             return ApplyResult.Refused(error.Error);
@@ -243,7 +243,7 @@ public sealed partial class RunCore
     /// it cancels (<paramref name="stopping"/>) and the protected steps left unrun by moving every position to the target. A target inside a parallel or chain is entered only when every
     /// container round it has decided its join, so that its branch runs again as a recovery's go to does (<see cref="Reopen"/>).
     /// </summary>
-    Refused? MoveError(RunMoved m, IReadOnlyList<string> stopping)
+    public Refused? MoveError(RunMoved m, IReadOnlyList<string> stopping)
     {
         if (TargetError(m.StepId, m.Replan) is { } error)
             return error;
@@ -275,7 +275,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>Moves the run (<see cref="MoveTo"/>); an agent target is told who sent it there and why, as a retry cause (LOG 513). Returns what it skipped and stopped.</summary>
-    (List<string> Skipped, List<string> Stopped) Move(RunMoved m)
+    public (List<string> Skipped, List<string> Stopped) Move(RunMoved m)
     {
         var target = run.FindIn(m.StepId)!;
         var skipped = protectedSteps.PassOver(position.Positions(), target, m.Confirmed?.Skips);
@@ -363,7 +363,7 @@ public sealed partial class RunCore
     /// <c>grant_attempts_beyond</c>, F4) and the person's reason, its audit trail (LOG 502); only the core knows the ceilings,
     /// so this rule is the core's, where every other reason rule is the API's.
     /// </summary>
-    string? GrantError(string? stepId, long attempts, bool beyond, string? reason)
+    public string? GrantError(string? stepId, long attempts, bool beyond, string? reason)
     {
         if (attempts <= 0)
             return "grant attempts needs a positive number of attempts";
@@ -390,7 +390,7 @@ public sealed partial class RunCore
         return string.IsNullOrWhiteSpace(reason) ? $"{over}; a grant beyond the hard ceiling needs a reason, its audit trail" : null;
     }
 
-    void Grant(string? stepId, long attempts)
+    public void Grant(string? stepId, long attempts)
     {
         if (stepId is not null)
             run.Record(stepId).AttemptsGranted += attempts;
@@ -498,7 +498,7 @@ public sealed partial class RunCore
     /// A run that starts children, or may once <c>plan.expand</c> adds them, passes a library override down, where protected
     /// steps it cannot see may resolve it (LOG 212).
     /// </summary>
-    IReadOnlyList<string> ProtectedTouched(OverrideArgs o) => o.Key switch
+    public IReadOnlyList<string> ProtectedTouched(OverrideArgs o) => o.Key switch
     {
         Overrides.Skip or Overrides.ChangeRole or Overrides.Instruct when o.StepId is not null && run.StepById(o.StepId) is { } step && ProtectedSteps.InsideProtected(run.Plan, step) => [o.StepId],
         Overrides.Skip when o.StepId is not null && run.StepById(o.StepId) is { } step => protectedSteps.ProtectedInside(step),
@@ -507,14 +507,13 @@ public sealed partial class RunCore
         _ => [],
     };
 
-    // ---- Re-running a branch of a decided join -----------------------------------------------------
 
     /// <summary>
     /// Why an action that would leave protected steps unrun or cancel work is refused, or null: the person has not confirmed
     /// all of its <paramref name="impact"/>, or gave no reason. The impact is worked out now, so if the run has moved on since
     /// the person was asked, they are asked again rather than the action doing more than they confirmed.
     /// </summary>
-    static Refused? Unconfirmed(string action, Impact impact, Impact? confirmed, string? reason)
+    public static Refused? Unconfirmed(string action, Impact impact, Impact? confirmed, string? reason)
     {
         if (impact.Skips.Count == 0 && impact.Cancels.Count == 0)
             return null;

@@ -160,19 +160,19 @@ public sealed partial class RunCore
                 if (run.StepById(wait.StepId) is null)
                     return $"{wait.StepId} is not a step of plan revision {run.State.Revision}";
                 // A grant at a step that uses no attempts (a decision, a join) raises the run ceiling alone.
-                return GrantError(run.StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null, action.Attempts, action.BeyondHardCeiling, action.Reason);
+                return overrides.GrantError(run.StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null, action.Attempts, action.BeyondHardCeiling, action.Reason);
             case RecoveryKind.GoTo:
                 if (action.StepId is null || run.FindIn(action.StepId) is not { } target)
                     return $"go to: '{action.StepId}' is not a step of plan revision {run.State.Revision}";
                 return action.CleanUp && run.StepById(target)?.Form == StepForm.Decision
                     ? $"go to: {target} is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it"
-                    : Unconfirmed($"go to {target}", new([.. protectedSteps.Bypassed([wait.StepId], target)], []), new(action.Skips ?? [], []), action.Reason);
+                    : RunOverrides.Unconfirmed($"go to {target}", new([.. protectedSteps.Bypassed([wait.StepId], target)], []), new(action.Skips ?? [], []), action.Reason);
             case RecoveryKind.Replan:
                 if (action.StepId is null || run.FindIn(action.StepId) is not { } id)
                     return $"re-plan: '{action.StepId}' is not a step of plan revision {run.State.Revision}";
                 return run.StepById(id)?.Agent?.Planning is null
                     ? $"re-plan: {id} is not an agent step with planning authority"
-                    : Unconfirmed($"re-plan from {id}", new([.. protectedSteps.Bypassed([wait.StepId], id)], []), new(action.Skips ?? [], []), action.Reason);
+                    : RunOverrides.Unconfirmed($"re-plan from {id}", new([.. protectedSteps.Bypassed([wait.StepId], id)], []), new(action.Skips ?? [], []), action.Reason);
             case RecoveryKind.End:
                 return action.Status is { } status && EndableStatuses.Contains(status)
                     ? null

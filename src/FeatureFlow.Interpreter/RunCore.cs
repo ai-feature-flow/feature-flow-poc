@@ -26,6 +26,7 @@ public sealed partial class RunCore
     readonly Evaluator evaluator;
     readonly StepSpecs specs;
     readonly RunRecords records;
+    readonly RunOverrides overrides;
 
     RunCore(Plan plan, RunInfo info, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
     {
@@ -39,6 +40,7 @@ public sealed partial class RunCore
         evaluator = new Evaluator(run, () => specs!.WorkBranch());
         specs = new StepSpecs(run, waits, lookup, patches, evaluator);
         records = new RunRecords(run, waits, lookup, specs);
+        overrides = new RunOverrides(run, waits, position, protectedSteps, patches);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
             run.State.IdHistory.Add(step.Id);
@@ -51,6 +53,14 @@ public sealed partial class RunCore
     public int Executions(string stepId) => run.Executions(stepId);
     public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
     public long Allowance(Step step) => run.Allowance(step);
+    public static readonly IReadOnlyList<string> StepKeys = RunOverrides.StepKeys;
+    public const int MaxInstructionBytes = RunOverrides.MaxInstructionBytes;
+    public RunSteering Steering(IReadOnlyList<string> variants) => overrides.Steering(variants);
+    public AnswerRoute RouteOverride(OverrideArgs o) => overrides.RouteOverride(o);
+    public Refused? SteeringCheck(RunInput input) => overrides.SteeringCheck(input);
+    public string? LibraryItemError(string item) => overrides.LibraryItemError(item);
+    public (string Library, string Path)? LibraryFile(string item) => overrides.LibraryFile(item);
+    public IReadOnlyList<string> ProtectedResolving(string item) => overrides.ProtectedResolving(item);
     public IReadOnlyList<TraceEntry> TakeTimeline() => records.TakeTimeline();
     public IReadOnlyList<ProducedArtifact> TakeProduced() => records.TakeProduced();
     public IReadOnlyList<PlanSource> TakeRevisions() => records.TakeRevisions();
@@ -396,7 +406,7 @@ public sealed partial class RunCore
     {
         if (run.State.Status != RunStatus.Running)
             // A proposal its step could never make is refused for that reason, even when its step's end also ended the run.
-            return ApplyResult.Refused(input is LibraryOverrideProposed p && SteeringError(p) is { } why ? why.Error : $"the run has ended ({run.State.Status.Name()})");
+            return ApplyResult.Refused(input is LibraryOverrideProposed p && overrides.SteeringError(p) is { } why ? why.Error : $"the run has ended ({run.State.Status.Name()})");
         return input switch
         {
             StepCompleted c => Completed(c),
@@ -418,7 +428,7 @@ public sealed partial class RunCore
             WaitTimerFired t => waits.TimerFired(t),
             ReminderDue r => waits.Remind(r),
             GateSessionOpened s => waits.OpenSession(s),
-            BreakpointSet or StepSkipped or AttemptsGranted or RoleChanged or LibraryOverridden or LibraryOverrideProposed or RunMoved or StepInstructed or WorkItemsRaised => Steer(input),
+            BreakpointSet or StepSkipped or AttemptsGranted or RoleChanged or LibraryOverridden or LibraryOverrideProposed or RunMoved or StepInstructed or WorkItemsRaised => overrides.Steer(input),
             _ => ApplyResult.Refused($"unknown input {input.GetType().Name}"),
         };
     }
@@ -785,7 +795,7 @@ public sealed partial class RunCore
         if (stored is not null)
             result = stored;
         else
-            switch (RouteOverride(o))
+            switch (overrides.RouteOverride(o))
             {
                 case Duplicate d:
                     return new(null, "duplicate: " + d.Result);
@@ -794,12 +804,12 @@ public sealed partial class RunCore
                 case StoresLibrary:
                     return new($"{o.OverrideId}: a library override's content is stored by the run before it is applied");
                 case Applies { Input: RunAborted aborted }:
-                    close = Bool(o.Change, "close_pull_requests") == true;
+                    close = RunOverrides.Bool(o.Change, "close_pull_requests") == true;
                     Apply(aborted);
                     result = close ? "aborted; its open pull requests will be closed" : "aborted";
                     break;
                 case Applies { Input: RunMoved moved }:
-                    var (skipped, stopped) = Move(moved);
+                    var (skipped, stopped) = overrides.Move(moved);
                     result = $"applied: continues at {run.FindIn(moved.StepId)}; {(skipped.Count == 0 ? "" : $"skipped {string.Join(", ", skipped)}; ")}"
                              + (stopped.Count == 0 ? "nothing was running" : "cancelled " + string.Join(", ", stopped));
                     break;
@@ -820,7 +830,7 @@ public sealed partial class RunCore
                     throw new InvalidOperationException("unknown route");
             }
 
-        if (ProtectedTouched(o) is { Count: > 0 } guarded)
+        if (overrides.ProtectedTouched(o) is { Count: > 0 } guarded)
             result += $" (protected: {string.Join(", ", guarded)})";
         run.State.Overrides.Add(new AppliedOverride(o.OverrideId, o.Key, result));
         run.Trace("override", o.StepId ?? "", $"{o.Key} {RunData.By(o.Actor, o.Reason)} -> {result}");
@@ -851,7 +861,7 @@ public sealed partial class RunCore
                 run.State.Pending.Add(resume);
                 break;
             case RecoveryKind.GrantAttempts:
-                Grant(run.StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null, action.Attempts);
+                overrides.Grant(run.StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null, action.Attempts);
                 run.State.Pending.Add(resume);
                 break;
             case RecoveryKind.GoTo or RecoveryKind.Replan:
