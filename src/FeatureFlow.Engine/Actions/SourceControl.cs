@@ -182,7 +182,7 @@ static class SourceControl
         var defaultBranch = ActionRun.Must(await run.CodeHost.GetDefaultBranchAsync(repo, run.Ct), "read the default branch");
         if (target != defaultBranch || Model.RepositoryPatterns.Any(run.Scope.EngineMayMerge, repo.FullName))
             return true;
-        run.Events.Add($"F1 at merge time: {target} is {repo.FullName}'s default branch, where the organisation does not let the engine merge "
+        run.Events.Add($"{target} is {repo.FullName}'s default branch, where the organisation does not let the engine merge "
             + "without asking; a person decides");
         return false;
     }
