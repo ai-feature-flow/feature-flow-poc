@@ -1,13 +1,7 @@
-using System.Text;
-using System.Text.Json;
-using FeatureFlow.Library;
-using FeatureFlow.Model;
-using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
-using Microsoft.Extensions.Logging;
 using Temporalio.Activities;
 using Temporalio.Exceptions;
-using static FeatureFlow.Engine.Agent.AgentActivities;
+using static FeatureFlow.Engine.Agent.AgentStep;
 
 namespace FeatureFlow.Engine.Agent;
 
@@ -15,7 +9,7 @@ namespace FeatureFlow.Engine.Agent;
 /// The agent worker's settings: the URLs at which sandboxes reach its replicas (any replica serves any step,
 /// RW17), the model proxy's base URL as sandboxes see it, how often commits are detected, the sandbox client
 /// executable copied into each sandbox (LOG 67), how often a session's progress is read, and how often the activity
-/// read is recorded (<see cref="AgentActivities.DefaultActivityFlush"/>).
+/// read is recorded (<see cref="StepSession.DefaultActivityFlush"/>).
 /// </summary>
 public sealed record AgentWorkerOptions(
     IReadOnlyList<string> AgentUrls,
@@ -51,24 +45,10 @@ public sealed class StepCannotAnswerException(string message) : Exception(messag
 /// </summary>
 public sealed class AgentActivities(ProviderSet providers, StepTokens tokens, AgentWorkerOptions options)
 {
-    internal readonly StepTokens tokens = tokens;
-    internal readonly AgentWorkerOptions options = options;
     public const string ActivityName = "RunAgentStep";
 
-    /// <summary>How often a running session's activity is recorded, at most: at most one <c>step_changed</c> per running step per flush.</summary>
-    public static readonly TimeSpan DefaultActivityFlush = TimeSpan.FromSeconds(2);
-
-    /// <summary>The most activity entries recorded for a session; past it, one <c>truncated</c> entry, and the transcript holds the rest.</summary>
-    public const int ActivityCap = 500;
-    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     readonly SemaphoreSlim clientGate = new(1, 1);
     ArtifactRef? clientArtifact;
-
-    internal ProviderSet Providers => providers;
-
-    internal IRecordStoreProvider Records => providers.Required<IRecordStoreProvider>("record_store");
-
-    internal IArtifactStoreProvider Store => providers.Required<IArtifactStoreProvider>("artifact_store");
 
     [Activity(ActivityName)]
     public async Task<StepOutcome> RunAgentStepAsync(StepCall call)
@@ -86,7 +66,7 @@ public sealed class AgentActivities(ProviderSet providers, StepTokens tokens, Ag
             return new StepOutcome(StepOutcome.CannotAnswer, null, $"an agent step needs a sandbox and a vcs provider{(call.DryRun ? " for a dry run" : "")}, and one is not configured");
         try
         {
-            return await new Run(this, call, instance!, runtime, sandboxes, vcs, context).ExecuteAsync();
+            return await ExecuteAsync(new AgentStep(call, providers, sandboxes, vcs, context), instance!, runtime);
         }
         catch (StepWorkException e)
         {
@@ -99,7 +79,7 @@ public sealed class AgentActivities(ProviderSet providers, StepTokens tokens, Ag
     }
 
     /// <summary>The sandbox client, put in the artifact store once per worker, then copied into each sandbox.</summary>
-    internal async Task<ArtifactRef> ClientAsync(CancellationToken ct)
+    async Task<ArtifactRef> ClientAsync(CancellationToken ct)
     {
         await clientGate.WaitAsync(ct);
         try
@@ -110,7 +90,7 @@ public sealed class AgentActivities(ProviderSet providers, StepTokens tokens, Ag
                 throw new ApplicationFailureException($"the sandbox client {options.SandboxClient} does not exist: publish FeatureFlow.SandboxClient for the sandbox's OS",
                     errorType: "infrastructure");
             await using var stream = File.OpenRead(path);
-            return clientArtifact = Must(await Store.PutAsync(stream, ct));
+            return clientArtifact = Must(await providers.Required<IArtifactStoreProvider>("artifact_store").PutAsync(stream, ct));
         }
         finally
         {
@@ -118,110 +98,74 @@ public sealed class AgentActivities(ProviderSet providers, StepTokens tokens, Ag
         }
     }
 
-    /// <summary>A provider result's value, or its error thrown as <see cref="ProviderError.ForStep"/> classifies it; Temporal retries infrastructure.</summary>
-    internal static T Must<T>(ProviderResult<T> result, string? what = null)
+    /// <summary>One attempt at the step: its workspace, then its session until a report is collected, then publishing.</summary>
+    async Task<StepOutcome> ExecuteAsync(AgentStep step, string instance, IAgentRuntimeProvider runtime)
     {
-        if (result.Ok)
-            return result.Value!;
-        var (kind, reason) = result.Error!.ForStep();
-        var message = what is null ? reason : $"{what}: {reason}";
-        throw kind switch
-        {
-            null => new ApplicationFailureException(message, errorType: "infrastructure"),
-            StepOutcome.CannotAnswer => new StepCannotAnswerException(message),
-            _ => new StepWorkException(message),
-        };
-    }
-}
-
-/// <summary>One execution of the lifecycle. Its fields are rebuilt from durable state on every activity attempt.</summary>
-sealed partial class Run(AgentActivities owner, StepCall call, string instance, IAgentRuntimeProvider runtime, ISandboxProvider sandboxes, IVcsProvider vcs, ActivityExecutionContext context)
-{
-    readonly AgentStepSpec spec = call.Agent!;
-    readonly AgentStepSettings settings = call.Agent!.Settings;
-    readonly string key = call.Step.IdempotencyKey;
-    readonly AgentPaths paths = AgentPaths.Default;
-    readonly List<string> events = [];
-    readonly CancellationToken ct = context.CancellationToken;
-    RepoRef repo = null!;
-    string workBranch = "";
-    string hiddenRef = "";
-    string startRevision = "";
-    string baseline = "";
-    string? hiddenRevision;
-    string lastPushed = "";
-    SandboxHandle sandbox = null!;
-    bool hasSandbox;
-    bool reattached;
-    DateTimeOffset deadline = DateTimeOffset.MaxValue;
-    WorkingCopyRef copy = null!;
-    AgentTask task = null!;
-    AgentLimits limits = null!;
-    string parentBranch = "";
-    RepositoryManifest? manifest;
-
-    /// <summary>The accepted report's artifacts as the agent named them, paths in its output folder.</summary>
-    IReadOnlyDictionary<string, string> reportedPaths = new Dictionary<string, string>();
-    bool Writes => settings.WriteAccess != "none" && settings.Push;
-
-    public async Task<StepOutcome> ExecuteAsync()
-    {
-        if (spec.Branches.Count == 0)
-            throw new StepCannotAnswerException("the agent step names no repository");
-        repo = new RepoRef(spec.Branches.Keys.First());
-        workBranch = spec.Branches[repo.FullName];
-        hiddenRef = WorkRefs.Hidden(call.Step.WorkRunId ?? call.Step.RunId, call.Step.StepId);
-        await RecordAsync(new RecordBatch(AgentSteps:
-        [
-            new AgentStepRecord(key, call.Step.RunId, spec.WorkflowId, call.Step.StepId, settings.Level, call.Contract, settings.Limits, DateTimeOffset.UtcNow),
-        ]));
-        var token = owner.tokens.Issue(new StepClaims(key, call.Step.RunId, spec.WorkflowId, call.Step.StepId, settings.WriteAccess, settings.Tools,
+        var (call, settings) = (step.Call, step.Settings);
+        await RecordStepAsync(step, revoked: false);
+        var token = tokens.Issue(new StepClaims(step.Key, call.Step.RunId, step.Spec.WorkflowId, call.Step.StepId, settings.WriteAccess, settings.Tools,
             DateTimeOffset.UtcNow.Add((call.Timeout ?? AgentLimits.DefaultTimeout) + settings.Limits.QuestionsTimeout * settings.Limits.QuestionsMax + TimeSpan.FromHours(2)).ToUnixTimeSeconds(),
             instance));
-        limits = new AgentLimits(call.Timeout, settings.Limits.CorrectionTurns, settings.Limits.QuestionsTimeout);
-        task = new AgentTask(call.Step, call.What, null, call.Inputs, call.Contract)
+        var task = new AgentTask(call.Step, call.What, null, call.Inputs, call.Contract)
         {
             Tools = settings.Tools,
             WriteAccess = settings.WriteAccess,
-            Engine = new EngineEndpoints(owner.options.AgentUrls, owner.options.ModelBaseUrl, token),
-            Paths = paths,
+            Engine = new EngineEndpoints(options.AgentUrls, options.ModelBaseUrl, token),
+            Paths = step.Paths,
             Questions = settings.Limits.QuestionsMax > 0,
-            Model = spec.Mapping?.Model,
+            Model = step.Spec.Mapping?.Model,
             Planning = settings.Planning,
         };
 
+        var workspace = new StepWorkspace(step, ClientAsync);
         try
         {
-            var interrupted = await PrepareAsync();
-            deadline = await DeadlineAsync();
-            var report = await SuperviseAndCollectAsync(interrupted);
-            var outcome = await FinishAsync(report);
-            await RevokeAsync();
+            var checkout = await workspace.PrepareAsync();
+            var collected = await CollectAsync(new StepSession(step, task, runtime, options, checkout, workspace.PushCommitsAsync),
+                new StepCollection(step, checkout.Copy.Sandbox));
+            var outcome = await new StepPublishing(step, checkout, workspace.PushCommitsAsync).PublishAsync(collected);
+            await workspace.CloseAsync();
+            await RecordStepAsync(step, revoked: true);
             return outcome;
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested && hasSandbox && context.CancelReason is ActivityCancelReason.CancelRequested or ActivityCancelReason.GoneFromServer)
+        catch (OperationCanceledException) when (step.Token.IsCancellationRequested && workspace.Sandbox is not null
+                                                 && step.Context.CancelReason is ActivityCancelReason.CancelRequested or ActivityCancelReason.GoneFromServer)
         {
             // The step was cancelled (a decided join, an abort): stop the agent, keep its commits on the hidden
             // reference for a later attempt, and remove the sandbox. The workflow waits for this to finish.
             // A worker shutting down is not a cancellation of the step: the sandbox is left for the next worker.
             // A run that has gone (it ended without waiting) will not resume the step either.
-            await StopEverythingAsync();
-            await RevokeAsync();
+            await workspace.CancelAsync(sandbox => StepSession.StopAsync(step, task, runtime, sandbox));
+            await RecordStepAsync(step, revoked: true);
             throw;
         }
         catch (Exception e) when (e is StepWorkException or StepCannotAnswerException)
         {
             // The attempt has ended: its commits stay on the hidden reference, its sandbox goes, its token is revoked.
-            if (hasSandbox)
-                await KeepCommitsAndDisposeAsync();
-            await RevokeAsync();
+            if (workspace.Sandbox is not null)
+                await workspace.KeepCommitsAndDisposeAsync();
+            await RecordStepAsync(step, revoked: true);
             throw;
         }
     }
 
-    /// <summary>A step's token stops working when its attempt ends (the endpoint refuses a revoked step).</summary>
-    Task RevokeAsync() => RecordAsync(new RecordBatch(AgentSteps:
+    /// <summary>Runs the session until it leaves a report the engine takes, continuing it with each correction.</summary>
+    static async Task<CollectedReport> CollectAsync(StepSession session, StepCollection collection)
+    {
+        await session.OpenAsync();
+        while (true)
+        {
+            var (collected, correction) = await collection.CollectAsync(await session.RunAsync());
+            if (collected is not null)
+                return collected;
+            session.Continue(correction);
+        }
+    }
+
+    /// <summary>Records the attempt. A step's token stops working when its attempt ends (the endpoint refuses a revoked step).</summary>
+    static Task RecordStepAsync(AgentStep step, bool revoked) => step.RecordAsync(new RecordBatch(AgentSteps:
     [
-        new AgentStepRecord(key, call.Step.RunId, spec.WorkflowId, call.Step.StepId, settings.Level, call.Contract, settings.Limits, DateTimeOffset.UtcNow, Revoked: true),
+        new AgentStepRecord(step.Key, step.Call.Step.RunId, step.Spec.WorkflowId, step.Call.Step.StepId, step.Settings.Level, step.Call.Contract, step.Settings.Limits,
+            DateTimeOffset.UtcNow, Revoked: revoked),
     ]));
 }

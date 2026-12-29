@@ -26,6 +26,9 @@ PROXY = "src/FeatureFlow.Engine.Agent/ModelProxy.cs"
 TOKENS = "src/FeatureFlow.Engine.Agent/StepTokens.cs"
 POLICY = "src/FeatureFlow.Engine.Agent/HookPolicy.cs"
 ACTIVITY = "src/FeatureFlow.Engine.Agent/AgentActivities.cs"
+WORKSPACE = "src/FeatureFlow.Engine.Agent/StepWorkspace.cs"
+SESSION = "src/FeatureFlow.Engine.Agent/StepSession.cs"
+PUBLISHING = "src/FeatureFlow.Engine.Agent/StepPublishing.cs"
 WORKFLOW = "src/FeatureFlow.Engine/RunWorkflow.cs"
 RUNTIME = "src/Providers/FeatureFlow.Providers.ClaudeCode/ClaudeCodeRuntime.cs"
 RUNTIMES = "src/FeatureFlow.Providers.Shared/AgentRuntimes.cs"
@@ -102,7 +105,7 @@ CONTROLS = [
     },
     {
         "name": "DR17: the output folder is not created before the agent starts",
-        "edits": [(ACTIVITY, "[paths.Checkout, paths.Output, \"/ff/inputs\", \"/ff/state\", \"/ff/tmp\"]", "[paths.Checkout, \"/ff/inputs\", \"/ff/state\", \"/ff/tmp\"]")],
+        "edits": [(WORKSPACE, "[paths.Checkout, paths.Output, \"/ff/inputs\", \"/ff/state\", \"/ff/tmp\"]", "[paths.Checkout, \"/ff/inputs\", \"/ff/state\", \"/ff/tmp\"]")],
         "tests": [it("The_output_folder_is_the_agent_s_and_empty")],
         "expect": ["The_output_folder_is_the_agent_s_and_empty_before_it_starts"],
     },
@@ -115,20 +118,20 @@ CONTROLS = [
     },
     {
         "name": "no commit detection: commits are pushed only when the session has ended",
-        "edits": [(ACTIVITY, "if (DateTimeOffset.UtcNow >= nextPush)", "if (DateTimeOffset.UtcNow < DateTimeOffset.MinValue.AddYears(1))")],
+        "edits": [(SESSION, "if (DateTimeOffset.UtcNow >= nextPush)", "if (DateTimeOffset.UtcNow < DateTimeOffset.MinValue.AddYears(1))")],
         "tests": [it("An_implementer_step_commits_to_the_hidden_reference_then_the_work_branch")],
         "expect": ["An_implementer_step_commits_to_the_hidden_reference_then_the_work_branch"],
     },
     {
         "name": "pushes go to the work branch, not the hidden reference",
-        "edits": [(ACTIVITY, "Must(await vcs.PushAsync(repo, hiddenRef, bundle.Head, bundle, hiddenRevision, ct), \"push to the hidden reference\");",
+        "edits": [(WORKSPACE, "Must(await vcs.PushAsync(repo, hiddenRef, bundle.Head, bundle, hiddenRevision, ct), \"push to the hidden reference\");",
                    "Must(await vcs.PushAsync(repo, $\"refs/heads/{workBranch}\", bundle.Head, bundle, lastPushed, ct), \"push to the hidden reference\");")],
         "tests": [it("An_implementer_step_commits_to_the_hidden_reference_then_the_work_branch")],
         "expect": ["An_implementer_step_commits_to_the_hidden_reference_then_the_work_branch"],
     },
     {
         "name": "a new worker makes a new sandbox instead of re-attaching (docs/02 section 4.3)",
-        "edits": [(ACTIVITY, "var attached = await sandboxes.AttachAsync(key, ct);",
+        "edits": [(WORKSPACE, "var attached = await sandboxes.AttachAsync(key, ct);",
                    "var attached = ProviderResult<SandboxHandle>.Failure(\"not_found\", \"control: never re-attach\");")],
         "tests": [it("AgentResumeTests")],
         "expect": ["A_question_is_answered_after_the_agent_worker_is_restarted", "A_worker_killed_mid_step_resumes_from_the_same_sandbox"],
@@ -148,7 +151,7 @@ CONTROLS = [
     },
     {
         "name": "a read-only role's checkout is left writable (docs/04 section 3.7)",
-        "edits": [(ACTIVITY, "            if (spec.WriteAccess == \"none\")\n                Must(await sandboxes.MakeReadOnlyAsync(",
+        "edits": [(WORKSPACE, "            if (spec.WriteAccess == \"none\")\n                Must(await sandboxes.MakeReadOnlyAsync(",
                    "            if (spec.WriteAccess == \"never\")\n                Must(await sandboxes.MakeReadOnlyAsync(")],
         "tests": [it("A_role_with_no_write_access_cannot_change_its_checkout")],
         "expect": ["A_role_with_no_write_access_cannot_change_its_checkout"],
@@ -178,31 +181,31 @@ CONTROLS = [
     },
     {
         "name": "review 2a: a later execution checks out a hidden reference the branch has moved past",
-        "edits": [(ACTIVITY, "\n                            && Must(await vcs.DescendsFromAsync(repo, hiddenRevision, startRevision, ct), \"compare the hidden reference with the work branch\");", ";")],
+        "edits": [(WORKSPACE, "\n                        && Must(await vcs.DescendsFromAsync(repo, hiddenRevision, startRevision, ct), \"compare the hidden reference with the work branch\");", ";")],
         "tests": [it("A_later_execution_starts_from_the_branch")],
         "expect": ["A_later_execution_starts_from_the_branch_when_the_hidden_reference_is_behind_it"],
     },
     {
         "name": "review 2b: the work branch is moved to a commit that does not build on it",
-        "edits": [(ACTIVITY, "if (!Must(await vcs.DescendsFromAsync(repo, head, startRevision, ct)", "if (head.Length < 0 && !Must(await vcs.DescendsFromAsync(repo, head, startRevision, ct)")],
+        "edits": [(PUBLISHING, "if (!Must(await vcs.DescendsFromAsync(repo, head, startRevision, ct)", "if (head.Length < 0 && !Must(await vcs.DescendsFromAsync(repo, head, startRevision, ct)")],
         "tests": [it("A_final_commit_that_does_not_build_on_the_branch")],
         "expect": ["A_final_commit_that_does_not_build_on_the_branch_is_not_pushed_to_it"],
     },
     {
         "name": "review 3: a new sandbox resumes a session it does not hold instead of starting afresh",
-        "edits": [(ACTIVITY, "var fresh = !reattached;", "var fresh = false;")],
+        "edits": [(SESSION, "bool fresh = !checkout.Reattached;", "bool fresh = false;")],
         "tests": [it("A_lost_sandbox_is_replaced")],
         "expect": ["A_lost_sandbox_is_replaced_and_a_fresh_session_is_told_it_was_interrupted"],
     },
     {
         "name": "review 4: the step's timeout is not enforced during supervision",
-        "edits": [(ACTIVITY, "                if (DateTimeOffset.UtcNow >= deadline)\n                {", "                if (DateTimeOffset.UtcNow < DateTimeOffset.MinValue.AddYears(1))\n                {")],
+        "edits": [(SESSION, "                if (DateTimeOffset.UtcNow >= deadline)\n                {", "                if (DateTimeOffset.UtcNow < DateTimeOffset.MinValue.AddYears(1))\n                {")],
         "tests": [it("A_step_past_its_timeout")],
         "expect": ["A_step_past_its_timeout_is_stopped_and_fails_as_out_of_time"],
     },
     {
         "name": "review 5a: resumes without progress are not capped",
-        "edits": [(ACTIVITY, "public const int ResumesWithoutProgress = 5;", "public const int ResumesWithoutProgress = 500;")],
+        "edits": [(SESSION, "public const int ResumesWithoutProgress = 5;", "public const int ResumesWithoutProgress = 500;")],
         "tests": [it("Resumes_without_progress")],
         "expect": ["Resumes_without_progress_stop_for_a_person_after_the_cap"],
     },
@@ -252,7 +255,7 @@ CONTROLS = [
     # Added after the re-check of the review (docs/build/m4-results.md section 10).
     {
         "name": "re-check N1a: an engine-unreachable stop is believed without the engine's own evidence",
-        "edits": [(ACTIVITY, "if (result.End == SessionEnd.EngineUnreachable && await LastContactAsync() is { } contact",
+        "edits": [(SESSION, "if (result.End == SessionEnd.EngineUnreachable && await LastContactAsync() is { } contact",
                    "if (result.End == \"control\" && await LastContactAsync() is { } contact")],
         "tests": [it("A_forged_engine_unreachable_stop_gets_no_resume")],
         "expect": ["A_forged_engine_unreachable_stop_gets_no_resume"],
@@ -265,8 +268,8 @@ CONTROLS = [
     },
     {
         "name": "re-check N2: a superseded hidden reference is overwritten, not kept",
-        "edits": [(ACTIVITY, "                    Must(await vcs.PushAsync(repo, kept, hiddenRevision, null, null, ct), \"keep the superseded commits\");",
-                   "                    _ = kept;")],
+        "edits": [(WORKSPACE, "                Must(await vcs.PushAsync(repo, kept, hiddenRevision, null, null, ct), \"keep the superseded commits\");",
+                   "                _ = kept;")],
         "tests": [it("A_later_execution_starts_from_the_branch")],
         "expect": ["A_later_execution_starts_from_the_branch_when_the_hidden_reference_is_behind_it"],
     },

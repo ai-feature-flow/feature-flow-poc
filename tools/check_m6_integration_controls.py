@@ -31,7 +31,7 @@ ENGINE_VALIDATION = ("tests/FeatureFlow.Engine.Tests", "FullyQualifiedName~Valid
 FORGE = ("tests/FeatureFlow.Integration.Tests", "FullyQualifiedName~ForgeTicketTests.A_std_ticket_runs_on_the_memory_providers")
 PARENT_REF = ("tests/FeatureFlow.Integration.Tests", "FullyQualifiedName~The_checkout_holds_the_parent_branch")
 CHILD_VALIDATE = ("tests/FeatureFlow.Integration.Tests", "FullyQualifiedName~A_childs_artifact_validate")
-AGENT = "src/FeatureFlow.Engine.Agent/AgentActivities.cs"
+WORKSPACE = "src/FeatureFlow.Engine.Agent/StepWorkspace.cs"
 SIBLING = ("tests/FeatureFlow.Integration.Tests", "FullyQualifiedName~A_sibling_merging")
 BRANCHING = ("tests/FeatureFlow.Integration.Tests", "FullyQualifiedName~A_child_in_a_repository")
 LOOP = ("tests/FeatureFlow.Integration.Tests", "FullyQualifiedName~FindingsLoopTests.After_the_fix_loop")
@@ -74,7 +74,7 @@ CONTROLS = [
     },
     {
         "name": "F3: the agent's checkout lacks the parent branch",
-        "edits": [(AGENT, "if (parent != workBranch)", "if (parent != workBranch && parent == \"\")")],
+        "edits": [(WORKSPACE, "if (parent != workBranch)", "if (parent != workBranch && parent == \"\")")],
         "tests": [PARENT_REF],
         "expect": ["The_checkout_holds_the_parent_branch_at_its_head"],
     },
@@ -128,7 +128,7 @@ CONTROLS = [
     },
     {
         "name": "the agent step's baseline is the parent branch's head (LOG 193)",
-        "edits": [(AGENT, "await vcs.MergeBaseAsync(repo, branchRevision, parentHead, ct)", "await vcs.MergeBaseAsync(repo, parentHead, parentHead, ct)")],
+        "edits": [(WORKSPACE, "await vcs.MergeBaseAsync(repo, branchRevision, parentHead, ct)", "await vcs.MergeBaseAsync(repo, parentHead, parentHead, ct)")],
         "tests": [SIBLING],
         "expect": ["A_sibling_merging_into_the_parent_branch_is_not_part_of_the_change_the_reviewers_read"],
     },

@@ -1,18 +1,51 @@
 using System.Text;
-using System.Text.Json;
-using FeatureFlow.Library;
-using FeatureFlow.Model;
 using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.Extensions.Logging;
-using Temporalio.Activities;
 using Temporalio.Exceptions;
-using static FeatureFlow.Engine.Agent.AgentActivities;
+using static FeatureFlow.Engine.Agent.AgentStep;
 
 namespace FeatureFlow.Engine.Agent;
 
-sealed partial class Run
+/// <summary>
+/// The agent's session: starts it, continues it or attaches to it again, supervises it until it ends, and judges its end.
+/// The record store's session events say which session is current, so a new worker picks up where the last left off.
+/// </summary>
+/// <param name="step">The step.</param>
+/// <param name="task">The step as the runtime is told it.</param>
+/// <param name="runtime">The step's agent runtime.</param>
+/// <param name="options">How often the session is read and its activity and commits are kept.</param>
+/// <param name="checkout">The checkout the agent works in.</param>
+/// <param name="pushCommits">Pushes the checkout's new commits to the hidden reference.</param>
+internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeProvider runtime, AgentWorkerOptions options, StepCheckout checkout, Func<Task> pushCommits)
 {
+    /// <summary>How often a running session's activity is recorded, at most: at most one <c>step_changed</c> per running step per flush.</summary>
+    public static readonly TimeSpan DefaultActivityFlush = TimeSpan.FromSeconds(2);
+
+    /// <summary>The most activity entries recorded for a session; past it, one <c>truncated</c> entry, and the transcript holds the rest.</summary>
+    public const int ActivityCap = 500;
+
+    readonly StepCall call = step.Call;
+    readonly AgentStepSpec spec = step.Spec;
+    readonly AgentStepSettings settings = step.Settings;
+    readonly string key = step.Key;
+    readonly AgentPaths paths = step.Paths;
+    readonly List<string> events = step.Events;
+    readonly CancellationToken ct = step.Token;
+    readonly SandboxHandle sandbox = checkout.Copy.Sandbox;
+    readonly AgentLimits limits = new(step.Call.Timeout, step.Settings.Limits.CorrectionTurns, step.Settings.Limits.QuestionsTimeout);
+    DateTimeOffset deadline = DateTimeOffset.MaxValue;
+
+    /// <summary>The current session's number, and the session while it runs or is being collected.</summary>
+    int number;
+    AgentSession? running;
+
+    /// <summary>What the next session is told when it continues the last.</summary>
+    string? message;
+
+    /// <summary>Whether the sandbox is new and holds no session to continue.</summary>
+    bool fresh = !checkout.Reattached;
+
     /// <summary>
     /// The step's deadline, <c>limits.timeout</c> from its first attempt (default 4 hours), kept in the record store so
     /// a retry after the activity's own timeout does not start the clock again. Time spent on open questions is
@@ -21,10 +54,10 @@ sealed partial class Run
     async Task<DateTimeOffset> DeadlineAsync()
     {
         var limit = call.Timeout ?? AgentLimits.DefaultTimeout;
-        if ((await EventsAsync()).FirstOrDefault(e => e.Kind == "deadline") is { } recorded)
+        if ((await step.EventsAsync()).FirstOrDefault(e => e.Kind == "deadline") is { } recorded)
             return recorded.At + limit;
         var now = DateTimeOffset.UtcNow;
-        await RecordAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(key, "deadline", (now + limit).ToString("O"), now)]));
+        await step.RecordAsync(new RecordBatch(AgentEvents: [new AgentEventRecord(key, "deadline", (now + limit).ToString("O"), now)]));
         return now + limit;
     }
 
@@ -41,9 +74,9 @@ sealed partial class Run
     /// <summary>How long one or more of the step's questions has been open, counting overlapping questions once.</summary>
     async Task<TimeSpan> QuestionWaitAsync(DateTimeOffset now)
     {
-        var opened = (await EventsAsync()).Where(e => e is { Kind: AgentEndpoint.QuestionOpenedEvent, Data.QuestionId: not null })
+        var opened = (await step.EventsAsync()).Where(e => e is { Kind: AgentEndpoint.QuestionOpenedEvent, Data.QuestionId: not null })
             .GroupBy(e => e.Data!.QuestionId!).ToDictionary(g => g.Key, g => g.Min(e => e.At));
-        var questions = Must(await owner.Records.QueryAsync<QuestionRecord>(Queries.Questions, new Dictionary<string, string> { ["step_key"] = key }, ct));
+        var questions = Must(await step.Records.QueryAsync<QuestionRecord>(Queries.Questions, new Dictionary<string, string> { ["step_key"] = key }, ct));
         var spans = questions.Where(q => opened.ContainsKey(q.QuestionId))
             .Select(q => (From: opened[q.QuestionId], To: q.Status == QuestionRecord.Open ? now : q.At))
             .OrderBy(x => x.From);
@@ -77,7 +110,7 @@ sealed partial class Run
         if (preamble is not null)
             text.Append(preamble.TrimEnd()).Append("\n\n");
         text.Append("## This step\n\n")
-            .Append($"- Your working directory is the checkout of `{repo.FullName}` on branch `{workBranch}`: `{paths.Checkout}`.")
+            .Append($"- Your working directory is the checkout of `{step.Repo.FullName}` on branch `{step.WorkBranch}`: `{paths.Checkout}`.")
             .Append(settings.WriteAccess == "none" ? " It is read-only.\n" : "\n")
             .Append($"- Your output folder is `{paths.Output}`.\n")
             .Append($"- The inputs manifest is `{paths.InputsManifest}`.\n");
@@ -124,23 +157,19 @@ sealed partial class Run
     {
         if (settings.TaskLibrary is null)
             return null;
-        var lockDocument = JsonSerializer.Deserialize<LibraryLock>(await TextAsync(spec.LockRef), Json)!;
+        var lockDocument = await step.LockAsync();
         var library = lockDocument.Libraries.FirstOrDefault(l => l.Name == settings.TaskLibrary);
-        return library?.Files.TryGetValue("prompts/reporting_preamble.md", out var hash) == true ? await TextAsync(hash) : null;
+        return library?.Files.TryGetValue("prompts/reporting_preamble.md", out var hash) == true ? await step.TextAsync(hash) : null;
     }
 
-    /// <summary>
-    /// Starts or re-attaches to the session, supervises it, and collects a report, continuing the session with
-    /// the errors of a rejected report while correction turns remain. The record store's session events say
-    /// which session is current, so a new worker picks up where the last left off.
-    /// </summary>
-    async Task<StepReport> SuperviseAndCollectAsync(bool interrupted)
+    /// <summary>Finds where the step's sessions stand: attaches to the one that runs, or says how the next one starts.</summary>
+    public async Task OpenAsync()
     {
-        var (session, number, message) = await LatestSessionAsync();
-        AgentSession? running = null;
+        deadline = await DeadlineAsync();
+        (var session, number, message) = await LatestSessionAsync(step, ct);
         if (await PastDeadlineAsync())
             await OutOfTimeAsync(null);
-        if (session is not null && message is null && reattached)
+        if (session is not null && message is null && checkout.Reattached)
         {
             var attached = await runtime.AttachAsync(sandbox, task with { Session = number }, ct);
             if (attached.Ok)
@@ -148,124 +177,98 @@ sealed partial class Run
             else
                 message = Interrupted;
         }
-        else if (session is not null && !reattached)
+        else if (session is not null && !checkout.Reattached)
             // A new sandbox holds no session to resume: a fresh session, told the attempt was interrupted (docs/04 section 3.2).
             message = Interrupted;
 
         if (message == Interrupted)
             await CheckResumesAsync();
-        var continuations = 0;
-        var fresh = !reattached;
-        while (true)
+    }
+
+    /// <summary>
+    /// Runs the session to its end, starting or continuing it first unless it runs already. An end that is resumable, or
+    /// that the model's refusals caused, is thrown.
+    /// </summary>
+    public async Task<AgentResult> RunAsync()
+    {
+        if (running is null)
         {
-            if (running is null)
+            if (number == 0 || fresh)
             {
-                if (number == 0 || fresh)
-                {
-                    number++;
-                    // docs/03 section 6.3 (P7): the rendered task is stored as an artifact and its hash recorded with the attempt.
-                    var prompt = await PromptAsync(interrupted || number > 1);
-                    var stored = Must(await owner.Store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(prompt)), ct), "store the prompt");
-                    events.Add($"prompt of session {number}: {stored.Id}");
-                    await EventAsync("prompt", stored.Id);
-                    // Indexed as it is stored, so a person reads it like any artifact (LOG 393).
-                    await RecordAsync(new RecordBatch(Artifacts: [new ArtifactRecord(call.Step.RunId, call.Step.StepId, call.Step.Execution, ArtifactNames.Prompt(number), ArtifactNames.PromptType,
-                        stored.Id, null, false, DateTimeOffset.UtcNow)]));
-                    running = Must(await runtime.StartAsync(sandbox, task with { Session = number, TaskText = prompt }, limits, ct), "start the agent");
-                    fresh = false;
-                }
-                else
-                {
-                    number++;
-                    running = Must(await runtime.ContinueAsync(sandbox, task with { Session = number }, limits, message!, ct), "continue the session");
-                }
-
-                await EventAsync("session", $"{number} started", new() { Session = number });
-                // docs/08 section 6.1: the record names the runtime instance and model each step ran on (LOG 267).
-                events.Add($"session {number} started on runtime {spec.Mapping?.AgentRuntime ?? owner.Providers.Instances("agent_runtime").FirstOrDefault().Name}"
-                           + $" with model {spec.Mapping?.Model ?? "of the runtime"}");
+                number++;
+                // docs/03 section 6.3 (P7): the rendered task is stored as an artifact and its hash recorded with the attempt.
+                var prompt = await PromptAsync(checkout.Interrupted || number > 1);
+                var stored = Must(await step.Store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(prompt)), ct), "store the prompt");
+                events.Add($"prompt of session {number}: {stored.Id}");
+                await step.EventAsync("prompt", stored.Id);
+                // Indexed as it is stored, so a person reads it like any artifact (LOG 393).
+                await step.RecordAsync(new RecordBatch(Artifacts: [new ArtifactRecord(call.Step.RunId, call.Step.StepId, call.Step.Execution, ArtifactNames.Prompt(number), ArtifactNames.PromptType,
+                    stored.Id, null, false, DateTimeOffset.UtcNow)]));
+                running = Must(await runtime.StartAsync(sandbox, task with { Session = number, TaskText = prompt }, limits, ct), "start the agent");
+                fresh = false;
+            }
+            else
+            {
+                number++;
+                running = Must(await runtime.ContinueAsync(sandbox, task with { Session = number }, limits, message!, ct), "continue the session");
             }
 
-            await SuperviseAsync(running, number);
-            var result = Must(await runtime.GetResultAsync(running, ct), "read the session's result");
-            if (result.End == SessionEnd.EngineUnreachable && await LastContactAsync() is { } contact
-                && DateTimeOffset.UtcNow - contact < (result.QuietWindow ?? TimeSpan.FromSeconds(60)))
-                // The marker is the agent's to write: the engine believes an outage only when its own records show
-                // no call from the step for as long as the client holds before it gives up (LOG 98).
-                result = result with
-                {
-                    End = SessionEnd.Failed,
-                    Detail = $"the session claimed the engine was unreachable, but the engine took a call from it at {contact:O}",
-                };
-            if (result.End == SessionEnd.Failed && await RefusedModelRequestsAsync() is { } refused)
-                // A runtime may print a refusal as text it does not parse (LOG 499): the engine's own model records decide.
-                result = result with { End = SessionEnd.ModelRefused, Detail = refused + (result.Detail is { Length: > 0 } said ? $"; the runtime said: {Trim(said)}" : "") };
-            await EventAsync("session", $"{number} ended {result.End}", new() { Session = number, End = result.End });
-            if (result.Transcript is { } transcript)
-            {
-                events.Add($"transcript of session {number}: {transcript}");
-                // Indexed before the session's end is judged, so a failed attempt's transcript is listed too (LOG 393).
-                await RecordAsync(new RecordBatch(Artifacts: [new ArtifactRecord(call.Step.RunId, call.Step.StepId, call.Step.Execution, ArtifactNames.Transcript(number),
-                    ArtifactNames.TranscriptType, transcript, null, false, DateTimeOffset.UtcNow)]));
-            }
-            await PushCommitsAsync();
-            if (Resumable(result.End))
-                throw new ApplicationFailureException($"the session stopped resumably: {result.Detail}", errorType: "infrastructure");
-            if (result.End == SessionEnd.ModelRefused)
-                throw new StepCannotAnswerException($"the model refused the step's requests, a configuration fault: {result.Detail}");
-
-            var reports = await ReportsAsync();
-            var rejected = reports.Count(r => !r.Accepted);
-            StepReport? candidate = null;
-            // The last report counts (docs/04 section 3.3), so a report the engine rejected after accepting it is not taken.
-            if (reports.LastOrDefault() is { Accepted: true, Report: { } accepted })
-                candidate = accepted;
-            else if (result.Report is { } own)
-                candidate = own;
-
-            if (candidate is not null)
-            {
-                var (stored, problems) = await CheckArtifactsAsync(candidate);
-                if (problems.Count == 0)
-                {
-                    reportedPaths = candidate.Artifacts;
-                    return candidate with { Artifacts = stored };
-                }
-                // An artifact that breaks its type is rejected like a report, from the same allowance of correction turns.
-                var all = await ReportsAsync();
-                await RecordAsync(new RecordBatch(Reports: [new ReportRecord(key, all.Count + 1, false, null, problems, DateTimeOffset.UtcNow)]));
-                rejected = all.Count(r => !r.Accepted) + 1;
-                if (rejected > settings.Limits.CorrectionTurns)
-                    throw new StepWorkException($"the report was rejected {rejected} times; the attempt has failed: its artifacts still break their types: " +
-                                                string.Join("; ", problems.Take(5)));
-                message = "The engine checked the artifacts you reported against their types and found errors:\n" +
-                          string.Join("\n", problems.Select(e => "- " + e)) + "\n" +
-                          $"Fix the files in your output folder and call report again " +
-                          $"(correction turn {rejected} of {settings.Limits.CorrectionTurns}).";
-                running = null;
-                continue;
-            }
-
-            if (rejected > settings.Limits.CorrectionTurns)
-                throw new StepWorkException($"the report was rejected {rejected} times; the attempt has failed: " +
-                                            string.Join("; ", reports.LastOrDefault(r => !r.Accepted)?.Errors ?? []));
-            if (rejected > 0 && reports.Last() is { Accepted: false } last && continuations++ < settings.Limits.CorrectionTurns)
-            {
-                // The agent stopped after a rejection without correcting: give it the errors in the same session.
-                message = $"The engine rejected your report:\n{string.Join("\n", last.Errors.Select(e => "- " + e))}\nFix what it names and call report again.";
-                running = null;
-                continue;
-            }
-
-            throw new StepWorkException("the agent ended without reporting" + (result.Detail is { Length: > 0 } d ? $" ({result.End}: {Trim(d)})" : ""));
+            await step.EventAsync("session", $"{number} started", new() { Session = number });
+            // docs/08 section 6.1: the record names the runtime instance and model each step ran on (LOG 267).
+            events.Add($"session {number} started on runtime {spec.Mapping?.AgentRuntime ?? step.Providers.Instances("agent_runtime").FirstOrDefault().Name}"
+                       + $" with model {spec.Mapping?.Model ?? "of the runtime"}");
         }
+
+        await SuperviseAsync(running, number);
+        var result = Must(await runtime.GetResultAsync(running, ct), "read the session's result");
+        if (result.End == SessionEnd.EngineUnreachable && await LastContactAsync() is { } contact
+            && DateTimeOffset.UtcNow - contact < (result.QuietWindow ?? TimeSpan.FromSeconds(60)))
+            // The marker is the agent's to write: the engine believes an outage only when its own records show
+            // no call from the step for as long as the client holds before it gives up (LOG 98).
+            result = result with
+            {
+                End = SessionEnd.Failed,
+                Detail = $"the session claimed the engine was unreachable, but the engine took a call from it at {contact:O}",
+            };
+        if (result.End == SessionEnd.Failed && await RefusedModelRequestsAsync() is { } refused)
+            // A runtime may print a refusal as text it does not parse (LOG 499): the engine's own model records decide.
+            result = result with { End = SessionEnd.ModelRefused, Detail = refused + (result.Detail is { Length: > 0 } said ? $"; the runtime said: {Trim(said)}" : "") };
+        await step.EventAsync("session", $"{number} ended {result.End}", new() { Session = number, End = result.End });
+        if (result.Transcript is { } transcript)
+        {
+            events.Add($"transcript of session {number}: {transcript}");
+            // Indexed before the session's end is judged, so a failed attempt's transcript is listed too (LOG 393).
+            await step.RecordAsync(new RecordBatch(Artifacts: [new ArtifactRecord(call.Step.RunId, call.Step.StepId, call.Step.Execution, ArtifactNames.Transcript(number),
+                ArtifactNames.TranscriptType, transcript, null, false, DateTimeOffset.UtcNow)]));
+        }
+        await pushCommits();
+        if (Resumable(result.End))
+            throw new ApplicationFailureException($"the session stopped resumably: {result.Detail}", errorType: "infrastructure");
+        if (result.End == SessionEnd.ModelRefused)
+            throw new StepCannotAnswerException($"the model refused the step's requests, a configuration fault: {result.Detail}");
+        return result;
+    }
+
+    /// <summary>The next <see cref="RunAsync"/> continues the session with this message.</summary>
+    public void Continue(string correction)
+    {
+        message = correction;
+        running = null;
+    }
+
+    /// <summary>Stops the step's current session, from the records alone: the step is cancelled, so its token is not used.</summary>
+    public static async Task StopAsync(AgentStep step, AgentTask task, IAgentRuntimeProvider runtime, SandboxHandle sandbox)
+    {
+        var (session, number, _) = await LatestSessionAsync(step, CancellationToken.None);
+        if (session is not null && (await runtime.AttachAsync(sandbox, task with { Session = Math.Max(number, 1) }, CancellationToken.None)) is { Ok: true } running)
+            await runtime.StopAsync(running.Value!, CancellationToken.None);
     }
 
     /// <summary>The last time the agent worker took a call for this step: a hook, a model request or a report.</summary>
     async Task<DateTimeOffset?> LastContactAsync()
     {
-        var calls = (await EventsAsync()).Where(e => e.Kind.StartsWith("hook_", StringComparison.Ordinal) || e.Kind == "model").Select(e => e.At)
-            .Concat((await ReportsAsync()).Select(r => r.At)).ToList();
+        var calls = (await step.EventsAsync()).Where(e => e.Kind.StartsWith("hook_", StringComparison.Ordinal) || e.Kind == "model").Select(e => e.At)
+            .Concat((await step.ReportsAsync()).Select(r => r.At)).ToList();
         return calls.Count == 0 ? null : calls.Max();
     }
 
@@ -277,7 +280,7 @@ sealed partial class Run
     /// </summary>
     async Task<string?> RefusedModelRequestsAsync()
     {
-        var all = await EventsAsync();
+        var all = await step.EventsAsync();
         var since = all.Select((e, i) => (e, i)).LastOrDefault(x => x.e is { Kind: "session", Data.End: not null }).i;
         var requests = all.Skip(since).Where(e => e.Kind == "model").Select(e => e.Data?.Status).ToList();
         return requests.Count > 0 && requests.All(status => status is 401 or 403)
@@ -285,7 +288,7 @@ sealed partial class Run
             : null;
     }
 
-    const string Interrupted ="Your previous session was interrupted. Carry on with the task from where you were.";
+    const string Interrupted = "Your previous session was interrupted. Carry on with the task from where you were.";
 
     /// <summary>At most this many resumes in a row without progress, and this many in all (LOG 98).</summary>
     public const int ResumesWithoutProgress = 5;
@@ -298,7 +301,7 @@ sealed partial class Run
     /// </summary>
     async Task CheckResumesAsync()
     {
-        var all = await EventsAsync();
+        var all = await step.EventsAsync();
         var stops = new List<bool>();
         for (var i = 0; i < all.Count; i++)
         {
@@ -320,9 +323,9 @@ sealed partial class Run
     static bool Resumable(string end) => end is SessionEnd.ModelUnreachable or SessionEnd.EngineUnreachable or SessionEnd.Lost;
 
     /// <summary>The current session from the record store: its number, and the message to continue it with when it ended resumably.</summary>
-    async Task<(string? Session, int Number, string? Message)> LatestSessionAsync(CancellationToken? cancellationToken = null)
+    static async Task<(string? Session, int Number, string? Message)> LatestSessionAsync(AgentStep step, CancellationToken cancellationToken)
     {
-        if ((await EventsAsync(cancellationToken)).LastOrDefault(e => e.Kind == "session")?.Data is not { Session: { } number } last)
+        if ((await step.EventsAsync(cancellationToken)).LastOrDefault(e => e.Kind == "session")?.Data is not { Session: { } number } last)
             return (null, 0, null);
         // A session that stopped resumably is continued in a new one; one that runs, or ended otherwise, is collected again.
         return ($"{number}", number, last.End is { } end && Resumable(end) ? Interrupted : null);
@@ -336,8 +339,8 @@ sealed partial class Run
     /// </summary>
     async Task SuperviseAsync(AgentSession session, int number)
     {
-        var nextPush = DateTimeOffset.UtcNow + owner.options.CommitInterval;
-        var flush = owner.options.ActivityFlush ?? DefaultActivityFlush;
+        var nextPush = DateTimeOffset.UtcNow + options.CommitInterval;
+        var flush = options.ActivityFlush ?? DefaultActivityFlush;
         var nextFlush = DateTimeOffset.UtcNow + flush;
         var pending = new List<ActivityRecord>();
         var truncated = false;
@@ -349,17 +352,17 @@ sealed partial class Run
             nextFlush = DateTimeOffset.UtcNow + flush;
             if (pending.Count == 0)
                 return;
-            var appended = await owner.Records.AppendAsync(new RecordBatch(Activity: pending.ToList()), CancellationToken.None);
+            var appended = await step.Records.AppendAsync(new RecordBatch(Activity: pending.ToList()), CancellationToken.None);
             if (appended.Ok)
                 pending.Clear();
             else
-                context.Logger.LogWarning("Could not record {Count} activity entries of {Step} session {Session}; retrying at the next flush: {Reason}: {Message}",
+                step.Context.Logger.LogWarning("Could not record {Count} activity entries of {Step} session {Session}; retrying at the next flush: {Reason}: {Message}",
                     pending.Count, key, number, appended.Error!.Reason, appended.Error.Message);
         }
 
         while (true)
         {
-            context.Heartbeat();
+            step.Context.Heartbeat();
             var progress = Must(await runtime.GetProgressAsync(session, ct), "read the session's progress");
             foreach (var entry in progress.Activity)
                 if (entry.Sequence <= ActivityCap)
@@ -379,16 +382,16 @@ sealed partial class Run
             if (await PastDeadlineAsync())
             {
                 await FlushAsync();
-                await PushCommitsAsync();
+                await pushCommits();
                 await OutOfTimeAsync(session);
             }
             if (DateTimeOffset.UtcNow >= nextPush)
             {
-                await PushCommitsAsync();
-                nextPush = DateTimeOffset.UtcNow + owner.options.CommitInterval;
+                await pushCommits();
+                nextPush = DateTimeOffset.UtcNow + options.CommitInterval;
             }
 
-            await Task.Delay(owner.options.PollInterval ?? TimeSpan.FromSeconds(1), ct);
+            await Task.Delay(options.PollInterval ?? TimeSpan.FromSeconds(1), ct);
         }
     }
 }

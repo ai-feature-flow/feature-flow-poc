@@ -27,7 +27,9 @@ WORKFLOW = "src/FeatureFlow.Engine/RunWorkflow.cs"
 RUN_START = "src/FeatureFlow.Validation/RunStartChecks.cs"
 STEP_START = "src/FeatureFlow.Validation/StepStartChecks.cs"
 API = "src/FeatureFlow.Api/ApiApp.cs"
-AGENT_ACTIVITY = "src/FeatureFlow.Engine.Agent/AgentActivities.cs"
+WORKSPACE = "src/FeatureFlow.Engine.Agent/StepWorkspace.cs"
+PUBLISHING = "src/FeatureFlow.Engine.Agent/StepPublishing.cs"
+AGENT_STEP = "src/FeatureFlow.Engine.Agent/AgentStep.cs"
 CORE = "src/FeatureFlow.Interpreter/RunCore.cs"
 RECOVERY = "src/FeatureFlow.Interpreter/Recovery.cs"
 VALIDATOR = "src/FeatureFlow.Validation/PlanValidator.cs"
@@ -180,22 +182,22 @@ CONTROLS = [
     },
     {
         "name": "agent step: the parent branch is main, not the code host's default branch (M4 follow-up 3)",
-        "edits": [(AGENT_ACTIVITY, "spec.ParentBranches.GetValueOrDefault(repo.FullName) ?? await DefaultBranchAsync();",
+        "edits": [(WORKSPACE, "spec.ParentBranches.GetValueOrDefault(repo.FullName) ?? await DefaultBranchAsync();",
                    'spec.ParentBranches.GetValueOrDefault(repo.FullName) ?? "main";')],
         "tests": [(AGENT, None)],
         "expect": ["The_parent_branch_is_the_default_branch_the_code_host_names"],
     },
     {
         "name": "agent step: the manifest's setup commands are not run (M4 follow-up 1)",
-        "edits": [(AGENT_ACTIVITY, 'await ManifestCommandsAsync(manifest?.Setup ?? [], "setup");', "")],
+        "edits": [(WORKSPACE, 'await step.ManifestCommandsAsync(sandbox, manifest?.Setup ?? [], "setup");', "")],
         "tests": [(AGENT, None)],
         "expect": ["Setup_runs_before_the_agent_and_after_changes_runs_after_it_committed_and_is_committed_with_the_step",
                    "A_failing_setup_command_fails_the_attempt_before_the_agent_starts"],
     },
     {
         "name": "agent step: after_changes is not run (M4 follow-up 1)",
-        "edits": [(AGENT_ACTIVITY, "if (Writes && head != startRevision && manifest is { AfterChanges.Count: > 0 })",
-                   "if (false && Writes && head != startRevision && manifest is { AfterChanges.Count: > 0 })")],
+        "edits": [(PUBLISHING, "if (step.Writes && head != startRevision && checkout.Manifest is { AfterChanges.Count: > 0 } manifest)",
+                   "if (step.Writes && head.Length < 0 && checkout.Manifest is { AfterChanges.Count: > 0 } manifest)")],
         "tests": [(AGENT, None)],
         "expect": ["Setup_runs_before_the_agent_and_after_changes_runs_after_it_committed_and_is_committed_with_the_step"],
     },
@@ -412,7 +414,7 @@ CONTROLS = [
     },
     {
         "name": "configuration faults: the agent step retries a refused credential for ever (LOG 147)",
-        "edits": [(AGENT_ACTIVITY, "        if (error.IsConfigurationFault)\n            throw new StepCannotAnswerException(", "        if (error.IsConfigurationFault && false)\n            throw new StepCannotAnswerException(")],
+        "edits": [(AGENT_STEP, "        if (error.IsConfigurationFault)\n            throw new StepCannotAnswerException(", "        if (error.IsConfigurationFault && false)\n            throw new StepCannotAnswerException(")],
         "tests": [(AGENT, None)],
         "expect": [("A_refused_credential_stops_the_agent_step_for_a_person", 2)],
     },

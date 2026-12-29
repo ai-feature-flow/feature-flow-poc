@@ -1,20 +1,60 @@
 using System.Text;
 using System.Text.Json;
-using FeatureFlow.Library;
 using FeatureFlow.Model;
 using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.Extensions.Logging;
-using Temporalio.Activities;
 using Temporalio.Exceptions;
-using static FeatureFlow.Engine.Agent.AgentActivities;
+using static FeatureFlow.Engine.Agent.AgentStep;
 
 namespace FeatureFlow.Engine.Agent;
 
-sealed partial class Run
+/// <summary>What the workspace prepared, fixed for the attempt.</summary>
+/// <param name="Copy">The checkout in the sandbox.</param>
+/// <param name="ParentBranch">The branch the work branch parts from.</param>
+/// <param name="Baseline">Where the work branch parts from its parent.</param>
+/// <param name="StartRevision">The work branch's head as the step found it.</param>
+/// <param name="Manifest">The repository's manifest at <paramref name="StartRevision"/>.</param>
+/// <param name="Reattached">Whether the sandbox is an earlier activity attempt's, which may hold a session.</param>
+/// <param name="Interrupted">Whether the checkout starts from an earlier attempt's commits.</param>
+internal sealed record StepCheckout(WorkingCopyRef Copy, string ParentBranch, string Baseline, string StartRevision, RepositoryManifest? Manifest,
+    bool Reattached, bool Interrupted);
+
+/// <summary>
+/// The step's sandbox and the commits in it: creates the sandbox with its checkout and inputs, or attaches to it again;
+/// pushes new commits to the hidden reference; and removes the sandbox when the attempt ends. A worker that dies leaves
+/// the sandbox for the next one.
+/// </summary>
+/// <param name="step">The step.</param>
+/// <param name="client">The sandbox client in the artifact store, copied into a new sandbox.</param>
+internal sealed class StepWorkspace(AgentStep step, Func<CancellationToken, Task<ArtifactRef>> client)
 {
-    /// <summary>Creates or re-attaches to the sandbox. Returns whether an earlier attempt's commits were checked out.</summary>
-    async Task<bool> PrepareAsync()
+    readonly StepCall call = step.Call;
+    readonly AgentStepSpec spec = step.Spec;
+    readonly AgentStepSettings settings = step.Settings;
+    readonly string key = step.Key;
+    readonly AgentPaths paths = step.Paths;
+    readonly RepoRef repo = step.Repo;
+    readonly string workBranch = step.WorkBranch;
+    readonly ISandboxProvider sandboxes = step.Sandboxes;
+    readonly IVcsProvider vcs = step.Vcs;
+    readonly List<string> events = step.Events;
+    readonly CancellationToken ct = step.Token;
+    readonly string hiddenRef = WorkRefs.Hidden(step.Call.Step.WorkRunId ?? step.Call.Step.RunId, step.Call.Step.StepId);
+    string startRevision = "";
+    string baseline = "";
+    string parentBranch = "";
+    RepositoryManifest? manifest;
+    string? hiddenRevision;
+    string lastPushed = "";
+    SandboxHandle? sandbox;
+    WorkingCopyRef copy = null!;
+
+    /// <summary>The step's sandbox; null until it is created or attached to.</summary>
+    public SandboxHandle? Sandbox => sandbox;
+
+    /// <summary>Creates or re-attaches to the sandbox.</summary>
+    public async Task<StepCheckout> PrepareAsync()
     {
         var parent = parentBranch = spec.ParentBranches.GetValueOrDefault(repo.FullName) ?? await DefaultBranchAsync();
         var parentHead = Must(await vcs.ResolveAsync(repo, $"refs/heads/{parent}", ct), "read the parent branch")
@@ -31,7 +71,7 @@ sealed partial class Run
 
         startRevision = branch.Head;
         // Where the step started, for a later clean_up route's reset (docs/03 section 4.1).
-        await EventAsync("start", $"{repo.FullName} {startRevision}", new() { Repository = repo.FullName, Revision = startRevision });
+        await step.EventAsync("start", $"{repo.FullName} {startRevision}", new() { Repository = repo.FullName, Revision = startRevision });
         manifest = await ManifestAsync();
         hiddenRevision = Must(await vcs.ResolveAsync(repo, hiddenRef, ct), "read the hidden reference");
         // An earlier attempt's commits are used only when they build on the branch as it is now. A hidden
@@ -46,13 +86,13 @@ sealed partial class Run
             if (Must(await vcs.ResolveAsync(repo, kept, ct), "read the superseded reference") is null)
                 Must(await vcs.PushAsync(repo, kept, hiddenRevision, null, null, ct), "keep the superseded commits");
             events.Add($"hidden reference at {Revisions.Short(hiddenRevision)} does not build on {workBranch} at {Revisions.Short(startRevision)}: not used; kept as {kept}");
-            await EventAsync("superseded", $"{hiddenRevision} as {kept}");
+            await step.EventAsync("superseded", $"{hiddenRevision} as {kept}");
         }
         lastPushed = useHidden ? hiddenRevision! : startRevision;
         copy = new WorkingCopyRef(SandboxHandle.None, paths.Checkout);
 
         var attached = await sandboxes.AttachAsync(key, ct);
-        if (attached.Ok && !(await EventsAsync()).Any(e => e.Kind == "sandbox"))
+        if (attached.Ok && !(await step.EventsAsync()).Any(e => e.Kind == "sandbox"))
         {
             // A sandbox whose preparation did not finish is removed and made again.
             await sandboxes.DisposeAsync(attached.Value!, CancellationToken.None);
@@ -62,23 +102,20 @@ sealed partial class Run
         if (attached.Ok)
         {
             sandbox = attached.Value!;
-            hasSandbox = true;
-            reattached = true;
             copy = copy with { Sandbox = sandbox };
             events.Add("re-attached to the sandbox");
-            await EventAsync("sandbox_attached", "re-attached " + sandbox.Id);
-            return false;
+            await step.EventAsync("sandbox_attached", "re-attached " + sandbox.Id);
+            return Checkout(reattached: true, interrupted: false);
         }
 
         if (attached.Error!.Reason != "not_found")
             Must(attached, "attach to the sandbox");
         sandbox = Must(await sandboxes.CreateAsync(new SandboxSpec(key, paths.Home, new Dictionary<string, string>(),
             [paths.Checkout, paths.Output, "/ff/inputs", "/ff/state", "/ff/tmp"], manifest?.Image), ct), "create the sandbox");
-        hasSandbox = true;
         copy = copy with { Sandbox = sandbox };
         // Root-owned and read-only. It runs as the agent's user, so its marker and log in /ff/state are hints the
         // agent could write: the engine decides "engine unreachable" from its own records (LOG 98).
-        Must(await sandboxes.CopyInAsync(sandbox, await owner.ClientAsync(ct), paths.Client, readOnly: true, ct), "copy in the sandbox client");
+        Must(await sandboxes.CopyInAsync(sandbox, await client(ct), paths.Client, readOnly: true, ct), "copy in the sandbox client");
         await AgentShellAsync("git config --global user.name 'Feature Flow agent' && git config --global user.email agent@feature-flow.invalid"
                               + " && git config --global safe.directory '*' && git config --global init.defaultBranch main", "configure git");
 
@@ -88,14 +125,16 @@ sealed partial class Run
         if (parent != workBranch)
             Must(await vcs.CheckOutAsync(repo, $"refs/heads/{parent}", parentHead, parent, copy, ct), "check out the parent branch");
         Must(await vcs.CheckOutAsync(repo, useHidden ? hiddenRef : $"refs/heads/{workBranch}", source, workBranch, copy, ct), "check out the work branch");
-        await ManifestCommandsAsync(manifest?.Setup ?? [], "setup");
+        await step.ManifestCommandsAsync(sandbox, manifest?.Setup ?? [], "setup");
         await StageInputsAsync();
         if (settings.WriteAccess == "none")
             Must(await sandboxes.MakeReadOnlyAsync(sandbox, paths.Checkout, ct), "make the checkout read-only");
         events.Add($"sandbox created; checkout of {workBranch} at {Revisions.Short(source)}" + (useHidden ? " from the hidden reference" : ""));
-        await EventAsync("sandbox", $"created {sandbox.Id}" + (sandboxes.NetworkAccess is { } access ? $" (network access: {access})" : ""));
-        return useHidden;
+        await step.EventAsync("sandbox", $"created {sandbox.Id}" + (sandboxes.NetworkAccess is { } access ? $" (network access: {access})" : ""));
+        return Checkout(reattached: false, interrupted: useHidden);
     }
+
+    StepCheckout Checkout(bool reattached, bool interrupted) => new(copy, parentBranch, baseline, startRevision, manifest, reattached, interrupted);
 
     /// <summary>
     /// The run's ticket (<c>run.tracker_issue</c>), read from the tracker now and staged read-only as
@@ -106,7 +145,7 @@ sealed partial class Run
     {
         if (spec.TrackerIssue is not { } key)
             return null;
-        if (owner.Providers.ForRun("tracker", call.DryRun) is not ITrackerProvider tracker)
+        if (step.Providers.ForRun("tracker", call.DryRun) is not ITrackerProvider tracker)
             throw new StepCannotAnswerException($"the run's tracker issue {key} cannot be read: no tracker provider is configured");
         var read = await tracker.GetIssueAsync(new IssueRef(key), ct);
         if (read is { Ok: false, Error.Reason: "not_found" })
@@ -114,7 +153,7 @@ sealed partial class Run
         var issue = Must(read, $"read the run's tracker issue {key}");
         var text = $"# {issue.Title}\n\n{issue.Body}\n\n---\n\nTracker issue {issue.Ref.Key}, status {issue.Status}" + (issue.Url is null ? "" : $", {issue.Url}") + "\n";
         const string path = "/ff/inputs/ticket.md";
-        Must(await sandboxes.CopyInAsync(sandbox, Must(await owner.Store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ct)), path, readOnly: true, ct),
+        Must(await sandboxes.CopyInAsync(sandbox!, Must(await step.Store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ct)), path, readOnly: true, ct),
             "stage the ticket");
         return new { key = issue.Ref.Key, path };
     }
@@ -127,7 +166,7 @@ sealed partial class Run
         {
             var path = $"/ff/inputs/artifacts/{name}";
             var reference = name == FindingsLedger.ViewName ? await LedgerViewAsync() : new ArtifactRef(consumed);
-            Must(await sandboxes.CopyInAsync(sandbox, reference, path, readOnly: true, ct), $"stage artifact {name}");
+            Must(await sandboxes.CopyInAsync(sandbox!, reference, path, readOnly: true, ct), $"stage artifact {name}");
             staged.Add(new { name, path });
         }
 
@@ -135,9 +174,9 @@ sealed partial class Run
         foreach (var (skill, files) in await SkillsAsync())
             foreach (var (file, text) in files)
             {
-                var put = Must(await owner.Store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ct));
+                var put = Must(await step.Store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(text)), ct));
                 var path = $"/ff/inputs/skills/{skill}/{file}";
-                Must(await sandboxes.CopyInAsync(sandbox, put, path, readOnly: true, ct), $"stage skill {skill}");
+                Must(await sandboxes.CopyInAsync(sandbox!, put, path, readOnly: true, ct), $"stage skill {skill}");
                 if (file == "SKILL.md")
                     skills.Add(new { name = skill, path });
             }
@@ -158,7 +197,7 @@ sealed partial class Run
             ticket,
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(manifest, new JsonSerializerOptions { WriteIndented = true });
-        Must(await sandboxes.CopyInAsync(sandbox, Must(await owner.Store.PutAsync(new MemoryStream(bytes), ct)), paths.InputsManifest, readOnly: true, ct),
+        Must(await sandboxes.CopyInAsync(sandbox!, Must(await step.Store.PutAsync(new MemoryStream(bytes), ct)), paths.InputsManifest, readOnly: true, ct),
             "stage the inputs manifest");
     }
 
@@ -182,7 +221,7 @@ sealed partial class Run
         var list = new List<(string, List<(string, string)>)>();
         if (settings.Skills.Count == 0)
             return list;
-        var lockDocument = JsonSerializer.Deserialize<LibraryLock>(await TextAsync(spec.LockRef), Json)!;
+        var lockDocument = await step.LockAsync();
         foreach (var reference in settings.Skills.Select(LibraryReference.TryParse).OfType<LibraryReference>())
         {
             var library = lockDocument.Libraries.FirstOrDefault(l => l.Name == reference.Library);
@@ -191,7 +230,7 @@ sealed partial class Run
             var prefix = $"skills/{reference.Name}/";
             var files = new List<(string, string)>();
             foreach (var (path, hash) in library.Files.Where(f => f.Key.StartsWith(prefix, StringComparison.Ordinal)))
-                files.Add((path[prefix.Length..], await TextAsync(hash)));
+                files.Add((path[prefix.Length..], await step.TextAsync(hash)));
             list.Add((reference.Name, files));
         }
 
@@ -204,17 +243,17 @@ sealed partial class Run
     /// </summary>
     async Task<ArtifactRef> LedgerViewAsync()
     {
-        var ledger = Must(await owner.Records.QueryAsync<FindingRecord>(Queries.Findings, new Dictionary<string, string> { ["run_id"] = call.Step.RunId }, ct));
-        var view = Must(await owner.Store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(ArtifactShapes.WriteLibrary(FindingsLedger.View(ledger)))), ct),
+        var ledger = Must(await step.Records.QueryAsync<FindingRecord>(Queries.Findings, new Dictionary<string, string> { ["run_id"] = call.Step.RunId }, ct));
+        var view = Must(await step.Store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(ArtifactShapes.WriteLibrary(FindingsLedger.View(ledger)))), ct),
             "store the ledger view");
-        await EventAsync("findings_ledger", $"{ledger.Count} findings, {ledger.Count(f => f.State == FindingStates.Open)} open: {view.Id}");
+        await step.EventAsync("findings_ledger", $"{ledger.Count} findings, {ledger.Count(f => f.State == FindingStates.Open)} open: {view.Id}");
         return view;
     }
 
     /// <summary>Pushes commits the working copy has beyond the last push to the hidden reference, as a bundle, with the expected old revision.</summary>
-    async Task PushCommitsAsync()
+    public async Task PushCommitsAsync()
     {
-        if (!Writes)
+        if (!step.Writes)
             return;
         var head = await vcs.GetRevisionAsync(copy, ct);
         if (!head.Ok || head.Value == lastPushed)
@@ -223,10 +262,20 @@ sealed partial class Run
         Must(await vcs.PushAsync(repo, hiddenRef, bundle.Head, bundle, hiddenRevision, ct), "push to the hidden reference");
         hiddenRevision = lastPushed = bundle.Head;
         events.Add($"pushed {Revisions.Short(bundle.Head)} to {hiddenRef}");
-        await EventAsync("pushed", $"{bundle.Head} to {hiddenRef}");
+        await step.EventAsync("pushed", $"{bundle.Head} to {hiddenRef}");
     }
 
-    async Task KeepCommitsAndDisposeAsync()
+    /// <summary>The step reported and its work is published: keeps the sandbox client's log, and removes the sandbox.</summary>
+    public async Task CloseAsync()
+    {
+        // The sandbox client's log of its calls to the engine, kept for diagnosis (reconnections, held hooks).
+        if (await sandboxes.CopyOutAsync(sandbox!, "/ff/state/client.jsonl", ct) is { Ok: true } log)
+            events.Add($"sandbox client log: {log.Value!.Id}");
+        await sandboxes.DisposeAsync(sandbox!, CancellationToken.None);
+    }
+
+    /// <summary>The attempt failed: its commits stay on the hidden reference, when they can be pushed, and its sandbox goes.</summary>
+    public async Task KeepCommitsAndDisposeAsync()
     {
         try
         {
@@ -236,19 +285,18 @@ sealed partial class Run
         {
         }
 
-        await sandboxes.DisposeAsync(sandbox, CancellationToken.None);
+        await sandboxes.DisposeAsync(sandbox!, CancellationToken.None);
     }
 
-    async Task StopEverythingAsync()
+    /// <summary>The step was cancelled: stops its agent, keeps its commits on the hidden reference, and removes the sandbox.</summary>
+    public async Task CancelAsync(Func<SandboxHandle, Task> stopAgent)
     {
         // The step is cancelled already, so nothing here uses its token; and whatever fails, the sandbox is removed.
         try
         {
-            var (session, number, _) = await LatestSessionAsync(CancellationToken.None);
-            if (session is not null && (await runtime.AttachAsync(sandbox, task with { Session = Math.Max(number, 1) }, CancellationToken.None)) is { Ok: true } running)
-                await runtime.StopAsync(running.Value!, CancellationToken.None);
+            await stopAgent(sandbox!);
             var head = await vcs.GetRevisionAsync(copy, CancellationToken.None);
-            if (Writes && head.Ok && head.Value != lastPushed)
+            if (step.Writes && head.Ok && head.Value != lastPushed)
             {
                 var bundle = await vcs.FetchCommitsAsync(copy, lastPushed, CancellationToken.None);
                 if (bundle.Ok)
@@ -257,11 +305,11 @@ sealed partial class Run
         }
         finally
         {
-            var removed = await sandboxes.DisposeAsync(sandbox, CancellationToken.None);
+            var removed = await sandboxes.DisposeAsync(sandbox!, CancellationToken.None);
             if (!removed.Ok)
-                context.Logger.LogWarning("Could not remove the sandbox {Sandbox} of the cancelled step {Step}: {Reason}: {Message}",
-                    sandbox.Id, key, removed.Error!.Reason, removed.Error.Message);
-            await EventAsync("cancelled", removed.Ok ? "the step was cancelled; its sandbox was removed" : "the step was cancelled; its sandbox could not be removed");
+                step.Context.Logger.LogWarning("Could not remove the sandbox {Sandbox} of the cancelled step {Step}: {Reason}: {Message}",
+                    sandbox!.Id, key, removed.Error!.Reason, removed.Error.Message);
+            await step.EventAsync("cancelled", removed.Ok ? "the step was cancelled; its sandbox was removed" : "the step was cancelled; its sandbox could not be removed");
         }
     }
 
@@ -271,7 +319,7 @@ sealed partial class Run
     /// </summary>
     async Task<string> DefaultBranchAsync()
     {
-        if (owner.Providers.ForRun("code_host", call.DryRun) is not ICodeHostProvider host)
+        if (step.Providers.ForRun("code_host", call.DryRun) is not ICodeHostProvider host)
         {
             events.Add("no code host is configured: the parent branch is taken to be main");
             return "main";
@@ -283,17 +331,17 @@ sealed partial class Run
     /// <summary>The repository manifest at the work branch as the step found it, read through the code host and recorded by hash (RW11).</summary>
     async Task<RepositoryManifest?> ManifestAsync()
     {
-        if (owner.Providers.ForRun("code_host", call.DryRun) is not ICodeHostProvider host)
+        if (step.Providers.ForRun("code_host", call.DryRun) is not ICodeHostProvider host)
             return null;
         if (Must(await host.ReadManifestAsync(repo, startRevision, ct), "read the repository manifest") is not { } read)
             return null;
-        await EventAsync("manifest", $"{repo.FullName} {read.Hash} at {startRevision}");
+        await step.EventAsync("manifest", $"{repo.FullName} {read.Hash} at {startRevision}");
         return read;
     }
 
     async Task AgentShellAsync(string script, string what)
     {
-        var run = Must(await sandboxes.RunAsync(sandbox, new SandboxCommand(["sh", "-c", script]), $"{key}/{Guid.NewGuid():N}", ct), what);
+        var run = Must(await sandboxes.RunAsync(sandbox!, new SandboxCommand(["sh", "-c", script]), $"{key}/{Guid.NewGuid():N}", ct), what);
         if (run.Exit != 0)
             throw new ApplicationFailureException($"could not {what} in the sandbox: {run.Output.Trim()}", errorType: "infrastructure");
     }
