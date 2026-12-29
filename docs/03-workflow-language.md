@@ -503,6 +503,14 @@ The child runs on the same interpreter, with its own plan. Its work branch in
 each repository is taken from this run's work branch, which becomes the child's
 `run.parent_branch`.
 
+**A child's repositories are among its parent's**, and all of them when `repositories` is
+left out. The parent tests and merges only its own, so a child's work in another
+would be lost. A name matches one of the parent's in any case or by its last part
+(`api` for `acme/api`), when it matches only one. A child that names another
+repository does not start, whatever wrote its step, and the step stops for a
+person (check 40). A `work_list` item is held to the same rule when the list is
+reported, so its planner corrects it before anyone approves the plan.
+
 ### 9.2 What a child receives
 
 | From the parent | How |

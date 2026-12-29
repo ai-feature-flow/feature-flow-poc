@@ -107,7 +107,7 @@ static class Artifacts
                 ? []
                 : ActionRun.Must(await run.Provider<IRecordStoreProvider>("record_store").QueryAsync<FindingRecord>(Queries.Findings,
                     new Dictionary<string, string> { ["run_id"] = run.Call.Step.RunId }, run.Ct), "read the findings ledger");
-            return await ArtifactTypeCheck.CheckAsync(type, name, declared, path, text, reference, run.Providers, findings, run.Ct);
+            return await ArtifactTypeCheck.CheckAsync(type, name, declared, path, text, reference, run.Providers, run.Scope.Repositories, findings, run.Ct);
         }
         catch (ArtifactCheckException e) when (e.Infrastructure)
         {

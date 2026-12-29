@@ -38,7 +38,8 @@ static class Validating
             var subjects = new List<ValidationSubject>();
             foreach (var spec in entry.Subjects)
                 subjects.Add(await SubjectAsync(run, spec, types));
-            var result = await provider.ValidateAsync(new ValidationRequest(entry.Validator, subjects, entry.Options, frozen, index, findings), run.Ct);
+            var result = await provider.ValidateAsync(
+                new ValidationRequest(entry.Validator, subjects, entry.Options, frozen, index, findings, run.Scope.Repositories), run.Ct);
             if (!result.Ok)
             {
                 var (kind, reason) = result.Error!.ForStep();

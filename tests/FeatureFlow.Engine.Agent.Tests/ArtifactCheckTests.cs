@@ -133,7 +133,8 @@ public sealed class ArtifactCheckTests : IAsyncDisposable
         return (await store.PutAsync(new MemoryStream(Encoding.UTF8.GetBytes(lockText)), CancellationToken.None)).Unwrap().Id;
     }
 
-    async Task<(StepOutcome Outcome, PlannerRuntime Runtime)> RunAsync(IReadOnlyList<Turn> turns, bool validators = true, string type = RequirementsType)
+    async Task<(StepOutcome Outcome, PlannerRuntime Runtime)> RunAsync(IReadOnlyList<Turn> turns, bool validators = true, string type = RequirementsType,
+        IReadOnlyList<string>? repositories = null)
     {
         var client = Path.Combine(folder, "ff-sandbox");
         await File.WriteAllTextAsync(client, "a stand-in for the sandbox client", TestContext.Current.CancellationToken);
@@ -159,7 +160,7 @@ public sealed class ArtifactCheckTests : IAsyncDisposable
             [new ArtifactSpec("planned", "requirements") { Type = type }], new Dictionary<string, string>());
         var spec = new AgentStepSpec(
             new AgentStepSettings("none", ["read", "search"], "Plan the project.", "std", [], new AgentStepLimits(2, 0, TimeSpan.FromHours(1)), false, "project", new Dictionary<string, string>(), null),
-            new Dictionary<string, string> { [repo.FullName] = Branch }, new Dictionary<string, string>(), "wf", await LockAsync());
+            (repositories ?? [repo.FullName]).ToDictionary(r => r, _ => Branch), new Dictionary<string, string>(), "wf", await LockAsync());
         var call = new StepCall(new StepIdentity("run-1", "project_delivery", "plan", 1, "run-1/plan/1"), "agent", "std:roles/planner",
             new Dictionary<string, string>(), contract, false, TimeSpan.FromMinutes(5), spec);
         var outcome = await new ActivityEnvironment().RunAsync(() => activities.RunAgentStepAsync(call));
@@ -232,6 +233,31 @@ public sealed class ArtifactCheckTests : IAsyncDisposable
 
         Assert.Equal(StepOutcome.Reported, outcome.Kind);
         Assert.Contains("same_as F-2 is not a finding in this run's ledger", Assert.Single(runtime.Continued), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A planner whose work list names a repository the run does not deliver is told so in its session, before anyone is asked to
+    /// approve the plan. Another case and the short name of the run's own repository pass.
+    /// </summary>
+    [Theory]
+    [InlineData("ticket", "acme/api")]
+    [InlineData("epic", "acme/api", "acme/client")]
+    public async Task A_work_list_naming_a_repository_that_is_not_the_run_s_goes_back_to_the_planner(string level, params string[] repositories)
+    {
+        foreach (var other in repositories.Skip(1))
+            forge.CreateRepository(other, new Dictionary<string, string> { ["README.md"] = other });
+        string List(string first, string second) =>
+            $"schema: 1\nlevel: {level}\nitems:\n  - {{ name: totals, title: T, repositories: [{first}], boundary: b, owns: [R1] }}\n" +
+            $"  - {{ name: pages, title: P, repositories: [{second}], boundary: b, owns: [R2] }}\n";
+
+        var (outcome, runtime) = await RunAsync([new Turn(List("acme/api", "acme/web")), new Turn(List("api", "Acme/API"))],
+            type: "std:artifact_types/work_list", repositories: repositories);
+
+        Assert.Equal(StepOutcome.Reported, outcome.Kind);
+        var message = Assert.Single(runtime.Continued);
+        Assert.Contains($"pages names repository acme/web, which is not one of this run's ({string.Join(", ", repositories)})", message, StringComparison.Ordinal);
+        Assert.Contains("[document_rules: foreign_repository]", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("totals names", message, StringComparison.Ordinal);
     }
 
     [Fact]

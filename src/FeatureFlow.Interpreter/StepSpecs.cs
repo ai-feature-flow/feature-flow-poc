@@ -390,7 +390,8 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
 
     /// <summary>
     /// What the child of a <c>run.child</c> step's execution starts with, evaluated now, or why it cannot start: the step's
-    /// inputs cannot be evaluated or do not satisfy <c>run.child</c>'s contract (check 31, as for every action).
+    /// inputs cannot be evaluated or do not satisfy <c>run.child</c>'s contract (check 31, as for every action), or it names a
+    /// repository that is not this run's (check 40). Every child start passes here, whatever wrote its step.
     /// </summary>
     public (ChildSpec? Spec, string? Error) ChildSpec(string stepId, int execution)
     {
@@ -398,6 +399,9 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
         var (inputs, error) = StartInputs(step);
         if (inputs is null)
             return (null, error);
+        var named = (inputs.GetValueOrDefault("repositories") as IEnumerable<object?> ?? run.Info.Repositories).Select(r => r?.ToString() ?? "").ToList();
+        if (named.Select(r => RepositoryNames.Refusal(r, run.Info.Repositories)).FirstOrDefault(r => r is not null) is { } foreign)
+            return (null, $"check {Checks.ChildRepositories} ({Checks.Title(Checks.ChildRepositories)}): the child {foreign}");
         var template = inputs.GetValueOrDefault("template") as string ?? "";
         var given = inputs.GetValueOrDefault("parameters") as IReadOnlyDictionary<string, object?> ?? new Dictionary<string, object?>();
         // The child gets the parent's resolved parameters for names it declares, and the parent's artifacts as they are now.
@@ -405,8 +409,7 @@ internal sealed class StepSpecs(RunData run, Waits waits, ArtifactLookup lookup,
             .Where(kv => kv.Value is not null)
             .ToDictionary(kv => kv.Key, kv => YamlWriter.WritePlain(kv.Value));
         var artifacts = lookup.RunArtifacts(stepId);
-        var repositories = (inputs.GetValueOrDefault("repositories") as IEnumerable<object?> ?? run.Info.Repositories)
-            .Select(r => RepositoryNames.As(r?.ToString() ?? "", run.Info.Repositories)).ToList();
+        var repositories = named.Select(r => RepositoryNames.As(r, run.Info.Repositories)).ToList();
         return (new ChildSpec($"{run.Info.Id}.{stepId}.{execution}", template, parameters, repositories, inputs.GetValueOrDefault("tracker_issue") as string,
             artifacts, run.Info.ParentId is null ? artifacts : run.Info.RootArtifacts, RunContext()), null);
     }

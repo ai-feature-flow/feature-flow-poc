@@ -478,7 +478,7 @@ host refused its merge. It is a
 | Inputs | `template` (a library reference to a template), `repositories` (a list), `parameters` (a map), `tracker_issue` (the child's own; it never inherits its parent's, LOG 185). Any other key is refused at load (check 31; LOG 346): `run_gate` was dropped (LOG 264), and a child's level is its template's (LOG 358). Evaluated values are checked at step start, before the child is created (LOG 488) |
 | Outcomes | From the child's status (`docs/03` section 9.3) |
 | Idempotency | By run id and step key: a retry adopts the existing child |
-| Checks | The root's work-item budget before creating the child (F11; counted in the record store, LOG 187), with what an administrator added to it (`raise_work_items`, `docs/05` section 5) |
+| Checks | The root's work-item budget before creating the child (F11; counted in the record store, LOG 187), with what an administrator added to it (`raise_work_items`, `docs/05` section 5). Before that, that its repositories are this run's (check 40, `docs/03` section 9.1) |
 | Artifacts | Out: a reference to the child run. The child's artifacts are consumable with `from: { child: <id> }` |
 
 `parallel` and `for_each` are interpreter constructs, not actions (`docs/03`
@@ -717,7 +717,7 @@ The standard set, from FF's validators:
 | `verification_satisfaction` | The agent's evidence claims match passing tests in the engine's test results evidence |
 | `requirement_trace` | Every requirement of this run traces through owners and supporting items, across completed children, to passing tests at commits the work contains |
 | `tests_added` | A fix's claims name at least one test that is new or changed since the commit the finding was raised on |
-| `document_rules` | The rules std's types state that a schema cannot, one document at a time: unique ids, a work list's dependencies known and acyclic, a finding triaged once, a findings report's `same_as` naming a finding of the run's ledger at the same repository and file (the request carries the ledger, LOG 511). std's types name it, so it runs when the document is produced (LOG 247) |
+| `document_rules` | The rules std's types state that a schema cannot, one document at a time: unique ids, a work list's dependencies known and acyclic and its repositories the run's (`docs/03` section 9.1), a finding triaged once, a findings report's `same_as` naming a finding of the run's ledger at the same repository and file (the request carries the ledger, LOG 511). std's types name it, so it runs when the document is produced (LOG 247) |
 
 ### 10.3 `artifact.validate`
 

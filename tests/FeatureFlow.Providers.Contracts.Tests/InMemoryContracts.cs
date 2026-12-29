@@ -171,7 +171,7 @@ public sealed class InMemoryFindingsSourceContract : FindingsSourceContract, IDi
 public sealed class InMemoryValidatorsContract : ValidatorContract
 {
     static ValidationRequest Request(string validator, IReadOnlyDictionary<string, string>? options = null, params ValidationSubject[] subjects) =>
-        new(validator, subjects, options ?? new Dictionary<string, string>(), new Dictionary<string, string> { ["acme/api"] = "rev1" }, [], []);
+        new(validator, subjects, options ?? new Dictionary<string, string>(), new Dictionary<string, string> { ["acme/api"] = "rev1" }, [], [], ["acme/api"]);
 
     readonly InMemoryValidators validators = new InMemoryValidators().Add(
         new ValidatorDescriptor("has_subject", "The subject exists", ["requirements"], new Dictionary<string, string>(), []),

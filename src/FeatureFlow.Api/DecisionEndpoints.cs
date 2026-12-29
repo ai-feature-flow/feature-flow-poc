@@ -114,7 +114,8 @@ sealed class DecisionEndpoints(ApiServices services, RunAccess access, PlanReadi
                 if (type.Validators.Count > 0)
                     ledger ??= (await services.Records.QueryAsync<FindingRecord>(Queries.Findings,
                         new Dictionary<string, string> { ["run_id"] = run.RunId }, ct)).Unwrap();
-                errors.AddRange(await ArtifactTypeCheck.CheckAsync(type, name, declared.Text, name, text, stored[name], services.Providers, ledger ?? [], ct));
+                errors.AddRange(await ArtifactTypeCheck.CheckAsync(type, name, declared.Text, name, text, stored[name], services.Providers,
+                    run.Repositories, ledger ?? [], ct));
             }
             catch (ArtifactCheckException)
             {

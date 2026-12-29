@@ -255,7 +255,8 @@ reviewer has only the name to go by. Give at least one: with an empty list nobod
 criteria need a reviewer's verdict cannot then be satisfied.
 
 A ticket or an epic delivers one repository: a run over several is refused at start, naming `project_delivery`
-(`metadata.multi_repository_template`, `docs/03` section 1), and a `work_list` item takes one.
+(`metadata.multi_repository_template`, `docs/03` section 1), and a `work_list` item takes one,
+of the run's own (`docs/03` section 9.1).
 
 Budget: `project_delivery` sets `budget.max_work_items: 20`, within the organisation's
 ceiling.

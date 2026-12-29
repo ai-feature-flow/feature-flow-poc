@@ -48,7 +48,8 @@ public sealed record ValidationSubject(string Name, string? Type, ArtifactRef? A
 /// <summary>
 /// One validator call. <see cref="Options"/> values are JSON text, as step inputs are. <see cref="Repositories"/> are
 /// the run's repositories frozen at their work branch heads (repository to revision), so evidence can be compared with
-/// exactly those commits. <see cref="Artifacts"/> are the artifacts of the run and its descendants (the evidence index,
+/// exactly those commits; one with no work branch yet is not among them. <see cref="RunRepositories"/> are all the run's
+/// repositories, by name. <see cref="Artifacts"/> are the artifacts of the run and its descendants (the evidence index,
 /// for a trace across completed children); <see cref="Findings"/> the run tree's ledger. A validator reads artifact
 /// content from the artifact store, repository files at frozen or recorded revisions from the code host, and ancestry
 /// between such revisions from the VCS provider's clones, all given it at construction.
@@ -59,7 +60,8 @@ public sealed record ValidationRequest(
     IReadOnlyDictionary<string, string> Options,
     IReadOnlyDictionary<string, string> Repositories,
     IReadOnlyList<ArtifactRecord> Artifacts,
-    IReadOnlyList<FindingRecord> Findings);
+    IReadOnlyList<FindingRecord> Findings,
+    IReadOnlyList<string> RunRepositories);
 
 /// <summary>A validator's severities: an <c>error</c> makes the result invalid; a <c>warning</c> does not.</summary>
 public static class ValidationSeverities
@@ -141,10 +143,11 @@ public static class ArtifactTypeCheck
 {
     /// <summary>
     /// The artifact's errors, each naming it and its path; warnings do not count. Throws <see cref="ArtifactCheckException"/> when it
-    /// cannot be checked. <paramref name="findings"/> is the run's ledger, for a rule that names its findings.
+    /// cannot be checked. <paramref name="repositories"/> are the run's, and <paramref name="findings"/> its ledger, for a rule
+    /// that names them.
     /// </summary>
     public static async Task<IReadOnlyList<string>> CheckAsync(ArtifactTypeItem type, string name, string declared, string path, string text, string reference,
-        ProviderSet providers, IReadOnlyList<FindingRecord> findings, CancellationToken ct)
+        ProviderSet providers, IReadOnlyList<string> repositories, IReadOnlyList<FindingRecord> findings, CancellationToken ct)
     {
         var errors = ArtifactContent.Check(type, text, path).Select(e => $"artifact '{name}' ({path}): {e}").ToList();
         foreach (var validator in type.Validators)
@@ -152,7 +155,7 @@ public static class ArtifactTypeCheck
             var (provider, instance) = ValidatorProviders.Find(providers, validator, out var why)
                                        ?? throw new ArtifactCheckException($"artifact {name}'s type {declared} names validator {validator}: {why}", false);
             var result = await instance.ValidateAsync(new ValidationRequest(validator, [new ValidationSubject(name, declared, new ArtifactRef(reference))],
-                new Dictionary<string, string>(), new Dictionary<string, string>(), [], findings), ct);
+                new Dictionary<string, string>(), new Dictionary<string, string>(), [], findings, repositories), ct);
             if (!result.Ok)
             {
                 var error = result.Error!;

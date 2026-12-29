@@ -84,7 +84,7 @@ public sealed class SharedShapesTests
     public void A_validator_refuses_an_undeclared_option_and_a_subject_of_another_type_but_not_an_absent_one()
     {
         var descriptor = new ValidatorDescriptor("v", "d", ["requirements"], new Dictionary<string, string> { ["strict"] = "boolean" }, []);
-        ValidationRequest Request(IReadOnlyDictionary<string, string> options, params ValidationSubject[] subjects) => new("v", subjects, options, new Dictionary<string, string>(), [], []);
+        ValidationRequest Request(IReadOnlyDictionary<string, string> options, params ValidationSubject[] subjects) => new("v", subjects, options, new Dictionary<string, string>(), [], [], []);
         var none = new Dictionary<string, string>();
 
         Assert.Null(descriptor.Refusal(Request(new Dictionary<string, string> { ["strict"] = "true" },
