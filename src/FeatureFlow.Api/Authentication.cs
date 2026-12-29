@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace FeatureFlow.Api;
 
-/// <summary>How a caller reached the API: directly, or through the inbound chat gateway (approval rules' <c>from_chat</c>, docs/05 section 3.2).</summary>
+/// <summary>How a caller reached the API: directly, or through the inbound chat gateway (approval rules' <c>from_chat</c>).</summary>
 public static class CallerChannels
 {
     public const string Api = "api";
@@ -14,8 +14,8 @@ public static class CallerChannels
 
 /// <summary>
 /// The authenticated caller: the actor, its organisation-wide people roles and its identity-provider groups come from the
-/// credential, never from the request body (F8). A chat answer arrives as the person the gateway mapped the chat user
-/// to, never as the gateway itself, with <see cref="Channel"/> <c>chat</c>. <see cref="Groups"/> is null for a credential
+/// credential, never from the request body. A chat answer arrives as the person the gateway mapped the chat user to,
+/// never as the gateway itself, with <see cref="Channel"/> <c>chat</c>. <see cref="Groups"/> is null for a credential
 /// that carries roles rather than groups (the local token).
 /// </summary>
 public sealed record Caller(string Actor, IReadOnlyList<string> Roles, IReadOnlyList<string>? Groups = null, string Channel = CallerChannels.Api)
@@ -26,7 +26,7 @@ public sealed record Caller(string Actor, IReadOnlyList<string> Roles, IReadOnly
     public IReadOnlyList<RunGrant> Grants { get; init; } = [];
 }
 
-/// <summary>A people role granted to a person on one run (docs/05 section 3.4).</summary>
+/// <summary>A people role granted to a person on one run.</summary>
 public sealed record RunGrant(string RunId, string Role);
 
 /// <summary>
@@ -38,7 +38,10 @@ public interface IAuthenticator
     Task<Caller?> AuthenticateAsync(HttpContext context, ApiServices services);
 }
 
-/// <summary>The solo profile's local token (docs/02 section 7): a bearer token compared in constant time with the configured secret; the actor and roles are the installation's <c>api.auth</c>.</summary>
+/// <summary>
+/// The solo profile's local token: a bearer token compared in constant time with the configured secret; the actor and
+/// roles are the installation's <c>api.auth</c>.
+/// </summary>
 public sealed class LocalTokenAuthenticator : IAuthenticator
 {
     public async Task<Caller?> AuthenticateAsync(HttpContext context, ApiServices services)
@@ -54,7 +57,10 @@ public sealed class LocalTokenAuthenticator : IAuthenticator
     }
 }
 
-/// <summary>Where a caller's roles are asked for: a run's team and repositories (docs/05 section 3.3: roles may be scoped by team or repository), and the run once it exists.</summary>
+/// <summary>
+/// Where a caller's roles are asked for: a run's team and repositories (roles may be scoped by team or repository), and
+/// the run once it exists.
+/// </summary>
 public sealed record RoleScope(string? Team, IReadOnlyList<string> Repositories, string? RunId = null)
 {
     public static readonly RoleScope Organisation = new(null, []);

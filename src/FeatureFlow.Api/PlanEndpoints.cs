@@ -8,25 +8,26 @@ namespace FeatureFlow.Api;
 
 /// <summary>
 /// A run's plan: as it is, with the patch of a patch approval (<c>?proposed=</c>), or with the patch a step's agent has staged
-/// (<c>?staged=</c>) (A8).
+/// (<c>?staged=</c>).
 /// </summary>
 sealed class PlanEndpoints(ApiServices services, RunAccess access, PlanReading plans)
 {
     public void Map(WebApplication app)
     {
-        app.MapGet("/runs/{id}/plan", (HttpContext c, string id, string? proposed, string? staged) => access.Guard(c, caller => PlanAsync(c, caller, id, proposed, staged)))
+        app.MapGet("/runs/{id}/plan", (HttpContext c, string id, string? proposed, string? staged) =>
+            access.Guard(c, caller => PlanAsync(c, caller, id, proposed, staged)))
             .Described<PlanView>("getRunPlan", 200, 400, 404, 409).Produces(StatusCodes.Status204NoContent);
     }
 
     /// <summary>
-    /// A run's current plan revision (G11; LOG 404): the latest revision the run indexed, rebuilt with the libraries
-    /// locked when its root run started, as its readable form (docs/09 section 4.4) and as data, each step with its status
-    /// from the run's timeline and open waits, whether a breakpoint is set on it, and the outcome it is skipped with; and its
-    /// groups, counters and child runs (A2). A run that has indexed no revision yet answers 204: it has no plan to show,
-    /// which is not a refusal (LOG 493). With <paramref name="proposed"/> naming an open patch approval, the plan as it would
-    /// be with the patch applied, as the next revision, each step that differs marked (A8); 404 for no such wait, 409 when
-    /// the patch does not load. With <paramref name="staged"/> naming a step, the plan as the patch its agent has staged
-    /// would make it (<see cref="StagedPlanAsync"/>). Both at once is 400: they are two different plans.
+    /// A run's current plan revision: the latest revision the run indexed, rebuilt with the libraries locked when its
+    /// root run started, as its readable form and as data, each step with its status from the run's timeline and open
+    /// waits, whether a breakpoint is set on it, and the outcome it is skipped with; and its groups, counters and child
+    /// runs. A run that has indexed no revision yet answers 204: it has no plan to show, which is not a refusal. With
+    /// <paramref name="proposed"/> naming an open patch approval, the plan as it would be with the patch applied, as
+    /// the next revision, each step that differs marked; 404 for no such wait, 409 when the patch does not load. With
+    /// <paramref name="staged"/> naming a step, the plan as the patch its agent has staged would make it
+    /// (<see cref="StagedPlanAsync"/>). Both at once is 400: they are two different plans.
     /// </summary>
     public async Task<IResult> PlanAsync(HttpContext context, Caller caller, string id, string? proposed, string? staged)
     {
@@ -54,16 +55,17 @@ sealed class PlanEndpoints(ApiServices services, RunAccess access, PlanReading p
     }
 
     /// <summary>
-    /// The plan as the patch the step's agent has staged would make it (A8), marked against the current plan as a proposed
-    /// one is: the step's latest execution must still run and its staged patch target this run (<c>self</c>), else 404; 409
-    /// when the patch does not apply.
+    /// The plan as the patch the step's agent has staged would make it, marked against the current plan as a proposed
+    /// one is: the step's latest execution must still run and its staged patch target this run (<c>self</c>), else 404;
+    /// 409 when the patch does not apply.
     /// </summary>
     async Task<IResult> StagedPlanAsync(RunRecord run, string step, LoadedPlan current, PlanReading.RunState state, CancellationToken ct)
     {
         var latest = StepExecutions.RunsOf(state.Timeline, step).LastOrDefault();
         var events = latest is { EndedAt: null }
             ? (await services.Records.QueryAsync<AgentEventRecord>(Queries.AgentEvents,
-                new Dictionary<string, string> { ["step_key"] = $"{run.RunId}/{step}/{latest.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)}" }, ct)).Unwrap()
+                new Dictionary<string, string> { ["step_key"] =
+                    $"{run.RunId}/{step}/{latest.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)}" }, ct)).Unwrap()
             : [];
         if (latest is null || StepExecutions.StagedOf(latest.Number, events) is not { Target: "self" } patch)
             return Error(404, $"step {step} of run {run.RunId} has no plan change staged for this run");

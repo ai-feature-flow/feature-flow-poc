@@ -6,10 +6,10 @@ using static FeatureFlow.Api.ApiHttp;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// The console (docs/12 section 4, A4): the single-page application built from src/FeatureFlow.Console and embedded as
-/// <c>console/&lt;path&gt;</c> (LOG 453). It holds no data and reads everything through the API with the person's own
-/// credential, so authentication and authorisation are the API's (LOG 229). Its index is always revalidated, so a deploy
-/// is picked up at once; its assets are named by their hash, so they are kept for a year (LOG 454).
+/// The console: the single-page application built from src/FeatureFlow.Console and embedded as
+/// <c>console/&lt;path&gt;</c>. It holds no data and reads everything through the API with the person's own credential,
+/// so authentication and authorisation are the API's. Its index is always revalidated, so a deploy is picked up at
+/// once; its assets are named by their hash, so they are kept for a year.
 /// </summary>
 static class ConsoleEndpoints
 {
@@ -60,7 +60,7 @@ static class ConsoleEndpoints
 
     /// <summary>
     /// A console file, with headers that keep it to its own origin: no framing, no inline script or style, nothing loaded
-    /// from elsewhere, and Trusted Types, so a string assigned to a markup sink such as <c>innerHTML</c> throws (LOG 455).
+    /// from elsewhere, and Trusted Types, so a string assigned to a markup sink such as <c>innerHTML</c> throws.
     /// </summary>
     sealed class ConsoleResult(byte[] content, string contentType, string cacheControl) : IResult
     {

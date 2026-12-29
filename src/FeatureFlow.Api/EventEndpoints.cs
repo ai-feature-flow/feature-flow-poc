@@ -13,8 +13,8 @@ using static FeatureFlow.Api.ApiHttp;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// <c>GET /events</c> (docs/02 section 7, G8): change notifications as server-sent events, for any authenticated caller,
-/// each frame only for a run the caller views (LOG 399). The feed starts with the host and stops before it.
+/// <c>GET /events</c>: change notifications as server-sent events, for any authenticated caller, each frame only for a
+/// run the caller views. The feed starts with the host and stops before it.
 /// </summary>
 sealed class EventEndpoints(ILogger logger, RunAccess access)
 {

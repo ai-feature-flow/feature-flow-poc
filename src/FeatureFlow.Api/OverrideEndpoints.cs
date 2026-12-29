@@ -12,10 +12,10 @@ using static FeatureFlow.Api.ApiHttp;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// Run-time overrides other than answers and aborts (docs/05 section 5), delivered as the workflow's override update:
-/// <c>POST /runs/{id}/overrides</c> with <c>key</c>, <c>step_id</c>, <c>reason</c> and <c>change</c> (the key's arguments
-/// by name, as <see cref="OverrideArgs"/> lists them). The API authorises the key in the run's scope, passes the variants
-/// the caller also holds, and records the override with the authenticated actor before and after delivery (LOG 203).
+/// Run-time overrides other than answers and aborts, delivered as the workflow's override update:
+/// <c>POST /runs/{id}/overrides</c> with <c>key</c>, <c>step_id</c>, <c>reason</c> and <c>change</c> (the key's
+/// arguments by name, as <see cref="OverrideArgs"/> lists them). The API authorises the key in the run's scope, passes
+/// the variants the caller also holds, and records the override with the authenticated actor before and after delivery.
 /// </summary>
 sealed class OverrideEndpoints(ApiServices services, RunAccess access, Decisions decisions)
 {
@@ -38,7 +38,10 @@ sealed class OverrideEndpoints(ApiServices services, RunAccess access, Decisions
         [Overrides.Restart] = "restart an ended run with POST /runs/{id}/restart",
     };
 
-    /// <summary>Why an <c>instruct</c> override's text is refused: missing or blank, or longer than the core allows (<see cref="Interpreter.RunCore.MaxInstructionBytes"/>); null when it is accepted.</summary>
+    /// <summary>
+    /// Why an <c>instruct</c> override's text is refused: missing or blank, or longer than the core allows
+    /// (<see cref="Interpreter.RunCore.MaxInstructionBytes"/>); null when it is accepted.
+    /// </summary>
     static IResult? InstructionRefused(string? text) =>
         string.IsNullOrWhiteSpace(text) ? Error(400, "change.text is required for instruct: the person's instructions for the step's next attempt")
         : System.Text.Encoding.UTF8.GetByteCount(text) > Interpreter.RunCore.MaxInstructionBytes
@@ -53,12 +56,13 @@ sealed class OverrideEndpoints(ApiServices services, RunAccess access, Decisions
             return malformed!;
         var key = body.Key;
         if (!Overrides.IsKey(key) || Overrides.Variants.Values.Any(v => v.Contains(key)))
-            return Error(400, $"key must be one of {string.Join(", ", Overrides.DefaultRoles.Keys.Where(k => !OtherRoutes.ContainsKey(k) && !Overrides.Variants.Values.Any(v => v.Contains(k))))}" +
-                              " (a protected or beyond-ceiling variant is not asked for: the run applies it where the caller holds it)");
+            return Error(400, "key must be one of " + string.Join(", ",
+                Overrides.DefaultRoles.Keys.Where(k => !OtherRoutes.ContainsKey(k) && !Overrides.Variants.Values.Any(v => v.Contains(k)))) +
+                " (a protected or beyond-ceiling variant is not asked for: the run applies it where the caller holds it)");
         if (OtherRoutes.TryGetValue(key, out var route))
             return Error(400, $"{key} is not made here: {route}");
-        // A library override or a raised work-item limit is privileged and its reason is its audit trail (LOG 502); going
-        // to a step and re-planning cancel the work in flight, so they need one too (plan s1.2); every other override's is optional.
+        // A library override or a raised work-item limit is privileged and its reason is its audit trail; going to a
+        // step and re-planning cancel the work in flight, so they need one too; every other override's is optional.
         if (key is Overrides.GoTo or Overrides.Replan && string.IsNullOrWhiteSpace(body.Reason))
             return Error(400, $"reason is required: {key} cancels every step and wait in flight, and is recorded with the person's reason");
         if (Decisions.ReasonRefused(body.Reason, required: key is Overrides.OverrideLibrary or Overrides.RaiseWorkItems) is { } refusedReason)
@@ -80,11 +84,12 @@ sealed class OverrideEndpoints(ApiServices services, RunAccess access, Decisions
         if (key == Overrides.RaiseWorkItems && run.ParentRunId is { } parent)
             return Error(409, $"run {id} is a child of {parent}: its tree's work-item limit is raised on the root run");
 
-        // F8: the actor is the authenticated caller; an actor in the body is ignored.
+        // The actor is the authenticated caller; the body cannot name one.
         var args = new OverrideArgs("override-" + Guid.NewGuid().ToString("N")[..12], key, caller.Actor, reason, body.StepId, change,
             access.VariantsHeld(caller, scope, key));
         return await decisions.DeliverAndRecordAsync(id, RunWorkflowNames.Override, args,
-            (state, result) => new RecordBatch(Overrides: [new OverrideRecord(id, args.OverrideId, key, caller.Actor, reason, args.StepId, change, result, DateTimeOffset.UtcNow, state)]),
+            (state, result) => new RecordBatch(Overrides: [new OverrideRecord(id, args.OverrideId, key, caller.Actor, reason, args.StepId, change,
+                result, DateTimeOffset.UtcNow, state)]),
             result => new OverrideResponse(args.OverrideId, result), ct);
     }
 
@@ -115,7 +120,10 @@ sealed class OverrideEndpoints(ApiServices services, RunAccess access, Decisions
         return Results.Json(new RunActionsView(refused, steering.Steps.Select(s => new StepActionsView(s.StepId, s.Refused, s.SkipOutcomes)).ToList()), Json);
     }
 
-    /// <summary>The run's own answer; where it gives none, as when no worker runs it, that is why it takes nothing: an override would not reach it either.</summary>
+    /// <summary>
+    /// The run's own answer; where it gives none, as when no worker runs it, that is why it takes nothing: an override
+    /// would not reach it either.
+    /// </summary>
     async Task<RunSteering> SteeringAsync(string id, IReadOnlyList<string> variants, CancellationToken ct)
     {
         try

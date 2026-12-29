@@ -18,8 +18,8 @@ namespace FeatureFlow.Api;
 sealed record LoadedPlan(Plan Plan, PlanSource Source, LibrarySet Libraries);
 
 /// <summary>
-/// Why a run's plan was not loaded: 204 (the run has indexed no revision yet, which is not a refusal, LOG 493), 404 (no
-/// library lock to load it with) or 409 (the revision does not load), with a message.
+/// Why a run's plan was not loaded: 204 (the run has indexed no revision yet, which is not a refusal), 404 (no library
+/// lock to load it with) or 409 (the revision does not load), with a message.
 /// </summary>
 sealed record PlanRefusal(int Status, string Message);
 
@@ -27,7 +27,8 @@ sealed record PlanRefusal(int Status, string Message);
 sealed class PlanReading(ApiServices services)
 {
     /// <summary>The library sets most recently loaded, by lock reference: a lock is content-addressed, so its libraries never change.</summary>
-    readonly Dictionary<string, (LibrarySet Libraries, bool DecisionTypesComplete, IReadOnlyList<Diagnostic> Diagnostics)> librariesByLock = new(StringComparer.Ordinal);
+    readonly Dictionary<string, (LibrarySet Libraries, bool DecisionTypesComplete, IReadOnlyList<Diagnostic> Diagnostics)> librariesByLock =
+        new(StringComparer.Ordinal);
     readonly Queue<string> lockOrder = new();
     readonly Lock librariesGate = new();
     const int LockedLibrariesKept = 32;
@@ -41,15 +42,17 @@ sealed class PlanReading(ApiServices services)
     const int LoadedPlansKept = 128;
 
     /// <summary>
-    /// A run's plan (G11; LOG 404): revision <paramref name="revision"/> it indexed, else the latest, rebuilt with the
-    /// libraries locked when its root run started, and with <paramref name="extraPatch"/> (as <c>PatchReader.Write</c>
-    /// writes it) applied after its own patches where given; or why not. <paramref name="artifacts"/> are the artifacts already read
-    /// for the run (a tree reads its root's, which hold every descendant's, once), else they are read now; <paramref name="lockOf"/> gives the run's lock where it is already read.
+    /// A run's plan: revision <paramref name="revision"/> it indexed, else the latest, rebuilt with the libraries
+    /// locked when its root run started, and with <paramref name="extraPatch"/> (as <c>PatchReader.Write</c> writes it)
+    /// applied after its own patches where given; or why not. <paramref name="artifacts"/> are the artifacts already
+    /// read for the run (a tree reads its root's, which hold every descendant's, once), else they are read now;
+    /// <paramref name="lockOf"/> gives the run's lock where it is already read.
     /// </summary>
     public async Task<(LoadedPlan? Plan, PlanRefusal? Refusal)> LoadPlanAsync(RunRecord run, int? revision, string? extraPatch, CancellationToken ct,
         IReadOnlyList<ArtifactRecord>? artifacts = null, Func<RunRecord, Task<string?>>? lockOf = null)
     {
-        var revisions = (artifacts ?? await PlanRevisionsAsync(run.RunId, ct)).Where(a => a.RunId == run.RunId && a is { StepId: "", Name: ArtifactNames.PlanRevision });
+        var revisions = (artifacts ?? await PlanRevisionsAsync(run.RunId, ct))
+            .Where(a => a.RunId == run.RunId && a is { StepId: "", Name: ArtifactNames.PlanRevision });
         var chosen = revision is { } r ? revisions.LastOrDefault(a => a.Execution == r) : revisions.MaxBy(a => a.Execution);
         if (chosen is null)
             return (null, new PlanRefusal(204, revision is null ? $"run {run.RunId} has no plan yet" : $"run {run.RunId} has no revision {revision}"));
@@ -91,7 +94,8 @@ sealed class PlanReading(ApiServices services)
             return (result, null);
         }
 
-        return (null, new PlanRefusal(409, $"revision {source.Revision} of run {run.RunId} does not load: {string.Join("; ", d.Where(x => x.Blocks).Take(3).Select(x => x.Message))}"));
+        return (null, new PlanRefusal(409,
+            $"revision {source.Revision} of run {run.RunId} does not load: {string.Join("; ", d.Where(x => x.Blocks).Take(3).Select(x => x.Message))}"));
     }
 
     /// <summary>The artifacts of the run and every descendant run, of which a plan's revisions are those under no step.</summary>
@@ -110,14 +114,15 @@ sealed class PlanReading(ApiServices services)
             (await services.Records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string>(p) { ["after"] = "0" }, ct)).Unwrap(),
             (await services.Records.QueryAsync<WaitRecord>(Queries.Waits, new Dictionary<string, string>(p) { ["open"] = "true" }, ct)).Unwrap(),
             (await services.Records.QueryAsync<StepStateRecord>(Queries.StepStates, p, ct)).Unwrap(),
-            children ?? (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = runId }, ct)).Unwrap());
+            children ?? (await services.Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string> { ["parent_run_id"] = runId }, ct))
+                .Unwrap());
     }
 
     /// <summary>
-    /// The plan as the API shows it (A2): its readable form, its groups, and each step with its status, steering, the group or
-    /// step it sits in, its counters, the child run it started and when its status last changed. Given the <paramref name="current"/>
-    /// plan, <paramref name="loaded"/> is a proposed one (A8): each step that differs is marked, and a step it removes is kept in
-    /// place, marked removed, after the step it followed.
+    /// The plan as the API shows it: its readable form, its groups, and each step with its status, steering, the group
+    /// or step it sits in, its counters, the child run it started and when its status last changed. Given the
+    /// <paramref name="current"/> plan, <paramref name="loaded"/> is a proposed one: each step that differs is marked,
+    /// and a step it removes is kept in place, marked removed, after the step it followed.
     /// </summary>
     public static PlanView PlanViewOf(string runId, LoadedPlan loaded, RunState state, LoadedPlan? current = null, int? revision = null)
     {
@@ -136,7 +141,8 @@ sealed class PlanReading(ApiServices services)
             return new PlanStepView(s.Id, s.Scope.ContainerId, FormOf(s), ReadableForm.RoleOrAction(s),
                 s.Outcomes().Select(o => new PlanOutcomeView(o.Name, o.Class.Name(),
                     s.ResolvedRoutes.FirstOrDefault(r => r.Outcome == o.Name) is { } route ? ReadableForm.Show(route.Target) : null,
-                    s.Produces.Where(p => p.Outcome == o.Name || (p.Outcome is null && o.Class == OutcomeClass.Success)).Select(p => p.Name).ToList())).ToList(),
+                    s.Produces.Where(p => p.Outcome == o.Name || (p.Outcome is null && o.Class == OutcomeClass.Success))
+                        .Select(p => p.Name).ToList())).ToList(),
                 s.Protected, statuses.GetValueOrDefault(s.Id) ?? "pending", breakpoints.Contains(s.Id), skips.GetValueOrDefault(s.Id),
                 GroupIdOf(s.Scope), c?.Executions ?? 0, c?.AttemptsUsed, c?.AttemptsAllowed, c?.AttemptsGranted ?? 0, childRuns.GetValueOrDefault(s.Id),
                 changedAt.TryGetValue(s.Id, out var at) ? at : null, change,
@@ -179,10 +185,14 @@ sealed class PlanReading(ApiServices services)
 
     /// <summary>Whether a step is the same in two plans: its form, what it does, its outcomes and their routes, and the step as written.</summary>
     static bool SameStep(PlanStepView a, PlanStepView b, Step x, Step y) =>
-        a.Form == b.Form && a.What == b.What && a.Outcomes.Select(o => (o.Name, o.Class, o.Route)).SequenceEqual(b.Outcomes.Select(o => (o.Name, o.Class, o.Route)))
+        a.Form == b.Form && a.What == b.What && a.Outcomes.Select(o => (o.Name, o.Class, o.Route))
+            .SequenceEqual(b.Outcomes.Select(o => (o.Name, o.Class, o.Route)))
         && (x.Source is null ? "" : YamlWriter.Write(x.Source)) == (y.Source is null ? "" : YamlWriter.Write(y.Source));
 
-    /// <summary>The group a scope's steps sit in: a fragment's use, or a branch (<c>&lt;container&gt;#&lt;index&gt;</c>); null at the template's top level.</summary>
+    /// <summary>
+    /// The group a scope's steps sit in: a fragment's use, or a branch (<c>&lt;container&gt;#&lt;index&gt;</c>); null
+    /// at the template's top level.
+    /// </summary>
     public static string? GroupIdOf(Scope scope) => scope.Kind switch
     {
         ScopeKind.Fragment => scope.UseId ?? scope.Id,
@@ -235,7 +245,10 @@ sealed class PlanReading(ApiServices services)
         return groups;
     }
 
-    /// <summary>A <c>for_each</c> item as a label: a scalar's text, else a map's <c>name</c>, <c>id</c>, <c>key</c> or <c>title</c>, else the item as YAML.</summary>
+    /// <summary>
+    /// A <c>for_each</c> item as a label: a scalar's text, else a map's <c>name</c>, <c>id</c>, <c>key</c> or
+    /// <c>title</c>, else the item as YAML.
+    /// </summary>
     static string ItemLabel(YNode item) => item switch
     {
         YScalar s => s.Text,
@@ -325,10 +338,12 @@ sealed class PlanReading(ApiServices services)
     {
         for (var (current, depth) = (run, 0); current is not null && depth < 32; depth++)
         {
-            if ((await services.Records.QueryAsync<LockRecord>(Queries.Lock, new Dictionary<string, string> { ["run_id"] = current.RunId }, ct)).Unwrap().FirstOrDefault() is { } found)
+            if ((await services.Records.QueryAsync<LockRecord>(Queries.Lock, new Dictionary<string, string> { ["run_id"] = current.RunId }, ct))
+                .Unwrap().FirstOrDefault() is { } found)
                 return found.LockRef;
             current = current.ParentRunId is { } parent
-                ? (await services.Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = parent }, ct)).Unwrap().FirstOrDefault()
+                ? (await services.Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = parent }, ct))
+                    .Unwrap().FirstOrDefault()
                 : null;
         }
 

@@ -4,12 +4,11 @@ using FeatureFlow.Model;
 namespace FeatureFlow.Api;
 
 /// <summary>
-/// Where an organisation library's files come from (docs/08 section 3), resolved in one place for run start (the lock),
-/// the templates list and startup checks. A <c>directory</c> source is a folder,
-/// relative to the organisation file. A <c>git</c> source is a repository and a branch or tag (its default branch when
-/// none is named), fetched now: a shallow clone into a temporary folder, read into memory and deleted, so every read
-/// sees the reference as it is and no clone is shared between processes. The clone uses the process's own Git
-/// configuration and credentials, and never prompts.
+/// Where an organisation library's files come from, resolved in one place for run start (the lock), the templates list
+/// and startup checks. A <c>directory</c> source is a folder, relative to the organisation file. A <c>git</c> source is
+/// a repository and a branch or tag (its default branch when none is named), fetched now: a shallow clone into a
+/// temporary folder, read into memory and deleted, so every read sees the reference as it is and no clone is shared
+/// between processes. The clone uses the process's own Git configuration and credentials, and never prompts.
 /// </summary>
 public static class LibrarySources
 {
@@ -19,8 +18,8 @@ public static class LibrarySources
     /// The library the source names, or null and why not. A <c>git</c> source is cloned into a new folder under
     /// <paramref name="tempRoot"/>, the system's temporary folder unless given.
     /// </summary>
-    public static async Task<(Library.Library? Library, string? Problem)> OpenAsync(LibrarySourceConfig source, string organisationLocation, CancellationToken ct,
-        string? tempRoot = null)
+    public static async Task<(Library.Library? Library, string? Problem)> OpenAsync(LibrarySourceConfig source,
+        string organisationLocation, CancellationToken ct, string? tempRoot = null)
     {
         if (source.Source != "git")
         {
