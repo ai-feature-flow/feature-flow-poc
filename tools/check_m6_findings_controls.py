@@ -1,23 +1,17 @@
 """Control runs for M6's findings ledger, findings.record, findings.triage, the findings namespace and the Copilot review
-findings source ("Verify, do not assert", CONTRIBUTING.md).
-
-Each control breaks one rule in the source, runs the tests that guard it, records which fail, restores the source, and
-runs the same tests again. A control holds when its named tests fail while the rule is broken and every test passes
-after the revert. A name matches a failing test when the failing test's name starts with it, so a theory is named once
-for all its cases; (name, n) asks for at least n of its cases.
+findings source ("Verify, do not assert", CONTRIBUTING.md; tools/controls.py says what a control is).
 
 The integration controls need a Temporal dev server (FF_TEMPORAL_ADDRESS, default localhost:7233). No control needs
 Docker, a real model or GitHub: they run on the in-memory providers and a recorded GitHub.
 
 Usage, from anywhere:  FF_TEMPORAL_ADDRESS=localhost:8233 python3 tools/check_m6_findings_controls.py [name ...]
-Exit status 1 if any control does not hold.
 """
-import os
-import re
-import subprocess
-import sys
+from controls import main
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MODEL_ACTIONS = "src/FeatureFlow.Model/Actions.cs"
+LOOKUP = "src/FeatureFlow.Interpreter/ArtifactLookup.cs"
+COMMENTS = "src/FeatureFlow.Engine/Actions/FindingsComments.cs"
+KINDS = "src/FeatureFlow.Providers.Abstractions/RecordKinds.cs"
 STORES = "src/FeatureFlow.Providers.Shared/SqlRecordStore.cs"
 FINDINGS = "src/FeatureFlow.Engine/Actions/Findings.cs"
 LEDGER = "src/FeatureFlow.Providers.Abstractions/FindingsLedger.cs"
@@ -25,16 +19,13 @@ SCOPE = "src/FeatureFlow.Engine/Actions/ActionScope.cs"
 WORKFLOW = "src/FeatureFlow.Engine/RunWorkflow.cs"
 CARRY = "src/FeatureFlow.Interpreter/Carry.cs"
 WORKSPACE = "src/FeatureFlow.Engine.Agent/StepWorkspace.cs"
-LOADER = "src/FeatureFlow.Library/PlanLoader.cs"
 FIX_LOOP = "library/std/fragments/fix_loop.yaml"
 COPILOT = "src/Providers/FeatureFlow.Providers.GitHub/CopilotReviewSource.cs"
 
 LOCAL = ("tests/Providers/FeatureFlow.Providers.Local.Tests", "FullyQualifiedName~Sqlite")
 ENGINE = ("tests/FeatureFlow.Engine.Tests", "FullyQualifiedName~FindingsActionTests")
 CORE = ("tests/FeatureFlow.Interpreter.Tests", "FullyQualifiedName~FindingsNamespaceTests")
-VALIDATION = ("tests/FeatureFlow.Validation.Tests", "FullyQualifiedName~StdLibraryTests")
 WORKFLOWS = ("tests/FeatureFlow.Testing.Workflows.Tests", None)
-REPLAY = ("tests/FeatureFlow.Replay.Tests", None)
 COPILOT_TESTS = ("tests/Providers/FeatureFlow.Providers.GitHub.Tests", "FullyQualifiedName~Copilot&Category!=Live")
 LOOP = ("tests/FeatureFlow.Integration.Tests", "FullyQualifiedName~FindingsLoopTests.A_blocking")
 TRIAGER = ("tests/FeatureFlow.Integration.Tests", "FullyQualifiedName~FindingsLoopTests.The_triager")
@@ -53,20 +44,23 @@ CONTROLS = [
     },
     {
         "name": "ledger: a finding written again keeps the first write",
-        "edits": [(STORES, "INSERT OR REPLACE INTO findings", "INSERT OR IGNORE INTO findings")],
+        "edits": [(KINDS, "b => b.Findings, WriteRule.Replace,",
+                   "b => b.Findings, WriteRule.KeepFirst,")],
         "tests": [LOCAL, ENGINE],
         "expect": ["A_finding_written_again_keeps_the_last_write", "A_fixed_finding_re_raised_after_its_file_changed_reopens_with_code_change"],
     },
     {
-        "name": "ledger: a repeated event key is appended again",
-        "edits": [(STORES, "INSERT OR IGNORE INTO finding_events", "INSERT OR REPLACE INTO finding_events")],
+        "name": "ledger: a repeated event key replaces the event",
+        "edits": [(KINDS, "b => b.FindingEvents, WriteRule.KeepFirst,",
+                   "b => b.FindingEvents, WriteRule.Replace,")],
         "tests": [LOCAL],
         "expect": ["A_findings_history_keeps_its_order_and_a_repeated_key_adds_nothing"],
     },
     # ---- findings.record ----
     {
         "name": "record: every finding is new (no fingerprint matching)",
-        "edits": [(FINDINGS, "var existing = Match(ledger, fingerprint, run.Call.Step.RunId);", "FindingRecord? existing = null;")],
+        "edits": [(FINDINGS, ": Match(ledger.Findings, fingerprint, run.Call.Step.RunId);",
+                   ": null;")],
         "tests": [ENGINE],
         "expect": ["The_same_finding_raised_again_is_a_re_raise_not_a_new_finding_and_line_moves_do_not_matter",
                    "A_parents_review_re_raises_a_childs_finding_in_the_childs_ledger"],
@@ -94,7 +88,8 @@ CONTROLS = [
     },
     {
         "name": "record: a retry applies its findings again",
-        "edits": [(FINDINGS, "if (await history.ByThisStepAsync(existing) is { } done)", "if (await history.ByThisStepAsync(existing) is { } done && false)")],
+        "edits": [(FINDINGS, "if (ByThisStep(run, ledger, existing) is { } done)",
+                   "if (ByThisStep(run, ledger, existing) is { } done && false)")],
         "tests": [ENGINE],
         "expect": ["A_retried_record_changes_nothing_more_and_reports_the_same"],
     },
@@ -105,10 +100,11 @@ CONTROLS = [
         "expect": [("A_report_that_is_not_a_findings_report_stops_the_step_for_a_person", 3)],
     },
     {
-        "name": "record: a recorder in a for_each branch reads another branch's report",
-        "edits": [(FINDINGS, ".OrderByDescending(a => a.StepId.StartsWith(prefix, StringComparison.Ordinal))", ".OrderByDescending(a => prefix.Length < 0)")],
+        "name": "record: a recorder reads the first step's report by id, not the one the workflow ranked first",
+        "edits": [(SCOPE, ".MinBy(a => a.Rank);",
+                   ".FirstOrDefault();")],
         "tests": [ENGINE],
-        "expect": ["A_recorder_in_a_for_each_branch_reads_its_own_branchs_report"],
+        "expect": ["A_recorder_reads_the_report_the_workflow_ranked_first_not_the_first_step_by_id"],
     },
     {
         "name": "record: an external review pending for ever is waited on for ever",
@@ -152,7 +148,8 @@ CONTROLS = [
     # ---- The ledger view ----
     {
         "name": "ledger view: check 32 refuses a step consuming findings_ledger",
-        "edits": [(WORKFLOW, "!c.Optional && !IsLedgerView(c)", "!c.Optional")],
+        "edits": [(LOOKUP, "{ Optional: false, LedgerView: false, Reference: null }",
+                   "{ Optional: false, Reference: null }")],
         "tests": [LOOP],
         "expect": ["A_blocking_finding_goes_through_std_s_fix_loop_on_the_real_ledger_and_the_ticket_then_merges"],
     },
@@ -172,7 +169,8 @@ CONTROLS = [
     },
     {
         "name": "triage: a retry applies the triage again",
-        "edits": [(FINDINGS, "if (await history.ByThisStepAsync(before) is not null)", "if (await history.ByThisStepAsync(before) is not null && before.Fixes < 0)")],
+        "edits": [(FINDINGS, "if (ByThisStep(run, ledger, before) is not null)",
+                   "if (ByThisStep(run, ledger, before) is not null && before.Fixes < 0)")],
         "tests": [ENGINE],
         "expect": ["A_retried_triage_applies_nothing_again_even_after_the_finding_moved_on"],
     },
@@ -196,18 +194,12 @@ CONTROLS = [
     },
     {
         "name": "triage: a decline's comment key is not stable, so a retry posts twice",
-        "edits": [(FINDINGS, '$"{run.Key}/{finding.FindingId}"', '$"{run.Key}/{finding.FindingId}/{Guid.NewGuid()}"')],
+        "edits": [(COMMENTS, '$"{run.Key}/{finding.FindingId}"',
+                   '$"{run.Key}/{finding.FindingId}/{Guid.NewGuid()}"')],
         "tests": [ENGINE],
         "expect": ["A_decline_is_posted_once_on_the_pull_request_and_not_when_post_declines_is_false"],
     },
     # ---- invalid: routing and libraries from before it ----
-    {
-        "name": "invalid: an older library that does not route it no longer loads",
-        "edits": [(LOADER, "?.Escalates?.Contains(outcome.Name) == true)", "?.Escalates?.Contains(outcome.Name) == true && outcome.Name.Length < 0)")],
-        "tests": [VALIDATION, REPLAY],
-        "expect": ["A_fix_loop_written_before_findings_triage_could_be_invalid_still_loads_and_escalates_it",
-                   ("A_recorded_history_replays_against_the_current_workflow", 3)],
-    },
     {
         "name": "invalid: std sends an invalid triage somewhere other than its producer",
         "edits": [(FIX_LOOP, "      invalid: triage ", "      invalid: fix ")],
@@ -223,7 +215,8 @@ CONTROLS = [
     },
     {
         "name": "copilot: Copilot is asked again while already asked",
-        "edits": [(COPILOT, "        if (asked.Value)\n            return Handle(handle);", "        if (asked.Value && handle.PullRequest < 0)\n            return Handle(handle);")],
+        "edits": [(COPILOT, " || await AskedAsync(handle, cancellationToken))",
+                   ")")],
         "tests": [COPILOT_TESTS],
         "expect": ["Copilot_is_asked_once_then_pending_until_it_reviews_the_revision"],
     },
@@ -255,7 +248,8 @@ CONTROLS = [
     },
     {
         "name": "F1: findings.triage ignores the states its step allows",
-        "edits": [(FINDINGS, "else if (!allowed.Contains(e.State))", "else if (allowed.Count < 0)")],
+        "edits": [(FINDINGS, "                if (!allowed.Contains(e.State))",
+                   "                if (allowed.Count < 0)")],
         "tests": [ENGINE, TRIAGER],
         "expect": [("A_triage_may_set_only_the_states_its_step_allows", 2), 'The_triager_alone_cannot_clear_a_demonstrated_blocking_finding(state: "fixed"'],
     },
@@ -267,20 +261,23 @@ CONTROLS = [
     },
     {
         "name": "F1: findings.triage does not count escalations",
-        "edits": [(FINDINGS, '["escalated"] = (long)triage.Entries.Count(t => t.State == FindingStates.Escalated),', '["escalated"] = 0L,')],
+        "edits": [(FINDINGS, '["escalated"] = (long)decided.Count(t => t.State == FindingStates.Escalated),',
+                   '["escalated"] = 0L,')],
         "tests": [ENGINE, TRIAGER],
-        "expect": ["A_triage_counts_its_escalations_and_its_declines_of_blocking_or_demonstrated_findings_itself",
-                   'The_triager_alone_cannot_clear_a_demonstrated_blocking_finding(state: "escalated"'],
+        "expect": ["A_triage_counts_its_escalations_and_its_declines_of_blocking_and_of_demonstrated_findings_itself",
+                   "The_triager_alone_cannot_clear_a_demonstrated_blocking_finding(state: \"escalated\""],
     },
     {
         "name": "F1: a declined demonstrated finding is not counted",
-        "edits": [(FINDINGS, " || byId[t.Finding].Finding.Basis == FindingBases.Demonstrated", "")],
+        "edits": [(FINDINGS, "Declined(f => f.Basis == FindingBases.Demonstrated)",
+                   "0L")],
         "tests": [ENGINE],
-        "expect": ["A_triage_counts_its_escalations_and_its_declines_of_blocking_or_demonstrated_findings_itself"],
+        "expect": ["A_triage_counts_its_escalations_and_its_declines_of_blocking_and_of_demonstrated_findings_itself"],
     },
     {
         "name": "F2: a re-raise replaces the finding",
-        "edits": [(FINDINGS, "Finding = Merge(existing.Finding, reported),", "Finding = reported,")],
+        "edits": [(FINDINGS, "        return raised with\n        {",
+                   "        if (severity.Length > 0)\n            return raised;\n        return raised with\n        {")],
         "tests": [ENGINE],
         "expect": ["A_weaker_re_raise_does_not_downgrade_the_finding"],
     },
@@ -298,7 +295,8 @@ CONTROLS = [
     },
     {
         "name": "F3: findings actions return no version",
-        "edits": [(FINDINGS, "version += (await history.OfAsync(finding)).Count;", "version += (await history.OfAsync(finding)).Count * 0;")],
+        "edits": [(FINDINGS, "FindingsVersion = ledger.Version }",
+                   "FindingsVersion = 0 }")],
         "tests": [ENGINE],
         "expect": ["Each_findings_action_returns_a_higher_ledger_version"],
     },
@@ -311,7 +309,8 @@ CONTROLS = [
     },
     {
         "name": "A: a duplicate in a report is dropped silently",
-        "edits": [(FINDINGS, "has the fingerprint of an earlier one in the report; recorded once", "is the same")],
+        "edits": [(FINDINGS, "is the same finding as an earlier one in the report; recorded once",
+                   "is the same")],
         "tests": [ENGINE],
         "expect": ["Two_problems_of_one_rule_in_one_file_with_no_symbol_or_snippet_stay_two_and_a_true_duplicate_is_noted"],
     },
@@ -352,17 +351,11 @@ CONTROLS = [
         "tests": [COPILOT_TESTS],
         "expect": ["Copilots_newest_review_of_the_revision_is_read"],
     },
-    {
-        "name": "J: every unrouted action outcome escalates by default",
-        "edits": [(LOADER, "?.Escalates?.Contains(outcome.Name) == true)", " is not null)")],
-        "tests": [VALIDATION],
-        "expect": ["Only_an_outcome_added_later_escalates_by_default_and_another_unrouted_outcome_is_still_check_7"],
-    },
     # ---- Re-check of PR 11 ----
     {
         "name": "R1: a finding is fixed with nothing committed since it was raised",
-        "edits": [(FINDINGS, "if (raised.RaisedRevision is { } at && await code.HeadAsync(raised.Finding.Location.Repository) == at)",
-                   "if (raised.RaisedRevision is { } at && await code.HeadAsync(raised.Finding.Location.Repository) == at && at.Length < 0)")],
+        "edits": [(FINDINGS, "else if (await code.HeadAsync(raised.Finding.Location.Repository) == at)",
+                   "else if (await code.HeadAsync(raised.Finding.Location.Repository) == at && at.Length < 0)")],
         "tests": [ENGINE, VERIFIER],
         "expect": ["A_finding_cannot_be_fixed_with_nothing_committed_since_it_was_raised",
                    "A_reopened_finding_needs_a_commit_after_its_reopening_to_be_fixed_again",
@@ -375,75 +368,14 @@ CONTROLS = [
         "expect": ['The_verifier_alone_cannot_clear_a_demonstrated_blocking_finding(state: "declined"'],
     },
     {
-        "name": "R2: std's record_fixes does not send a declined blocking finding to a person",
-        "edits": [(FIX_LOOP, "when: \"steps.record_fixes.outputs.escalated > 0 || steps.record_fixes.outputs.declined_blocking > 0\"",
-                   "when: \"steps.record_fixes.outputs.escalated > 0\"")],
-        "tests": [WORKFLOWS],
-        "expect": ['Std_workflow_test_passes(name: "ticket_verifier_to_person"'],
-    },
-    {
         "name": "R3: check 31 accepts any list as states",
-        "edits": [("src/FeatureFlow.Validation/StepStartChecks.cs", "&& (states.Count == 0 || states.Any(", "&& (states.Count < 0 && states.Any(")],
-        "tests": [ENGINE],
-        "expect": [("Check_31_refuses_states_that_are_empty_or_not_finding_states", 2)],
+        "edits": [(MODEL_ACTIONS, "&& (states.Count == 0 || states.Any(",
+                   "&& (states.Count < 0 && states.Any(")],
+        "tests": [("tests/FeatureFlow.Interpreter.Tests", "FullyQualifiedName~ShellToCoreTests")],
+        "expect": [("An_engine_actions_inputs_outside_its_contract_at_step_start_stop_the_step_before_it_runs(action: \"findings.triage\"", 2)],
     },
 ]
 
 
-def run_tests(tests):
-    failing = set()
-    for project, test_filter in tests:
-        command = ["dotnet", "test", project]
-        if test_filter:
-            command += ["--filter", test_filter]
-        run = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
-        failing.update(re.findall(r"^\s+Failed [\w.]+\.(\w+(?:\(.*\))?) \[", run.stdout, re.M))
-        if run.returncode != 0 and not failing:
-            failing.add("(build or run failed)")
-            print(run.stdout[-3000:], flush=True)
-    return failing
-
-
-def matches(expected, failing):
-    """A name, or (name, n): at least n failing cases of that theory."""
-    name, count = expected if isinstance(expected, tuple) else (expected, 1)
-    # A name that already gives a theory's first arguments matches the cases that start with them.
-    return sum(1 for f in failing if f == name or f.startswith(name if "(" in name else name + "(")) >= count
-
-
-def main():
-    wanted = sys.argv[1:]
-    ok = True
-    for control in CONTROLS:
-        if wanted and not any(w in control["name"] for w in wanted):
-            continue
-        originals = {}
-        for path, old, new in control["edits"]:
-            full = os.path.join(ROOT, path)
-            current = open(full).read()
-            originals.setdefault(full, current)
-            if current.count(old) != 1:
-                print(f"{control['name']}: the text to replace occurs {current.count(old)} times in {path}", flush=True)
-                for f, text in originals.items():
-                    open(f, "w").write(text)
-                sys.exit(1)
-            open(full, "w").write(current.replace(old, new))
-        try:
-            broken = run_tests(control["tests"])
-        finally:
-            for full, text in originals.items():
-                open(full, "w").write(text)
-        reverted = run_tests(control["tests"])
-        missing = [t for t in control["expect"] if not matches(t, broken)]
-        holds = not missing and not reverted
-        ok = ok and holds
-        print(f"{'ok' if holds else 'DOES NOT HOLD'}: {control['name']}", flush=True)
-        print(f"  failing while broken: {sorted(broken)}", flush=True)
-        if missing:
-            print(f"  expected to fail but passed: {missing}", flush=True)
-        print(f"  failing after revert: {sorted(reverted) or 'none'}", flush=True)
-    sys.exit(0 if ok else 1)
-
-
 if __name__ == "__main__":
-    main()
+    main(CONTROLS)

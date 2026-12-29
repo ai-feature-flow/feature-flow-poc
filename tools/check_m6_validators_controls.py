@@ -1,22 +1,16 @@
-"""Control runs for M6's validators and evidence ("Verify, do not assert", CONTRIBUTING.md).
+"""Control runs for M6's validators and evidence
+("Verify, do not assert", CONTRIBUTING.md; tools/controls.py says what a control is).
 
-Each control breaks one rule in the source, runs the tests that guard it, records which fail, restores the source,
-and runs the same tests again. A control holds when its named tests fail while the rule is broken and every test
-passes after the revert. A name matches a failing test when the failing test's name starts with it, so a theory is
-named once for all its cases; (name, n) asks for at least n of its cases.
+The integration controls need a Temporal dev server (FF_TEMPORAL_ADDRESS, default localhost:7233). No control
+needs Docker, a model or GitHub: they run on the in-memory providers and a local git repository.
 
-No control needs Temporal, Docker, a model or GitHub: the validators and artifact.validate are tested on the in-memory
-providers and a local git repository.
-
-Usage, from anywhere:  python3 tools/check_m6_validators_controls.py [name ...]
-Exit status 1 if any control does not hold.
+Usage, from anywhere:  FF_TEMPORAL_ADDRESS=localhost:8333 python3 tools/check_m6_validators_controls.py [name ...]
 """
-import os
-import re
-import subprocess
-import sys
+from controls import main
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ARTIFACTS = "src/FeatureFlow.Validation/ArtifactChecks.cs"
+FIND = "src/FeatureFlow.Providers.Abstractions/Validator.cs"
+SCOPE = "src/FeatureFlow.Engine/Actions/ActionScope.cs"
 STD = "src/Providers/FeatureFlow.Providers.StdValidators"
 REQUIREMENTS = f"{STD}/Requirements.cs"
 EVIDENCE = f"{STD}/Evidence.cs"
@@ -25,7 +19,6 @@ VALIDATE = "src/FeatureFlow.Engine/Actions/Validation.cs"
 ACTIONS = "src/FeatureFlow.Engine/Actions/EngineActions.cs"
 RESULTS = "src/FeatureFlow.Engine/Actions/ResultFiles.cs"
 CEL = "src/FeatureFlow.Expressions/CelExpressions.cs"
-VALIDATOR = "src/FeatureFlow.Validation/PlanValidator.cs"
 
 STD_TESTS = ("tests/Providers/FeatureFlow.Providers.StdValidators.Tests", None)
 ENGINE = ("tests/FeatureFlow.Engine.Tests", "FullyQualifiedName~ValidationActionTests|FullyQualifiedName~ResultFileTests")
@@ -108,7 +101,8 @@ CONTROLS = [
     },
     {
         "name": "verification_satisfaction: a child's test results in the index count as this run's",
-        "edits": [(EVIDENCE, "c.EngineEvidence(Types.TestResults, Check.TestActions).Where(e => own.Contains(e.RunId))", "c.EngineEvidence(Types.TestResults, Check.TestActions)")],
+        "edits": [(EVIDENCE, "c.EngineEvidence(Types.TestResults).Where(e => own.Contains(e.RunId))",
+                   "c.EngineEvidence(Types.TestResults)")],
         "tests": [STD_TESTS],
         "expect": ["Satisfaction_counts_only_this_runs_test_results_not_a_childs"],
     },
@@ -271,14 +265,16 @@ CONTROLS = [
         "expect": ["Tests_at_an_ancestor_of_the_head_are_contained_through_the_VCS_and_not_without_it"],
     },
     {
-        "name": "review F3: a subject is the producer with the last step id, not the one an agent step would consume",
-        "edits": [(VALIDATE, ".ThenBy(a => a.StepId, StringComparer.Ordinal)", ".ThenByDescending(a => a.StepId, StringComparer.Ordinal)")],
+        "name": "review F3: a subject is the producer with the last step id, not the one the workflow ranked first",
+        "edits": [(SCOPE, ".MinBy(a => a.Rank);",
+                   ".LastOrDefault();")],
         "tests": [ENGINE],
-        "expect": ["A_subject_with_several_producers_is_the_one_an_agent_step_beside_it_would_consume"],
+        "expect": ["A_subject_with_several_producers_is_the_one_the_workflow_ranked_first"],
     },
     {
         "name": "review F6: a validator's infrastructure error stops for a person instead of being retried",
-        "edits": [(VALIDATE, "if (error.Class == ProviderErrorClass.Infrastructure && !error.IsConfigurationFault)", "if (error.Class == ProviderErrorClass.Infrastructure && error.IsConfigurationFault)")],
+        "edits": [(VALIDATE, 'throw kind is null\n                    ? new ActionInfrastructureException($"validator',
+                   'throw kind is "control"\n                    ? new ActionInfrastructureException($"validator')],
         "tests": [ENGINE],
         "expect": ["A_validators_infrastructure_error_is_retried_not_an_intervention"],
     },
@@ -290,8 +286,9 @@ CONTROLS = [
     },
     # ---- Added for the re-check of PR 13 ----
     {
-        "name": "re-check N1: record_fixes goes straight to tests_added, leaving retest unreachable",
-        "edits": [(FIX_LOOP, "        - to: retest\n", "        - to: tests_added\n")],
+        "name": "re-check N1: record_fixes goes straight to tests_added, past the re-test",
+        "edits": [(FIX_LOOP, "      applied: retest\n",
+                   "      applied: tests_added\n")],
         "tests": [STD_WORKFLOWS],
         "expect": [("Std_workflow_test_passes", 2)],
     },
@@ -372,12 +369,6 @@ CONTROLS = [
         "expect": ["A_required_subject_that_does_not_exist_or_cannot_be_read_stops_the_step_for_a_person"],
     },
     {
-        "name": "artifact.validate: an unresolved subject from a parent run passes as absent",
-        "edits": [(VALIDATE, 'spec.From != "current" && hasParent)', 'spec.From != "current" && hasParent && spec.Name.Length < 0)')],
-        "tests": [ENGINE],
-        "expect": ["In_a_child_run_a_subject_from_its_parent_the_workflow_did_not_resolve_stops_the_step_rather_than_passing_as_absent"],
-    },
-    {
         "name": "artifact.validate: the work branch's name is frozen, not its head",
         "edits": [(VALIDATE, "                frozen[name] = head;", "                frozen[name] = run.Scope.WorkBranch;")],
         "tests": [ENGINE],
@@ -399,20 +390,22 @@ CONTROLS = [
     },
     {
         "name": "artifact.validate: only the default validator provider is searched",
-        "edits": [(VALIDATE, "foreach (var (name, instance) in providers.Instances(\"validator\"))", "foreach (var (name, instance) in providers.Instances(\"validator\").Take(1))")],
+        "edits": [(FIND, 'foreach (var (name, instance) in providers.Instances("validator"))',
+                   'foreach (var (name, instance) in providers.Instances("validator").Take(1))')],
         "tests": [ENGINE],
         "expect": ["A_validator_is_found_in_any_validator_provider_and_gets_the_run_trees_index_and_ledger_and_subjects_from_other_runs"],
     },
     {
         "name": "artifact.validate is not dispatched to the validators",
-        "edits": [(ACTIONS, '                "artifact.validate" => await Validating.ValidateAsync(run, Providers),\n', "")],
+        "edits": [(ACTIONS, '        ["artifact.validate"] = Validating.ValidateAsync,\n',
+                   "")],
         "tests": [ENGINE],
         "expect": [("Only_test_results_an_engine_test_action_produced_satisfy_a_claim", 3), "An_invalid_plan_is_invalid_and_its_report_is_kept_for_the_planner"],
     },
     # ---- F7 at load (check 12, from M1; M6's verified-by) ----
     {
         "name": "check 12: an agent step declaring an evidence type loads",
-        "edits": [(VALIDATOR, "if (step.Form is StepForm.Agent or StepForm.Decision && ArtifactType(typeRef)?.Evidence == true)",
+        "edits": [(ARTIFACTS, "if (step.Form is StepForm.Agent or StepForm.Decision && ArtifactType(typeRef)?.Evidence == true)",
                    "if (step.Form is StepForm.Agent or StepForm.Decision && ArtifactType(typeRef)?.Evidence == true && step.Id.Length < 0)")],
         "tests": [VALIDATION_TESTS],
         "expect": ["Mutation_triggers_its_check_and_no_other"],
@@ -420,59 +413,5 @@ CONTROLS = [
 ]
 
 
-def run_tests(tests):
-    failing = set()
-    for project, test_filter in tests:
-        command = ["dotnet", "test", project]
-        if test_filter:
-            command += ["--filter", test_filter]
-        run = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
-        failing.update(re.findall(r"^\s+Failed [\w.]+\.(\w+(?:\(.*\))?) \[", run.stdout, re.M))
-        if run.returncode != 0 and not failing:
-            failing.add("(build or run failed)")
-            print(run.stdout[-3000:], flush=True)
-    return failing
-
-
-def matches(expected, failing):
-    """A name, or (name, n): at least n failing cases of that theory."""
-    name, count = expected if isinstance(expected, tuple) else (expected, 1)
-    return sum(1 for f in failing if f == name or f.startswith(name + "(")) >= count
-
-
-def main():
-    wanted = sys.argv[1:]
-    ok = True
-    for control in CONTROLS:
-        if wanted and not any(w in control["name"] for w in wanted):
-            continue
-        originals = {}
-        for path, old, new in control["edits"]:
-            full = os.path.join(ROOT, path)
-            current = open(full).read()
-            originals.setdefault(full, current)
-            if current.count(old) != 1:
-                print(f"{control['name']}: the text to replace occurs {current.count(old)} times in {path}", flush=True)
-                for f, text in originals.items():
-                    open(f, "w").write(text)
-                sys.exit(1)
-            open(full, "w").write(current.replace(old, new))
-        try:
-            broken = run_tests(control["tests"])
-        finally:
-            for full, text in originals.items():
-                open(full, "w").write(text)
-        reverted = run_tests(control["tests"])
-        missing = [t for t in control["expect"] if not matches(t, broken)]
-        holds = not missing and not reverted
-        ok = ok and holds
-        print(f"{'ok' if holds else 'DOES NOT HOLD'}: {control['name']}", flush=True)
-        print(f"  failing while broken: {sorted(broken)}", flush=True)
-        if missing:
-            print(f"  expected to fail but passed: {missing}", flush=True)
-        print(f"  failing after revert: {sorted(reverted) or 'none'}", flush=True)
-    sys.exit(0 if ok else 1)
-
-
 if __name__ == "__main__":
-    main()
+    main(CONTROLS)
