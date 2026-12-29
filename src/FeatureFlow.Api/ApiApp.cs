@@ -1,6 +1,4 @@
-using System.Text.Json;
 using FeatureFlow.Api.Contracts;
-using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.AspNetCore.Builder;
@@ -34,25 +32,21 @@ public sealed record ApiServices(ProviderSet Providers, InstallationConfig Insta
 
     /// <summary>The clock the change feed's poll and heartbeat run on.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
+
+    internal IRecordStoreProvider Records => Providers.Required<IRecordStoreProvider>("record_store");
+
+    internal IArtifactStoreProvider Artifacts => Providers.Required<IArtifactStoreProvider>("artifact_store");
 }
 
 /// <summary>
 /// The API service (docs/02 sections 1 and 7): start, query, answer and abort, behind authentication. Queries read the
 /// record store, never Temporal (docs/02 section 5). An answer is authorised, recorded with the authenticated actor, then
-/// delivered as a Temporal Update (docs/04 section 4.1). Handlers are split by area, each file mapping its own routes:
-/// runs, decisions, overrides, sessions, inbound events, the console and change events; authentication is in its own file.
+/// delivered as a Temporal Update (docs/04 section 4.1). Each area's routes are a class of their own
+/// (<c>RunEndpoints</c>, <c>PlanEndpoints</c> and so on), over the services they share: <see cref="RunAccess"/>,
+/// <see cref="PlanReading"/>, <see cref="Decisions"/> and <see cref="WaitReading"/>. This class builds and starts the API.
 /// </summary>
-public static partial class ApiApp
+public static class ApiApp
 {
-    /// <summary>The API's JSON: snake_case, as the OpenAPI document describes it (LOG 388).</summary>
-    static readonly JsonSerializerOptions Json = ApiJson.Options;
-
-    /// <summary>
-    /// The JSON of what the API stores or reads beside the engine: the library lock, a session's workspace document, an
-    /// answer as its record holds it. The engine's format, not the API's.
-    /// </summary>
-    static readonly JsonSerializerOptions Stored = new(JsonSerializerDefaults.Web);
-
     /// <summary>Where the OpenAPI document is served, unauthenticated (docs/02 section 7).</summary>
     public const string OpenApiPath = "/openapi.json";
 
@@ -92,29 +86,34 @@ public static partial class ApiApp
                 return Task.CompletedTask;
             });
         });
-        AddEvents(builder.Services, services);
+        EventEndpoints.AddFeed(builder.Services, services);
         var app = builder.Build();
-        var api = new Handlers(services, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("FeatureFlow.Api"));
+        var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("FeatureFlow.Api");
+        var access = new RunAccess(services, logger);
+        var plans = new PlanReading(services);
+        var decisions = new Decisions(services, logger, access, plans);
+        var waitReading = new WaitReading(services, plans, decisions);
 
         app.MapOpenApi(OpenApiPath);
-        MapRuns(app, api);
-        MapRestart(app, api);
-        MapArtifacts(app, api);
-        MapActivity(app, api);
-        MapSteps(app, api);
-        MapReview(app, api);
-        MapPolicy(app, api);
-        MapTrees(app, api);
-        MapDecisions(app, api);
-        MapOverrides(app, api);
-        MapGrants(app, api);
-        MapSessions(app, api);
-        MapAttention(app, api);
-        MapInbound(app, api);
-        MapConsole(app, api);
-        MapEvents(app, api);
-        MapTemplates(app, api);
-        MapRepositories(app, api);
+        // The document lists the routes in the order they are mapped.
+        new RunEndpoints(services, logger, access, plans, decisions, waitReading).Map(app);
+        new ArtifactEndpoints(services, access, plans).Map(app);
+        new StepEndpoints(services, access, plans, waitReading).Map(app);
+        new ReviewEndpoints(services, access, plans).Map(app);
+        new PolicyEndpoints(services, access, plans).Map(app);
+        new TreeEndpoints(services, access, plans, waitReading).Map(app);
+        new DecisionEndpoints(services, access, plans, decisions).Map(app);
+        new FindingEndpoints(services, access, plans).Map(app);
+        new OverrideEndpoints(services, access, decisions).Map(app);
+        new GrantEndpoints(services, access, decisions).Map(app);
+        new SessionEndpoints(services, access, decisions).Map(app);
+        new AttentionEndpoints(services, access, waitReading).Map(app);
+        new InboundEndpoints(services, logger, access, decisions).Map(app);
+        ConsoleEndpoints.Map(app);
+        new PlanEndpoints(services, access, plans).Map(app);
+        new EventEndpoints(logger, access).Map(app);
+        new TemplateEndpoints(services, access).Map(app);
+        new RepositoryEndpoints(services, access).Map(app);
         return app;
     }
 
@@ -186,33 +185,6 @@ public static partial class ApiApp
     }
 
     /// <summary>
-    /// A route's description for the OpenAPI document: its operation id (the generated client's function name), its success
-    /// response, and its refusals, each an <see cref="ErrorResponse"/>. Every guarded route may answer 401.
-    /// </summary>
-    static RouteHandlerBuilder Described<TResponse>(this RouteHandlerBuilder route, string operationId, int status, params int[] refusals)
-    {
-        route.WithName(operationId).Produces<TResponse>(status);
-        foreach (var refusal in refusals.Prepend(StatusCodes.Status401Unauthorized).Distinct())
-            route.Produces<ErrorResponse>(refusal);
-        return route;
-    }
-
-    /// <summary>
-    /// A route's request body, read by <see cref="Handlers.BodyAsync{T}"/> inside the guard, declared for the document. It names
-    /// no content type, so routing does not refuse a request (415) before the guard has authenticated it (LOG 407); the
-    /// document then describes the body as JSON.
-    /// </summary>
-    static RouteHandlerBuilder Taking<TRequest>(this RouteHandlerBuilder route) where TRequest : notnull =>
-        route.WithMetadata(new JsonBody(typeof(TRequest)));
-
-    sealed record JsonBody(Type RequestType) : Microsoft.AspNetCore.Http.Metadata.IAcceptsMetadata
-    {
-        public IReadOnlyList<string> ContentTypes => [];
-
-        public bool IsOptional => false;
-    }
-
-    /// <summary>
     /// The approval rule's roles for a wait (docs/05 sections 3.2 to 4), as <see cref="Approval.For"/> finds the rule: the
     /// team's, the organisation's, the declaring library's default, else the engine's, with <c>admin</c> where
     /// an administrator holds one of them (docs/05 section 3.3). An intervention is answered as the <c>recover</c> override instead (LOG 218).
@@ -220,32 +192,13 @@ public static partial class ApiApp
     public static IReadOnlyList<string> RolesToAnswer(PolicyConfig policy, IReadOnlyList<DecisionTypeItem> types, WaitRecord wait, TeamConfig? team = null) =>
         PeopleRoles.WithAdmin(Approval.For(wait.DecisionType, policy, team, types, wait.Kind).Rule.Roles, policy);
 
-    sealed partial class Handlers(ApiServices services, ILogger logger)
-    {
-        IRecordStoreProvider Records => services.Providers.Required<IRecordStoreProvider>("record_store");
+    /// <summary>Where an inbound route keeps the request as it arrived, for the provider to verify.</summary>
+    public const string InboundRequestItem = "ff.inbound_request";
 
-        IArtifactStoreProvider Artifacts => services.Providers.Required<IArtifactStoreProvider>("artifact_store");
+    /// <summary>The first provider instance of any type that is a <typeparamref name="T"/> and matches.</summary>
+    public static T? Find<T>(ApiServices services, Func<T, bool> match) where T : class =>
+        services.Providers.Types.SelectMany(services.Providers.Instances).Select(i => i.Provider).OfType<T>().FirstOrDefault(match);
 
-        static IResult Error(int status, string message, Impact? confirm = null) =>
-            Results.Json(new ErrorResponse(message, Confirm: confirm is null ? null : new ImpactView(confirm.Skips, confirm.Cancels)), Json, statusCode: status);
-
-        /// <summary>
-        /// The request's body as <typeparamref name="T"/>, read after authentication (LOG 407), or a 400 naming what is
-        /// wrong: not JSON, a required property missing or null, a value of the wrong type, or a property the record does not
-        /// name (an <c>actor</c> included: the actor is the authenticated caller, F8).
-        /// </summary>
-        public static async Task<(T? Body, IResult? Refused)> BodyAsync<T>(HttpContext context) where T : class
-        {
-            try
-            {
-                return await JsonSerializer.DeserializeAsync<T>(context.Request.Body, ApiJson.Requests, context.RequestAborted) is { } body
-                    ? (body, null)
-                    : (null, Error(400, "the body must be a JSON object"));
-            }
-            catch (JsonException e)
-            {
-                return (null, Error(400, $"the body is not a valid request: {e.Message}"));
-            }
-        }
-    }
+    /// <summary>The most a person's reason may be, in UTF-8 bytes (LOG 432).</summary>
+    public const int MaxReasonBytes = 4 * 1024;
 }
