@@ -10,11 +10,8 @@ namespace FeatureFlow.Library;
 /// supplies is written in the scope of its target: its id and its route targets are local to the template or
 /// fragment that holds the target. Errors that stop an operation are check 28.
 /// </summary>
-public sealed partial class PlanLoader
+sealed class PlanPatcher(DiagnosticBag d, Plan plan, PlanLayout layout, StepExpander expander)
 {
-    /// <summary>Replaced step ids to their replacements: a route to the old id reaches the new step.</summary>
-    readonly Dictionary<string, string> aliases = [];
-
     /// <summary>After <c>insert after X</c>: X's routes to the step that followed it now go to the new step.</summary>
     readonly List<(string From, string OldTarget, string NewTarget)> redirectOwn = [];
 
@@ -24,22 +21,22 @@ public sealed partial class PlanLoader
     /// <summary>After <c>chain</c>: the target's success routes go to the new step, every other outcome to <c>on_other</c>.</summary>
     readonly List<(Step Target, string NewStep, string OnOther, SourceLocation Location)> chains = [];
 
-    void ApplyPatches()
+    public void Apply(IEnumerable<PatchDocument> patches)
     {
-        foreach (var patch in options.Patches ?? [])
+        foreach (var patch in patches)
             foreach (var op in patch.Changes)
                 ApplyOp(op);
     }
 
     void ApplyOp(PatchOp op)
     {
-        if (!stepsById.TryGetValue(op.Target, out var target))
+        if (!layout.StepsById.TryGetValue(op.Target, out var target))
         {
             Fail(op, $"target '{op.Target}' is not a step of the plan");
             return;
         }
 
-        var lane = lanes[target.Lane];
+        var lane = layout.Lanes[target.Lane];
         var index = lane.IndexOf(target);
         switch (op.Op)
         {
@@ -50,13 +47,13 @@ public sealed partial class PlanLoader
                 if (op.Position == "after")
                 {
                     var oldNext = index + 1 < lane.Count ? lane[index + 1] : null;
-                    Splice(step, target.Lane, index + 1);
+                    layout.Splice(step, target.Lane, index + 1);
                     if (oldNext is not null)
                         redirectOwn.Add((target.Id, oldNext.Id, step.Id));
                 }
                 else
                 {
-                    Splice(step, target.Lane, index);
+                    layout.Splice(step, target.Lane, index);
                     redirectAll.Add((target.Id, step.Id));
                 }
 
@@ -72,14 +69,14 @@ public sealed partial class PlanLoader
 
                 if (ReadPatchStep(op, target.Scope, target.Lane) is not { } step)
                     return;
-                RemoveAt(target.Lane, index);
-                Splice(step, target.Lane, index);
+                layout.RemoveAt(target.Lane, index);
+                layout.Splice(step, target.Lane, index);
                 step.Protected |= target.Protected;
-                aliases[target.Id] = step.Id;
+                layout.Aliases[target.Id] = step.Id;
                 break;
             }
             case "remove":
-                RemoveAt(target.Lane, index);
+                layout.RemoveAt(target.Lane, index);
                 break;
             case "set":
                 Set(op, target, index);
@@ -94,7 +91,7 @@ public sealed partial class PlanLoader
             {
                 if (ReadPatchStep(op, target.Scope, target.Lane) is not { } step)
                     return;
-                Splice(step, target.Lane, index + 1);
+                layout.Splice(step, target.Lane, index + 1);
                 chains.Add((target, step.Id, op.OnOther!, op.Location));
                 break;
             }
@@ -119,7 +116,7 @@ public sealed partial class PlanLoader
         }
 
         var temporary = new List<Step>();
-        ExpandEntry(op.Step, scope, temporary, laneId, idOverride: null);
+        expander.ExpandEntry(op.Step, scope, temporary, laneId, idOverride: null);
         if (temporary.Count != 1)
             return null;
         var step = temporary[0];
@@ -131,58 +128,6 @@ public sealed partial class PlanLoader
     {
         for (var s = scope; s is not null; s = s.Parent)
             if (s.Kind == ScopeKind.Fragment && plan.Instances.FirstOrDefault(i => i.Id == s.UseId) is { Protected: true })
-                return true;
-        return false;
-    }
-
-    /// <summary>Inserts a step into a lane, keeping lane positions and fragment spans in step.</summary>
-    void Splice(Step step, string laneId, int index)
-    {
-        var lane = lanes[laneId];
-        lane.Insert(index, step);
-        step.Lane = laneId;
-        Renumber(lane);
-        stepsById[step.Id] = stepsById.GetValueOrDefault(step.Id) ?? step;
-        foreach (var (key, span) in instanceSpans.ToList())
-        {
-            if (span.Lane != laneId)
-                continue;
-            if (Within(step.Scope, key))
-                instanceSpans[key] = (span.Lane, Math.Min(span.First, index), span.Last + 1);
-            else if (span.First >= index)
-                instanceSpans[key] = (span.Lane, span.First + 1, span.Last + 1);
-        }
-    }
-
-    void RemoveAt(string laneId, int index)
-    {
-        var lane = lanes[laneId];
-        var removed = lane[index];
-        lane.RemoveAt(index);
-        Renumber(lane);
-        foreach (var step in Walk([removed]))
-            stepsById.Remove(step.Id);
-        foreach (var (key, span) in instanceSpans.ToList())
-        {
-            if (span.Lane != laneId)
-                continue;
-            if (span.First > index)
-                instanceSpans[key] = (span.Lane, span.First - 1, span.Last - 1);
-            else if (span.Last >= index)
-                instanceSpans[key] = (span.Lane, span.First, span.Last - 1);
-        }
-    }
-
-    static void Renumber(List<Step> lane)
-    {
-        for (var i = 0; i < lane.Count; i++)
-            lane[i].LaneIndex = i;
-    }
-
-    static bool Within(Scope scope, string useId)
-    {
-        for (var s = scope; s is not null; s = s.Parent)
-            if (s.Kind == ScopeKind.Fragment && s.UseId == useId)
                 return true;
         return false;
     }
@@ -210,14 +155,14 @@ public sealed partial class PlanLoader
         var entries = target.Source.Entries.Where(e => e.Key.Text != field).ToList();
         entries.Add(new(new YScalar(field, true, op.Location), op.Value!));
         var temporary = new List<Step>();
-        ExpandEntry(new YMap(entries, target.Source.Location), target.Scope, temporary, target.Lane, idOverride: null);
+        expander.ExpandEntry(new YMap(entries, target.Source.Location), target.Scope, temporary, target.Lane, idOverride: null);
         if (temporary.Count != 1)
             return;
         var step = temporary[0];
         step.Protected = target.Protected;
-        lanes[target.Lane][index] = step;
+        layout.Lanes[target.Lane][index] = step;
         step.LaneIndex = index;
-        stepsById[step.Id] = step;
+        layout.StepsById[step.Id] = step;
     }
 
     void AddBranch(PatchOp op, Step target)
@@ -248,7 +193,7 @@ public sealed partial class PlanLoader
         var branch = new Branch { Index = index, Scope = branchScope };
         container.Branches.Add(branch);
         var laneId = $"{target.Id}#{index}";
-        lanes[laneId] = branch.Steps;
+        layout.Lanes[laneId] = branch.Steps;
         var entry = op.Step;
         if (entry.Has("routes"))
         {
@@ -256,9 +201,9 @@ public sealed partial class PlanLoader
             entry = new YMap(entry.Entries.Where(e => e.Key.Text != "routes").ToList(), entry.Location);
         }
 
-        ExpandEntry(entry, branchScope, branch.Steps, laneId, idOverride: null);
+        expander.ExpandEntry(entry, branchScope, branch.Steps, laneId, idOverride: null);
         if (target.Protected)
-            foreach (var step in Walk(branch.Steps))
+            foreach (var step in PlanLayout.Walk(branch.Steps))
                 step.Protected = true;
     }
 
@@ -272,15 +217,15 @@ public sealed partial class PlanLoader
         }
 
         target.Container!.Branches.Remove(branch);
-        foreach (var step in Walk(branch.Steps))
-            stepsById.Remove(step.Id);
+        foreach (var step in PlanLayout.Walk(branch.Steps))
+            layout.StepsById.Remove(step.Id);
     }
 
     /// <summary>The route changes <c>insert</c> and <c>chain</c> make, applied to the resolved routes.</summary>
-    void RewritePatchedRoutes()
+    public void RewriteRoutes()
     {
         foreach (var (from, oldTarget, newTarget) in redirectOwn)
-            if (stepsById.TryGetValue(from, out var step))
+            if (layout.StepsById.TryGetValue(from, out var step))
                 Redirect(step, oldTarget, newTarget);
 
         foreach (var (oldTarget, newTarget) in redirectAll)
@@ -289,7 +234,7 @@ public sealed partial class PlanLoader
 
         foreach (var (target, newStep, onOther, location) in chains)
         {
-            var other = FindStep(onOther, target.Scope);
+            var other = layout.FindStep(onOther, target.Scope);
             if (other is null)
             {
                 d.Add(Checks.RouteTarget, $"chain on_other '{onOther}' is not a step", location, target.Id);
