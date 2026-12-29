@@ -356,11 +356,9 @@ public class SteeringTests
     }
 
     [Fact]
-    public void A_step_at_a_decision_or_intervention_is_skipped_at_once_and_a_running_one_is_refused()
+    public void A_step_at_a_decision_or_intervention_is_skipped_at_once()
     {
         var (core, driver) = Line_core();
-        driver.Advance();
-        Assert.Contains("is running", core.Check(new StepSkipped("design", "done", "ann", "r", false)));
         driver.Run();
         var gate = Assert.Single(core.State.Waits);
         Assert.Equal((WaitKind.Gate, "gate"), (gate.Kind, gate.StepId));
@@ -370,6 +368,43 @@ public class SteeringTests
         Assert.True(core.State.Steps["gate"].Current is { Skipped: true, Outcome: "go" });
         driver.Run();
         Assert.Equal(RunStatus.Completed, core.State.Status);
+    }
+
+    [Fact]
+    public void A_running_step_is_cancelled_and_skipped_once_that_is_confirmed()
+    {
+        var core = Lib.Start("live");
+        core.Advance();
+        Ok(core.Apply(new StepCompleted("plan", "planned")));
+        var start = Assert.Single(core.Advance().OfType<StartChild>());
+        Ok(core.Apply(new ChildStarted("kid", start.Execution, "run-1.kid.1")));
+        var outcome = core.Plan.AllSteps.Single(s => s.Id == "kid").Outcomes().First().Name;
+
+        // The person who saw it before it started is asked: the skip would now do more than they were shown.
+        Assert.Equal("skip kid would cancel kid: confirm it with cancels=kid", Steer(core, Model.Overrides.Skip, "kid", ("outcome", outcome)).Error);
+        Assert.Contains("it needs a reason", core.Check(new StepSkipped("kid", outcome, "ann", null, false, new([], ["kid"]))));
+        Assert.Equal(["kid"], core.InFlight);
+
+        Assert.Equal("applied: cancelled and skipped", Steer(core, Model.Overrides.Skip, "kid", ("outcome", outcome), ("cancels", "kid")).Result);
+
+        Assert.Equal([new CancelStep("kid"), new CancelChild("kid", "run-1.kid.1")], core.Advance().Take(2));
+        Assert.DoesNotContain("kid", core.InFlight);
+        Assert.True(core.State.Steps["kid"].Current is { Skipped: true } ended && ended.Outcome == outcome);
+        Assert.Equal(["skip_set", "cancelled", "skipped"], core.State.Trace.Where(t => t.StepId == "kid" && t.Kind is "skip_set" or "cancelled" or "skipped").Select(t => t.Kind));
+        Assert.False(core.Apply(new ChildEnded("run-1.kid.1", RunStatus.Completed, null)).Accepted);
+    }
+
+    [Fact]
+    public void An_interrupted_step_is_skipped_without_resuming()
+    {
+        var (core, _) = Line_core();
+        core.Advance();
+        Ok(core.Apply(new StepInterrupted("design", "the worker is draining")));
+
+        Assert.Equal("applied: cancelled and skipped", Steer(core, Model.Overrides.Skip, "design", ("outcome", "done"), ("cancels", "design")).Result);
+
+        Assert.DoesNotContain(core.Advance(), c => c is StartStep { StepId: "design" });
+        Assert.True(core.State.Steps["design"].Current is { Skipped: true, Outcome: "done" });
     }
 
     // ---- Grants ------------------------------------------------------------------------------------
@@ -553,7 +588,10 @@ public class SteeringTests
     // ---- Go to and re-plan on a live run -------------------------------------------------------------
 
     static OverrideOutcome Steer(RunCore core, string key, string stepId, params (string Name, string Value)[] change) =>
-        core.Override(new Wire.OverrideArgs($"o-{core.State.Overrides.Count + 1}", key, "ann", "wrong turn", stepId, change.ToDictionary(c => c.Name, c => c.Value), null));
+        core.Override(Args(core, key, stepId, change));
+
+    static Wire.OverrideArgs Args(RunCore core, string key, string stepId, params (string Name, string Value)[] change) =>
+        new($"o-{core.State.Overrides.Count + 1}", key, "ann", "wrong turn", stepId, change.ToDictionary(c => c.Name, c => c.Value), null);
 
     [Fact]
     public void A_go_to_on_a_live_run_cancels_the_running_step_and_its_child_run_and_enters_the_target()
@@ -564,7 +602,7 @@ public class SteeringTests
         var start = Assert.Single(core.Advance().OfType<StartChild>());
         Ok(core.Apply(new ChildStarted("kid", start.Execution, "run-1.kid.1")));
 
-        Assert.Equal(new OverrideOutcome(null, "applied: continues at plan; cancelled kid"), Steer(core, Model.Overrides.GoTo, "plan"));
+        Assert.Equal(new OverrideOutcome(null, "applied: continues at plan; cancelled kid"), Steer(core, Model.Overrides.GoTo, "plan", ("cancels", "kid")));
 
         Assert.Equal([new CancelStep("kid"), new CancelChild("kid", "run-1.kid.1"), new StartStep("plan", 2)], core.Advance());
         Assert.Empty(core.Children);
@@ -584,7 +622,7 @@ public class SteeringTests
         var gate = Assert.Single(core.State.Waits);
         Assert.Equal("re-plan: design is not an agent step with planning authority", Steer(core, Model.Overrides.Replan, "design").Error);
 
-        Assert.Equal($"applied: continues at design; cancelled {gate.Id}", Steer(core, Model.Overrides.GoTo, "design", ("clean_up", "true")).Result);
+        Assert.Equal($"applied: continues at design; cancelled {gate.Id}", Steer(core, Model.Overrides.GoTo, "design", ("clean_up", "true"), ("cancels", "gate")).Result);
 
         Assert.Empty(core.State.Waits);
         Assert.Equal([new CloseWait(gate.Id, "gate"), new CleanUp("design"), new StartStep("design", 2)], core.Advance());
@@ -600,7 +638,7 @@ public class SteeringTests
         core.Advance();
         var intervention = Assert.Single(core.State.Waits);
 
-        Assert.Equal($"applied: continues at plan; cancelled {intervention.Id}", Steer(core, Model.Overrides.Replan, "plan").Result);
+        Assert.Equal($"applied: continues at plan; cancelled {intervention.Id}", Steer(core, Model.Overrides.Replan, "plan", ("cancels", "plan")).Result);
         Assert.Equal([new CloseWait(intervention.Id, "plan"), new StartStep("plan", 2)], core.Advance());
         Assert.Contains("- re-plan by ann sent the run here: wrong turn", core.StepSpec("plan").Spec!.Agent!.Causes, StringComparison.Ordinal);
 
@@ -611,7 +649,7 @@ public class SteeringTests
     }
 
     [Theory]
-    [InlineData("gate", null, "go to gate would leave protected step review unrun: skip it first (skip_protected), then go to gate")]
+    [InlineData("gate", null, "go to gate would leave protected step review unrun and cancel design: confirm it with skips=review (needs skip_protected) and cancels=design")]
     [InlineData("gate", "true", "go to: gate is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it")]
     [InlineData("nowhere", null, "go to: 'nowhere' is not a step of plan revision 1")]
     [InlineData("design", "maybe", "go_to's change.clean_up is true or false")]
@@ -625,6 +663,55 @@ public class SteeringTests
         Assert.Equal(error, outcome.Error);
         Assert.Equal(["design"], core.InFlight);
         Assert.Empty(core.State.Overrides);
+    }
+
+    [Fact]
+    public void A_go_to_past_a_protected_step_skips_and_cancels_exactly_what_was_confirmed_and_records_it()
+    {
+        var (core, driver) = Line_core();
+        core.Advance();
+        var asked = Assert.IsType<Refused>(core.RouteOverride(Args(core, Model.Overrides.GoTo, "gate"))).Confirm!;
+        Assert.Equal<string>(["review"], asked.Skips);
+        Assert.Equal<string>(["design"], asked.Cancels);
+
+        // The run moves on before the person confirms: review now runs, which they were not told would be cancelled.
+        Ok(core.Apply(new StepCompleted("design", "done")));
+        core.Advance();
+        Assert.Equal(["review"], core.InFlight);
+        var again = Assert.IsType<Refused>(core.RouteOverride(Args(core, Model.Overrides.GoTo, "gate", ("skips", "review"), ("cancels", "design")))).Confirm!;
+        Assert.Equal<string>(["review"], again.Skips);
+        Assert.Equal<string>(["review"], again.Cancels);
+        Assert.Equal(["review"], core.InFlight);
+
+        Assert.Equal("applied: continues at gate; skipped review; cancelled review",
+            Steer(core, Model.Overrides.GoTo, "gate", ("skips", "review"), ("cancels", "review")).Result);
+
+        Assert.Contains(core.State.Trace, t => t is { Kind: "passed_over", StepId: "review", Detail: "the run went on to gate" });
+        Assert.Contains(core.State.Trace, t => t is { Kind: "cancelled", StepId: "review" });
+        // It is not marked to be skipped later: if the run comes back to it, it runs.
+        Assert.Empty(core.State.Skips);
+        driver.Run();
+        Assert.Equal("gate", Assert.Single(core.State.Waits).StepId);
+    }
+
+    [Fact]
+    public void A_recovery_past_a_protected_step_is_confirmed_in_the_same_way()
+    {
+        var (core, driver) = Line_core();
+        Ok(core.Apply(new BreakpointSet("review", true, "ann")));
+        driver.Run();
+        var answer = new Wire.AnswerArgs(Assert.Single(core.State.Waits).Id, "ann", Action: "go_to", StepId: "ship");
+        // The answered breakpoint is the person's own, so only the protected step is asked about.
+        var asked = Assert.IsType<Refused>(core.Route(answer)).Confirm!;
+        Assert.Equal<string>(["review"], asked.Skips);
+        Assert.Equal<string>([], asked.Cancels);
+        Assert.Contains("it needs a reason", Assert.IsType<Refused>(core.Route(answer with { Skips = asked.Skips })).Error);
+
+        Ok(core.Answer(answer with { Skips = asked.Skips, Reason = "reviewed by hand" }));
+
+        Assert.Contains(core.State.Trace, t => t is { Kind: "passed_over", StepId: "review" });
+        Assert.Contains(core.State.Trace, t => t is { Kind: "answered", Detail: "go_to ship skips review by ann: reviewed by hand" });
+        Assert.Contains(core.Advance(), c => c is StartStep { StepId: "ship" });
     }
 
     [Fact]
@@ -648,7 +735,7 @@ public class SteeringTests
         Assert.Equal("go to: b is in a branch of fan, which is running its branches or has not started them; go to fan to run them all",
             Steer(core, Model.Overrides.GoTo, "b").Error);
 
-        Assert.Equal("applied: continues at ship; cancelled a, b, c", Steer(core, Model.Overrides.GoTo, "ship").Result);
+        Assert.Equal("applied: continues at ship; cancelled a, b, c", Steer(core, Model.Overrides.GoTo, "ship", ("cancels", "a,b,c,fan")).Result);
 
         Assert.Equal([new CancelStep("a"), new CancelStep("b"), new CancelStep("c"), new StartStep("ship", 1)], driver.Advance());
         Assert.Equal([BranchStatus.Cancelled, BranchStatus.Cancelled, BranchStatus.Cancelled], core.State.Containers["fan"].Branches);
@@ -666,7 +753,7 @@ public class SteeringTests
         driver.Run();
         var intervention = Assert.Single(core.State.Waits);
 
-        Assert.Equal($"applied: continues at c; cancelled {intervention.Id}", Steer(core, Model.Overrides.GoTo, "c").Result);
+        Assert.Equal($"applied: continues at c; cancelled {intervention.Id}", Steer(core, Model.Overrides.GoTo, "c", ("cancels", intervention.StepId)).Result);
 
         driver.Run();
         Assert.Equal(RunStatus.Completed, core.State.Status);

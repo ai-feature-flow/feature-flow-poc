@@ -5,7 +5,7 @@ namespace FeatureFlow.Api.Contracts;
 /// text as <see cref="Outcome"/>; for a patch approval, <see cref="Action"/> <c>approve</c> or <c>reject</c>; for an
 /// intervention or breakpoint, a recovery <see cref="Action"/> with its <see cref="StepId"/>, <see cref="CleanUp"/>,
 /// <see cref="Attempts"/> or <see cref="Status"/>. <see cref="Artifacts"/> is what the person produced, by declared name,
-/// each as text. An answer that gives both an outcome and an action is refused. <see cref="Reason"/> is the person's comment:
+/// each as text. <see cref="Skips"/> confirms the protected steps a <c>go_to</c> or <c>replan</c> leaves unrun. An answer that gives both an outcome and an action is refused. <see cref="Reason"/> is the person's comment:
 /// required for a choice that routes the step as a failure or merges without evidence (the wait's <c>reason_required</c>), optional otherwise. The actor is the authenticated caller, never the body (F8).
 /// </summary>
 public sealed record AnswerRequest(
@@ -17,7 +17,8 @@ public sealed record AnswerRequest(
     long Attempts = 0,
     string? Status = null,
     string? Reason = null,
-    IReadOnlyDictionary<string, string>? Artifacts = null);
+    IReadOnlyDictionary<string, string>? Artifacts = null,
+    IReadOnlyList<string>? Skips = null);
 
 /// <summary>The run's reply to an answer, an abort or a session's submission; <c>recorded: ...</c> (202) while more people must answer.</summary>
 public sealed record AnswerResponse(string Result);
@@ -77,7 +78,8 @@ public sealed record FindingLocationView(string Repository, string File, string?
 
 /// <summary>
 /// <c>POST /runs/{id}/overrides</c>: a run-time override (docs/05 section 5) by key, with its optional reason, its step and its
-/// arguments by name, each as text.
+/// arguments by name, each as text. <c>skips</c> and <c>cancels</c> confirm what a move, or the skip of a running step, does
+/// (<see cref="ImpactView"/>), as step ids separated by commas.
 /// </summary>
 public sealed record OverrideRequest(string Key, string? Reason = null, string? StepId = null, IReadOnlyDictionary<string, string>? Change = null);
 

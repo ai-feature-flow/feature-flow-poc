@@ -4,7 +4,7 @@ import "./Reason.css";
 /**
  * A person's comment on an answer or override, sent as its reason (docs/05 section 5; LOG 502). It is optional, and
  * shown to the next agent, except where the server refuses one without: a choice that routes the step as a failure or
- * ends the run, an abort, and a go to or re-plan. There the form says so and keeps its button disabled until there is one.
+ * ends the run, an abort, a go to or re-plan, and what must be confirmed. There the form says so and keeps its button disabled until there is one.
  */
 export function Reason({ value, onInput, required = false }: { value: string; onInput: (text: string) => void; required?: boolean }) {
   const id = useId();

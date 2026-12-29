@@ -24,10 +24,10 @@ public sealed partial class RunCore
     /// plan with its patches, every step's executions, outputs and artifacts, the findings counts, the run context and the
     /// work branch. Attempts are counted afresh, and breakpoints and skips not yet reached stay with the ended run. It enters
     /// the step as a go to does, with the same refusals (<see cref="MoveError"/>): not past a protected step that was still to
-    /// run, and not into a parallel that was still running its branches. With no step, or the plan's first, nothing is
+    /// run unless the person confirmed it, and not into a parallel that was still running its branches. With no step, or the plan's first, nothing is
     /// refused: the plan runs from its start. A parallel or chain that had not completed keeps its succeeded branches.
     /// </summary>
-    public static (RunCore? Core, string? Error) Restart(LibrarySet libraries, LibraryReference template, CarriedCore ended, string runId, RestartPoint at,
+    public static (RunCore? Core, Refused? Refusal) Restart(LibrarySet libraries, LibraryReference template, CarriedCore ended, string runId, RestartPoint at,
         RunOptions? options = null, IReadOnlyDictionary<string, string>? defaultBranches = null)
     {
         RunCore core;
@@ -58,8 +58,9 @@ public sealed partial class RunCore
         if (core.Plan.Steps.Count == 0)
             return (null, "the plan has no steps");
         var first = core.Plan.Steps[0].Id;
-        var move = new RunMoved(at.StepId is { } step ? core.FindIn(step) ?? step : first, false, false, at.Actor, at.Reason);
-        if (move.StepId != first && core.MoveError(move) is { } error)
+        var move = new RunMoved(at.StepId is { } step ? core.FindIn(step) ?? step : first, false, false, at.Actor, at.Reason, new Impact(at.Skips ?? [], []));
+        // The ended run has stopped, so nothing is left to cancel.
+        if (move.StepId != first && core.MoveError(move, []) is { } error)
             return (null, error);
         core.EnterRestarted(move);
         return (core, null);
@@ -68,8 +69,8 @@ public sealed partial class RunCore
     void EnterRestarted(RunMoved move)
     {
         Move(move);
-        // What the move stopped is the ended run's, on its own timeline.
-        State.Trace.Clear();
+        // What the move stopped is the ended run's, on its own timeline; what it passed over is this run's.
+        State.Trace.RemoveAll(t => t.Kind != "passed_over");
         Trace("restarted", move.StepId, By(move.Actor, move.Reason));
         var target = StepById(move.StepId)!;
         var unfinished = target.Container is not null && State.Containers.ContainsKey(target.Id)

@@ -1,9 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { api, read, type Schema } from "../../api/client";
+import { ApiError, api, read, type Schema } from "../../api/client";
 import { runKey, useLive } from "../../api/live";
 import { usePopup } from "../../app/popup";
 import { ErrorBox } from "../../ui/ErrorBox";
+import { Impact } from "../../ui/Impact";
 import { hasReason, reasonLabel, reasonOf } from "../../ui/Reason";
 import { StepPicker } from "../decision/StepPicker";
 import { override } from "./override";
@@ -137,12 +138,15 @@ export const titleOf = (kind: SteerKind, step: Step): string =>
             : `Edit ${step.id}`;
 
 /**
- * The common part of every steer form: the consequence, a reason, the engine's refusal in place, Apply and Cancel. The API
- * needs the reason only where the steer cancels the work in flight (`reasonRequired`: a go to or re-plan). `onApplied`
+ * The common part of every steer form: the consequence, a reason, the engine's refusal in place, Apply and Cancel. Where the
+ * steer would cancel work or leave a protected step unrun, the engine answers with what it would do, and Confirm sends that
+ * back with it; if the run has moved on by then, it asks again. The API needs the reason there, and for every go to or
+ * re-plan (`reasonRequired`). `onApplied`
  * receives the engine's reply; without it the popup closes.
  */
-function Steer({ runId, request, consequence, reasonRequired = false, onApplied, children }: {
+function Steer({ runId, plan, request, consequence, reasonRequired = false, onApplied, children }: {
   runId: string;
+  plan: Schema<"PlanView">;
   request: Request | null;
   consequence: ComponentChildren;
   reasonRequired?: boolean;
@@ -153,9 +157,14 @@ function Steer({ runId, request, consequence, reasonRequired = false, onApplied,
   const [reason, setReason] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<Error>();
+  // What the engine asked to confirm, for the request it was asked about: a changed form asks anew.
+  const [asked, setAsked] = useState<{ about: string; impact: Schema<"ImpactView">; again: boolean }>();
+  const about = JSON.stringify(request);
+  const confirm = asked?.about === about ? asked : undefined;
+  const needsReason = reasonRequired || confirm !== undefined;
   const first = useRef<HTMLFormElement>(null);
   const id = useId();
-  const ready = request !== null && (!reasonRequired || hasReason(reason));
+  const ready = request !== null && (!needsReason || hasReason(reason));
   useEffect(() => first.current?.querySelector<HTMLElement>("select, input, textarea")?.focus(), []);
 
   const apply = async (e: Event) => {
@@ -164,11 +173,13 @@ function Steer({ runId, request, consequence, reasonRequired = false, onApplied,
     setSending(true);
     setError(undefined);
     try {
-      const result = await override(runId, { ...request, reason: reasonOf(reason.trim()) });
+      const confirmed = confirm && { skips: confirm.impact.skips.join(","), cancels: confirm.impact.cancels.join(",") };
+      const result = await override(runId, { ...request, change: { ...request.change, ...confirmed }, reason: reasonOf(reason.trim()) });
       if (onApplied) onApplied(result);
       else popups.close();
     } catch (failure) {
-      setError(failure instanceof Error ? failure : new Error(String(failure)));
+      if (failure instanceof ApiError && failure.confirm) setAsked({ about, impact: failure.confirm, again: confirm !== undefined });
+      else setError(failure instanceof Error ? failure : new Error(String(failure)));
     } finally {
       setSending(false);
     }
@@ -181,13 +192,19 @@ function Steer({ runId, request, consequence, reasonRequired = false, onApplied,
         {consequence}
       </div>
       <div class="ff-steer-field">
-        <label for={id}>{reasonLabel(reasonRequired)}</label>
+        <label for={id}>{reasonLabel(needsReason)}</label>
         <textarea id={id} rows={2} value={reason} placeholder="recorded with the change, and shown to the next agent" onInput={e => setReason(e.currentTarget.value)} />
       </div>
+      {confirm && (
+        <div class="ff-steer-consequence">
+          {confirm.again && <p>The run has moved on since you were asked. Confirm what it would do now.</p>}
+          <Impact impact={confirm.impact} plan={plan} />
+        </div>
+      )}
       {error && <ErrorBox error={error} />}
       <p>
         <button type="submit" class="ff-btn ff-btn-primary" disabled={sending || !ready}>
-          Apply
+          {confirm ? "Confirm" : "Apply"}
         </button>{" "}
         <button type="button" class="ff-btn ff-btn-ghost" onClick={() => popups.close()}>
           Cancel
@@ -197,17 +214,10 @@ function Steer({ runId, request, consequence, reasonRequired = false, onApplied,
   );
 }
 
-/** A step the core would cancel on a go to: in flight (or to be resumed or retried), or waiting. */
-const inFlight = (status: string): boolean => status === "running" || status === "retrying" || status === "interrupted" || status.startsWith("waiting(");
-
-/** What a cancelled step was doing, in words. */
-const doingOf = (status: string): string => (status.startsWith("waiting(") ? `waiting: ${status.slice(8, -1).replaceAll("_", " ")}` : status);
-
 /**
  * Go to a step or re-plan on a live run (build-console-b2 plan s1.2): the grouped step picker the intervention uses, clean
- * up, and the consequence, listing from the current plan every step that is running or waiting, which the core cancels
- * (with a child run it started) before the run continues at the target. The engine's reply, naming what it cancelled, is
- * shown after Apply. Re-plan offers only agent steps; the engine refuses one without planning authority.
+ * up, and the consequence. The engine lists what the move cancels and leaves unrun, to confirm (Steer). Its reply, naming
+ * what it did, is shown after. Re-plan offers only agent steps; the engine refuses one without planning authority.
  */
 function MoveForm({ runId, plan: opened, step, kind }: { runId: string; plan: Schema<"PlanView">; step: Step; kind: "go_to" | "replan" }) {
   const popups = usePopup();
@@ -222,12 +232,6 @@ function MoveForm({ runId, plan: opened, step, kind }: { runId: string; plan: Sc
   const ids = { target: useId(), cleanUp: useId() };
   const chosen = plan.steps.find(s => s.id === target);
   const decision = chosen?.form === "decision";
-  const cancelled = plan.steps.filter(s => inFlight(s.status));
-  // The parallels and chains holding those steps, which the core stops without deciding their joins (RunCore.MoveTo).
-  const byId = new Map(plan.steps.map(s => [s.id, s]));
-  const stopped = new Set<string>();
-  for (const s of cancelled) for (let c = s.container ? byId.get(s.container) : undefined; c; c = c.container ? byId.get(c.container) : undefined) stopped.add(c.id);
-  const containers = plan.steps.filter(s => stopped.has(s.id) && !inFlight(s.status));
 
   if (result !== undefined)
     return (
@@ -246,6 +250,7 @@ function MoveForm({ runId, plan: opened, step, kind }: { runId: string; plan: Sc
   return (
     <Steer
       runId={runId}
+      plan={plan}
       request={target ? { key: kind, step_id: target, change: { clean_up: cleanUp && !decision ? "true" : "false" } } : null}
       reasonRequired
       onApplied={setResult}
@@ -257,27 +262,7 @@ function MoveForm({ runId, plan: opened, step, kind }: { runId: string; plan: Sc
             {/* Steering.cs gives the reason as a retry cause only to an agent step. */}
             {chosen?.form === "agent" ? " Your reason is given to it as why it runs." : ""} This run only.
           </p>
-          {cancelled.length === 0 ? (
-            <p>Nothing is running or waiting, so nothing is cancelled.</p>
-          ) : (
-            <>
-              <p>
-                Cancelled first ({cancelled.length + containers.length}), with any open question or decision withdrawn:
-              </p>
-              <ul aria-label="Cancelled">
-                {cancelled.map(s => (
-                  <li key={s.id}>
-                    <span class="ff-mono">{s.id}</span> ({doingOf(s.status)}){s.child_run_id ? <>, and its child run <span class="ff-mono">{s.child_run_id}</span></> : null}
-                  </li>
-                ))}
-                {containers.map(s => (
-                  <li key={s.id}>
-                    <span class="ff-mono">{s.id}</span> (its branches, stopped without deciding its join)
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+          <p>What it cancels, and any protected step it leaves unrun, is listed for you to confirm before it is done.</p>
         </>
       }
     >
@@ -342,7 +327,7 @@ function ChangeForm({ runId, plan, step, kind, roles, instruct }: {
   const label = field === "role" ? "Role" : field === "with" ? "Parameters, as YAML" : field === "limits" ? "Limits, as YAML" : "Instructions for the next attempt";
 
   return (
-    <Steer runId={runId} request={prepared.request} consequence={prepared.consequence}>
+    <Steer runId={runId} plan={plan} request={prepared.request} consequence={prepared.consequence}>
       {kind === "skip" && (
         <div class="ff-steer-field">
           <label for={ids.value}>Outcome</label>

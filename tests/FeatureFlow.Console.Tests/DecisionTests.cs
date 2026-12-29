@@ -416,6 +416,27 @@ public sealed class DecisionTests(BrowserFixture browser) : BrowserTest(browser)
     }
 
     [Fact]
+    public async Task Going_past_a_protected_step_from_an_intervention_is_confirmed_with_a_comment()
+    {
+        var s = await Engine.DecisionsAsync();
+        Engine.LeavesUnrun["verify.tests"] = ["approve_spec"];
+        await OpenAsync(s, s.Tree.Intervention);
+
+        await Answer("Go to a step…").ClickAsync();
+        await Dialog.GetByLabel("Step").SelectOptionAsync("verify.tests");
+        await Button("Go to step").ClickAsync();
+        await Expect(Dialog.GetByRole(AriaRole.List, new() { Name = "Protected steps left unrun" })).ToContainTextAsync("approve_spec", new() { Timeout = 5_000 });
+        await Expect(Button("Confirm")).ToBeDisabledAsync();
+        await Dialog.GetByLabel("Comment").FillAsync("tested by hand");
+        await Button("Confirm").ClickAsync();
+
+        await ClosedAsync();
+        var answer = Engine.Answers[^1];
+        Assert.Equal(("go_to", "verify.tests", "tested by hand"), (answer.Action, answer.StepId, answer.Reason));
+        Assert.Equal(["approve_spec"], answer.Skips!);
+    }
+
+    [Fact]
     public async Task A_patch_approval_shows_the_plan_as_it_would_become_with_its_changes_marked()
     {
         var s = await Engine.DecisionsAsync();

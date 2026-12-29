@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FeatureFlow.Api.Contracts;
+using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 using FeatureFlow.Providers.Abstractions;
 using Microsoft.AspNetCore.Builder;
@@ -225,7 +226,8 @@ public static partial class ApiApp
 
         IArtifactStoreProvider Artifacts => services.Providers.Required<IArtifactStoreProvider>("artifact_store");
 
-        static IResult Error(int status, string message) => Results.Json(new ErrorResponse(message), Json, statusCode: status);
+        static IResult Error(int status, string message, Impact? confirm = null) =>
+            Results.Json(new ErrorResponse(message, Confirm: confirm is null ? null : new ImpactView(confirm.Skips, confirm.Cancels)), Json, statusCode: status);
 
         /// <summary>
         /// The request's body as <typeparamref name="T"/>, read after authentication (LOG 407), or a 400 naming what is

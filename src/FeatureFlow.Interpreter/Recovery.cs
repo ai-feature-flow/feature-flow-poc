@@ -1,3 +1,4 @@
+using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 using FeatureFlow.Model.Plans;
 using FeatureFlow.Model.Yaml;
@@ -13,7 +14,7 @@ public sealed partial class RunCore
     /// <summary>Statuses a person may end a run with. <c>completed</c> is not one: only an end route completes a run (F9).</summary>
     public static readonly IReadOnlyList<RunStatus> EndableStatuses = [RunStatus.Failed, RunStatus.Rejected, RunStatus.Partial, RunStatus.Aborted];
 
-    string? RecoveryError(InterventionAnswered i, out OpenWait? wait)
+    Refused? RecoveryError(InterventionAnswered i, out OpenWait? wait)
     {
         wait = State.Waits.FirstOrDefault(w => w.Id == i.WaitId && w.Kind is WaitKind.Intervention or WaitKind.Breakpoint);
         if (wait is null)
@@ -35,11 +36,13 @@ public sealed partial class RunCore
                     return $"go to: '{action.StepId}' is not a step of plan revision {State.Revision}";
                 return action.CleanUp && StepById(target)?.Form == StepForm.Decision
                     ? $"go to: {target} is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it"
-                    : Bypasses([wait.StepId], target);
+                    : Unconfirmed($"go to {target}", new([.. Bypassed([wait.StepId], target)], []), new(action.Skips ?? [], []), action.Reason);
             case RecoveryKind.Replan:
                 if (action.StepId is null || FindIn(action.StepId) is not { } id)
                     return $"re-plan: '{action.StepId}' is not a step of plan revision {State.Revision}";
-                return StepById(id)?.Agent?.Planning is null ? $"re-plan: {id} is not an agent step with planning authority" : Bypasses([wait.StepId], id);
+                return StepById(id)?.Agent?.Planning is null
+                    ? $"re-plan: {id} is not an agent step with planning authority"
+                    : Unconfirmed($"re-plan from {id}", new([.. Bypassed([wait.StepId], id)], []), new(action.Skips ?? [], []), action.Reason);
             case RecoveryKind.End:
                 return action.Status is { } status && EndableStatuses.Contains(status)
                     ? null
@@ -50,25 +53,54 @@ public sealed partial class RunCore
     }
 
     /// <summary>
-    /// A go-to that would leave a protected step unrun is a skip of it, which needs <c>skip_protected</c>: the person skips it
-    /// first with the override, then goes to the step (LOG 206). <paramref name="stopped"/> are the positions the run leaves:
-    /// the answered wait's step at an intervention, every position for a go to on a live run.
+    /// The protected steps a move to <paramref name="target"/> leaves unrun: a skip of each, which needs <c>skip_protected</c>.
+    /// <paramref name="stopped"/> are the positions the run leaves: the answered wait's step at an intervention, every position
+    /// for a go to on a live run.
     /// </summary>
-    string? Bypasses(IReadOnlyCollection<string> stopped, string target)
+    IEnumerable<string> Bypassed(IReadOnlyCollection<string> stopped, string target)
     {
         var before = Positions();
         var after = before.Where(id => !stopped.Contains(id)).Append(target).ToList();
-        return StillToRun(Plan, before).Except(StillToRun(Plan, after)).FirstOrDefault() is { } left
-            ? $"go to {target} would leave protected step {left} unrun: skip it first ({Model.Overrides.SkipProtected}), then go to {target}"
-            : null;
+        return StillToRun(Plan, before).Except(StillToRun(Plan, after));
+    }
+
+    /// <summary>
+    /// Why an action that would leave protected steps unrun or cancel work is refused, or null: the person has not confirmed
+    /// all of its <paramref name="impact"/>, or gave no reason. The impact is worked out now, so if the run has moved on since
+    /// the person was asked, they are asked again rather than the action doing more than they confirmed.
+    /// </summary>
+    static Refused? Unconfirmed(string action, Impact impact, Impact? confirmed, string? reason)
+    {
+        if (impact.Skips.Count == 0 && impact.Cancels.Count == 0)
+            return null;
+        var (skips, cancels) = (string.Join(", ", impact.Skips), string.Join(", ", impact.Cancels));
+        string Both(string skipping, string cancelling) => string.Join(" and ", new[] { skips.Length > 0 ? skipping : "", cancels.Length > 0 ? cancelling : "" }.Where(x => x.Length > 0));
+        var does = $"{action} would {Both($"leave protected step{(impact.Skips.Count > 1 ? "s" : "")} {skips} unrun", $"cancel {cancels}")}";
+        if (impact.Skips.Except(confirmed?.Skips ?? []).Any() || impact.Cancels.Except(confirmed?.Cancels ?? []).Any())
+            return new Refused($"{does}: confirm it with {Both($"skips={skips} (needs {Model.Overrides.SkipProtected})", $"cancels={cancels}")}", impact);
+        return string.IsNullOrWhiteSpace(reason) ? new Refused($"{does}: it needs a reason", impact) : null;
+    }
+
+    /// <summary>
+    /// Notes on the timeline each protected step a move leaves unrun, as the person confirmed, and returns them. A move that
+    /// needed no confirming (a restart at the first step) skips none.
+    /// </summary>
+    List<string> PassOver(IReadOnlyCollection<string> stopped, string target, IReadOnlyList<string>? confirmed)
+    {
+        var skipped = Bypassed(stopped, target).Intersect(confirmed ?? []).ToList();
+        foreach (var id in skipped)
+            Trace("passed_over", id, $"the run went on to {target}");
+        return skipped;
     }
 
     ApplyResult Recover(InterventionAnswered i)
     {
         if (RecoveryError(i, out var wait) is { } error)
-            return ApplyResult.Refused(error);
-        RemoveWait(wait!, WaitEnds.Answered);
+            return ApplyResult.Refused(error.Error);
         var action = i.Action;
+        if (action.Kind is RecoveryKind.GoTo or RecoveryKind.Replan)
+            PassOver([wait!.StepId], FindIn(action.StepId!)!, action.Skips);
+        RemoveWait(wait!, WaitEnds.Answered);
         Trace("recovered", wait!.StepId, action.Kind switch
         {
             RecoveryKind.GoTo or RecoveryKind.Replan => $"{action.Kind.ToString().ToLowerInvariant()} {action.StepId}{(action.CleanUp ? " (clean_up)" : "")}",

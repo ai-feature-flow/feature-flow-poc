@@ -51,7 +51,7 @@ public static partial class ApiApp
             if (wait.Kind == "patch_approval" && action is null && outcome is "approve" or "reject")
                 (action, outcome) = (outcome, null);
             // F8: the actor is the authenticated caller; the body cannot name one.
-            var args = new AnswerArgs(waitId, caller.Actor, outcome, action, body.StepId, body.CleanUp, body.Attempts, body.Status, Reason: body.Reason);
+            var args = new AnswerArgs(waitId, caller.Actor, outcome, action, body.StepId, body.CleanUp, body.Attempts, body.Status, Reason: body.Reason, Skips: body.Skips);
             if (body.Artifacts is { } given)
             {
                 // The caller may answer before anything they sent is stored or checked (A10's validators may call providers).
@@ -93,6 +93,8 @@ public static partial class ApiApp
             var check = CheckAnswer(caller, run, wait, types, args.Outcome ?? args.Action);
             if (check.Refusal is { } refused)
                 return refused;
+            if (RefuseSkips(caller, scope, args.Skips) is { } refusedSkips)
+                return refusedSkips;
             var rule = check.Approval;
             var grant = wait.Kind == "intervention" && args.Action == Overrides.GrantAttempts;
 
