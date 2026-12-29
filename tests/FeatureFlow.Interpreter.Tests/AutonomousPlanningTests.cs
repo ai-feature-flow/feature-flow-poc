@@ -187,7 +187,7 @@ public class AutonomousPlanningTests
 
         var (core, error) = RunCore.Restart(Lib.Libraries, Probe.Ref("project"), RunCore.ReadState(RunCore.WriteState(ended.Snapshot())), "run-2",
             new RestartPoint("run-1", "ref", "plan", "ann", null), new RunOptions { AutonomousLevels = ["project"] });
-        Assert.True(core is not null, error);
+        Assert.True(core is not null, error?.Error);
         core!.Advance();
 
         var result = core.Apply(new StepCompleted("plan", "planned", Artifacts: WorkList, Patch: Patch(Harmless, "approve_list")));

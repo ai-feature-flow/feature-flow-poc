@@ -66,13 +66,15 @@ public sealed partial class FakeEngine
                 }
 
                 if (status is "running")
-                    throw new Refusal($"{stepId} is running; a running step cannot be skipped");
+                    Confirmed($"skip {stepId}", new([], [stepId]), Impact.Of(o.Change));
                 await TraceAsync(runId, "skip_set", stepId, $"{outcome} by {o.Actor}: {o.Reason}");
+                if (status is "running")
+                    await TraceAsync(runId, "cancelled", stepId);
                 // A step at a decision, breakpoint or intervention is skipped at once: its waits withdrawn, the step ended.
                 var withdrawn = waits.Where(w => w.Kind is "gate" or "breakpoint" or "intervention").ToList();
                 foreach (var wait in withdrawn)
                     await CloseWaitAsync(runId, wait.WaitId);
-                if (withdrawn.Count > 0)
+                if (withdrawn.Count > 0 || status is "running")
                 {
                     await TraceAsync(runId, "skipped", stepId, outcome);
                     await TraceAsync(runId, "completed", stepId, outcome);
@@ -96,7 +98,12 @@ public sealed partial class FakeEngine
                 if (cleanUp && step?.Form == StepForm.Decision)
                     throw new Refusal($"go to: {stepId} is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it");
                 var cancelled = new List<string>();
-                foreach (var running in await RunningStepsAsync(runId))
+                var runs = await RunningStepsAsync(runId);
+                var impact = new Impact(LeavesUnrun.GetValueOrDefault(stepId, []), [.. runs.Concat((await OpenWaitsAsync(runId)).Select(w => w.StepId)).Distinct()]);
+                Confirmed(o.Key, impact, Impact.Of(o.Change));
+                foreach (var passed in impact.Skips)
+                    await TraceAsync(runId, "passed_over", passed, $"the run went on to {stepId}");
+                foreach (var running in runs)
                 {
                     await TraceAsync(runId, "cancelled", running);
                     cancelled.Add(running);
@@ -108,7 +115,7 @@ public sealed partial class FakeEngine
                     await TraceAsync(runId, "wait_closed", wait.StepId, wait.WaitId);
                 }
 
-                return $"applied: continues at {stepId}; {(cancelled.Count == 0 ? "nothing was running" : "cancelled " + string.Join(", ", cancelled))}";
+                return $"applied: continues at {stepId}; {(impact.Skips.Count == 0 ? "" : $"skipped {string.Join(", ", impact.Skips)}; ")}{(cancelled.Count == 0 ? "nothing was running" : "cancelled " + string.Join(", ", cancelled))}";
             case "instruct":
                 if (!o.Change.TryGetValue("text", out var text) || string.IsNullOrWhiteSpace(text))
                     throw new Refusal("instruct needs the instructions as text");

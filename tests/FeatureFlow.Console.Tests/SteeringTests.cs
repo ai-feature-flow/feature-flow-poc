@@ -5,8 +5,8 @@ namespace FeatureFlow.Console.Tests;
 
 /// <summary>
 /// A step's Steer ▾ and Edit step (design-v2 s4.4; plan package e), in the step's detail: each opens a form that previews
-/// its consequence, needs a reason only where the API does, and is applied with POST /runs/{id}/overrides; go to a step and re-plan list what they
-/// cancel (build-console-b2 plan s1.2); Edit step adds instructions to the next prompt (s1.3); what the core would refuse on
+/// its consequence, needs a reason only where the API does, and is applied with POST /runs/{id}/overrides; what the engine
+/// says one would cancel or leave unrun is listed and confirmed first; Edit step adds instructions to the next prompt (s1.3); what the core would refuse on
 /// the step now is disabled with why.
 /// </summary>
 public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
@@ -45,9 +45,10 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
     }
 
     [Fact]
-    public async Task Go_to_a_step_lists_what_it_cancels_and_sends_the_target_with_clean_up()
+    public async Task Go_to_a_step_lists_what_the_engine_cancels_and_leaves_unrun_and_does_it_once_confirmed()
     {
         await OpenStepAsync(s => s.Tickets[3], "implement");
+        Engine.LeavesUnrun["plan.plan"] = ["verify.tests"];
 
         await Steer.ClickAsync();
         await Item("Go to a step…").ClickAsync();
@@ -55,11 +56,7 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         await Expect(target).ToHaveValueAsync("implement");
         var consequence = Dialog.GetByRole(AriaRole.Note, new() { Name = "Consequence" });
         await Expect(consequence).ToContainTextAsync("The run continues at implement");
-        // Ticket 4's implementer runs with a question open, and a triage waits on a person: both are cancelled.
-        var cancelled = consequence.GetByRole(AriaRole.List, new() { Name = "Cancelled" });
-        await Expect(cancelled).ToContainTextAsync("implement (waiting: question)");
-        await Expect(cancelled).ToContainTextAsync("verify.fix.person_triage (waiting: gate)");
-
+        await Expect(consequence).ToContainTextAsync("Your reason is given to it as why it runs.");
         await target.SelectOptionAsync("plan.plan");
         await Dialog.GetByLabel("Clean up: reset the branch first").CheckAsync();
         await Expect(consequence).ToContainTextAsync("The run continues at plan.plan, after the branch is reset to where that step started");
@@ -67,35 +64,58 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         await Dialog.GetByLabel("Reason (required)").FillAsync("the plan missed the export");
         await Apply.ClickAsync();
 
-        // The engine's reply names what it cancelled; the popup stays until closed.
-        await Expect(Dialog.GetByRole(AriaRole.Status)).ToContainTextAsync("applied: continues at plan.plan; cancelled", new() { Timeout = 5_000 });
-        var o = Assert.Single(Engine.Overrides);
+        // Ticket 4's implementer runs with a question open, and a triage waits on a person. Nothing is done yet.
+        var asked = Dialog.GetByRole(AriaRole.Note, new() { Name = "To confirm" });
+        var cancelled = asked.GetByRole(AriaRole.List, new() { Name = "Cancelled" });
+        await Expect(cancelled).ToContainTextAsync("implement (waiting: question)", new() { Timeout = 5_000 });
+        await Expect(cancelled).ToContainTextAsync("verify.fix.person_triage (waiting: gate)");
+        await Expect(asked.GetByRole(AriaRole.List, new() { Name = "Protected steps left unrun" })).ToContainTextAsync("verify.tests");
+        // Another target is another question.
+        await target.SelectOptionAsync("implement");
+        await Expect(asked).ToHaveCountAsync(0);
+        await target.SelectOptionAsync("plan.plan");
+        await Dialog.GetByRole(AriaRole.Button, new() { Name = "Confirm", Exact = true }).ClickAsync();
+
+        // The engine's reply names what it did; the popup stays until closed.
+        await Expect(Dialog.GetByRole(AriaRole.Status)).ToContainTextAsync("applied: continues at plan.plan; skipped verify.tests; cancelled", new() { Timeout = 5_000 });
+        var o = Engine.Overrides[^1];
         Assert.Equal(("go_to", "plan.plan", "the plan missed the export", "true"), (o.Key, o.StepId, o.Reason, o.Change["clean_up"]));
+        Assert.Equal("verify.tests", o.Change["skips"]);
+        Assert.Equal(["implement", "verify.fix.person_triage"], o.Change["cancels"].Split(',').Order());
         await Dialog.GetByRole(AriaRole.Button, new() { Name = "Done", Exact = true }).ClickAsync();
         await Expect(Dialog).ToHaveCountAsync(0);
     }
 
     [Fact]
-    public async Task Go_to_lists_the_parallel_it_stops_and_says_the_reason_reaches_the_target_only_for_an_agent_step()
+    public async Task A_running_step_is_skipped_once_its_cancelling_is_confirmed_and_a_run_that_moved_on_asks_again()
     {
         var s = await Engine.ProjectTreeAsync();
-        // A reviewer runs in its parallel, which the core stops without deciding its join (RunCore.MoveTo).
-        await Engine.TraceAsync(s.Tickets[3], "entered", "verify.review.review", "2 branch(es), join all");
-        await Engine.TraceAsync(s.Tickets[3], "started", "verify.review.review_0.assess", "execution 1");
-        await OpenAsync($"#/runs/{s.Root}/steps/{s.Tickets[3]}/implement");
+        await Engine.TraceAsync(s.Tickets[0], "started", "implement", "execution 1");
+        await OpenAsync($"#/runs/{s.Root}/steps/{s.Tickets[0]}/implement");
 
         await Steer.ClickAsync();
         await Item("Go to a step…").ClickAsync();
-        var consequence = Dialog.GetByRole(AriaRole.Note, new() { Name = "Consequence" });
-        var cancelled = consequence.GetByRole(AriaRole.List, new() { Name = "Cancelled" });
-        await Expect(cancelled).ToContainTextAsync("verify.review.review_0.assess (running)");
-        await Expect(cancelled).ToContainTextAsync("verify.review.review (its branches, stopped without deciding its join)");
-        await Expect(consequence).ToContainTextAsync("Your reason is given to it as why it runs.");
+        await Dialog.GetByLabel("Reason (required)").FillAsync("start again");
+        await Apply.ClickAsync();
+        var confirm = Dialog.GetByRole(AriaRole.Button, new() { Name = "Confirm", Exact = true });
+        await Expect(confirm).ToBeVisibleAsync(new() { Timeout = 5_000 });
+        await Engine.TraceAsync(s.Tickets[0], "started", "verify.tests", "execution 1");
+        await confirm.ClickAsync();
+        await Expect(Dialog).ToContainTextAsync("The run has moved on since you were asked", new() { Timeout = 5_000 });
+        await Expect(Dialog.GetByRole(AriaRole.List, new() { Name = "Cancelled" })).ToContainTextAsync("verify.tests");
+        await Dialog.GetByRole(AriaRole.Button, new() { Name = "Cancel", Exact = true }).ClickAsync();
 
-        // An action step is not told why it runs (Steering.cs adds the retry cause only for an agent step).
-        await Dialog.GetByLabel("Continue from").SelectOptionAsync("verify.tests");
-        await Expect(consequence).ToContainTextAsync("The run continues at verify.tests. This run only.");
-        await Expect(consequence).Not.ToContainTextAsync("why it runs");
+        await Steer.ClickAsync();
+        await Item("Skip").ClickAsync();
+        await Dialog.GetByLabel("Outcome").SelectOptionAsync("implemented");
+        await Apply.ClickAsync();
+        // Cancelling work needs a reason, so Confirm waits for one.
+        await Expect(confirm).ToBeDisabledAsync(new() { Timeout = 5_000 });
+        await Dialog.GetByLabel("Reason (required)").FillAsync("done by hand");
+        await confirm.ClickAsync();
+        await Expect(Dialog).ToHaveCountAsync(0, new() { Timeout = 5_000 });
+        var o = Engine.Overrides[^1];
+        Assert.Equal(("skip", "implement", "done by hand", "implement"), (o.Key, o.StepId, o.Reason, o.Change["cancels"]));
     }
 
     [Fact]
@@ -115,12 +135,13 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         await Expect(target).ToHaveValueAsync("plan.plan");
         await Expect(target.Locator("option[value='approve_spec']")).ToHaveCountAsync(0);
         await Expect(Dialog.GetByRole(AriaRole.Note, new() { Name = "Consequence" })).ToContainTextAsync("The run goes back to plan.plan to plan again");
-        await Expect(Dialog.GetByRole(AriaRole.Note, new() { Name = "Consequence" })).ToContainTextAsync("approve_spec (waiting: gate)");
         await Dialog.GetByLabel("Reason (required)").FillAsync("split the export into its own ticket");
         await Apply.ClickAsync();
+        await Expect(Dialog.GetByRole(AriaRole.List, new() { Name = "Cancelled" })).ToContainTextAsync("approve_spec (waiting: gate)", new() { Timeout = 5_000 });
+        await Dialog.GetByRole(AriaRole.Button, new() { Name = "Confirm", Exact = true }).ClickAsync();
 
         await Expect(Dialog.GetByRole(AriaRole.Status)).ToContainTextAsync("applied: continues at plan.plan", new() { Timeout = 5_000 });
-        var o = Assert.Single(Engine.Overrides);
+        var o = Engine.Overrides[^1];
         Assert.Equal(("replan", "plan.plan", "split the export into its own ticket", "false"), (o.Key, o.StepId, o.Reason, o.Change["clean_up"]));
     }
 
@@ -266,6 +287,8 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
         await Dialog.GetByLabel("Continue from").SelectOptionAsync("plan.plan");
         await Dialog.GetByLabel("Clean up: reset the branch first").CheckAsync();
         await Dialog.GetByLabel("Reason (required)").FillAsync("the plan missed the export");
+        await Apply.ClickAsync();
+        await Expect(Dialog.GetByRole(AriaRole.Note, new() { Name = "To confirm" })).ToBeVisibleAsync(new() { Timeout = 5_000 });
         await Shot("steer-go-to");
         await Page.Keyboard.PressAsync("Escape");
         await Expect(Dialog).ToHaveCountAsync(0);

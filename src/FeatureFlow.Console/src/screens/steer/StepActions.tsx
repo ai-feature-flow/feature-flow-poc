@@ -12,7 +12,7 @@ const running = (status: string): boolean => status === "running" || status === 
 /**
  * Why the core would refuse a steer on the step now (Steering.cs: BreakpointError, SkipError, GrantError), or null: a
  * breakpoint is set only on a step that is neither running nor waiting, and cleared at any time; a step is skipped unless
- * it is running or has a patch awaiting approval, and a protected one only with skip_protected; attempts go only to a
+ * it has a patch awaiting approval, and a protected one only with skip_protected; attempts go only to a
  * step that uses them (an agent or an action). Go to and re-plan need only the key: the target is chosen in the form, and
  * the run's overrides are empty once it has ended.
  */
@@ -26,7 +26,7 @@ function refusal(kind: SteerKind, step: Step, may: (key: string) => boolean): st
       if (!may("skip")) return "you may not skip steps here";
       if (step.protected && !may("skip_protected")) return "a protected step";
       if (outcomesOf(step).length === 0) return "it has no outcome to skip with";
-      return running(step.status) || step.status === "waiting(patch_approval)" ? "not while it runs" : null;
+      return step.status === "waiting(patch_approval)" ? "answer its patch first" : null;
     case "grant_attempts":
       if (!may("grant_attempts")) return "you may not grant attempts here";
       return step.form === "agent" || step.form === "action" ? null : "a decision uses no attempts";

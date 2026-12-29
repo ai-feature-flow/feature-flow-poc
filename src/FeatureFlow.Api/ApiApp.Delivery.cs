@@ -37,7 +37,7 @@ public static partial class ApiApp
                 var message = e is RpcException ? $"run {runId} has ended or cannot take updates: {e.Message}" : e.InnerException?.Message ?? e.Message;
                 state = DeliveryStates.Refused;
                 result = "refused: " + message;
-                reply = Error(409, message);
+                reply = Error(409, message, e.InnerException is ApplicationFailureException { ErrorType: RunWorkflowNames.Unconfirmed } asks ? asks.Details.ElementAt<Impact>(0) : null);
             }
 
             var written = await Records.AppendAsync(record(state, result), CancellationToken.None);

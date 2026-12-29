@@ -17,7 +17,7 @@ public sealed partial class RunCore
     public static readonly IReadOnlyList<string> OverridableTypes = ["tasks", "prompts", "skills", "artifact_types"];
 
     /// <summary>Why a steering input would be refused now, or null: the check <see cref="RouteOverride"/> makes of an override's input.</summary>
-    public string? SteeringCheck(RunInput input) =>
+    public Refused? SteeringCheck(RunInput input) =>
         State.Status != RunStatus.Running ? $"the run has ended ({State.Status.Name()})" : SteeringError(input);
 
     // ---- The override update (docs/05 section 5) ------------------------------------------------------
@@ -40,7 +40,7 @@ public sealed partial class RunCore
         if (State.Overrides.FirstOrDefault(a => a.Id == o.OverrideId) is { } previous)
             return previous.Key == o.Key ? new Duplicate(previous.Result) : new Refused($"conflict: override {o.OverrideId} was already applied as {previous.Key}");
         if (OverrideError(o) is { } error)
-            return new Refused(error);
+            return error;
         return o.Key switch
         {
             Overrides.OverrideLibrary => new StoresLibrary(o.Change["item"], o.Change["with"]),
@@ -58,6 +58,7 @@ public sealed partial class RunCore
     {
         string result;
         var close = false;
+        var running = o.StepId is not null && Running().Contains(o.StepId);
         if (stored is not null)
             result = stored;
         else
@@ -75,8 +76,9 @@ public sealed partial class RunCore
                     result = close ? "aborted; its open pull requests will be closed" : "aborted";
                     break;
                 case Applies { Input: RunMoved moved }:
-                    var stopped = Move(moved);
-                    result = $"applied: continues at {FindIn(moved.StepId)}; {(stopped.Count == 0 ? "nothing was running" : "cancelled " + string.Join(", ", stopped))}";
+                    var (skipped, stopped) = Move(moved);
+                    result = $"applied: continues at {FindIn(moved.StepId)}; {(skipped.Count == 0 ? "" : $"skipped {string.Join(", ", skipped)}; ")}"
+                             + (stopped.Count == 0 ? "nothing was running" : "cancelled " + string.Join(", ", stopped));
                     break;
                 case Applies p:
                     var applied = Apply(p.Input);
@@ -85,6 +87,7 @@ public sealed partial class RunCore
                     result = o.Key switch
                     {
                         Overrides.Amend or Overrides.ChangeRole => $"applied: plan revision {State.Revision}",
+                        Overrides.Skip when running => "applied: cancelled and skipped",
                         Overrides.Skip when State.Skips.ContainsKey(o.StepId!) => "applied: skipped when the run reaches it",
                         Overrides.Skip => "applied: skipped",
                         _ => "applied",
@@ -102,7 +105,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>Why an override would be refused now, or null: its key and arguments, then the core's own check.</summary>
-    string? OverrideError(OverrideArgs o)
+    Refused? OverrideError(OverrideArgs o)
     {
         if (!UpdateKeys.Contains(o.Key))
             return Overrides.IsKey(o.Key)
@@ -158,14 +161,14 @@ public sealed partial class RunCore
     static RunInput? SteeringInput(OverrideArgs o) => o.Key switch
     {
         Overrides.Breakpoint => new BreakpointSet(o.StepId!, Bool(o.Change, "set") ?? true, o.Actor),
-        Overrides.Skip => new StepSkipped(o.StepId!, o.Change["outcome"], o.Actor, o.Reason, Holds(o, Overrides.SkipProtected)),
+        Overrides.Skip => new StepSkipped(o.StepId!, o.Change["outcome"], o.Actor, o.Reason, Holds(o, Overrides.SkipProtected), Impact.Of(o.Change)),
         Overrides.GrantAttempts => new AttemptsGranted(o.StepId, long.Parse(o.Change["attempts"], System.Globalization.CultureInfo.InvariantCulture),
             Holds(o, Overrides.GrantAttemptsBeyond), o.Actor, o.Reason),
         Overrides.RaiseWorkItems => new WorkItemsRaised(WorkItems.More(o.Change)!.Value, o.Actor),
         Overrides.ChangeRole => new RoleChanged(o.StepId!, o.Change["role"], o.Actor, o.Reason),
         Overrides.Amend when ReadPatch(o.Change["patch"], out _) is { } patch =>
             new PatchProposed(patch with { Reason = $"amend {By(o.Actor, o.Reason)}" }, new Proposer("human", null), Holds(o, Overrides.AmendProtected)),
-        Overrides.GoTo or Overrides.Replan => new RunMoved(o.StepId!, Bool(o.Change, "clean_up") ?? false, o.Key == Overrides.Replan, o.Actor, o.Reason),
+        Overrides.GoTo or Overrides.Replan => new RunMoved(o.StepId!, Bool(o.Change, "clean_up") ?? false, o.Key == Overrides.Replan, o.Actor, o.Reason, Impact.Of(o.Change)),
         Overrides.Instruct => new StepInstructed(o.StepId!, o.Change["text"], o.Actor, Holds(o, Overrides.InstructProtected)),
         _ => null,
     };
@@ -188,7 +191,7 @@ public sealed partial class RunCore
     }
 
     /// <summary>Why a steering input would be refused now, or null; the update validator's check as well as the handler's.</summary>
-    string? SteeringError(RunInput input) => input switch
+    Refused? SteeringError(RunInput input) => input switch
     {
         BreakpointSet b => BreakpointError(b),
         StepSkipped s => SkipError(s),
@@ -199,7 +202,7 @@ public sealed partial class RunCore
             : proposer.Agent?.Planning is null ? $"{p.StepId} has no planning authority, so it may not propose a library override"
             : p.Content is null ? "a library override proposal needs with, the new content"
             : LibraryItemError(p.Item),
-        RunMoved m => MoveError(m),
+        RunMoved m => MoveError(m, Stopping()),
         StepInstructed s => InstructError(s),
         _ => null,
     };
@@ -207,7 +210,7 @@ public sealed partial class RunCore
     ApplyResult Steer(RunInput input)
     {
         if (SteeringError(input) is { } error)
-            return ApplyResult.Refused(error);
+            return ApplyResult.Refused(error.Error);
         switch (input)
         {
             case BreakpointSet b:
@@ -258,11 +261,11 @@ public sealed partial class RunCore
 
     /// <summary>
     /// The recovery answers' checks (<see cref="RecoveryError"/>), for a run that may be doing anything: the target is in the
-    /// plan, re-plan's has planning authority, <c>clean_up</c> does not aim at a decision, and no protected step is left unrun
-    /// by moving every position the run has to the target. A target inside a parallel or chain is entered only when every
+    /// plan, re-plan's has planning authority, <c>clean_up</c> does not aim at a decision, and the person confirmed the steps
+    /// it cancels (<paramref name="stopping"/>) and the protected steps left unrun by moving every position to the target. A target inside a parallel or chain is entered only when every
     /// container round it has decided its join, so that its branch runs again as a recovery's go to does (<see cref="Reopen"/>).
     /// </summary>
-    string? MoveError(RunMoved m)
+    Refused? MoveError(RunMoved m, IReadOnlyList<string> stopping)
     {
         var how = m.Replan ? "re-plan" : "go to";
         if (FindIn(m.StepId) is not { } target)
@@ -280,17 +283,26 @@ public sealed partial class RunCore
             lane = StepById(owner)?.Lane ?? "";
         }
 
-        return Bypasses(Positions(), target);
+        return Unconfirmed(m.Replan ? $"re-plan from {target}" : $"go to {target}", new([.. Bypassed(Positions(), target)], stopping), m.Confirmed, m.Reason);
     }
 
-    /// <summary>Moves the run (<see cref="MoveTo"/>); an agent target is told who sent it there and why, as a retry cause (LOG 513).</summary>
-    List<string> Move(RunMoved m)
+    /// <summary>The steps running now, and those interrupted and waiting to resume.</summary>
+    IEnumerable<string> Running() => State.InFlight.Concat(State.Pending.Where(e => e.Resumes).Select(e => e.StepId)).Distinct();
+
+    /// <summary>What a move would cancel, as <see cref="MoveTo"/> does: the running steps, active parallels and chains, and the steps (else the wait itself) with an open wait.</summary>
+    List<string> Stopping() =>
+        Running().Concat(State.Containers.Where(c => c.Value.Active).Select(c => c.Key))
+            .Concat(State.Waits.Select(w => w.StepId.Length > 0 ? w.StepId : w.Id)).Distinct().ToList();
+
+    /// <summary>Moves the run (<see cref="MoveTo"/>); an agent target is told who sent it there and why, as a retry cause (LOG 513). Returns what it skipped and stopped.</summary>
+    (List<string> Skipped, List<string> Stopped) Move(RunMoved m)
     {
         var target = FindIn(m.StepId)!;
+        var skipped = PassOver(Positions(), target, m.Confirmed?.Skips);
         if (StepById(target) is { Form: StepForm.Agent })
             AddContext(ContextKinds.RetryCause, target, Executions(target),
                 $"{(m.Replan ? "re-plan" : "go to")} by {m.Actor} sent the run here{(string.IsNullOrWhiteSpace(m.Reason) ? "" : ": " + m.Reason.Trim())}");
-        return MoveTo(target, m.CleanUp);
+        return (skipped, MoveTo(target, m.CleanUp));
     }
 
     // ---- A person's instructions for a step's next prompt ---------------------------------------------
@@ -337,7 +349,7 @@ public sealed partial class RunCore
 
     // ---- Skips ------------------------------------------------------------------------------------
 
-    string? SkipError(StepSkipped s)
+    Refused? SkipError(StepSkipped s)
     {
         if (StepById(s.StepId) is not { } step)
             return $"{s.StepId} is not a step of plan revision {State.Revision}";
@@ -346,25 +358,26 @@ public sealed partial class RunCore
             return $"{s.StepId}: '{s.Outcome}' is not an outcome of the step ({string.Join(", ", outcomes)})";
         if (step.Protected && !s.MayTouchProtected)
             return $"{s.StepId} is protected: skipping it needs {Model.Overrides.SkipProtected}";
-        if (State.InFlight.Contains(s.StepId) || State.Pending.Any(e => e.StepId == s.StepId && e.Resumes))
-            return $"{s.StepId} is running; a running step cannot be skipped";
         if (State.Containers.TryGetValue(s.StepId, out var container) && container.Active)
             return $"{s.StepId} has started its branches; skip the branches, or wait for its join";
         if (State.Waits.Any(w => w.StepId == s.StepId && w.Kind == WaitKind.PatchApproval && !w.FromChild && w.LibraryItem is null))
             return $"{s.StepId} has a patch awaiting approval; answer it first";
-        return null;
+        return Running().Contains(s.StepId) ? Unconfirmed($"skip {s.StepId}", new([], [s.StepId]), s.Confirmed, s.Reason) : null;
     }
 
     /// <summary>
-    /// A step at a decision, breakpoint or intervention is skipped at once; otherwise it is skipped when the run next
+    /// A running step is cancelled and skipped at once, as is one at a decision, breakpoint or intervention; otherwise it is skipped when the run next
     /// reaches it (<see cref="Enter"/>).
     /// </summary>
     void Skip(StepSkipped s)
     {
         Trace(new TraceEntry("skip_set", s.StepId, $"{s.Outcome} {By(s.Actor, s.Reason)}") { Outcome = s.Outcome });
         State.Skips[s.StepId] = s.Outcome;
+        var running = Running().Contains(s.StepId);
+        if (running)
+            Stop(s.StepId);
         var waits = State.Waits.Where(w => w.StepId == s.StepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint or WaitKind.Intervention).ToList();
-        if (waits.Count == 0)
+        if (waits.Count == 0 && !running)
             return;
         foreach (var wait in waits)
             CloseWaitFor(wait, WaitEnds.Withdrawn);

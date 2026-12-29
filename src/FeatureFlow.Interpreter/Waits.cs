@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using FeatureFlow.Interpreter.Wire;
@@ -17,7 +18,12 @@ public abstract record AnswerRoute;
 public sealed record Duplicate(string? Result = null) : AnswerRoute;
 
 /// <summary>Refused: a conflicting answer, a question that timed out, an answer of the wrong kind, or one the run would not apply.</summary>
-public sealed record Refused(string Error) : AnswerRoute;
+/// <remarks><see cref="Confirm"/> is set where the person may go on by confirming what the action would do now.</remarks>
+public sealed record Refused(string Error, Impact? Confirm = null) : AnswerRoute
+{
+    [return: NotNullIfNotNull(nameof(error))]
+    public static implicit operator Refused?(string? error) => error is null ? null : new Refused(error);
+}
 
 /// <summary>Accepted: the core input the answer stands for, which <see cref="RunCore.Answer"/> applies.</summary>
 public sealed record Applies(RunInput Input) : AnswerRoute;
@@ -105,11 +111,11 @@ public sealed partial class RunCore
                 if (!choices.Contains(name) || Recoveries.Parse(name) is not { } kind)
                     return new Refused($"{a.WaitId} is a{(wait.Kind == WaitKind.Breakpoint ? " breakpoint" : "n intervention")}: answer {Or(choices)}");
                 input = new InterventionAnswered(a.WaitId,
-                    new Recovery(kind, a.StepId, a.CleanUp, a.Attempts, a.Status is null ? null : RunStatuses.Parse(a.Status), a.BeyondHardCeiling, a.Reason));
+                    new Recovery(kind, a.StepId, a.CleanUp, a.Attempts, a.Status is null ? null : RunStatuses.Parse(a.Status), a.BeyondHardCeiling, a.Reason, a.Skips));
                 break;
         }
 
-        return InputError(input) is { } error ? new Refused(error) : new Applies(input);
+        return InputError(input) is { } refusal ? refusal : new Applies(input);
     }
 
     /// <summary>
@@ -162,14 +168,15 @@ public sealed partial class RunCore
 
     /// <summary>What an answer is compared by: a decision's outcome or a question's text, else the action with its arguments.</summary>
     public static string Key(AnswerArgs a) =>
-        a.Outcome ?? string.Join(" ", new[] { a.Action, a.StepId, a.CleanUp ? "clean_up" : null, a.Attempts > 0 ? a.Attempts.ToString(CultureInfo.InvariantCulture) : null, a.Status }
+        a.Outcome ?? string.Join(" ", new[] { a.Action, a.StepId, a.CleanUp ? "clean_up" : null, a.Attempts > 0 ? a.Attempts.ToString(CultureInfo.InvariantCulture) : null, a.Status,
+                a.Skips is { Count: > 0 } ? "skips " + string.Join(", ", a.Skips) : null }
             .Where(x => x is not null));
 
     /// <summary>Who did something and why: <c>by &lt;actor&gt;</c>, with <c>: &lt;reason&gt;</c> only when the person gave one (LOG 502).</summary>
     static string By(string actor, string? reason) => string.IsNullOrWhiteSpace(reason) ? $"by {actor}" : $"by {actor}: {reason}";
 
     /// <summary>Why the core would refuse an answer's input now, or null.</summary>
-    string? InputError(RunInput input) => input switch
+    Refused? InputError(RunInput input) => input switch
     {
         DecisionAnswered d => GateAnswerError(d, out _),
         InterventionAnswered i => RecoveryError(i, out _),

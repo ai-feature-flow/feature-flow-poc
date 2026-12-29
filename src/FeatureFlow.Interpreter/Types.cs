@@ -1,3 +1,4 @@
+using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 using FeatureFlow.Model.Plans;
 using FeatureFlow.Model.Yaml;
@@ -248,9 +249,9 @@ public enum RecoveryKind
 }
 
 /// <summary>A recovery action with its arguments: the step for go to and re-plan, the attempts to grant, the status to end with.</summary>
-/// <remarks><see cref="BeyondHardCeiling"/> is set by the shell when the authenticated actor may grant beyond the hard ceiling (an administrator); a grant beyond it needs the person's <see cref="Reason"/> (LOG 502).</remarks>
+/// <remarks><see cref="BeyondHardCeiling"/> is set by the shell when the authenticated actor may grant beyond the hard ceiling (an administrator); a grant beyond it needs the person's <see cref="Reason"/> (LOG 502). <see cref="Skips"/> are the protected steps the person confirmed a move leaves unrun.</remarks>
 public sealed record Recovery(RecoveryKind Kind, string? StepId = null, bool CleanUp = false, long Attempts = 0, RunStatus? Status = null, bool BeyondHardCeiling = false,
-    string? Reason = null);
+    string? Reason = null, IReadOnlyList<string>? Skips = null);
 
 /// <summary>A person answered an intervention with a recovery action. The shell names the actor; the core does not need it.</summary>
 public sealed record InterventionAnswered(string WaitId, Recovery Action) : RunInput;
@@ -317,10 +318,10 @@ public sealed record BreakpointSet(string StepId, bool Set, string Actor) : RunI
 /// <summary>
 /// A person skips a step (docs/05 section 5, <c>skip</c>): the next time the run would start it, it ends with
 /// <see cref="Outcome"/>, a declared outcome, without running and without using an attempt; its record shows it was
-/// skipped. A step at a decision, a breakpoint or an intervention is skipped at once. A protected step needs
-/// <see cref="MayTouchProtected"/> (<c>skip_protected</c>).
+/// skipped. A step at a decision, a breakpoint or an intervention is skipped at once; so is a running one, which is cancelled
+/// first, once that is <see cref="Confirmed"/>. A protected step needs <see cref="MayTouchProtected"/> (<c>skip_protected</c>).
 /// </summary>
-public sealed record StepSkipped(string StepId, string Outcome, string Actor, string? Reason, bool MayTouchProtected) : RunInput;
+public sealed record StepSkipped(string StepId, string Outcome, string Actor, string? Reason, bool MayTouchProtected, Impact? Confirmed = null) : RunInput;
 
 /// <summary>
 /// A person grants attempts (docs/05 section 5, <c>grant_attempts</c>): to <see cref="StepId"/>'s allowance and the
@@ -346,9 +347,10 @@ public sealed record RoleChanged(string StepId, string Role, string Actor, strin
 /// A person moves a live run to a step (docs/05 section 5, <c>go_to</c>, or <c>replan</c> when <see cref="Replan"/>, whose
 /// target is a step with planning authority): every step in flight and its child run are cancelled, every open wait is
 /// withdrawn, every active parallel or chain stops its branches, and the run enters <see cref="StepId"/>, with
-/// <see cref="CleanUp"/> as a route's <c>clean_up</c>. The same move as the recovery answers, outside an intervention.
+/// <see cref="CleanUp"/> as a route's <c>clean_up</c>. The same move as the recovery answers, outside an intervention. It is
+/// refused while it would skip or cancel anything the person has not <see cref="Confirmed"/>.
 /// </summary>
-public sealed record RunMoved(string StepId, bool CleanUp, bool Replan, string Actor, string? Reason) : RunInput;
+public sealed record RunMoved(string StepId, bool CleanUp, bool Replan, string Actor, string? Reason, Impact? Confirmed = null) : RunInput;
 
 /// <summary>
 /// A person's instructions for an agent step's next prompt (docs/05 section 5, <c>instruct</c>): rendered after the step's

@@ -3,8 +3,20 @@ using System.Text.Json.Serialization;
 
 namespace FeatureFlow.Api.Contracts;
 
-/// <summary>Every refusal and failure the API answers: one message (docs/02 section 7), and where a document was refused, each error found in it (left out otherwise).</summary>
-public sealed record ErrorResponse(string Error, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Errors = null);
+/// <summary>
+/// Every refusal and failure the API answers: one message (docs/02 section 7), where a document was refused, each error found
+/// in it, and where the person may go on by confirming what the action would do, that (each left out otherwise).
+/// </summary>
+public sealed record ErrorResponse(
+    string Error,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Errors = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ImpactView? Confirm = null);
+
+/// <summary>
+/// What an action would do besides, by step id (docs/05 section 5): the protected steps it leaves unrun, and the steps whose
+/// work or wait it cancels. Sent again with both confirmed and a reason, the action goes ahead if it still does no more.
+/// </summary>
+public sealed record ImpactView(IReadOnlyList<string> Skips, IReadOnlyList<string> Cancels);
 
 /// <summary>
 /// The API's JSON (docs/02 section 7): snake_case property names and enum values, required constructor parameters and

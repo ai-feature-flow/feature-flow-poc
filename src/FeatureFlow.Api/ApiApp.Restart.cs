@@ -16,8 +16,8 @@ public static partial class ApiApp
 {
     /// <summary>
     /// Restarting an ended run (docs/05 section 5): a new run linked to it, with its template, parameters, library versions and
-    /// work branch, that begins at a step of its plan, or at the first. As for a start, 409 is only for a default branch
-    /// without protection, which the caller may accept; every other refusal is 400.
+    /// work branch, that begins at a step of its plan, or at the first. 409 is only for what the caller may accept: a default
+    /// branch without protection, as for a start, and protected steps left unrun; every other refusal is 400.
     /// </summary>
     static void MapRestart(WebApplication app, Handlers api) =>
         app.MapPost("/runs/{id}/restart", (HttpContext c, string id) => api.Guard(c, caller => api.RestartAsync(c, caller, id)))
@@ -41,6 +41,8 @@ public static partial class ApiApp
                 return Error(404, $"no run {id}");
             if (Refuse(caller, ScopeOf(run), RolesForKey(Overrides.Restart), "restart a run") is { } refused)
                 return refused;
+            if (RefuseSkips(caller, ScopeOf(run), body.Skips) is { } refusedSkips)
+                return refusedSkips;
             if (run.ParentRunId is { } parent)
                 return Error(400, $"run {id} was started by run {parent}: restart the run at the top of its tree, from the step that started this one");
             if (Active(run))
@@ -63,10 +65,10 @@ public static partial class ApiApp
                 return Error(400, $"run {id} ended before its first step: re-run it from the start");
             if (at is not null)
             {
-                at = at with { StepId = body.StepId, Actor = caller.Actor, Reason = reason };
+                at = at with { StepId = body.StepId, Actor = caller.Actor, Reason = reason, Skips = body.Skips };
                 var (libraries, _) = await LockedLibrariesAsync(lockRef, new DiagnosticBag(), ct);
-                if (RunCore.Restart(libraries, LibraryReference.TryParse(was.Template)!, RunCore.ReadState(await ReadTextAsync(at.StateRef, ct)), runId, at).Error is { } error)
-                    return Error(400, $"run {id} cannot be restarted there: {error}");
+                if (RunCore.Restart(libraries, LibraryReference.TryParse(was.Template)!, RunCore.ReadState(await ReadTextAsync(at.StateRef, ct)), runId, at).Refusal is { } error)
+                    return Error(error.Confirm is null ? 400 : 409, $"run {id} cannot be restarted there: {error.Error}", error.Confirm);
             }
 
             if (!body.AcceptUnprotected && await UnprotectedAsync(was.Repositories, was.DryRun, ct) is { Count: > 0 } unprotected)
@@ -81,9 +83,12 @@ public static partial class ApiApp
                 WorkRunId = was.WorkRunId ?? id,
                 Restart = at,
             };
+            var change = new Dictionary<string, string> { ["run_id"] = runId };
+            if (body.Skips is { Count: > 0 } skips)
+                change["skips"] = string.Join(", ", skips);
             // Dated as the ended run: a second request's record then never replaces one the started run has written.
             return await LaunchAsync(start, run.UpdatedAt, new OverrideRecord(id, "override-" + Guid.NewGuid().ToString("N")[..12], Overrides.Restart, caller.Actor, reason, body.StepId,
-                new Dictionary<string, string> { ["run_id"] = runId }, "restarted", DateTimeOffset.UtcNow, DeliveryStates.Delivered), ct);
+                change, "restarted", DateTimeOffset.UtcNow, DeliveryStates.Delivered), ct);
         }
 
         static IResult AlreadyRestarted(string id, string later) => Error(400, $"run {id} was already restarted, as {later}: restart that run");

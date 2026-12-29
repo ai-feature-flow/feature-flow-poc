@@ -39,7 +39,21 @@ public sealed partial class FakeEngine : IClientInterceptor
     public delegate Task<string?> Reaction(Update update);
 
     /// <summary>An update the workflow refuses, with the core's reason.</summary>
-    public sealed class Refusal(string message) : Exception(message);
+    public sealed class Refusal(string message, Impact? confirm = null) : Exception(message)
+    {
+        /// <summary>What the person may confirm to go on.</summary>
+        public Impact? Confirm => confirm;
+    }
+
+    /// <summary>The protected steps a go to, re-plan or restart at a step leaves unrun, by that step: set by a test, since the fake does not search the plan.</summary>
+    public Dictionary<string, string[]> LeavesUnrun { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Refuses, as the core does (<c>Recovery.cs</c>, <c>Unconfirmed</c>), an action whose impact the person has not confirmed.</summary>
+    static void Confirmed(string action, Impact impact, Impact confirmed)
+    {
+        if (impact.Skips.Except(confirmed.Skips).Any() || impact.Cancels.Except(confirmed.Cancels).Any())
+            throw new Refusal($"{action} would skip {string.Join(", ", impact.Skips)} and cancel {string.Join(", ", impact.Cancels)}: confirm it", impact);
+    }
 
     /// <summary>Choices as the core lists them in a refusal (<c>Waits.cs</c>, <c>Or</c>).</summary>
     static string Or(IReadOnlyList<string> choices) =>
@@ -250,6 +264,8 @@ public sealed partial class FakeEngine : IClientInterceptor
         var action = wait.Kind == "breakpoint" ? answer.Action ?? answer.Outcome : answer.Action;
         if (action is null || !wait.Choices.Contains(action))
             throw new Refusal($"{wait.WaitId} is a{(wait.Kind == "breakpoint" ? " breakpoint" : "n intervention")}: answer {Or(wait.Choices)}");
+        if (action is "go_to" or "replan")
+            Confirmed(action, new(LeavesUnrun.GetValueOrDefault(answer.StepId!, []), []), new(answer.Skips ?? [], []));
         await CloseWaitAsync(update.RunId, answer.WaitId);
         await TraceAsync(update.RunId, "recovered", wait.StepId, action switch
         {
@@ -375,7 +391,15 @@ public sealed partial class FakeEngine : IClientInterceptor
                 // As the workflow's validator throws ApplicationFailureException: the handle's result is that failure.
                 KnownOutcome.SetValue(handle, new Temporalio.Api.Update.V1.Outcome
                 {
-                    Failure = new Temporalio.Api.Failure.V1.Failure { Message = refusal.Message, ApplicationFailureInfo = new() },
+                    Failure = new Temporalio.Api.Failure.V1.Failure
+                    {
+                        Message = refusal.Message,
+                        ApplicationFailureInfo = refusal.Confirm is null ? new() : new()
+                        {
+                            Type = RunWorkflowNames.Unconfirmed,
+                            Details = new Payloads { Payloads_ = { DataConverter.Default.PayloadConverter.ToPayload(refusal.Confirm) } },
+                        },
+                    },
                 });
             }
 
