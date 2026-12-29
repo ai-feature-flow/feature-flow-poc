@@ -8,24 +8,25 @@ using FeatureFlow.Providers.Shared;
 namespace FeatureFlow.Providers.ClaudeCode;
 
 /// <summary>
-/// Settings of a Claude Code runtime instance (docs/07 section 2): <c>model</c> and <c>executable</c>. <see cref="MaxRetries"/>,
-/// like the hold and the client's retry, is a fixed default, not a setting (LOG 91); only tests change it.
+/// Settings of a Claude Code runtime instance: <c>model</c> and <c>executable</c>. <see cref="MaxRetries"/>, like the hold and
+/// the client's retry, is a fixed default, not a setting; only tests change it.
 /// </summary>
-public sealed record ClaudeCodeOptions(string Model, string Executable = "claude", int? MaxRetries = null, TimeSpan? HookHold = null, TimeSpan? ClientRetry = null)
+public sealed record ClaudeCodeOptions(string Model, string Executable = "claude", int? MaxRetries = null, TimeSpan? HookHold = null,
+    TimeSpan? ClientRetry = null)
     : AgentRuntimeOptions(Model, Executable, HookHold, ClientRetry);
 
 /// <summary>
-/// The Claude Code runtime (docs/06 section 3.2), run in a sandbox. Ported in spirit from Spike 2's provider:
-/// <c>claude -p</c> with stream-json output and a session id fixed from the step's key so a new worker can resume it,
-/// and usage read from the result record. Its settings come from the engine alone: user settings from the
-/// engine-controlled home, no project settings, and only the engine's MCP server, so a repository cannot add hooks or tools.
+/// The Claude Code runtime, run in a sandbox: <c>claude -p</c> with stream-json output and a session id fixed from the
+/// step's key so a new worker can resume it, and usage read from the result record. Its settings come from the engine alone:
+/// user settings from the engine-controlled home, no project settings, and only the engine's MCP server, so a repository
+/// cannot add hooks or tools.
 /// </summary>
 public sealed class ClaudeCodeRuntime(ClaudeCodeOptions options, Func<ISandboxProvider> sandboxes, Func<IArtifactStoreProvider> store)
     : SandboxedAgentRuntime(options, sandboxes, store)
 {
     /// <summary>
     /// Claude Code's managed settings: root-owned and read-only in the sandbox, loaded before any other source, with
-    /// <c>allowManagedHooksOnly</c> so no hook the agent writes into its own settings runs (LOG 100).
+    /// <c>allowManagedHooksOnly</c> so no hook the agent writes into its own settings runs.
     /// </summary>
     public const string ManagedSettings = "/etc/claude-code/managed-settings.json";
 
@@ -44,7 +45,10 @@ public sealed class ClaudeCodeRuntime(ClaudeCodeOptions options, Func<ISandboxPr
         [ToolClass.Shell] = ["Bash"],
     };
 
-    /// <summary>Tools Claude Code brings with those offered: a notebook read with Read, a background shell's output and kill with Bash (LOG 445).</summary>
+    /// <summary>
+    /// Tools Claude Code brings with those offered: a notebook read with Read, a background shell's output and kill
+    /// with Bash.
+    /// </summary>
     protected override IReadOnlyDictionary<string, string> CompanionTools { get; } = new Dictionary<string, string>
     {
         ["NotebookRead"] = "Read",
@@ -62,7 +66,7 @@ public sealed class ClaudeCodeRuntime(ClaudeCodeOptions options, Func<ISandboxPr
     /// <summary>The session id for a step's key: stable, so a new worker resumes the same conversation.</summary>
     public static string SessionId(string stepKey) => StableSessionId(stepKey);
 
-    /// <summary>The settings file: the hook command for every hook, with its timeout (DR16), and nothing else.</summary>
+    /// <summary>The settings file: the hook command for every hook, with its timeout, and nothing else.</summary>
     public JsonObject Settings()
     {
         JsonArray Hook(string name) => new(new JsonObject
@@ -188,25 +192,26 @@ public sealed class ClaudeCodeRuntime(ClaudeCodeOptions options, Func<ISandboxPr
     }
 }
 
-/// <summary>The factories of this package, by type and kind, for a host to register (docs/06 section 4).</summary>
+/// <summary>The factories of this package, by type and kind, for a host to register.</summary>
 public static class ClaudeCodeProviders
 {
     public static IReadOnlyList<ProviderFactory> Factories { get; } = [Runtime()];
 
-    /// <summary>The runtime's factory. <paramref name="tune"/> lets a test change the fixed defaults (LOG 91).</summary>
+    /// <summary>The runtime's factory. <paramref name="tune"/> lets a test change the fixed defaults.</summary>
     public static ProviderFactory Runtime(Func<ClaudeCodeOptions, ClaudeCodeOptions>? tune = null) =>
         new("agent_runtime", ClaudeCodeRuntime.KindName, ["model", "executable", "model_access"], c =>
         {
             if (c.Instance.Settings["model_access"] is not YMap access || access["mode"].ScalarText() != "proxy")
-                throw new InvalidOperationException($"providers.agent_runtime.instances.{c.Instance.Name} needs model_access with mode proxy (F6)");
-            // The proxy speaks to an Anthropic API for Claude Code; `github` is Copilot CLI's (LOG 496).
+                throw new InvalidOperationException($"providers.agent_runtime.instances.{c.Instance.Name} needs model_access with mode proxy");
+            // The proxy speaks to an Anthropic API for Claude Code; `github` is Copilot CLI's.
             if (access["auth"].ScalarText() is { } auth && auth is not ("api_key" or "oauth"))
                 throw new InvalidOperationException(
                     $"providers.agent_runtime.instances.{c.Instance.Name}: model_access.auth '{auth}' is not for claude_code, which takes api_key or oauth");
             var options = new ClaudeCodeOptions(c.Setting("model") ?? "haiku", c.Setting("executable") ?? "claude");
             return new ClaudeCodeRuntime(
                 tune?.Invoke(options) ?? options,
-                () => c.Provider("sandbox") as ISandboxProvider ?? throw new InvalidOperationException("Claude Code runs in a sandbox: configure a sandbox provider"),
+                () => c.Provider("sandbox") as ISandboxProvider
+                    ?? throw new InvalidOperationException("Claude Code runs in a sandbox: configure a sandbox provider"),
                 () => c.Provider("artifact_store") as IArtifactStoreProvider ?? throw new InvalidOperationException("Claude Code needs an artifact store"));
         })
         {
