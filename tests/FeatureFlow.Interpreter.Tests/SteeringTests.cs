@@ -134,7 +134,7 @@ public class SteeringTests
     public void An_agent_patch_routing_around_a_protected_step_awaits_a_person()
     {
         // review stays reachable through build's failure, but build's passed now goes round it.
-        var core = Lib.Start("planned");
+        var core = Lib.Start("planned", new RunOptions { AutonomousLevels = ["ticket"] });
         core.Advance();
         var result = PlannerPatch(core, """
             { op: set, target: build, field: routes.passed, value: ship }
@@ -152,7 +152,7 @@ public class SteeringTests
     [InlineData("{ op: insert, before: review, step: { id: lint, action: test.run, routes: { passed: [{ when: \"false\", to: review }, { to: { end: completed } }], failed: review, baseline_failed: review } } }", "build")]
     public void An_agent_patch_that_leaves_a_protected_step_unrun_awaits_a_person(string changes, string resumeAt)
     {
-        var core = Lib.Start("planned");
+        var core = Lib.Start("planned", new RunOptions { AutonomousLevels = ["ticket"] });
         core.Advance();
         var result = PlannerPatch(core, changes, resumeAt);
         Assert.True(result.Patch!.Status == PatchStatus.Pending, string.Join("; ", result.Patch.Diagnostics));
@@ -193,25 +193,10 @@ public class SteeringTests
     [Fact]
     public void A_skip_is_refused_while_the_steps_patch_awaits_approval()
     {
-        var core = Lib.Start("planned", new RunOptions { RequireReview = true });
+        var core = Lib.Start("planned");
         core.Advance();
         Assert.Equal(PatchStatus.Pending, PlannerPatch(core, "{ op: set, target: build, field: limits, value: { attempts: 2 } }").Patch!.Status);
         Assert.Contains("patch awaiting approval", core.Check(new StepSkipped("plan", "planned", "ann", "r", true)));
-    }
-
-    [Fact]
-    public void The_organisations_require_review_makes_every_agent_patch_await_a_person()
-    {
-        const string harmless = "{ op: set, target: build, field: limits, value: { attempts: 2 } }";
-        var core = Lib.Start("planned", new RunOptions { RequireReview = true });
-        core.Advance();
-        var result = PlannerPatch(core, harmless);
-        Assert.Equal(PatchStatus.Pending, result.Patch!.Status);
-        Assert.Contains("planning.require_review", Assert.Single(result.Patch.Diagnostics).Message);
-
-        var free = Lib.Start("planned");
-        free.Advance();
-        Assert.Equal(PatchStatus.Applied, PlannerPatch(free, harmless).Patch!.Status);
     }
 
     [Fact]

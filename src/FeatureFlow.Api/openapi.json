@@ -4596,6 +4596,10 @@
           "accept_unprotected": {
             "type": "boolean",
             "default": false
+          },
+          "approve_plans": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

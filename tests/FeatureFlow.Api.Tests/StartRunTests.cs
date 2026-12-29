@@ -127,6 +127,20 @@ public sealed class StartRunTests : IAsyncDisposable
             ApiWorld.PostAsync(world.As("eve", "steerer"), "runs", $$"""{ "template": "probe:templates/one", "repositories": {{repositories}} }""");
     }
 
+    /// <summary>Docs/05 section 6: whoever starts a run may only make its planning stricter; there is no field that loosens it.</summary>
+    [Fact]
+    public async Task A_start_may_ask_that_a_person_approves_every_plan()
+    {
+        var client = world.As("eve", "steerer");
+        const string start = """{ "template": "probe:templates/one", "repositories": ["acme/api"]MORE }""";
+
+        var (plain, plainBody) = await ApiWorld.PostAsync(client, "runs", start.Replace("MORE", "", StringComparison.Ordinal));
+        var (strict, strictBody) = await ApiWorld.PostAsync(client, "runs", start.Replace("MORE", ", \"approve_plans\": true", StringComparison.Ordinal));
+
+        Assert.True((plain, strict) == (HttpStatusCode.Created, HttpStatusCode.Created), plainBody + strictBody);
+        Assert.Equal([false, true], world.Temporal.Starts.Select(s => s.ApprovePlans));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -35,7 +35,7 @@ public sealed class ShowPolicyTests : IDisposable
 
         Assert.Equal(0, code);
         Assert.Empty(error);
-        Assert.Contains("approve_spec auto-resolution: resolves 'approved' at once, actor policy", output, StringComparison.Ordinal);
+        Assert.Contains("approve_spec plan approval: a person answers", output, StringComparison.Ordinal);
         Assert.Contains("from: library default_approval of ticket.spec_approval", output, StringComparison.Ordinal);
         Assert.Contains("no --organisation given", output, StringComparison.Ordinal);
     }

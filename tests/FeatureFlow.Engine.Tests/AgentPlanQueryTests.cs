@@ -27,7 +27,7 @@ public class AgentPlanQueryTests
             agent:
               role: std:roles/planner
               task: std:tasks/repair_failures
-              planning: { targets: [self], review: required }
+              planning: { targets: [self] }
             outcomes: { planned: success, blocked: blocked }
           - id: build
             action: test.run
@@ -79,11 +79,11 @@ public class AgentPlanQueryTests
 
         var plan = workflow.AgentPlan(new AgentPlanQuery("run-1/plan/1", "self"));
         var preview = workflow.PatchPreview(new PatchPreviewQuery("run-1/plan/1", Patch, ToParent: false));
-        var child = workflow.ChildPatchPreview(new ChildPatchPreviewQuery("run-1.kid.1", "plan", Patch, false));
+        var child = workflow.ChildPatchPreview(new ChildPatchPreviewQuery("run-1.kid.1", "plan", Patch));
 
         Assert.Equal((AgentPlanView.Ok, "plan"), (plan.Status, plan.You!.StepId));
         Assert.Equal(PatchPreview.NeedsApproval, preview.Status);
-        Assert.Contains("plan has planning.review: required", preview.Reasons.Single());
+        Assert.Contains("a person approves every change to a plan at level ticket", preview.Reasons.Single());
         Assert.Equal(PatchPreview.Unavailable, child.Status);
     }
 
@@ -94,6 +94,6 @@ public class AgentPlanQueryTests
 
         Assert.Equal(AgentPlanView.Unavailable, workflow.AgentPlan(new AgentPlanQuery("run-1/plan/1", "self")).Status);
         Assert.Equal(PatchPreview.Unavailable, workflow.PatchPreview(new PatchPreviewQuery("run-1/plan/1", Patch, false)).Status);
-        Assert.Equal(PatchPreview.Unavailable, workflow.ChildPatchPreview(new ChildPatchPreviewQuery("c", "plan", Patch, false)).Status);
+        Assert.Equal(PatchPreview.Unavailable, workflow.ChildPatchPreview(new ChildPatchPreviewQuery("c", "plan", Patch)).Status);
     }
 }

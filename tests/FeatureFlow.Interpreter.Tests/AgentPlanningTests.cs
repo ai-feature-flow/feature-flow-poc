@@ -9,7 +9,7 @@ namespace FeatureFlow.Interpreter.Tests;
 
 /// <summary>
 /// An agent's planning authority in the core (design note, agent planning, s1 to s6): the plan an agent may see, the preview of
-/// its patch, which must be what the patch path then does, <c>planning.templates</c>, a child's <c>review</c> held at the parent,
+/// its patch, which must be what the patch path then does, <c>planning.templates</c>, a child's patch held or applied by its parent's level,
 /// and the approval prompt.
 /// </summary>
 public class AgentPlanningTests
@@ -47,7 +47,7 @@ public class AgentPlanningTests
             agent:
               role: std:roles/planner
               task: std:tasks/repair_failures
-              planning: { targets: [parent], review: required }
+              planning: { targets: [parent] }
             outcomes: { planned: success, blocked: blocked }
             routes: { planned: { end: completed }, blocked: { escalate: true } }
         """;
@@ -70,7 +70,6 @@ public class AgentPlanningTests
 
     static readonly Probe Lib = new("agent-planning",
         ("auto", Planned("auto", "planning: { targets: [self] }")),
-        ("required", Planned("required", "planning: { targets: [self], review: required }")),
         ("granted", Planned("granted", "planning: { targets: [self], templates: [probe:templates/kid] }")),
         ("parent_only", Planned("parent_only", "planning: { targets: [parent] }")),
         ("none", Planned("none", "skills: []")),
@@ -107,8 +106,10 @@ public class AgentPlanningTests
 
     static RunInfo Run(string? parent = null) => new("run-1", ["acme/api"], new Dictionary<string, YNode>(), parent);
 
-    static RunCore Started(string template, RunOptions? options = null, string? parent = null)
+    /// <summary>A run at levels where agents plan alone, unless <paramref name="approve"/> leaves the default.</summary>
+    static RunCore Started(string template, RunOptions? options = null, string? parent = null, bool approve = false)
     {
+        options = (options ?? new RunOptions()) with { AutonomousLevels = approve ? [] : ["ticket", "epic"] };
         var (core, d) = RunCore.Start(Lib.Libraries, Probe.Ref(template), Run(parent), options);
         Assert.True(core is not null, string.Join("\n", d));
         foreach (var start in core!.Advance().OfType<StartChild>())
@@ -144,7 +145,6 @@ public class AgentPlanningTests
     public static TheoryData<string, string, string, long> Cases => new()
     {
         { "auto", InsertLint, PatchPreview.Applies, 1 },
-        { "required", InsertLint, PatchPreview.NeedsApproval, 1 },
         { "auto", TouchReview, PatchPreview.NeedsApproval, 1 },
         { "auto", ChangeRole, PatchPreview.Refused, 1 },
         { "auto", AboveCap, PatchPreview.Refused, 1 },
@@ -184,7 +184,7 @@ public class AgentPlanningTests
         Assert.Contains("no planning authority over this run's plan", Started("none").PreviewPatch(new(Key, Doc(InsertLint), false)).Messages.Single());
         Assert.Contains("no planning authority over this run's plan", Started("parent_only").PreviewPatch(new(Key, Doc(InsertLint), false)).Messages.Single());
         Assert.Contains("an agent never changes a role (P8)", Started("auto").PreviewPatch(new(Key, Doc(ChangeRole), false)).Messages.Single());
-        Assert.Contains("has planning.review: required", Started("required").PreviewPatch(new(Key, Doc(InsertLint), false)).Reasons.Single());
+        Assert.Contains("a person approves every change to a plan at level ticket", Started("auto", approve: true).PreviewPatch(new(Key, Doc(InsertLint), false)).Reasons.Single());
         Assert.Contains("touches protected step review (F3)", Started("auto").PreviewPatch(new(Key, Doc(TouchReview), false)).Reasons.Single());
         Assert.Equal(PatchPreview.Unavailable, Started("auto").PreviewPatch(new("run-1/plan/2", Doc(InsertLint), false)).Status);
     }
@@ -220,7 +220,7 @@ public class AgentPlanningTests
     [Fact]
     public void The_agents_plan_shows_its_step_authority_and_steps_but_not_what_a_wait_holds()
     {
-        var core = Started("required", new RunOptions { AllowedRoles = ["planner"], RequireReview = true });
+        var core = Started("auto", new RunOptions { AllowedRoles = ["planner"] }, approve: true);
         Assert.True(core.Apply(new QuestionOpened("q1", "plan", Key, "SECRET question for a person", ["yes"], TimeSpan.FromHours(1), DateTimeOffset.UnixEpoch)).Accepted);
 
         var view = core.AgentPlan(new AgentPlanQuery(Key, "self"));
@@ -229,7 +229,8 @@ public class AgentPlanningTests
         Assert.Equal(new AgentPlanSelf("plan", 1), view.You);
         Assert.Equal(["self"], view.Authority!.Targets);
         Assert.Equal(["planner"], view.Authority.AllowedRoles!);
-        Assert.Equal(("required", true), (view.Authority.Review, view.Authority.RequireReview));
+        Assert.Equal("a person approves every change to a plan at level ticket", view.Authority.Approval);
+        Assert.Null(Started("auto").AgentPlan(new AgentPlanQuery(Key, "self")).Authority!.Approval);
         Assert.Equal(["plan", "build", "review", "ship"], view.Steps.Select(s => s.Id));
         var plan = view.Steps[0];
         Assert.Equal(("agent", "planner", "waiting(question)"), (plan.Form, plan.What, plan.Status));
@@ -303,14 +304,13 @@ public class AgentPlanningTests
         $"  - {{ op: {op}, step: {{ id: {id}, agent: {{ role: std:roles/planner, task: std:tasks/repair_failures, planning: {planning} }}, outcomes: {{ planned: success, blocked: blocked }} }} }}";
 
     /// <summary>
-    /// An agent does not widen planning authority without a person: a step the patch adds or replaces with targets, templates or
-    /// review beyond the proposer's grant waits, with the reason; the same grant applies; a child's patch adding planning is held.
+    /// An agent does not widen planning authority without a person: a step the patch adds or replaces with targets or
+    /// templates beyond the proposer's grant waits, with the reason; the same grant applies; a child's patch adding planning is held.
     /// </summary>
     [Theory]
     [InlineData("auto", "{ targets: [self, parent] }", "insert, after: build", "helper gets planning.targets parent, beyond the proposer's")]
     [InlineData("granted", "{ targets: [self], templates: [probe:templates/kid, probe:templates/parent] }", "insert, after: build",
         "helper gets planning.templates probe:templates/parent, outside the proposer's")]
-    [InlineData("required", "{ targets: [self], review: auto }", "insert, after: build", "helper gets planning.review: auto, where the proposer's is required")]
     [InlineData("auto", "{ targets: [self, parent] }", "replace, target: plan", "plan_again gets planning.targets parent, beyond the proposer's")]
     [InlineData("auto", "{ targets: [self] }", "insert, after: build", null)]
     public void A_step_given_wider_planning_than_the_proposers_waits_for_a_person(string template, string planning, string op, string? reason)
@@ -347,39 +347,38 @@ public class AgentPlanningTests
     }
 
     [Fact]
-    public void A_childs_review_required_is_carried_to_the_parent_whose_approval_opens_at_the_run_child_step()
+    public void A_childs_patch_is_decided_by_the_parents_level_whose_approval_opens_at_the_run_child_step()
     {
         var child = Started("kid", parent: "epic-1");
         Assert.True(child.Apply(new StepCompleted("plan", "planned", Patch: Read(Doc(AddShip, resumeAt: null)), PatchToParent: true)).Accepted);
         var sent = Assert.Single(child.Advance().OfType<SendPatchToParent>());
-        Assert.True(sent.ReviewRequired);
 
-        var parent = Started("parent");
+        var parent = Started("parent", approve: true);
         var childId = parent.State.Children.Single().WorkflowId;
         var yaml = PatchReader.Write(sent.Patch);
-        var preview = parent.PreviewChildPatch(new ChildPatchPreviewQuery(childId, "plan", yaml, sent.ReviewRequired));
-        var result = parent.Apply(new ChildPatchProposed("kid", sent.Patch, "plan", sent.ReviewRequired));
+        var preview = parent.PreviewChildPatch(new ChildPatchPreviewQuery(childId, "plan", yaml));
+        var result = parent.Apply(new ChildPatchProposed("kid", sent.Patch, "plan"));
 
         Assert.Equal(PatchPreview.NeedsApproval, preview.Status);
-        Assert.Contains("plan (in the child run) has planning.review: required", preview.Reasons.Single());
+        Assert.Contains("a person approves every change to a plan at level epic", preview.Reasons.Single());
         Assert.Equal(PatchStatus.Pending, result.Patch!.Status);
         var wait = parent.State.Waits.Single();
         Assert.Equal(("kid", true), (wait.StepId, wait.FromChild));
-        Assert.Equal(PatchPreview.Applies, parent.PreviewChildPatch(new(childId, "plan", yaml, false)).Status);
-        Assert.Equal(PatchPreview.Unavailable, parent.PreviewChildPatch(new("someone-else", "plan", yaml, false)).Status);
+        Assert.Equal(PatchPreview.Applies, Started("parent").PreviewChildPatch(new(childId, "plan", yaml)).Status);
+        Assert.Equal(PatchPreview.Unavailable, parent.PreviewChildPatch(new("someone-else", "plan", yaml)).Status);
     }
 
     [Fact]
     public void The_approval_prompt_is_plain_text_within_8_kb_with_reason_reasons_resume_and_changes()
     {
         var huge = new string('x', 20_000);
-        var core = Started("required");
+        var core = Started("auto", approve: true);
         var patch = Read(Doc($"  - {{ op: insert, after: build, step: {{ id: lint, action: analysis.run, name: {huge} }} }}",
             reason: "needs a lint\u0007 step"));
         core.Apply(new StepCompleted("plan", "planned", Patch: patch));
         var prompt = core.Describe(core.State.Waits.Single()).Prompt;
 
-        Assert.StartsWith("plan proposes a change to the plan (revision 1).\nReason: needs a lint step\nNeeds approval: plan has planning.review: required\n"
+        Assert.StartsWith("plan proposes a change to the plan (revision 1).\nReason: needs a lint step\nNeeds approval: a person approves every change to a plan at level ticket\n"
                           + "Continues at: build\nChanges:\n- op: insert\n  after: build\n  step:\n    id: lint\n", prompt, StringComparison.Ordinal);
         Assert.True(Encoding.UTF8.GetByteCount(prompt) <= RunCore.MaxPatchPrompt);
         Assert.EndsWith("(cut: the full patch is in the run's record)", prompt, StringComparison.Ordinal);

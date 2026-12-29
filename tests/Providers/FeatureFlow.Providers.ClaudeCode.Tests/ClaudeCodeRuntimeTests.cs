@@ -46,7 +46,7 @@ public sealed class ClaudeCodeRuntimeTests
     [Fact]
     public void Only_a_step_with_planning_is_allowed_the_planning_tools()
     {
-        var planning = Task() with { Planning = new Model.Plans.PlanningGrant(["self"], "required") };
+        var planning = Task() with { Planning = new Model.Plans.PlanningGrant(["self"], Approval: true) };
         Assert.Contains("mcp__engine__report,mcp__engine__ask_human,mcp__engine__checkpoint,mcp__engine__inspect_plan,mcp__engine__propose_patch'",
             Runtime.CommandLine(planning, "p", false));
         Assert.Equal("true", Runtime.Environment(planning, new AgentLimits(null, 2))["FF_PLANNING"]);

@@ -164,7 +164,7 @@ public class RunStartCheckTests
     [Fact]
     public void Check_22_auto_resolution_is_refused_only_where_a_rule_locks_it_off()
     {
-        var (_, plan) = Load();
+        var (_, plan) = Load(Std.AutoGate);
         var unlocked = new DiagnosticBag();
         RunStartChecks.Caps(plan, Policy(rule: new ApprovalRule("ticket.*", ["approver"], 1, false, new Cap<bool>(false, false))), Allowance, unlocked);
         Assert.Empty(Blocking(unlocked));

@@ -59,7 +59,6 @@ steps:
     decision:
       type: ticket.spec_approval
       prompt: std:prompts/spec_approval
-      auto: approved              # applied only where organisation policy allows it
     consumes: [{ name: requirements }, { name: delivery_plan }]
     ratifies: { approved: [requirements, delivery_plan] }
     outcomes: { approved: success, rejected: failure }
@@ -71,7 +70,7 @@ steps:
       role: std:roles/implementer
       task: std:tasks/implement_ticket
       skills: [std:skills/solution_design, std:skills/verification]
-      planning: { targets: [self], review: required }   # it may add a step it needs; a person approves each (LOG 524)
+      planning: { targets: [self] }   # it may add a step it needs (LOG 524)
     with: { ticket_id: { expr: "params.ticket_id" } }
     consumes:
       - { name: requirements }

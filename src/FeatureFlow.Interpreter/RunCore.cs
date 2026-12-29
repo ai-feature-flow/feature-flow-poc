@@ -348,6 +348,13 @@ public sealed partial class RunCore
             return;
         }
 
+        if (ApprovedUnattended(step) is { } approved)
+        {
+            Trace("auto_resolved", step.Id, $"{approved} by {PeopleRoles.PolicyActor}, without a person ({AutonomousLevel})");
+            Finish(step, record, approved);
+            return;
+        }
+
         var gate = AddWait(new OpenWait(NewWaitId("gate"), WaitKind.Gate, step.Id, null, "decision"));
         outbox.Add(new OpenGate(step.Id, record.Executions, gate.Id, step.Decision?.Session is not null));
         Progressed();
@@ -562,7 +569,7 @@ public sealed partial class RunCore
                 recordParent.Current!.Outputs[name] = value;
             Hold(step, recordParent, c.Artifacts);
             Trace("patch_to_parent", step.Id, toParent.Reason);
-            outbox.Add(new SendPatchToParent(step.Id, toParent, step.Agent?.Planning?.Review == "required"));
+            outbox.Add(new SendPatchToParent(step.Id, toParent));
             Finish(step, recordParent, c.Outcome, c.Summary);
             return ApplyResult.Ok;
         }
@@ -953,7 +960,10 @@ public sealed partial class RunCore
         Finish(container, Record(container.Id), outcome);
     }
 
-    /// <summary>Cancels what is still running or queued in a container's branches, once its join has decided.</summary>
+    /// <summary>
+    /// Cancels what is still running or queued in a container's branches, once its join has decided. A child's change to this
+    /// plan stays with the person asked: it is about the plan, not the branch.
+    /// </summary>
     void CancelWithin(string containerId)
     {
         foreach (var id in State.InFlight.Where(id => InContainer(id, containerId)).ToList())
@@ -964,7 +974,7 @@ public sealed partial class RunCore
         }
 
         State.Pending.RemoveAll(e => InContainer(e.StepId, containerId));
-        foreach (var wait in State.Waits.Where(w => InContainer(w.StepId, containerId)).ToList())
+        foreach (var wait in State.Waits.Where(w => !w.FromChild && InContainer(w.StepId, containerId)).ToList())
             CloseWaitFor(wait, WaitEnds.Withdrawn);
     }
 

@@ -526,8 +526,8 @@ public sealed partial class AgentActivities(ProviderSet providers, StepTokens to
                 .Append("something the plan did not foresee: a step to add, a route to change. For a larger change, to the requirements or the delivery plan, ")
                 .Append("report `blocked` and say why: the planner revises the plan. You never change a step's role. A change to a protected step, or one ")
                 .Append("that would leave it unrun, needs a person.");
-            if (planning.Review == "required")
-                text.Append(" Every proposal is reviewed by a person before it applies.");
+            if (self && planning.Approval)
+                text.Append(" A person approves every change to this run's plan before it applies.");
             text.Append("\n\nA proposal takes effect only when you report. Finish your work and call `report` with your outcome as usual.");
             if (self)
                 text.Append(" If the change is applied, the run continues at its `resume_at` instead of your outcome's route; if a person rejects it, ")

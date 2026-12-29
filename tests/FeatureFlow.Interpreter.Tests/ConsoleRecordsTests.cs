@@ -56,7 +56,7 @@ public class ConsoleRecordsTests
             agent:
               role: std:roles/planner
               task: std:tasks/repair_failures
-              planning: { targets: [self], review: required }
+              planning: { targets: [self] }
             outcomes: { planned: success, blocked: blocked }
           - id: build
             action: test.run
@@ -172,7 +172,7 @@ public class ConsoleRecordsTests
 
         var patch = core.Describe(Assert.Single(core.State.Waits)).Patch!;
         Assert.Equal(("agent", "plan", "needs a lint step", "build", 1L, false), (patch.ProposerType, patch.ProposerStepId, patch.Reason, patch.ResumeAt, patch.BaseRevision, patch.FromChild));
-        Assert.Equal(["plan has planning.review: required"], patch.NeedsApproval);
+        Assert.Equal(["a person approves every change to a plan at level ticket"], patch.NeedsApproval);
         var written = PatchReader.ReadWritten(patch.Document);
         Assert.Equal(("insert", "build", "plan"), (written.Changes.Single().Op, written.Changes.Single().Target, written.ProposedBy.StepId));
     }
@@ -183,12 +183,12 @@ public class ConsoleRecordsTests
         var core = Lib.Start("parent");
         foreach (var start in core.Advance().OfType<StartChild>())
             core.Apply(new ChildStarted(start.StepId, start.Execution, "run-1.kid.1"));
-        Assert.Equal(PatchStatus.Pending, core.Apply(new ChildPatchProposed("kid", Patch(null), "plan", ReviewRequired: true)).Patch!.Status);
+        Assert.Equal(PatchStatus.Pending, core.Apply(new ChildPatchProposed("kid", Patch(null), "plan")).Patch!.Status);
 
         var wait = Assert.Single(core.State.Waits);
         var patch = core.Describe(wait).Patch!;
         Assert.Equal(("kid", "agent", "plan", true, null), (wait.StepId, patch.ProposerType, patch.ProposerStepId, patch.FromChild, patch.ResumeAt));
-        Assert.Equal(["plan (in the child run) has planning.review: required"], patch.NeedsApproval);
+        Assert.Equal(["a person approves every change to a plan at level epic"], patch.NeedsApproval);
         Assert.Equal("kid", PatchReader.ReadWritten(patch.Document).Changes.Single().Target);
         Assert.Null(core.Describe(wait).Cause);
     }

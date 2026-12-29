@@ -48,7 +48,7 @@ public static partial class AgentEndpoint
             if (own is not null)
                 view = view with
                 {
-                    Authority = own with { RequireReview = view.Authority?.RequireReview ?? own.RequireReview, AllowedRoles = view.Authority?.AllowedRoles ?? own.AllowedRoles },
+                    Authority = own with { Approval = view.Authority?.Approval, AllowedRoles = view.Authority?.AllowedRoles ?? own.AllowedRoles },
                 };
         }
 
@@ -169,13 +169,13 @@ public static partial class AgentEndpoint
 
     /// <summary>
     /// What the core would do with the patch now: the run's <c>patch_preview</c>, and for <c>parent</c> the parent's
-    /// <c>child_patch_preview</c>, carrying the step's <c>planning.review</c>.
+    /// <c>child_patch_preview</c>.
     /// </summary>
     static async Task<PatchPreview> PreviewAsync(AgentEndpointServices s, StepClaims claims, string target, string text, CancellationToken cancellationToken)
     {
         var preview = await QueryAsync(() => s.Signals.PreviewAsync(claims.WorkflowId, new PatchPreviewQuery(claims.StepKey, text, target == Parent), cancellationToken));
         if (preview.Status == PatchPreview.Forward && preview.ForwardTo is { } parent)
-            preview = await QueryAsync(() => s.Signals.ChildPreviewAsync(parent, new ChildPatchPreviewQuery(claims.WorkflowId, claims.StepId, text, preview.ReviewRequired), cancellationToken));
+            preview = await QueryAsync(() => s.Signals.ChildPreviewAsync(parent, new ChildPatchPreviewQuery(claims.WorkflowId, claims.StepId, text), cancellationToken));
         return preview;
     }
 

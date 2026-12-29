@@ -39,12 +39,12 @@ public class ChildRunTests
         """;
 
     /// <summary>
-    /// A child's planner with <c>planning: { targets: [parent], review: required }</c> proposes a patch to its parent: the
-    /// parent holds it as a <c>patch_approval</c> at the <c>run.child</c> step, with the child's reason and its review in the
+    /// A child's planner with <c>planning: { targets: [parent] }</c> proposes a patch to its parent: the
+    /// parent holds it as a <c>patch_approval</c> at the <c>run.child</c> step, with the child's reason and why it waits in the
     /// prompt, though nothing protected is touched; a person approves it and the parent's plan moves on a revision.
     /// </summary>
     [Fact]
-    public async Task A_childs_patch_with_review_required_waits_for_a_person_at_the_parent()
+    public async Task A_childs_patch_waits_for_a_person_at_the_parent()
     {
         await using var h = await Harness.StartAsync("planning-child", Planning, libraries: Library);
         var id = h.Start("m6:templates/planning_parent", "--repo", "acme/api");
@@ -64,7 +64,7 @@ public class ChildRunTests
         Assert.Equal(("kid", "patch_approval"), (wait["step_id"]!.ToString(), wait["kind"]!.ToString()));
         var prompt = wait["prompt"]!.ToString();
         Assert.StartsWith("plan (in the child run of kid) proposes a change to the plan (revision 1).\nReason: the epic needs a release note\n"
-                          + "Needs approval: plan (in the child run) has planning.review: required\nContinues at: where the run was\nChanges:\n- op: set\n  target: work\n",
+                          + "Needs approval: a person approves every change to a plan at level epic\nContinues at: where the run was\nChanges:\n- op: set\n  target: work\n",
             prompt, StringComparison.Ordinal);
 
         var (exit, _, error) = h.Cli("answer", id, waitId!, "approve");

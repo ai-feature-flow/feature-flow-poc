@@ -113,7 +113,7 @@ public static partial class ApiApp
             await Records.AppendAsync(new RecordBatch([run],
                 Locks: [new LockRecord(runId, lockRef, now)]), context.RequestAborted);
             var start = new RunStart(runId, template, repositories, parameters, lockRef, dryRun, caller.Actor, HandOverEvents: handOver, ParentBranch: parentBranch,
-                TrackerIssue: trackerIssue, AcceptedUnprotected: body.AcceptUnprotected ? repositories : null);
+                TrackerIssue: trackerIssue, AcceptedUnprotected: body.AcceptUnprotected ? repositories : null, ApprovePlans: body.ApprovePlans);
             try
             {
                 await services.Client.StartWorkflowAsync(RunWorkflowNames.Workflow, [start],

@@ -318,6 +318,10 @@ public sealed class PlanValidator
                 Known(outcome, "verdicts", step.Location);
             foreach (var outcome in step.Ratifies.Keys)
                 Known(outcome, "ratifies", step.Location);
+            if (step.Ratifies.Count > 1)
+                d.Add(Checks.Schema, "ratifies names one outcome: the one that approves the plan", step.Location, step.Id);
+            if (step.Ratifies.Count > 0 && step.Decision?.Auto is not null)
+                d.Add(Checks.Schema, "a decision that ratifies is a plan approval, which policy.planning.levels resolves; remove decision.auto (docs/05 section 6)", step.Decision.TypeLocation, step.Id);
             if (step.Decision?.Auto is { } auto)
                 Known(auto, "decision.auto", step.Decision.TypeLocation);
             foreach (var outcome in step.Tracker?.On.Keys ?? [])

@@ -27,7 +27,7 @@ public class OrganisationTests
             max_work_items: { ceiling: 30 }
           planning:
             allowed_roles: [planner, implementer, fixer]
-            require_review: [{ match: "*:templates/project_*", value: true }]
+            levels: { project: approve, epic: autonomous, ticket: autonomous }
           overrides:
             skip_protected: [admin]
         roles:
@@ -79,7 +79,7 @@ public class OrganisationTests
         Assert.Equal(["decision_needed", "failed", "completed"], org.Notifications.Events);
         Assert.Equal(TimeSpan.FromHours(4), org.Notifications.ReminderInterval);
         Assert.Equal(["admin"], org.Policy.Overrides["skip_protected"]);
-        Assert.Equal(new ReviewRule("*:templates/project_*", new Cap<bool>(true, false)), org.Policy.RequireReview.Single());
+        Assert.Equal(["epic", "ticket"], org.Policy.AutonomousLevels);
         var team = org.Teams["payments"];
         Assert.Equal(["acme/payments-*"], team.Repositories);
         Assert.Equal(3L, team.Approval.Single().MinCount);
@@ -151,7 +151,8 @@ public class OrganisationTests
     [InlineData("      approval: [{", "      merge: { require_checks: false }\n      approval: [{", "a team's policy holds approval rules only")]
     // Malformed values.
     [InlineData("  planner:     { agent_runtime: claude_code, model: claude-sonnet }", "  planner:     { model: claude-sonnet }", "role_mapping.planner needs 'agent_runtime'")]
-    [InlineData("require_review: [{ match: \"*:templates/project_*\", value: true }]", "require_review: [{ match: \"*:templates/project_*\" }]", "needs a value")]
+    [InlineData("levels: { project: approve", "levels: { project: automatic", "automatic")]
+    [InlineData("levels: { project: approve, epic: autonomous, ticket: autonomous }", "require_review: []", "unknown key 'require_review' in policy.planning")]
     // A reminder interval is a duration of at least a minute (LOG 401).
     [InlineData("reminder_interval: 4h", "reminder_interval: 30s", "notifications.reminder_interval: '30s' is not a duration of at least 1m")]
     [InlineData("reminder_interval: 4h", "reminder_interval: soon", "notifications.reminder_interval: 'soon' is not a duration of at least 1m")]
