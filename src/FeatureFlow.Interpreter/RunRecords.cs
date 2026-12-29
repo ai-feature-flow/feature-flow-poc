@@ -121,7 +121,7 @@ internal sealed class RunRecords(RunData run, Waits waits, ArtifactLookup lookup
             WaitKind.Gate => new(kind, step?.Decision?.Type ?? $"{level}.decision", step?.DeclaredOutcomes.Select(o => o.Name).ToList() ?? [], GatePrompt(wait, step), consumed,
                 step?.DeclaredOutcomes.Where(o => o.Class == OutcomeClass.Failure).Select(o => o.Name).ToList() ?? []),
             WaitKind.Question => new(kind, $"{level}.question", wait.Options ?? [], wait.Reason),
-            WaitKind.PatchApproval => new(kind, $"{level}.patch_approval", RunCore.PatchChoices, PatchPrompt(wait), Patch: PatchOf(wait)),
+            WaitKind.PatchApproval => new(kind, $"{level}.patch_approval", Answers.PatchChoices, PatchPrompt(wait), Patch: PatchOf(wait)),
             WaitKind.Breakpoint => new(kind, $"{level}.breakpoint", Recoveries.For(wait.Kind), wait.Reason, ReasonRequired: [Recoveries.Name(RecoveryKind.End)]),
             _ => new(kind, $"{level}.escalation", Recoveries.For(wait.Kind), wait.Reason, ReasonRequired: [Recoveries.Name(RecoveryKind.End)], Cause: CauseOf(wait)),
         };

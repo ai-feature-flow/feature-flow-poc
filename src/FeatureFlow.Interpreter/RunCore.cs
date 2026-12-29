@@ -26,6 +26,7 @@ public sealed partial class RunCore
     readonly Evaluator evaluator;
     readonly StepSpecs specs;
     readonly RunRecords records;
+    readonly Answers answers;
     readonly Sessions sessions;
     readonly RunOverrides overrides;
 
@@ -43,6 +44,7 @@ public sealed partial class RunCore
         records = new RunRecords(run, waits, lookup, specs);
         overrides = new RunOverrides(run, waits, position, protectedSteps, patches);
         sessions = new Sessions(run, lookup, specs);
+        answers = new Answers(run, waits, protectedSteps, overrides);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
             run.State.IdHistory.Add(step.Id);
@@ -55,6 +57,8 @@ public sealed partial class RunCore
     public int Executions(string stepId) => run.Executions(stepId);
     public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
     public long Allowance(Step step) => run.Allowance(step);
+    public AnswerRoute Route(AnswerArgs a, bool submitting = false) => answers.Route(a, submitting);
+    public static string Key(AnswerArgs a) => Answers.Key(a);
     public Step? SessionStep(string waitId) => sessions.SessionStep(waitId);
     public (string Repository, string Folder) SessionWorkspace(string stepId) => sessions.SessionWorkspace(stepId);
     public SessionFacts SessionFacts(string stepId) => sessions.SessionFacts(stepId);
@@ -592,7 +596,7 @@ public sealed partial class RunCore
 
     ApplyResult Answered(DecisionAnswered a)
     {
-        if (GateAnswerError(a, out var wait) is { } error)
+        if (answers.GateAnswerError(a, out var wait) is { } error)
             return ApplyResult.Refused(error);
         var step = run.StepById(a.StepId)!;
         if (waits.IsActionDecision(wait!))
@@ -751,7 +755,7 @@ public sealed partial class RunCore
     public ApplyResult Answer(AnswerArgs a, IReadOnlyDictionary<string, string>? imported = null)
     {
         RunInput input;
-        switch (Route(a))
+        switch (answers.Route(a))
         {
             case Duplicate:
                 return ApplyResult.Ok;
@@ -770,7 +774,7 @@ public sealed partial class RunCore
         }
 
         var wait = run.State.Waits.First(w => w.Id == a.WaitId);
-        var said = $"{Key(a)} {RunData.By(a.Actor, a.Reason)}";
+        var said = $"{Answers.Key(a)} {RunData.By(a.Actor, a.Reason)}";
         // A person's answer and their reason go into the run context for the next agent; a question's answer is its agent's alone.
         var answered = wait.Kind == WaitKind.Question ? null : $"{records.Describe(wait).Type} at {wait.StepId}: {said}";
         var execution = run.Executions(wait.StepId);
@@ -779,7 +783,7 @@ public sealed partial class RunCore
             return result;
         var at = run.State.Closed.FindLastIndex(c => c.Id == a.WaitId);
         if (at >= 0)
-            run.State.Closed[at] = run.State.Closed[at] with { Key = Key(a), Actor = a.Actor, Reason = a.Reason };
+            run.State.Closed[at] = run.State.Closed[at] with { Key = Answers.Key(a), Actor = a.Actor, Reason = a.Reason };
         if (answered is null)
             run.Trace(new TraceEntry("question_answered", wait.StepId, $"{a.WaitId} by {a.Actor}") { WaitId = a.WaitId, Actor = a.Actor });
         else
@@ -848,7 +852,7 @@ public sealed partial class RunCore
 
     ApplyResult Recover(InterventionAnswered i)
     {
-        if (RecoveryError(i, out var wait) is { } error)
+        if (answers.RecoveryError(i, out var wait) is { } error)
             return ApplyResult.Refused(error.Error);
         var action = i.Action;
         if (action.Kind is RecoveryKind.GoTo or RecoveryKind.Replan)
@@ -927,7 +931,7 @@ public sealed partial class RunCore
     /// </summary>
     ApplyResult AnswerActionDecision(Step step, OpenWait wait, DecisionAnswered a)
     {
-        if (ActionAnswerError(a, wait) is { } error)
+        if (Answers.ActionAnswerError(a, wait) is { } error)
             return ApplyResult.Refused(error);
         waits.RemoveWait(wait, WaitEnds.Answered);
         var record = run.Record(step.Id);

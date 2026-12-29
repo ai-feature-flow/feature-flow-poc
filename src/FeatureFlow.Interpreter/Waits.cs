@@ -8,38 +8,6 @@ using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Interpreter;
 
-/// <summary>Where a person's answer (<see cref="RunCore.Route"/>) or override (<see cref="RunCore.RouteOverride"/>) goes.</summary>
-public abstract record AnswerRoute;
-
-/// <summary>
-/// The same answer as the one the wait was answered with, or the same override as the one applied with its id: succeeds
-/// without a second effect (LOG 58). An override's keeps the result it was first applied with.
-/// </summary>
-public sealed record Duplicate(string? Result = null) : AnswerRoute;
-
-/// <summary>Refused: a conflicting answer, a question that timed out, an answer of the wrong kind, or one the run would not apply.</summary>
-/// <remarks><see cref="Confirm"/> is set where the person may go on by confirming what the action would do now.</remarks>
-public sealed record Refused(string Error, Impact? Confirm = null) : AnswerRoute
-{
-    [return: NotNullIfNotNull(nameof(error))]
-    public static implicit operator Refused?(string? error) => error is null ? null : new Refused(error);
-}
-
-/// <summary>Accepted: the core input the answer stands for, which <see cref="RunCore.Answer"/> applies.</summary>
-public sealed record Applies(RunInput Input) : AnswerRoute;
-
-/// <summary>A session's submission (docs/04 section 4.4): the shell imports the session's files first, then gives them to <see cref="RunCore.Answer"/>.</summary>
-public sealed record Submits(string StepId) : AnswerRoute;
-
-/// <summary>
-/// A library override (docs/08 section 5.2): the shell stores <see cref="Content"/> for <see cref="Item"/> (an activity), the
-/// core applies it as <see cref="LibraryOverridden"/>, and <see cref="RunCore.Override"/> records it with the stored result.
-/// </summary>
-public sealed record StoresLibrary(string Item, string Content) : AnswerRoute;
-
-/// <summary>What <see cref="RunCore.Override"/> did: refused with <see cref="Error"/>, or applied (or a duplicate) with the reply's <see cref="Result"/>, and whether an abort asked for the run's open pull requests to be closed.</summary>
-public sealed record OverrideOutcome(string? Error, string Result = "", bool ClosePullRequests = false);
-
 /// <summary>
 /// The run's open waits (docs/04 section 4): gates, agents' questions, interventions, patch approvals and breakpoints open
 /// and close here, each close kept in <see cref="RunState.Closed"/> and each change in <see cref="RunState.WaitChanges"/> for
