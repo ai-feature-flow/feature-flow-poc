@@ -67,7 +67,7 @@ public class ContinueAsNewTests
 
         // Even questions are answered through the API after a seeded delay; odd ones by an Update sent the
         // moment the run reports it is draining for a hand-over (SP1 sent half that way).
-        var sentDuringDrain = new ConcurrentBag<int>();
+        var receivedDuringDrain = new ConcurrentBag<int>();
         var answering = Enumerable.Range(0, Questions).Select(q => Task.Run(async () =>
         {
             if (q % 2 == 0)
@@ -85,7 +85,9 @@ public class ContinueAsNewTests
                 if (view.Draining)
                 {
                     await handle.ExecuteUpdateAsync<AnswerReply>(RunWorkflowNames.Answer, [new AnswerArgs(waits[q], "harness", answers[q])]);
-                    sentDuringDrain.Add(q);
+                    // Still the same drain once the answer is accepted: it was received during it.
+                    if (await handle.QueryAsync<RunView>(RunWorkflowNames.View, []) is { Draining: true } after && after.HandOvers.Count == view.HandOvers.Count)
+                        receivedDuringDrain.Add(q);
                     return;
                 }
 
@@ -133,25 +135,23 @@ public class ContinueAsNewTests
         for (var q = 0; q < Questions; q++)
             Assert.Equal([answers[q]], Completions($"questions_{q}"));
 
-        // C3: nothing started while draining, and no activity in flight at any hand-over.
-        Assert.All(final.HandOvers, o => Assert.Equal(0, o.ActivitiesStartedWhileDraining));
+        // C3: no activity in flight at any hand-over. That a drain starts nothing is the core's Flush, tested in InterruptionTests.
         Assert.All(final.HandOvers, o => Assert.Equal(0, o.InFlightActivities));
 
         // C5: no workflow task failed in any run.
         var taskFailures = await h.WorkflowTaskFailuresAsync(id);
         Assert.True(taskFailures.Count == 0, "C5: workflow task failures: " + string.Join("; ", taskFailures));
 
-        // Exercised: without these the checks above prove nothing (SP1's E1 to E3). Each hand-over records what arrived while it drained (LOG 365).
+        // Exercised: without these the checks above prove nothing (SP1's E1 to E3).
+        // A draining run leaves a child's end for the next run to confirm, so one that arrived then is pending at the hand-over.
         var withBoth = final.HandOvers.Count(o => o.RunningChildren > 0 && o.OpenWaits > 0);
-        var childEnds = final.HandOvers.Sum(o => o.ChildEndsWhileDraining);
-        var answersDraining = final.HandOvers.Sum(o => o.AnswersWhileDraining);
+        var childEnds = final.HandOvers.Sum(o => o.PendingChildEnds);
         Assert.True(withBoth >= 3, $"E1: {withBoth} hand-over(s) with children running and decisions open; at least 3 needed: {string.Join("; ", final.HandOvers)}");
         Assert.True(childEnds >= 1, $"E2: no child end arrived while draining ({final.HandOvers.Count} hand-overs)");
-        Assert.True(!sentDuringDrain.IsEmpty && answersDraining >= 1,
-            $"E3: {sentDuringDrain.Count} answer(s) sent and {answersDraining} received while draining");
+        Assert.True(!receivedDuringDrain.IsEmpty, "E3: no answer was received while draining");
 
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"hand-overs {final.HandOvers.Count}, with children and decisions {withBoth}, child ends while draining {childEnds}, answers while draining {answersDraining}");
+            $"hand-overs {final.HandOvers.Count}, with children and decisions {withBoth}, child ends while draining {childEnds}, answers while draining {receivedDuringDrain.Count}");
 
         // A1: the run's record keeps when it first started across every hand-over; each child's names the step that started it
         // and when its parent started it.

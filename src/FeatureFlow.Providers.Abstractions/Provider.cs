@@ -113,4 +113,11 @@ public sealed record ProviderContext(ProviderInstanceConfig Instance, string Bas
 /// development-only factory (a test double) is refused at composition unless the installation sets <c>development: true</c>.
 /// </summary>
 public sealed record ProviderFactory(string Type, string Kind, IReadOnlyList<string> Settings, Func<ProviderContext, IProvider> Create,
-    bool DevelopmentOnly = false);
+    bool DevelopmentOnly = false)
+{
+    /// <summary>
+    /// For an agent runtime: reads a stored transcript as turns, or gives null for a text that is not its CLI's output. The
+    /// API asks each runtime in the host, configured or not, so an old run's transcript stays readable. Null: it reads none.
+    /// </summary>
+    public Func<string, AgentTurns?>? ReadTranscript { get; init; }
+}

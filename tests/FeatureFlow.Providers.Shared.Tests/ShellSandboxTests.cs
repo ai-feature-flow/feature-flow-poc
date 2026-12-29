@@ -1,6 +1,7 @@
 using System.Text;
+using FeatureFlow.Providers.Abstractions;
 
-namespace FeatureFlow.Providers.Abstractions.Tests;
+namespace FeatureFlow.Providers.Shared.Tests;
 
 /// <summary>A command's output read while it is written: a read can end anywhere, also inside a character.</summary>
 public sealed class ShellSandboxTests

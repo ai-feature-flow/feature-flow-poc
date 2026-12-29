@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.Contracts;
 

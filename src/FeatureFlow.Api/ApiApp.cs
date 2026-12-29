@@ -22,6 +22,9 @@ public sealed record ApiServices(ProviderSet Providers, InstallationConfig Insta
     /// <summary>A caller's people roles in a run's scope (docs/05 section 3.3). Default: the roles the credential carries.</summary>
     public IPeopleRoles PeopleRoles { get; init; } = new CredentialRoles();
 
+    /// <summary>The host's runtimes' readers of stored transcripts (<see cref="Transcripts.Readers"/>). Default: none, so no transcript is read as turns.</summary>
+    public IReadOnlyList<Func<string, AgentTurns?>> TranscriptReaders { get; init; } = [];
+
     /// <summary>How often the change feed reads the record store's changes for <c>GET /events</c> (docs/02 section 7).</summary>
     public TimeSpan EventPoll { get; init; } = TimeSpan.FromSeconds(1);
 

@@ -53,14 +53,6 @@ public class OrganisationTests
               approver: { idp_groups: [acme-payments-leads] }
         """;
 
-    /// <summary>Keys version 1 leaves out (LOG 268 to 270), each as a minimal file sets it and as the refusal names it.</summary>
-    static readonly (string Line, string Key)[] NotInVersion1 =
-    [
-        ("library_inputs: { planning_repository: acme/plans }", "library_inputs"),
-        ("policy: { toolsets: { allowed: [jira] } }", "policy.toolsets"),
-        ("timeouts: { heartbeat: 30s }", "timeouts"),
-    ];
-
     static (OrganisationConfig? Organisation, DiagnosticBag Diagnostics) Read(string text)
     {
         var d = new DiagnosticBag();
@@ -198,24 +190,20 @@ public class OrganisationTests
         Assert.StartsWith(message, Assert.Single(d, x => x.Blocks).Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Each_key_not_in_version_1_is_refused_alone_whatever_it_holds()
+    /// <summary>Keys the design once had and no version loaded are unknown keys, whatever they hold.</summary>
+    [Theory]
+    [InlineData("library_inputs: { planning_repository: acme/plans }", "unknown key 'library_inputs' in ")]
+    [InlineData("policy: { toolsets: { allowed: [jira] } }", "unknown key 'toolsets' in policy")]
+    [InlineData("policy: { toolsets: {} }", "unknown key 'toolsets' in policy")]
+    [InlineData("timeouts: { heartbeat: soon }", "unknown key 'timeouts' in ")]
+    public void A_key_that_never_loaded_is_refused_as_unknown(string line, string message)
     {
-        var minimal = "api_version: feature-flow/v1\nkind: organisation\nname: a\nlibraries: []\n";
-        foreach (var (line, key) in NotInVersion1)
-        {
-            var (_, d) = Read(minimal + line + "\n");
-            Assert.Equal($"{key} is not supported in version 1; remove it", Assert.Single(d, x => x.Blocks).Message);
-        }
+        var (_, d) = Read($"api_version: feature-flow/v1\nkind: organisation\nname: a\nlibraries: []\n{line}\n");
 
-        // Its content is not read: a malformed value is refused for the key alone.
-        Assert.Equal("timeouts is not supported in version 1; remove it", Assert.Single(Read(minimal + "timeouts: { heartbeat: soon }\n").Diagnostics).Message);
-        Assert.Equal("policy.toolsets is not supported in version 1; remove it", Assert.Single(Read(minimal + "policy: { toolsets: {} }\n").Diagnostics).Message);
-        // role_mapping is in version 1 (LOG 267).
-        Assert.Empty(Read(minimal + "role_mapping: { default: { agent_runtime: claude_code } }\n").Diagnostics);
+        Assert.StartsWith(message, Assert.Single(d, x => x.Blocks).Message, StringComparison.Ordinal);
     }
 
-    /// <summary>F19 (LOG 339): a library's toolset settings are refused at load, as policy.toolsets is, naming the key.</summary>
+    /// <summary>F19 (LOG 339): a library's toolset settings are refused at load, naming the key.</summary>
     [Fact]
     public void A_librarys_toolset_settings_are_refused_naming_the_key()
     {

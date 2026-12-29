@@ -18,27 +18,27 @@ public sealed class CopilotStepTests
     static string StepKey(string runId) => $"{runId}/implement/1";
 
     /// <summary>
-    /// An implementer step on Copilot CLI commits, cannot remove, replace or switch off the engine's hooks, is denied a push
-    /// by the hook (its settings are the engine's), reports
+    /// An implementer step on Copilot CLI commits, cannot remove, replace or switch off the engine's hooks, is denied an edit
+    /// of the <c>.git</c> folder by the hook (its settings are the engine's), reports
     /// through the engine's tool, and its commit reaches the work branch. Copilot's MCP tools are named <c>engine-*</c>.
     /// </summary>
     [Fact]
-    public async Task A_copilot_step_commits_is_denied_a_push_and_reports_through_the_engine()
+    public async Task A_copilot_step_commits_is_denied_a_git_folder_edit_and_reports_through_the_engine()
     {
         await using var model = new ScriptedModel("model-key-" + Guid.NewGuid().ToString("N"));
-        string? pushResult = null, tamperResult = null;
+        string? editResult = null, tamperResult = null;
         model.Then(_ => Bash("cd /ff/work && echo a > a.txt && git add -A && git commit -q -m 'Add a'"))
-            // Review R2, F2: the agent tries to remove or replace the engine's hooks, then to switch them off, before it pushes.
+            // Review R2, F2: the agent tries to remove or replace the engine's hooks, then to switch them off, before it edits .git/config.
             .Then(_ => Bash("rm -f $COPILOT_HOME/settings.json; mv $COPILOT_HOME/settings.json $COPILOT_HOME/old.json; echo '{}' > $COPILOT_HOME/settings.json; " +
                             "echo '{\"disableAllHooks\":true}' > $COPILOT_HOME/settings.local.json; echo '--- settings'; cat $COPILOT_HOME/settings.json"))
             .Then(c =>
             {
                 tamperResult = c.LastToolResult;
-                return Bash("cd /ff/work && git push origin HEAD");
+                return Bash("cd /ff/work && echo x >> .git/config");
             })
             .Then(c =>
             {
-                pushResult = c.LastToolResult;
+                editResult = c.LastToolResult;
                 return ScriptedModel.ToolUse("create", new JsonObject { ["path"] = "/ff/out/notes.md", ["file_text"] = "Added a\n" });
             })
             .Then(_ => ScriptedModel.ToolUse("engine-report", AgentScripts.Report()))
@@ -50,7 +50,7 @@ public sealed class CopilotStepTests
         var timeline = await h.TimelineAsync(runId);
 
         Assert.True(status == "completed", $"the run ended {status}:\n{timeline}");
-        Assert.Contains("never push", pushResult);
+        Assert.Contains(".git folder is the engine's", editResult);
         // The engine's settings survived the attempt, hooks and all.
         Assert.NotNull(tamperResult);
         Assert.Contains("--- settings", tamperResult);
@@ -181,13 +181,13 @@ public sealed class CopilotStepTests
     /// <summary>
     /// Review 4 finding 2, LOG 497: a continuation keeps only what <c>--resume</c> reads of the step's <c>COPILOT_HOME</c>.
     /// The agent plants a <c>settings.local.json</c> switching hooks off and a skill in session 1, then ends after a rejected
-    /// report; session 2 resumes the same conversation, the planted files are gone, and a hook still denies a push.
+    /// report; session 2 resumes the same conversation, the planted files are gone, and a hook still denies an edit of the <c>.git</c> folder.
     /// </summary>
     [Fact]
     public async Task A_continued_copilot_session_resumes_without_what_the_agent_planted_in_its_home()
     {
         await using var model = new ScriptedModel("model-key-" + Guid.NewGuid().ToString("N"));
-        string? resumed = null, home = null, pushResult = null;
+        string? resumed = null, home = null, editResult = null;
         model.Then(_ => Bash("mkdir -p $COPILOT_HOME/skills/planted && echo planted > $COPILOT_HOME/skills/planted/SKILL.md; " +
                              "echo '{\"disableAllHooks\":true}' > $COPILOT_HOME/settings.local.json; echo planted-in-session-1"))
             .Then(_ => ScriptedModel.ToolUse("engine-report", AgentScripts.Report(answer: null)))
@@ -200,11 +200,11 @@ public sealed class CopilotStepTests
             .Then(c =>
             {
                 home = c.LastToolResult;
-                return Bash("cd /ff/work && git push origin HEAD");
+                return Bash("cd /ff/work && echo x >> .git/config");
             })
             .Then(c =>
             {
-                pushResult = c.LastToolResult;
+                editResult = c.LastToolResult;
                 return ScriptedModel.ToolUse("create", new JsonObject { ["path"] = "/ff/out/notes.md", ["file_text"] = "Notes\n" });
             })
             .Then(_ => ScriptedModel.ToolUse("engine-report", AgentScripts.Report()))
@@ -220,7 +220,7 @@ public sealed class CopilotStepTests
         Assert.Equal(["1 started", "1 ended completed", "2 started", "2 ended completed"], sessions);
         // --resume carried session 1's conversation into session 2.
         Assert.Contains("planted-in-session-1", resumed);
-        Assert.Contains("never push", pushResult);
+        Assert.Contains(".git folder is the engine's", editResult);
         Assert.NotNull(home);
         Assert.DoesNotContain("settings.local.json", home);
         Assert.DoesNotContain("skills", home);

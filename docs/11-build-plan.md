@@ -69,6 +69,7 @@ src/
   FeatureFlow.Interpreter/              The pure core: ready, route, apply, patches, attempt counting. No Temporal reference
   FeatureFlow.Testing.Workflows/        The workflow test file runner (re-drive, docs/09 section 4.3)
   FeatureFlow.Providers.Abstractions/   Provider interfaces, capability records, ProviderResult, error classes (docs/06)
+  FeatureFlow.Providers.Shared/         Base classes providers may share: a sandboxed agent runtime, a transcript reader, a shell sandbox (docs/06 section 4)
   FeatureFlow.Providers.Contracts/      The contract test suites, shipped with the engine (docs/06 section 1)
   FeatureFlow.Engine/                   The Temporal workflow around the core; activities; the 21 actions and the agent step; the provider decorator; policy evaluation
   FeatureFlow.Engine.Agent/             Agent worker services: hook endpoint, engine MCP server, model proxy, per-step tokens, commit detection
@@ -108,9 +109,11 @@ Reference rules, checked by a test that reads the project files:
 | Project | May reference |
 |---|---|
 | `Model`, `Expressions`, `Library`, `Validation`, `Interpreter` | Each other, in that order. No Temporal, no providers, no I/O except reading library files |
-| `Providers.*` | `Providers.Abstractions` and `Model` only |
+| `Providers.Abstractions` | `Model` only. It names no vendor and holds no base class (`docs/06` section 4) |
+| `Providers.Shared` | `Providers.Abstractions` and `Model` only |
+| Other `Providers.*` | `Providers.Abstractions`, `Providers.Shared` and `Model` only |
 | `Providers.Testing` | As `Providers.*`; no `src/` project references it, so only hosts and tests compose the test doubles (L4) |
-| `Providers.Standard` | The provider projects (not `Providers.Testing` or `Providers.Contracts`) and `Providers.Abstractions` only (F6) |
+| `Providers.Standard` | The provider projects (not `Providers.Testing`, `Providers.Contracts` or `Providers.Shared`) and `Providers.Abstractions` only (F6) |
 | `Engine`, `Engine.Agent`, `Api` | The core, `Providers.Abstractions`, Temporal; `Api` also `Api.Contracts` |
 | `Api.Contracts` | Nothing: no project, no package (LOG 388) |
 | `hosts/*` | `Hosting`, `Providers.Standard` and `Providers.Testing` only: a host composes the standard list and the doubles, never a provider of its own choosing (F6) |

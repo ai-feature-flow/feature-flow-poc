@@ -163,6 +163,7 @@ public sealed class FeatureFlowHost : IAsyncDisposable
             {
                 Authenticators = ApiAuthentication.For(configuration.Installation.ApiAuth),
                 PeopleRoles = new OrganisationRoles(configuration.Organisation),
+                TranscriptReaders = Transcripts.Readers(factories),
             }, apiUrl);
             try
             {

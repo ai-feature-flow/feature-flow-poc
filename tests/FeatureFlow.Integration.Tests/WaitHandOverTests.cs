@@ -64,7 +64,6 @@ public class WaitHandOverTests
 
         Assert.True(view.HandOvers.Count >= 1,
             $"no hand-over within 90 s while the wait was open (draining {view.Draining}, {view.HistoryEvents} events, running {string.Join(", ", view.InFlight)})");
-        Assert.True(view.HandOvers[0].InterruptedWaits >= 1, $"the first hand-over interrupted no wait: {view.HandOvers[0]}");
 
         forge.ReportCheck(repo, head, new CheckRun("build", CheckStates.Completed, Conclusions.Success, "ci"));
         var (exit, end, error) = h.Cli("wait", id, "--timeout", "180");
@@ -75,10 +74,11 @@ public class WaitHandOverTests
         Assert.DoesNotContain(record["timeline"]!.AsArray(), e => e!["kind"]!.ToString() == "attempt_failed" && e["step_id"]!.ToString() == "checks");
         var timeline = record["timeline"]!.AsArray().Select(e => (Kind: e!["kind"]!.ToString(), Step: e["step_id"]!.ToString(), Detail: e["detail"]?.ToString())).ToList();
         Assert.Single(timeline, e => e is { Kind: "started", Step: "checks" });
-        Assert.Contains(timeline, e => e is { Kind: "interrupted", Step: "checks" });
         Assert.All(timeline.Where(e => e is { Kind: "resumed", Step: "checks" }), e => Assert.Equal("execution 1", e.Detail));
         Assert.Equal(["passed"], timeline.Where(e => e is { Kind: "completed", Step: "checks" }).Select(e => e.Detail));
         var firstHandOver = timeline.FindIndex(e => e.Kind == "continued_as_new");
+        Assert.True(timeline.FindIndex(e => e is { Kind: "interrupted", Step: "checks" }) is >= 0 and var interrupted && interrupted < firstHandOver,
+            "the first hand-over did not interrupt the wait");
         Assert.True(timeline.FindIndex(e => e is { Kind: "completed", Step: "checks" }) > firstHandOver, "the wait ended before the first hand-over");
 
         // The time it began waiting was recorded once, in the first run, and kept: the resumed execution has the same key.
@@ -94,7 +94,6 @@ public class WaitHandOverTests
 
         var final = await handle.QueryAsync<RunView>(RunWorkflowNames.View, []);
         Assert.All(final.HandOvers, o => Assert.Equal(0, o.InFlightActivities));
-        Assert.All(final.HandOvers, o => Assert.Equal(0, o.ActivitiesStartedWhileDraining));
         Assert.Empty(await h.WorkflowTaskFailuresAsync(id));
         if (!midAttempt)
         {
