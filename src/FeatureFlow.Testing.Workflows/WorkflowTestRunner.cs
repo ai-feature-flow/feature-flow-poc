@@ -20,10 +20,10 @@ public sealed record WorkflowTestResult(
 }
 
 /// <summary>
-/// Re-drives a template from a workflow test file (docs/09 section 4.3): the interpreter's core runs the plan
-/// with no Temporal and no providers, and each step's outcome comes from the script. Steps finish one at a time,
-/// in the order they started, so a run is deterministic. A step the script does not list takes its first
-/// success outcome; an output it does not list takes its type's zero value (LOG 75).
+/// Re-drives a template from a workflow test file: the interpreter's core runs the plan with no Temporal and no
+/// providers, and each step's outcome comes from the script. Steps finish one at a time, in the order they started, so
+/// a run is deterministic. A step the script does not list takes its first success outcome; an output it does not list
+/// takes its type's zero value.
 /// </summary>
 public static class WorkflowTestRunner
 {
@@ -91,7 +91,7 @@ public static class WorkflowTestRunner
         var patchPending = test.Patch is not null;
         if (test.Patch is { ProposedBy.StepId: null })
         {
-            // The test file stands in for the API, which names the authenticated proposer (F8).
+            // The test file stands in for the API, which names the authenticated proposer.
             Record(core.Apply(new PatchProposed(test.Patch, test.Patch.ProposedBy)), observedChecks, patchDiagnostics, failures);
             patchPending = false;
         }
@@ -192,7 +192,7 @@ public static class WorkflowTestRunner
             if (gate is not null)
             {
                 // A person answers the gate as the shell routes it. A session's submission produces the artifacts its outcome
-                // promises (docs/04 section 4.4); any other answer none.
+                // promises; any other answer none.
                 var submitted = Promised(step, outcome).ToDictionary(n => n, n => $"artifact:{stepId}/{n}/{execution}");
                 var gateAnswer = core.Answer(new AnswerArgs(gate, "test", outcome, Artifacts: submitted.Count == 0 ? null : submitted, Reason: visit.Reason));
                 if (!gateAnswer.Accepted)
@@ -264,7 +264,8 @@ public static class WorkflowTestRunner
 
         // Names are checked against every revision, since a patch may add steps.
         foreach (var id in test.Script.Keys.Concat(test.Outputs.Keys).Concat(test.Expand.Keys).Concat(test.ExpectExecutions.Keys)
-                     .Concat(test.Answers.Keys).Concat(test.Questions.Keys).Concat(test.ExpectContext.Keys).Concat(test.ExpectConsumed.Keys).Concat(test.ExpectBranches.Keys).Concat(test.Overrides.Select(o => o.StepId)).Distinct())
+                     .Concat(test.Answers.Keys).Concat(test.Questions.Keys).Concat(test.ExpectContext.Keys).Concat(test.ExpectConsumed.Keys)
+                     .Concat(test.ExpectBranches.Keys).Concat(test.Overrides.Select(o => o.StepId)).Distinct())
             if (!core.State.IdHistory.Contains(id))
                 failures.Add($"'{id}' is not a step of {test.Template} in any revision of the run");
 
@@ -278,7 +279,8 @@ public static class WorkflowTestRunner
         if (test.ExpectSkipped is { } expectSkipped && !expectSkipped.SequenceEqual(skipped))
             failures.Add($"skipped steps were [{string.Join(", ", skipped)}], expected [{string.Join(", ", expectSkipped)}]");
         foreach (var (id, list) in test.Answers.Where(a => answered.GetValueOrDefault(a.Key) < a.Value.Count))
-            failures.Add($"{id}: {list.Count - answered.GetValueOrDefault(id)} answer(s) were not used: no breakpoint, intervention or patch approval opened there for them");
+            failures.Add($"{id}: {list.Count - answered.GetValueOrDefault(id)} answer(s) were not used: no breakpoint, intervention or patch approval opened " +
+                "there for them");
         foreach (var q in test.Questions.Values.SelectMany(l => l).Where(q => !asked.Contains(q.Id)))
             failures.Add($"question {q.Id} was not asked: its step had no visit {q.Visit}");
         foreach (var (id, how) in test.ExpectQuestions)
@@ -310,7 +312,8 @@ public static class WorkflowTestRunner
         if (test.ExpectPath is { } exact && !exact.SequenceEqual(path))
             failures.Add($"path is [{string.Join(", ", path)}], expected [{string.Join(", ", exact)}]");
         if (test.ExpectPathIncludes is { } includes && Missing(includes, path) is { } missing)
-            failures.Add($"path [{string.Join(", ", path)}] does not include, in order, [{string.Join(", ", includes)}]: '{missing}' not found after the entries before it");
+            failures.Add($"path [{string.Join(", ", path)}] does not include, in order, [{string.Join(", ", includes)}]: '{missing}' not found after the " +
+                "entries before it");
         foreach (var (id, count) in test.ExpectExecutions)
             if (path.Count(p => p == id) is var actual && actual != count)
                 failures.Add($"{id} ran {actual} time(s), expected {count}");
@@ -365,7 +368,10 @@ public static class WorkflowTestRunner
         return null;
     }
 
-    /// <summary>The file's next answer to a breakpoint, intervention or patch approval open now, in the order they opened, as a person gives it; null when it gives none.</summary>
+    /// <summary>
+    /// The file's next answer to a breakpoint, intervention or patch approval open now, in the order they opened, as a
+    /// person gives it; null when it gives none.
+    /// </summary>
     static Interpreter.Wire.AnswerArgs? NextAnswer(WorkflowTest test, RunCore core, Dictionary<string, int> answered)
     {
         foreach (var wait in core.State.Waits.Where(w => w.Kind is WaitKind.Breakpoint or WaitKind.Intervention or WaitKind.PatchApproval))
@@ -389,7 +395,7 @@ public static class WorkflowTestRunner
 
     /// <summary>
     /// An agent's question, held by the core as the agent worker's report of it is, then a person's answer through the core's
-    /// routing (<c>RunCore.Answer</c>, as the shell's <c>answer</c> update) or its deadline passing (docs/04 section 3.4).
+    /// routing (<c>RunCore.Answer</c>, as the shell's <c>answer</c> update) or its deadline passing.
     /// </summary>
     static string? Ask(RunCore core, string stepId, int execution, TestQuestion q)
     {
@@ -417,7 +423,7 @@ public static class WorkflowTestRunner
         foreach (var name in names.Distinct())
             outputs[name] = Zero(RunCore.OutputType(step, name), name);
 
-        // `~` means the step does not report the output (LOG 75).
+        // `~` means the step does not report the output.
         if (scripted is { Count: > 0 })
             foreach (var (key, value) in scripted[Math.Min(execution - 1, scripted.Count - 1)].Entries)
                 if (value is YScalar { IsNull: true })
