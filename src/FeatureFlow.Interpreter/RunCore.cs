@@ -49,6 +49,7 @@ public sealed partial class RunCore
     public int Executions(string stepId) => run.Executions(stepId);
     public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
     public long Allowance(Step step) => run.Allowance(step);
+    public static string BlockYaml(YNode node) => YamlBlocks.BlockYaml(node);
     public (StepSpec? Spec, string? Error) StepSpec(string stepId, bool atStart = true) => specs.StepSpec(stepId, atStart);
     public (ChildSpec? Spec, string? Error) ChildSpec(string stepId, int execution) => specs.ChildSpec(stepId, execution);
     public ScopeFacts ScopeFacts(string stepId, (string SessionStepId, IReadOnlyDictionary<string, string> Artifacts)? submitted = null) => specs.ScopeFacts(stepId, submitted);

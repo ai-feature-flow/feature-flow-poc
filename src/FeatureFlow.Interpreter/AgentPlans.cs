@@ -106,7 +106,7 @@ public sealed partial class RunCore
         var steps = run.Plan.AllSteps.Select(s => new AgentPlanStep(s.Id, s.Scope.ContainerId, ReadableForm.Form(s), ReadableForm.RoleOrAction(s),
             s.Outcomes().Select(o => new AgentPlanOutcome(o.Name, o.Class.Name(),
                 s.ResolvedRoutes.FirstOrDefault(r => r.Outcome == o.Name) is { } route ? ReadableForm.Show(route.Target) : null)).ToList(),
-            s.Protected, statuses.GetValueOrDefault(s.Id) ?? "pending", s.Source is { } written ? string.Join('\n', Lines(written)) : null)).ToList();
+            s.Protected, statuses.GetValueOrDefault(s.Id) ?? "pending", s.Source is { } written ? YamlBlocks.BlockYaml(written) : null)).ToList();
         return new AgentPlanView(AgentPlanView.Ok, null, null, run.Info.Id, run.Plan.Document.Level ?? "run", run.State.Revision, self, authority,
             ReadableForm.Render(run.Plan, statuses), position.Positions(), steps);
     }

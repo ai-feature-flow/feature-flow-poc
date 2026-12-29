@@ -6,7 +6,7 @@ namespace FeatureFlow.Interpreter;
 /// <summary>
 /// A YAML node as block text, for a person or an agent to read.
 /// </summary>
-public sealed partial class RunCore
+internal static partial class YamlBlocks
 {
     /// <summary>A node as block YAML text, as <see cref="Lines"/> writes it.</summary>
     public static string BlockYaml(YNode node) => string.Join('\n', Lines(node));
@@ -22,7 +22,7 @@ public sealed partial class RunCore
     static IEnumerable<string> Nested(string head, YNode value) =>
         Lines(value).ToList() is var lines && Simple(value) ? [$"{head} {lines[0]}"] : [head, .. lines.Select(l => "  " + l)];
 
-    static IEnumerable<string> Item(YNode value)
+    public static IEnumerable<string> Item(YNode value)
     {
         var lines = Lines(value).ToList();
         return [$"- {lines[0]}", .. lines.Skip(1).Select(l => "  " + l)];

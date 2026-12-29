@@ -188,7 +188,7 @@ public sealed partial class RunCore
             .Append($"Needs approval: {OneLine(wait.Reason)}\n")
             .Append($"Continues at: {patch.ResumeAt ?? (wait.FromChild ? "where the run was" : "the proposer's route")}\n")
             .Append("Changes:\n").ToString();
-        var changes = string.Join('\n', patch.Changes.SelectMany(op => Item(OpNode(op))).Select(Plain));
+        var changes = string.Join('\n', patch.Changes.SelectMany(op => YamlBlocks.Item(OpNode(op))).Select(Plain));
         const string Cut = "\n... (cut: the full patch is in the run's record)";
         if (Encoding.UTF8.GetByteCount(head) + Encoding.UTF8.GetByteCount(changes) > MaxPatchPrompt)
         {
