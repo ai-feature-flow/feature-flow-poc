@@ -171,7 +171,7 @@ CONTROLS = [
     },
     {
         "name": "review F1: a delegated criterion is excused whether or not its owner planned it",
-        "edits": [(EVIDENCE, "if (tree.Plans.Any(p => !own.Contains(p.RunId) && Owns(criterion.Owner!, p.Document.Scope) && p.Document.Items.Any(i => i.Id == criterion.Id)))",
+        "edits": [(EVIDENCE, "if (tree.Plans.Any(p => !own.Contains(p.RunId) && Owns(criterion.Owner!, p.Document.Scope)\n                        && p.Document.Items.Any(i => i.Id == criterion.Id)))",
                    "if (tree.Plans.Count >= 0)")],
         "tests": [STD_TESTS],
         "expect": [FIXTURES],
@@ -321,7 +321,7 @@ CONTROLS = [
     },
     {
         "name": "re-check N4: the owner's plan need not hold the criterion",
-        "edits": [(EVIDENCE, "&& Owns(criterion.Owner!, p.Document.Scope) && p.Document.Items.Any(i => i.Id == criterion.Id)))", "&& Owns(criterion.Owner!, p.Document.Scope)))")],
+        "edits": [(EVIDENCE, "&& Owns(criterion.Owner!, p.Document.Scope)\n                        && p.Document.Items.Any(i => i.Id == criterion.Id)))", "&& Owns(criterion.Owner!, p.Document.Scope)))")],
         "tests": [STD_TESTS],
         "expect": [FIXTURES],
     },

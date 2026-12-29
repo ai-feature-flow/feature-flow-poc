@@ -1,6 +1,6 @@
 namespace FeatureFlow.Providers.StdValidators;
 
-/// <summary>The validators over plans alone: support, ownership, inheritance and verification methods (docs/01 section 8).</summary>
+/// <summary>The validators over plans alone: support, ownership, inheritance and verification methods.</summary>
 static class Requirements
 {
     static string D(Read<PlanDocument> plan) => Check.Describe(plan.Subject);
@@ -17,7 +17,7 @@ static class Requirements
         {
             var plan = plans[p];
             // Another run's document is a target here; its own links are that run's to prove, and point at documents this
-            // check is not given (an epic's requirements at its project's, LOG 199).
+            // check is not given (an epic's requirements at its project's).
             if (plan.Subject.From != "current")
                 continue;
             foreach (var item in plan.Value.Items.Where(i => !string.IsNullOrEmpty(i.Id)))
@@ -27,7 +27,8 @@ static class Requirements
                 if (links.Count == 0 && !reason)
                     c.Error("unsupported", $"{item.Id} in {D(plan)} supports nothing and gives no supports_reason", plan.Subject.Name, item.Id);
                 if (links.Count > 0 && reason)
-                    c.Error("support_and_reason", $"{item.Id} in {D(plan)} both supports items and gives a supports_reason; it does one or the other", plan.Subject.Name, item.Id);
+                    c.Error("support_and_reason", $"{item.Id} in {D(plan)} both supports items and gives a supports_reason; it does one or the other",
+                        plan.Subject.Name, item.Id);
                 foreach (var link in links)
                 {
                     var targets = plans.Where((t, i) => i != p && Check.Names(t.Subject, link.Artifact)).ToList();
@@ -38,7 +39,8 @@ static class Requirements
                                 : $"{item.Id} in {D(plan)} supports {link.Requirement} in {link.Artifact}, which is not a subject of this check",
                             plan.Subject.Name, item.Id);
                     else if (!targets.Any(t => t.Value.Items.Any(x => x.Id == link.Requirement)))
-                        c.Error("unresolved_link", $"{item.Id} in {D(plan)} supports {link.Requirement}, which {link.Artifact} does not hold", plan.Subject.Name, item.Id);
+                        c.Error("unresolved_link", $"{item.Id} in {D(plan)} supports {link.Requirement}, which {link.Artifact} does not hold",
+                            plan.Subject.Name, item.Id);
                 }
             }
         }
@@ -62,7 +64,8 @@ static class Requirements
             var scope = plan.Value.Scope;
             if (Check.ChildKind(scope?.Kind) is not { } child)
             {
-                c.Error("not_a_parent_plan", $"{D(plan)} is a {scope?.Kind ?? "(no scope)"} plan; only a project or an epic plan names owners", plan.Subject.Name);
+                c.Error("not_a_parent_plan", $"{D(plan)} is a {scope?.Kind ?? "(no scope)"} plan; only a project or an epic plan names owners",
+                    plan.Subject.Name);
                 continue;
             }
 
@@ -71,13 +74,15 @@ static class Requirements
                     c.Error("missing_owner", $"{item.Id} in {D(plan)} names no owner", plan.Subject.Name, item.Id);
                 else if (string.IsNullOrEmpty(owner.Id) || !(owner.Kind == child || (owner.Kind == scope!.Kind && owner.Id == scope.Id)))
                     c.Error("invalid_owner",
-                        $"{item.Id} in {D(plan)} is owned by {owner.Kind} {owner.Id}; a {scope!.Kind} plan's owner is a {child}, or the {scope.Kind} {scope.Id} itself",
+                        $"{item.Id} in {D(plan)} is owned by {owner.Kind} {owner.Id}; a {scope!.Kind} plan's owner is a {child}, or the {scope.Kind} " +
+                        $"{scope.Id} itself",
                         plan.Subject.Name, item.Id);
                 else if ((item.Supports ?? []).FirstOrDefault(l => l.Artifact?.Contains('/') == true) is { } upward)
                     // The child copies the item with its links, and would read upward/x in its own run's frame, where it names
-                    // another document (review F2 of PR 14, LOG 200): an item given to a child supports this run's own items.
+                    // another document: an item given to a child supports this run's own items.
                     c.Error("owned_item_links_up",
-                        $"{item.Id} in {D(plan)} supports {upward.Requirement} in {upward.Artifact}; an item given to a {child} supports this run's own documents (link to requirements, not {upward.Artifact})",
+                        $"{item.Id} in {D(plan)} supports {upward.Requirement} in {upward.Artifact}; an item given to a {child} supports this run's own " +
+                        $"documents (link to requirements, not {upward.Artifact})",
                         plan.Subject.Name, item.Id);
         }
     }
@@ -85,10 +90,10 @@ static class Requirements
     static bool Owns(PlanOwner? owner, PlanScope scope) => owner is not null && owner.Kind == scope.Kind && owner.Id == scope.Id;
 
     /// <summary>
-    /// What a link names, seen from the child (LOG 191, 200): a link resolves relative to the run that wrote it. In the
-    /// parent's plan (<paramref name="byParent"/>) a bare <c>x</c> is the child's <c>parent/x</c>, and the parent's
-    /// <c>parent/x</c> or <c>root/x</c> is the child's <c>root/x</c> (std's levels are at most three deep, so a child's
-    /// grandparent is its root). In the child's copy a bare <c>x</c> is taken as copied unchanged: the parent's <c>x</c>.
+    /// What a link names, seen from the child: a link resolves relative to the run that wrote it. In the parent's plan
+    /// (<paramref name="byParent"/>) a bare <c>x</c> is the child's <c>parent/x</c>, and the parent's <c>parent/x</c> or
+    /// <c>root/x</c> is the child's <c>root/x</c> (std's levels are at most three deep, so a child's grandparent is its
+    /// root). In the child's copy a bare <c>x</c> is taken as copied unchanged: the parent's <c>x</c>.
     /// </summary>
     static string? Target(string? artifact, bool byParent) => artifact switch
     {
@@ -109,7 +114,7 @@ static class Requirements
 
     /// <summary>
     /// <c>requirement_inheritance</c>: the parent's plan is every subject from another run, this run's plan every subject
-    /// of its own. No parent plan passes (a standalone ticket, LOG 63).
+    /// of its own. No parent plan passes (a standalone ticket).
     /// </summary>
     public static async Task InheritanceAsync(Check c)
     {
@@ -117,7 +122,7 @@ static class Requirements
         var parents = plans.Where(p => p.Subject.From != "current").ToList();
         var own = plans.Where(p => p.Subject.From == "current").ToList();
         // A child's own plan never names owners: checked with or without a parent plan, so a standalone ticket cannot mark
-        // its criteria as someone else's and so need no test (review F1).
+        // its criteria as someone else's and so need no test.
         foreach (var plan in own)
             foreach (var item in plan.Value.Items.Where(i => !string.IsNullOrEmpty(i.Id) && i.Owner is not null))
                 c.Error("owner_in_child", $"{item.Id} in {D(plan)} names an owner; only the parent's plan does", plan.Subject.Name, item.Id);
@@ -141,10 +146,11 @@ static class Requirements
             {
                 var copy = plan.Value.Items.FirstOrDefault(i => i.Id == item.Id);
                 if (copy is null)
-                    c.Error("missing_inherited", $"{D(plan)} does not hold {item.Id}, which {D(parent)} gives {scope.Kind} {scope.Id}", plan.Subject.Name, item.Id);
+                    c.Error("missing_inherited", $"{D(plan)} does not hold {item.Id}, which {D(parent)} gives {scope.Kind} {scope.Id}", plan.Subject.Name,
+                        item.Id);
                 else if (Dropped(copy, item).Any())
                     // A copy keeps every link the parent gave it; it may add links to this run's own items, which
-                    // requirement_support resolves (LOG 191).
+                    // requirement_support resolves.
                     c.Error("links_changed", $"{item.Id} in {D(plan)} does not support everything it supports in {D(parent)}", plan.Subject.Name, item.Id);
                 else if (!rewording && (copy.Title != item.Title || copy.Behaviour != item.Behaviour))
                     c.Error("reworded", $"{item.Id} in {D(plan)} is not word for word as in {D(parent)}", plan.Subject.Name, item.Id);
@@ -152,8 +158,10 @@ static class Requirements
 
             foreach (var item in plan.Value.Items.Where(i => !string.IsNullOrEmpty(i.Id)))
             {
-                if (parents.SelectMany(p => p.Value.Items).FirstOrDefault(i => i.Id == item.Id && i.Owner is not null && !Owns(i.Owner, scope)) is { Owner: { } other })
-                    c.Error("owned_by_another", $"{D(plan)} holds {item.Id}, which the parent's plan gives {other.Kind} {other.Id}", plan.Subject.Name, item.Id);
+                if (parents.SelectMany(p => p.Value.Items)
+                    .FirstOrDefault(i => i.Id == item.Id && i.Owner is not null && !Owns(i.Owner, scope)) is { Owner: { } other })
+                    c.Error("owned_by_another", $"{D(plan)} holds {item.Id}, which the parent's plan gives {other.Kind} {other.Id}", plan.Subject.Name,
+                        item.Id);
             }
         }
     }
@@ -169,16 +177,20 @@ static class Requirements
                 if (!delegated && methods.Count == 0)
                     c.Error("no_method", item.Owner is null
                         ? $"{item.Id} in {D(plan)} has no owner and no verification method"
-                        : $"{item.Id} in {D(plan)} has no verification method, and its owner {item.Owner.Kind} {item.Owner.Id} is not a child this {plan.Value.Scope?.Kind} plan may give it to",
+                        : $"{item.Id} in {D(plan)} has no verification method, and its owner {item.Owner.Kind} {item.Owner.Id} is not a child this " +
+                            $"{plan.Value.Scope?.Kind} plan may give it to",
                         plan.Subject.Name, item.Id);
                 if (delegated && methods.Count > 0)
-                    c.Error("owned_with_methods", $"{item.Id} in {D(plan)} is owned by {item.Owner!.Kind} {item.Owner.Id}, which adds its methods; it has its own", plan.Subject.Name, item.Id);
+                    c.Error("owned_with_methods",
+                        $"{item.Id} in {D(plan)} is owned by {item.Owner!.Kind} {item.Owner.Id}, which adds its methods; it has its own", plan.Subject.Name,
+                        item.Id);
                 foreach (var method in methods)
                 {
                     if (string.IsNullOrEmpty(method.Id) || string.IsNullOrEmpty(method.Repository) || string.IsNullOrEmpty(method.Tier))
                         c.Error("malformed", $"a method of {item.Id} in {D(plan)} lacks an id, repository or tier", plan.Subject.Name, item.Id);
                     else if (c.Request.Repositories.Count > 0 && c.Frozen(method.Repository) is null)
-                        c.Warn("unknown_repository", $"{item.Id}/{method.Id} names {method.Repository}, which this run has not prepared", plan.Subject.Name, item.Id);
+                        c.Warn("unknown_repository", $"{item.Id}/{method.Id} names {method.Repository}, which this run has not prepared", plan.Subject.Name,
+                            item.Id);
                 }
 
                 foreach (var duplicate in methods.Where(m => !string.IsNullOrEmpty(m.Id)).GroupBy(m => m.Id).Where(g => g.Count() > 1))
