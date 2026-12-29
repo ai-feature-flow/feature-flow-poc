@@ -26,24 +26,22 @@ public sealed record ExpressionCheck(
 }
 
 /// <summary>
-/// CEL restricted as docs/03 section 5.2 says: an explicit allow-list, never Cel.NET's default
-/// environment. Ported from Spike 1's checks (<c>spikes/01-interpreter/src/CelChecks</c>,
-/// archive/docs/15 section 9.2).
+/// CEL restricted to an explicit allow-list, never Cel.NET's default environment.
 /// </summary>
 public static class CelExpressions
 {
     public const int MaxLength = 1000;
     public const int MaxNodes = 200;
 
-    /// <summary>The cap on CEL's static cost estimate (Spike 1, check 4: <c>Cost.Max &lt;= 100</c>).</summary>
+    /// <summary>The cap on CEL's static cost estimate.</summary>
     public const long MaxCost = 100;
 
-    /// <summary>The namespaces of docs/03 section 5.3, apart from <c>item</c>, which exists only in a <c>for_each</c>.</summary>
+    /// <summary>The namespaces an expression may read, apart from <c>item</c>, which exists only in a <c>for_each</c>.</summary>
     public static readonly IReadOnlyList<string> Namespaces = ["params", "steps", "run", "findings"];
 
     /// <summary>
-    /// The functions of docs/03 section 5.2 that Cel.NET declares, and the operators. <c>lower</c> and
-    /// <c>upper</c> are declared by the engine below; <c>matches</c> (regular expressions) is left out.
+    /// The allowed functions that Cel.NET declares, and the operators. <c>lower</c> and <c>upper</c> are declared by
+    /// the engine below; <c>matches</c> (regular expressions) is left out.
     /// </summary>
     static readonly HashSet<string> AllowedStandardNames = new(StringComparer.Ordinal)
     {
@@ -56,13 +54,13 @@ public static class CelExpressions
     /// <summary>
     /// No macros. CEL's <c>all</c> and <c>exists</c> are comprehension macros, and Cel.NET estimates a
     /// comprehension over a list of unknown size at an unbounded cost, so the cost cap would refuse them
-    /// anyway; docs/03 section 5.2 also says "no comprehensions" (LOG 71, approved 2026-11-02).
+    /// anyway.
     /// </summary>
     public static readonly IReadOnlyList<string> AllowedMacros = [];
 
     static readonly ConcurrentDictionary<string, Env> Environments = new();
 
-    /// <summary>The CEL type of a declared value type: output types (docs/03 section 5.4), and "dyn".</summary>
+    /// <summary>The CEL type of a declared value type: output types, and "dyn".</summary>
     static CelType TypeOf(string type) => type switch
     {
         "string" => Decls.String,
@@ -106,17 +104,21 @@ public static class CelExpressions
         });
     }
 
-    /// <summary>Culture-invariant case conversion: a culture-sensitive form would be a replay hazard (Spike 1).</summary>
+    /// <summary>Culture-invariant case conversion: a culture-sensitive form would be a replay hazard.</summary>
     static readonly Overload[] EngineFunctions =
     [
         .. Overload.StandardOverloads(),
-        Overload.Unary("lower", v => v is IVal s && s.Value() is string text ? StringT.StringOf(text.ToLowerInvariant()) : Err.NoSuchOverload(v, "lower", null)),
-        Overload.Unary("string_lower", v => v is IVal s && s.Value() is string text ? StringT.StringOf(text.ToLowerInvariant()) : Err.NoSuchOverload(v, "lower", null)),
-        Overload.Unary("upper", v => v is IVal s && s.Value() is string text ? StringT.StringOf(text.ToUpperInvariant()) : Err.NoSuchOverload(v, "upper", null)),
-        Overload.Unary("string_upper", v => v is IVal s && s.Value() is string text ? StringT.StringOf(text.ToUpperInvariant()) : Err.NoSuchOverload(v, "upper", null)),
+        Overload.Unary("lower", v => v is IVal s && s.Value() is string text ? StringT.StringOf(text.ToLowerInvariant())
+            : Err.NoSuchOverload(v, "lower", null)),
+        Overload.Unary("string_lower", v => v is IVal s && s.Value() is string text ? StringT.StringOf(text.ToLowerInvariant())
+            : Err.NoSuchOverload(v, "lower", null)),
+        Overload.Unary("upper", v => v is IVal s && s.Value() is string text ? StringT.StringOf(text.ToUpperInvariant())
+            : Err.NoSuchOverload(v, "upper", null)),
+        Overload.Unary("string_upper", v => v is IVal s && s.Value() is string text ? StringT.StringOf(text.ToUpperInvariant())
+            : Err.NoSuchOverload(v, "upper", null)),
     ];
 
-    /// <summary>Parses and type-checks an expression, and applies the bounds of docs/03 section 5.2.</summary>
+    /// <summary>Parses and type-checks an expression, and applies the allow-list and the cost cap.</summary>
     /// <param name="extraVariables">Further names in scope, such as a task's <c>with</c> keys.</param>
     /// <param name="withItem">Whether <c>item</c> is in scope.</param>
     /// <param name="typedPaths">Qualified paths with a known type, such as <c>steps.triage.outputs.to_fix</c> to "number".</param>
@@ -208,7 +210,7 @@ public static class CelExpressions
 
     /// <summary>
     /// A CEL result as plain values: lists as lists and maps as string-keyed maps, all the way down, as the engine's
-    /// values are (a list of maps from <c>params</c>, std's <c>level_validators</c>); a map stayed CEL's own before (LOG 174).
+    /// values are (a list of maps from <c>params</c>, std's <c>level_validators</c>).
     /// </summary>
     static object? Plain(object? value) => value switch
     {
