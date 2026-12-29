@@ -103,6 +103,7 @@ public static partial class ApiApp
         new PolicyEndpoints(services, access, plans).Map(app);
         new TreeEndpoints(services, access, plans, waitReading).Map(app);
         api.MapDecisions(app);
+        new FindingEndpoints(services, access, plans).Map(app);
         api.MapOverrides(app);
         api.MapGrants(app);
         api.MapSessions(app);
