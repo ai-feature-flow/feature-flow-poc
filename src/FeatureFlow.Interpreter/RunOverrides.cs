@@ -49,7 +49,7 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
                 Overrides.GrantAttempts => GrantError(step.Id, 1, variants.Contains(Overrides.GrantAttemptsBeyond), given),
                 Overrides.GoTo => TargetError(step.Id, replan: false),
                 Overrides.Replan => TargetError(step.Id, replan: true),
-                Overrides.Amend => step.Protected && !variants.Contains(Overrides.AmendProtected)
+                Overrides.Amend => ProtectedSteps.InsideProtected(run.Plan, step) && !variants.Contains(Overrides.AmendProtected)
                     ? PlanPatches.NeedsAmendProtected(PlanPatches.TouchesProtected("set", step))
                     : null,
                 Overrides.ChangeRole => RoleStepError(step) ?? position.BusyError("replace", step.Id, null),

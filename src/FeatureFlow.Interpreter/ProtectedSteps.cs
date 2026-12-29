@@ -28,10 +28,12 @@ internal sealed class ProtectedSteps(RunData run, RunPosition position)
 
     /// <summary>
     /// The protected steps a plan still runs from <paramref name="starts"/>: one it is at, or one on every path to
-    /// <c>end: completed</c>. A step a person skipped does not count.
+    /// <c>end: completed</c>. A step a person skipped does not count. With <paramref name="inside"/>, the unmarked steps inside a
+    /// protected parallel or chain count too: a patch may pass one from within, while a move names the parallel or chain.
     /// </summary>
-    public List<string> StillToRun(Plan plan, IReadOnlyCollection<string> starts) =>
-        plan.AllSteps.Where(s => s.Protected && !run.State.Skips.ContainsKey(s.Id) && (starts.Contains(s.Id) || !Completes(plan, starts, s.Id)))
+    public List<string> StillToRun(Plan plan, IReadOnlyCollection<string> starts, bool inside = false) =>
+        plan.AllSteps.Where(s => (inside ? InsideProtected(plan, s) : s.Protected) && !run.State.Skips.ContainsKey(s.Id)
+                && (starts.Contains(s.Id) || !Completes(plan, starts, s.Id)))
             .Select(s => s.Id).ToList();
 
     /// <summary>

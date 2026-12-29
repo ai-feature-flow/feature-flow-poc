@@ -313,18 +313,29 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
     }
 
     /// <summary>
-    /// How a patch touches protected content: it removes or changes a protected step or a route out
-    /// of it, or it leaves a protected step unrun that the run would otherwise run: one the run is at, or one on
+    /// How a patch touches protected content (<see cref="ProtectedSteps.InsideProtected"/>): it adds, removes or changes a step of
+    /// it or a route out of one, or it leaves a protected step unrun that the run would otherwise run: one the run is at, or one on
     /// every path from where the run is to <c>end: completed</c>, every guarded route counted as possible. After the patch the
     /// run continues from where it is, from <c>resume_at</c>, and from the proposer's own routes.
     /// </summary>
     IEnumerable<string> ProtectedReasons(PatchDocument patch, Plan next, string? proposerId)
     {
+        var touched = new HashSet<string>(StringComparer.Ordinal);
         foreach (var op in patch.Changes)
-            if (run.StepById(op.Target) is { Protected: true } target && (op.Op != "insert" || op.Position == "after"))
+            if (run.StepById(op.Target) is { } target && ProtectedSteps.InsideProtected(run.Plan, target) && (op.Op != "insert" || op.Position == "after"))
+            {
+                touched.Add(target.Id);
                 yield return TouchesProtected(op.Op, target);
-        // A step added inside protected content (a protected fragment, parallel or chain) changes it, whatever the operation.
-        foreach (var added in next.AllSteps.Where(s => run.StepById(s.Id) is null && ProtectedSteps.InsideProtected(next, s)))
+            }
+
+        // A protected step also goes with an unprotected parallel, chain or branch it is in. Its id alone does not show that it is
+        // still there: the patch may give the id to another step, which is written elsewhere.
+        var kept = next.AllSteps.Select(s => (s.Id, s.Location)).ToHashSet();
+        foreach (var gone in run.Plan.AllSteps.Where(s => s.Protected && !touched.Contains(s.Id) && !kept.Contains((s.Id, s.Location))))
+            yield return $"removes protected step {gone.Id}";
+        // A step added inside protected content, or moved there, changes it, whatever the operation.
+        foreach (var added in next.AllSteps.Where(s => ProtectedSteps.InsideProtected(next, s)
+                     && (run.StepById(s.Id) is not { } was || !ProtectedSteps.InsideProtected(run.Plan, was))))
             yield return $"adds {added.Id} inside protected content";
 
         var before = position.Positions().Concat(proposerId is null ? [] : [proposerId]).ToList();
@@ -332,7 +343,7 @@ internal sealed class PlanPatches(RunData run, RunPosition position, ProtectedSt
         var after = position.Positions().Where(id => id != proposerId).Concat(proposerId is null ? [] : [proposerId]).ToList();
         if (patch.ResumeAt is { } at && RunData.FindIn(next, next.AllSteps.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First()), at) is { } resume)
             after.Add(resume);
-        foreach (var left in protectedSteps.StillToRun(run.Plan, before).Except(protectedSteps.StillToRun(next, after)))
+        foreach (var left in protectedSteps.StillToRun(run.Plan, before, inside: true).Except(protectedSteps.StillToRun(next, after, inside: true)))
             yield return $"leaves protected step {left} unrun";
     }
 

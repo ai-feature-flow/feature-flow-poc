@@ -592,7 +592,7 @@ There is no operation to change a step's role: privilege comes from the role
 
 | Result | When |
 |---|---|
-| Applied | Valid, and touches nothing protected, or comes from a human with the right role |
+| Applied | Valid, and touches no protected content (`docs/05` section 6.2 says what that is), or comes from a human with the right role |
 | Pending decision | Only an agent's patch is held for a person's approval, by the rules of `docs/05` section 6, as a `patch_approval` wait whose prompt gives the agent's reason and the changes (`docs/04` section 6.1). A patch that makes any step unreachable fails check 9, whoever proposes it (LOG 210) |
 | Rejected | Invalid, stale, or it would relax a safety floor. Recorded, never silently dropped |
 
