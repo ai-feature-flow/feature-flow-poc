@@ -100,7 +100,7 @@ public static partial class ApiApp
         new ArtifactEndpoints(services, access, plans).Map(app);
         new StepEndpoints(services, access, plans, waitReading).Map(app);
         new ReviewEndpoints(services, access, plans).Map(app);
-        api.MapPolicy(app);
+        new PolicyEndpoints(services, access, plans).Map(app);
         api.MapTrees(app);
         api.MapDecisions(app);
         api.MapOverrides(app);
