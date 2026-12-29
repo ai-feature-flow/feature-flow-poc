@@ -1,0 +1,83 @@
+# Runs every control script in full (CONTRIBUTING.md, "Verify, do not assert"): each control breaks a rule, expects its
+# tests to fail, restores the rule and expects them to pass. It takes too long for a pull request, whose CI runs only the
+# quick check (tools/controls.py) that no control is stale. A script that fails lists the controls that do not hold in
+# the run's summary. GitHub turns the schedule off after 60 days without activity in the repository.
+name: Controls
+
+on:
+  schedule:
+    - cron: "17 13 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: controls
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  scripts:
+    name: List the control scripts
+    runs-on: ubuntu-latest
+    outputs:
+      scripts: ${{ steps.list.outputs.scripts }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: echo "scripts=$(cd tools && ls check_*controls.py | jq -Rsc 'split("\n") | map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+
+  controls:
+    name: ${{ matrix.script }}
+    needs: scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        script: ${{ fromJSON(needs.scripts.outputs.scripts) }}
+    env:
+      FF_TEMPORAL_ADDRESS: localhost:7233
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: src/FeatureFlow.Console/package-lock.json
+      - name: Install the Temporal CLI
+        run: |
+          curl -sSf https://temporal.download/cli.sh | sh
+          echo "$HOME/.temporalio/bin" >> "$GITHUB_PATH"
+      - name: Start the Temporal dev server
+        run: |
+          nohup temporal server start-dev --headless --port 7233 > "$RUNNER_TEMP/temporal.log" 2>&1 &
+          for i in $(seq 60); do
+            temporal operator cluster health --address "$FF_TEMPORAL_ADDRESS" 2>/dev/null | grep -q SERVING && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/temporal.log"
+          exit 1
+      # Only the M4 controls run agent steps in the sandbox.
+      - name: Build the sandbox image
+        if: matrix.script == 'check_m4_controls.py'
+        run: docker build -q -t feature-flow-sandbox:m8 -f src/Providers/FeatureFlow.Providers.Docker/sandbox.Dockerfile src/Providers/FeatureFlow.Providers.Docker
+      - name: Run the controls
+        # bash, for pipefail: the script's exit status decides the job.
+        shell: bash
+        run: python3 "tools/${{ matrix.script }}" 2>&1 | tee "$RUNNER_TEMP/controls.log"
+      - name: Summarise
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.script }}"
+            echo '```'
+            sed -n '/ controls hold$/,$p' "$RUNNER_TEMP/controls.log" | grep . || echo "The script did not finish: see the job's log."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
