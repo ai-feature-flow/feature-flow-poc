@@ -98,8 +98,7 @@ public static partial class ApiApp
         // The document lists the routes in the order they are mapped.
         new RunEndpoints(services, logger, access, plans, decisions, waitReading).Map(app);
         new ArtifactEndpoints(services, access, plans).Map(app);
-        api.MapActivity(app);
-        api.MapSteps(app);
+        new StepEndpoints(services, access, plans, waitReading).Map(app);
         api.MapReview(app);
         api.MapPolicy(app);
         api.MapTrees(app);
