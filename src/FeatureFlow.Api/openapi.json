@@ -1207,6 +1207,56 @@
         }
       }
     },
+    "/runs/{id}/actions": {
+      "get": {
+        "tags": [
+          "FeatureFlow.Api.Tests"
+        ],
+        "operationId": "getRunActions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunActionsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/runs/{id}/grants": {
       "post": {
         "tags": [
@@ -4033,6 +4083,27 @@
           }
         }
       },
+      "RunActionsView": {
+        "required": [
+          "refused",
+          "steps"
+        ],
+        "type": "object",
+        "properties": {
+          "refused": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StepActionsView"
+            }
+          }
+        }
+      },
       "RunDetail": {
         "required": [
           "run",
@@ -4801,6 +4872,31 @@
         "properties": {
           "run_id": {
             "type": "string"
+          }
+        }
+      },
+      "StepActionsView": {
+        "required": [
+          "step_id",
+          "refused",
+          "skip_outcomes"
+        ],
+        "type": "object",
+        "properties": {
+          "step_id": {
+            "type": "string"
+          },
+          "refused": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "skip_outcomes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

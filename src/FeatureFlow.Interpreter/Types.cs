@@ -319,7 +319,8 @@ public sealed record BreakpointSet(string StepId, bool Set, string Actor) : RunI
 /// A person skips a step (docs/05 section 5, <c>skip</c>): the next time the run would start it, it ends with
 /// <see cref="Outcome"/>, a declared outcome, without running and without using an attempt; its record shows it was
 /// skipped. A step at a decision, a breakpoint or an intervention is skipped at once; so is a running one, which is cancelled
-/// first, once that is <see cref="Confirmed"/>. A protected step needs <see cref="MayTouchProtected"/> (<c>skip_protected</c>).
+/// first, once that is <see cref="Confirmed"/>. A protected step needs <see cref="MayTouchProtected"/> (<c>skip_protected</c>);
+/// so does a parallel or chain with protected steps inside it, which are <see cref="Confirmed"/> too.
 /// </summary>
 public sealed record StepSkipped(string StepId, string Outcome, string Actor, string? Reason, bool MayTouchProtected, Impact? Confirmed = null) : RunInput;
 

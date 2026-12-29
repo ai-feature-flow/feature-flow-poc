@@ -155,7 +155,10 @@ public sealed class RunPageTests(BrowserFixture browser) : BrowserTest(browser)
         await Expect(Middle.GetByRole(AriaRole.Button, new() { Name = "Edit step" })).ToBeDisabledAsync();
         await Middle.GetByRole(AriaRole.Button, new() { Name = "Steer ▾" }).ClickAsync();
         foreach (var name in new[] { "Pause before", "Skip", "Grant attempts" })
+        {
             await Expect(Item(name)).ToBeDisabledAsync();
+            await Expect(Item(name)).ToContainTextAsync("the run has ended (rejected)");
+        }
 
         await Page.Locator($".ff-row-run[data-run='{runId}']").ClickAsync();
         await RunActions.ClickAsync();

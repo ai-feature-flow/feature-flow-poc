@@ -7,6 +7,7 @@ import { ErrorBox } from "../../ui/ErrorBox";
 import { Impact } from "../../ui/Impact";
 import { hasReason, reasonLabel, reasonOf } from "../../ui/Reason";
 import { StepPicker } from "../decision/StepPicker";
+import { type ActionKey, type Actions, refusal, stepActions, useActions } from "./actions";
 import { override } from "./override";
 
 type Step = Schema<"PlanStepView">;
@@ -18,17 +19,22 @@ type Request = Omit<Schema<"OverrideRequest">, "reason">;
  */
 export type SteerKind = "breakpoint" | "skip" | "grant_attempts" | "go_to" | "replan" | "edit";
 
-/** The outcomes a step may be skipped with: all but attempts_exhausted (Steering.cs, SkipError). */
-export const outcomesOf = (step: Step): string[] => step.outcomes.map(o => o.name).filter(name => name !== "attempts_exhausted");
-
 /**
  * What Edit step changes for the next attempt: the step's parameters or limits (an `amend` patch's `set`), its role
  * (`change_role`), or a person's instructions added to its next prompt (`instruct`, build-console-b2 plan s1.3).
  */
 type Field = "with" | "limits" | "role" | "instructions";
 
-/** The most an instruction may hold, in UTF-8 bytes: RunCore.MaxInstructionBytes (Steering.cs), which the API also checks. */
-const instructionLimit = 4096;
+/** Edit step's fields in the order offered, each with the override that changes it. */
+const fields: readonly { field: Field; key: ActionKey; label: string }[] = [
+  { field: "with", key: "amend", label: "Parameters (with)" },
+  { field: "limits", key: "amend", label: "Limits" },
+  { field: "role", key: "change_role", label: "Role" },
+  { field: "instructions", key: "instruct", label: "Edit prompt (adds instructions)" },
+];
+
+/** What a field holds before it is changed: the step's parameters or limits as the plan has them. */
+const startOf = (field: Field, step: Step): string => (field === "with" || field === "limits" ? (step[field] ?? "") : "");
 
 /** Text indented under a YAML key. */
 const indent = (text: string, by: string) =>
@@ -98,17 +104,11 @@ function prepare(kind: "breakpoint" | "skip" | "grant_attempts" | "edit", step: 
           request: value.trim() ? { key: "change_role", step_id: step.id, change: { role: value.trim() } } : null,
           consequence: `From its next attempt, ${step.id} runs as ${value.trim() || "…"}; the plan becomes revision ${plan.revision + 1}.`,
         };
-      if (field === "instructions") {
-        const bytes = new TextEncoder().encode(value.trim()).length;
+      if (field === "instructions")
         return {
-          // The API adds instruct_protected for a protected step when the caller holds it; the key sent is instruct.
-          request: value.trim() && bytes <= instructionLimit ? { key: "instruct", step_id: step.id, change: { text: value.trim() } } : null,
-          consequence:
-            bytes > instructionLimit
-              ? `Instructions may hold at most ${instructionLimit} bytes; these hold ${bytes}.`
-              : `From its next attempt, ${step.id}'s prompt includes your instructions, until the step next succeeds. The plan does not change. This run only.`,
+          request: value.trim() ? { key: "instruct", step_id: step.id, change: { text: value.trim() } } : null,
+          consequence: `From its next attempt, ${step.id}'s prompt includes your instructions, until the step next succeeds. The plan does not change. This run only.`,
         };
-      }
       const now = step[field] ?? "";
       const name = field === "with" ? "parameters (with)" : "limits";
       return {
@@ -217,21 +217,26 @@ function Steer({ runId, plan, request, consequence, reasonRequired = false, onAp
 /**
  * Go to a step or re-plan on a live run (build-console-b2 plan s1.2): the grouped step picker the intervention uses, clean
  * up, and the consequence. The engine lists what the move cancels and leaves unrun, to confirm (Steer). Its reply, naming
- * what it did, is shown after. Re-plan offers only agent steps; the engine refuses one without planning authority.
+ * what it did, is shown after. Re-plan offers only the steps the engine would re-plan from; go to shows why a step is refused.
  */
-function MoveForm({ runId, plan: opened, step, kind }: { runId: string; plan: Schema<"PlanView">; step: Step; kind: "go_to" | "replan" }) {
+function MoveForm({ runId, plan: opened, step, kind, actions: before }: {
+  runId: string;
+  plan: Schema<"PlanView">;
+  step: Step;
+  kind: "go_to" | "replan";
+  actions: Actions;
+}) {
   const popups = usePopup();
   const live = useLive([runKey(runId)], () => read(api.GET("/runs/{id}/plan", { params: { path: { id: runId } } })));
   const plan = live.data ?? opened;
-  const candidates = kind === "replan" ? { ...plan, steps: plan.steps.filter(s => s.form === "agent") } : plan;
-  const [target, setTarget] = useState(
-    candidates.steps.some(s => s.id === step.id) ? step.id : (candidates.steps.find(s => s.id.split(".").pop() === "plan")?.id ?? candidates.steps[0]?.id ?? ""),
-  );
+  const actions = useActions(runId).data ?? before;
+  const refused = (id: string) => refusal(actions, kind, id);
+  const candidates = kind === "replan" ? { ...plan, steps: plan.steps.filter(s => !refused(s.id)) } : plan;
+  const [target, setTarget] = useState((refused(step.id) ? candidates.steps.find(s => !refused(s.id)) : step)?.id ?? "");
   const [cleanUp, setCleanUp] = useState(false);
   const [result, setResult] = useState<string>();
   const ids = { target: useId(), cleanUp: useId() };
   const chosen = plan.steps.find(s => s.id === target);
-  const decision = chosen?.form === "decision";
 
   if (result !== undefined)
     return (
@@ -251,14 +256,14 @@ function MoveForm({ runId, plan: opened, step, kind }: { runId: string; plan: Sc
     <Steer
       runId={runId}
       plan={plan}
-      request={target ? { key: kind, step_id: target, change: { clean_up: cleanUp && !decision ? "true" : "false" } } : null}
+      request={target ? { key: kind, step_id: target, change: { clean_up: String(cleanUp) } } : null}
       reasonRequired
       onApplied={setResult}
       consequence={
         <>
           <p>
             {kind === "go_to" ? `The run continues at ${target || "…"}` : `The run goes back to ${target || "…"} to plan again`}
-            {cleanUp && !decision ? ", after the branch is reset to where that step started" : ""}.
+            {cleanUp ? ", after the branch is reset to where that step started" : ""}.
             {/* Steering.cs gives the reason as a retry cause only to an agent step. */}
             {chosen?.form === "agent" ? " Your reason is given to it as why it runs." : ""} This run only.
           </p>
@@ -268,11 +273,10 @@ function MoveForm({ runId, plan: opened, step, kind }: { runId: string; plan: Sc
     >
       <div class="ff-steer-field">
         <label for={ids.target}>{kind === "go_to" ? "Continue from" : "Re-plan from"}</label>
-        <StepPicker id={ids.target} plan={candidates} value={target} onChange={setTarget} />
+        <StepPicker id={ids.target} plan={candidates} value={target} onChange={setTarget} refused={refused} />
       </div>
       <label class="ff-steer-check" for={ids.cleanUp}>
-        <input id={ids.cleanUp} type="checkbox" checked={cleanUp && !decision} disabled={decision} onChange={e => setCleanUp(e.currentTarget.checked)} /> Clean up: reset
-        the branch first{decision ? " (not at a decision, which touches no repository)" : ""}
+        <input id={ids.cleanUp} type="checkbox" checked={cleanUp} onChange={e => setCleanUp(e.currentTarget.checked)} /> Clean up: reset the branch first
       </label>
     </Steer>
   );
@@ -297,31 +301,23 @@ function PromptPreview({ text }: { text: string }) {
 /**
  * One steer on a step, in a popup (design-v2 s4.4): its value, a preview of its consequence, and a reason, recorded
  * with the change and needed only to go to a step or re-plan. Steering changes this run only.
- * Applied with POST /runs/{id}/overrides; the engine's refusal is shown in place. `roles` says whether Edit step offers a role change.
+ * Applied with POST /runs/{id}/overrides; the engine's refusal is shown in place. `actions` is what the run took when it opened.
  */
-export function SteerForm({ runId, plan, step, kind, roles, instruct }: {
-  runId: string;
-  plan: Schema<"PlanView">;
-  step: Step;
-  kind: SteerKind;
-  roles: boolean;
-  /** Why Edit step cannot add instructions, or null when it can. */
-  instruct: string | null;
-}) {
-  if (kind === "go_to" || kind === "replan") return <MoveForm runId={runId} plan={plan} step={step} kind={kind} />;
-  return <ChangeForm runId={runId} plan={plan} step={step} kind={kind} roles={roles} instruct={instruct} />;
+export function SteerForm({ runId, plan, step, kind, actions }: { runId: string; plan: Schema<"PlanView">; step: Step; kind: SteerKind; actions: Actions }) {
+  if (kind === "go_to" || kind === "replan") return <MoveForm runId={runId} plan={plan} step={step} kind={kind} actions={actions} />;
+  return <ChangeForm runId={runId} plan={plan} step={step} kind={kind} actions={actions} />;
 }
 
-function ChangeForm({ runId, plan, step, kind, roles, instruct }: {
+function ChangeForm({ runId, plan, step, kind, actions }: {
   runId: string;
   plan: Schema<"PlanView">;
   step: Step;
   kind: "breakpoint" | "skip" | "grant_attempts" | "edit";
-  roles: boolean;
-  instruct: string | null;
+  actions: Actions;
 }) {
-  const [value, setValue] = useState(kind === "skip" ? (outcomesOf(step)[0] ?? "") : kind === "grant_attempts" ? "1" : kind === "edit" ? (step.with ?? "") : "");
-  const [field, setField] = useState<Field>("with");
+  const outcomes = stepActions(actions, step.id)?.skip_outcomes ?? [];
+  const [field, setField] = useState<Field>(fields.find(f => !refusal(actions, f.key, step.id))?.field ?? "with");
+  const [value, setValue] = useState(kind === "skip" ? (outcomes[0] ?? "") : kind === "grant_attempts" ? "1" : kind === "edit" ? startOf(field, step) : "");
   const ids = { value: useId(), field: useId() };
   const prepared = prepare(kind, step, plan, value, field);
   const label = field === "role" ? "Role" : field === "with" ? "Parameters, as YAML" : field === "limits" ? "Limits, as YAML" : "Instructions for the next attempt";
@@ -332,7 +328,7 @@ function ChangeForm({ runId, plan, step, kind, roles, instruct }: {
         <div class="ff-steer-field">
           <label for={ids.value}>Outcome</label>
           <select id={ids.value} value={value} onChange={e => setValue(e.currentTarget.value)}>
-            {outcomesOf(step).map(name => (
+            {outcomes.map(name => (
               <option key={name} value={name}>
                 {name}
               </option>
@@ -356,21 +352,22 @@ function ChangeForm({ runId, plan, step, kind, roles, instruct }: {
               onChange={e => {
                 const next = e.currentTarget.value as Field;
                 setField(next);
-                setValue(next === "role" || next === "instructions" ? "" : (step[next] ?? ""));
+                setValue(startOf(next, step));
               }}
             >
-              <option value="with">Parameters (with)</option>
-              <option value="limits">Limits</option>
-              {roles && <option value="role">Role</option>}
-              <option value="instructions" disabled={instruct !== null}>
-                {instruct === null ? "Edit prompt (adds instructions)" : `Edit prompt (adds instructions): ${instruct}`}
-              </option>
+              {fields.map(f => {
+                const why = refusal(actions, f.key, step.id);
+                return (
+                  <option key={f.field} value={f.field} disabled={why !== undefined}>
+                    {why ? `${f.label}: ${why}` : f.label}
+                  </option>
+                );
+              })}
             </select>
           </div>
           {field === "instructions" && step.protected && (
             <p class="ff-steer-protected" role="note" aria-label="Protected step">
-              {step.id} is protected. Instructions could weaken what it checks, so they need instruct_protected, which you hold; they are recorded with your name
-              and any reason.
+              {step.id} is protected. Instructions could weaken what it checks; they are recorded with your name and any reason.
             </p>
           )}
           <div class="ff-steer-field">

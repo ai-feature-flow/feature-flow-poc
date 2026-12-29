@@ -11,7 +11,7 @@ import { ActivityTab } from "./ActivityTab";
 import { EventsTab } from "./EventsTab";
 import { FindingsTab } from "./FindingsTab";
 import { StagedPatch } from "./StagedPatch";
-import { ancestors, isActive, pathOf, runOf, shown, statusWaits, type StepNode } from "../tree/model";
+import { ancestors, pathOf, runOf, shown, statusWaits, type StepNode } from "../tree/model";
 
 type Artifact = Schema<"ArtifactView">;
 type Execution = Schema<"StepExecutionView">;
@@ -48,12 +48,11 @@ function headingOf(wait: Schema<"WaitView">): string {
  * The step's own read is `GET /runs/{id}/steps/{step}` (A3), read again on the run's changes (a finding event is one, so a
  * finding recorded while the page is open shows without a reload) and on `step_changed` for the step, which its agent's
  * events raise (the staged patch). An agent raises those many times a second, so the read is throttled to one per
- * `stepThrottle`. The run's detail gives only the overrides the caller may use.
+ * `stepThrottle`.
  */
 export function StepDetail({ node }: { node: StepNode }) {
   const { step, wait, runId } = node;
   const run = runOf(node);
-  const detail = useLive([runKey(runId)], () => read(api.GET("/runs/{id}", { params: { path: { id: runId } } })));
   const own = useLive(
     [runKey(runId), stepKey(runId, step.id)],
     () => read(api.GET("/runs/{id}/steps/{step}", { params: { path: { id: runId, step: step.id } } })),
@@ -68,7 +67,6 @@ export function StepDetail({ node }: { node: StepNode }) {
   const mine = executions.flatMap(x => x.artifacts);
   const targetOf = (a: Artifact): ArtifactTarget => ({ runId, reference: a.ref, name: `${a.name} · exec ${a.execution}` });
   const lastRun = executions.at(-1);
-  const allowed = isActive(run.run) ? (detail.data?.overrides_allowed ?? []) : [];
   const decision = wait !== null && !statusWaits.includes(wait.kind);
   const tree = ancestors(node)[0]?.runId ?? runId;
 
@@ -78,7 +76,6 @@ export function StepDetail({ node }: { node: StepNode }) {
       <div class="ff-runhdr">
         <h1>{node.label}</h1>
       </div>
-      {detail.error && <ErrorBox error={detail.error} />}
 
       {wait && decision && (
         <section class="ff-box ff-needs" aria-label="Needs you">
@@ -149,7 +146,7 @@ export function StepDetail({ node }: { node: StepNode }) {
           <span class="ff-muted">
             <span class="ff-run-id">{runId}</span> · {step.id} · {step.form} · {step.what}
           </span>
-          <span class="ff-right-end">{run.plan && <StepActions runId={runId} plan={run.plan} step={step} overridesAllowed={allowed} />}</span>
+          <span class="ff-right-end">{run.plan && <StepActions key={runId} runId={runId} plan={run.plan} step={step} />}</span>
         </header>
         <div class="ff-glance">
           <div>

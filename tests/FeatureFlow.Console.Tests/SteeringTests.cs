@@ -119,21 +119,23 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
     }
 
     [Fact]
-    public async Task Re_plan_offers_agent_steps_only_and_a_decision_takes_no_attempts()
+    public async Task Re_plan_offers_only_planning_steps_and_a_refused_action_shows_the_engines_reason()
     {
         await OpenStepAsync(s => s.Tickets[0], "approve_spec");
 
         await Steer.ClickAsync();
         await Expect(Item("Grant attempts")).ToBeDisabledAsync();
-        await Expect(Item("Grant attempts")).ToContainTextAsync("a decision uses no attempts");
+        await Expect(Item("Grant attempts")).ToContainTextAsync("approve_spec uses no attempts");
         // Waiting at its gate: no breakpoint now.
         await Expect(Item("Pause before")).ToBeDisabledAsync();
+        await Expect(Item("Pause before")).ToContainTextAsync("approve_spec is running or waiting; a breakpoint is set on a step before it starts");
         await Item("Re-plan…").ClickAsync();
 
         var target = Dialog.GetByLabel("Re-plan from");
-        // Opened on a decision: the planner is offered first, and no decision is offered at all.
+        // Opened on a decision: the first step the engine would re-plan from is chosen, and no other kind is offered, agents
+        // without planning authority (the fixer) included.
         await Expect(target).ToHaveValueAsync("plan.plan");
-        await Expect(target.Locator("option[value='approve_spec']")).ToHaveCountAsync(0);
+        await Expect(target.Locator("option")).ToHaveTextAsync(["plan.plan", "implement"]);
         await Expect(Dialog.GetByRole(AriaRole.Note, new() { Name = "Consequence" })).ToContainTextAsync("The run goes back to plan.plan to plan again");
         await Dialog.GetByLabel("Reason (required)").FillAsync("split the export into its own ticket");
         await Apply.ClickAsync();
@@ -262,6 +264,39 @@ public sealed class SteeringTests(BrowserFixture browser) : BrowserTest(browser)
 
         await Expect(Dialog.GetByRole(AriaRole.Alert)).ToContainTextAsync("the run has ended", new() { Timeout = 5_000 });
         await Expect(Dialog).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task A_steerer_sees_the_reason_the_api_or_the_engine_gives_for_each_action_refused()
+    {
+        UseWorld("none", roles: ["viewer", "steerer"]);
+        await OpenStepAsync(s => s.Tickets[2], "verify.fix.verify_fix");
+
+        await Steer.ClickAsync();
+        await Expect(Item("Skip")).ToBeDisabledAsync();
+        await Expect(Item("Skip")).ToContainTextAsync("verify.fix.verify_fix is protected: skipping it needs skip_protected");
+        await Expect(Item("Grant attempts")).ToBeEnabledAsync();
+        await Page.Keyboard.PressAsync("Escape");
+
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Edit step", Exact = true }).ClickAsync();
+        await Expect(Dialog.Locator("option[value=instructions]")).ToHaveTextAsync("Edit prompt (adds instructions): verify.fix.verify_fix is protected: instructing it needs instruct_protected");
+        await Expect(Dialog.Locator("option[value=role]")).ToContainTextAsync("may not use the change_role override: it needs one of the roles admin");
+    }
+
+    [Fact]
+    public async Task A_run_whose_worker_is_down_offers_no_steering_and_says_so_until_it_answers()
+    {
+        Engine.WorkerDown = true;
+        var s = await OpenStepAsync(s => s.Tickets[0], "implement");
+
+        await Steer.ClickAsync();
+        await Expect(Item("Skip")).ToBeDisabledAsync();
+        await Expect(Item("Skip")).ToContainTextAsync("the run does not answer; its worker may be down");
+        await Expect(Page.GetByRole(AriaRole.Button, new() { Name = "Edit step", Exact = true })).ToBeDisabledAsync();
+
+        Engine.WorkerDown = false;
+        await Engine.TraceAsync(s.Tickets[0], "note", "implement", "the worker is back");
+        await Expect(Item("Skip")).ToBeEnabledAsync(new() { Timeout = 10_000 });
     }
 
     /// <summary>

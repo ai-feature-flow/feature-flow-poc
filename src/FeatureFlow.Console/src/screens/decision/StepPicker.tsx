@@ -9,9 +9,16 @@ function groupOf(plan: Schema<"PlanView">, step: Schema<"PlanStepView">): string
 
 /**
  * A step chosen from the plan, grouped as the tree groups it (design-v2 s4.5: "Go to a step… (grouped picker)"): one
- * option group per fragment use, branch or container, in plan order. Without a plan, the step id is typed.
+ * option group per fragment use, branch or container, in plan order. Without a plan, the step id is typed. A step `refused`
+ * gives a reason for cannot be chosen, and shows it.
  */
-export function StepPicker({ id, plan, value, onChange }: { id: string; plan: Schema<"PlanView"> | null; value: string; onChange: (stepId: string) => void }) {
+export function StepPicker({ id, plan, value, onChange, refused }: {
+  id: string;
+  plan: Schema<"PlanView"> | null;
+  value: string;
+  onChange: (stepId: string) => void;
+  refused?: (stepId: string) => string | undefined;
+}) {
   if (plan === null) return <input id={id} value={value} placeholder="step id" onInput={e => onChange(e.currentTarget.value)} />;
   const groups: { label: string; steps: string[] }[] = [];
   for (const step of plan.steps) {
@@ -24,11 +31,14 @@ export function StepPicker({ id, plan, value, onChange }: { id: string; plan: Sc
     <select id={id} value={value} onChange={e => onChange(e.currentTarget.value)}>
       {groups.map((g, i) => (
         <optgroup key={`${g.label}-${i}`} label={g.label}>
-          {g.steps.map(s => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
+          {g.steps.map(s => {
+            const why = refused?.(s);
+            return (
+              <option key={s} value={s} disabled={why !== undefined}>
+                {why ? `${s}: ${why}` : s}
+              </option>
+            );
+          })}
         </optgroup>
       ))}
     </select>

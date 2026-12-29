@@ -50,6 +50,12 @@ public static class RunWorkflowNames
     public const string Unconfirmed = "unconfirmed";
 
     /// <summary>
+    /// Query, from the API: which overrides the run would refuse now at each step, and why, for a caller holding the variant
+    /// keys it is asked with; answered with <see cref="RunSteering"/>.
+    /// </summary>
+    public const string Steering = "steering";
+
+    /// <summary>
     /// Signal, from the inbound gateway: an external event (a webhook) that may end a wait early, with <see cref="WakeSignal"/>.
     /// A hint: the wait reads again to confirm (events wake, reads confirm), so a wrong or repeated wake changes nothing.
     /// </summary>
@@ -272,6 +278,12 @@ public sealed record Impact(IReadOnlyList<string> Skips, IReadOnlyList<string> C
         return new(Ids("skips"), Ids("cancels"));
     }
 }
+
+/// <summary>What the run takes of a person's steering now: <see cref="Refused"/> says why it takes none, else each step of its plan.</summary>
+public sealed record RunSteering(string? Refused, IReadOnlyList<StepSteering> Steps);
+
+/// <summary>A step's override keys the run would refuse now, each with why, and the outcomes a skip of it may choose. A key not in <see cref="Refused"/> is taken.</summary>
+public sealed record StepSteering(string StepId, IReadOnlyDictionary<string, string> Refused, IReadOnlyList<string> SkipOutcomes);
 
 /// <summary>A person stops the run; <see cref="ClosePullRequests"/> asks that the pull requests it opened be closed too (docs/05 section 5).</summary>
 public sealed record AbortArgs(string Actor, string Reason, bool ClosePullRequests = false);

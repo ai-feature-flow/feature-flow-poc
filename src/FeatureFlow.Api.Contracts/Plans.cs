@@ -69,5 +69,16 @@ public sealed record PlanStepView(
     string? With = null,
     string? Limits = null);
 
+/// <summary>
+/// <c>GET /runs/{id}/actions</c>: which overrides the caller may not use now, by key (<c>breakpoint</c>, <c>skip</c>,
+/// <c>grant_attempts</c>, <c>go_to</c>, <c>replan</c>, <c>amend</c>, <c>change_role</c>, <c>instruct</c>), each with the reason
+/// it would be refused with: <see cref="Refused"/> at every step (the caller's roles, or a run that has ended or does not
+/// answer), and each step's own. A key in neither is available, though the run may ask for what it does to be confirmed.
+/// </summary>
+public sealed record RunActionsView(IReadOnlyDictionary<string, string> Refused, IReadOnlyList<StepActionsView> Steps);
+
+/// <summary>A step's refused override keys with why (for <c>go_to</c> and <c>replan</c>, the step as the target), and the outcomes a skip of it may choose.</summary>
+public sealed record StepActionsView(string StepId, IReadOnlyDictionary<string, string> Refused, IReadOnlyList<string> SkipOutcomes);
+
 /// <summary>An outcome of a step: its name, its class, where it routes, and the artifacts the step produces on it (by name; empty where none).</summary>
 public sealed record PlanOutcomeView(string Name, string Class, string? Route, IReadOnlyList<string>? Produces = null);

@@ -37,14 +37,21 @@ public static partial class ApiApp
             (await Records.QueryAsync<RunRecord>(Queries.Run, new Dictionary<string, string> { ["run_id"] = id }, ct)).Unwrap().FirstOrDefault();
 
         /// <summary>Null when the caller holds one of <paramref name="needed"/> in the scope; else the refusal, naming what was refused and why.</summary>
-        IResult? Refuse(Caller caller, RoleScope scope, IReadOnlyList<string> needed, string what)
+        IResult? Refuse(Caller caller, RoleScope scope, IReadOnlyList<string> needed, string what) =>
+            WhyNot(caller, scope, needed, what) is { } why ? Error(403, why) : null;
+
+        /// <summary>As <see cref="Refuse"/>, the refusal's words alone.</summary>
+        string? WhyNot(Caller caller, RoleScope scope, IReadOnlyList<string> needed, string what)
         {
             if (caller.Actor == PeopleRoles.PolicyActor)
-                return Error(403, $"'{PeopleRoles.PolicyActor}' is the actor of automatic answers and may not act as a person (F8)");
+                return $"'{PeopleRoles.PolicyActor}' is the actor of automatic answers and may not act as a person (F8)";
             return needed.Intersect(RolesIn(caller, scope)).Any()
                 ? null
-                : Error(403, $"{caller.Actor} may not {what}: it needs one of the roles {string.Join(", ", needed)}");
+                : $"{caller.Actor} may not {what}: it needs one of the roles {string.Join(", ", needed)}";
         }
+
+        /// <summary>Why the caller may not use a run-time override key in the scope, or null when it may.</summary>
+        string? WhyNotUse(Caller caller, RoleScope scope, string key) => WhyNot(caller, scope, RolesForKey(key), $"use the {key} override");
 
         /// <summary>The roles that may use a run-time override key, read now: <c>policy.overrides</c>, else the catalogue's default.</summary>
         IReadOnlyList<string> RolesForKey(string key) => Overrides.RolesFor(key, services.Organisation.Policy.Overrides);

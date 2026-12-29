@@ -46,6 +46,15 @@ public sealed class ViewerOnlyReadsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_actions_are_404_to_a_person_who_does_not_view_the_run()
+    {
+        var (pay, web) = await ReadAsync("runs/r/actions");
+
+        Assert.Equal(HttpStatusCode.OK, pay.Status);
+        RefusedAsUnknown(web);
+    }
+
+    [Fact]
     public async Task The_review_report_is_404_to_a_person_who_does_not_view_the_run()
     {
         var (pay, web) = await ReadAsync("runs/r/review");

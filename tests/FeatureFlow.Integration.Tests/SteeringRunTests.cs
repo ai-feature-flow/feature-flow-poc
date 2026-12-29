@@ -157,6 +157,46 @@ public class SteeringRunTests
     }
 
     /// <summary>
+    /// <c>GET /runs/{id}/actions</c> asks the run itself, so what it says follows the run; a run no worker answers for is said
+    /// to be so, and one that has ended says that.
+    /// </summary>
+    [Fact]
+    public async Task The_actions_of_a_run_are_its_own_answer_while_it_runs_ends_or_has_no_worker()
+    {
+        await using var h = await Harness.StartAsync("steeract", """{ "steer_line:prepare": { delay_from: wait_ms } }""", libraries: Library);
+        using var http = new HttpClient { BaseAddress = new Uri(h.Api) };
+        http.DefaultRequestHeaders.Authorization = new("Bearer", await File.ReadAllTextAsync(h.TokenFile, TestContext.Current.CancellationToken));
+        async Task<JsonNode> ActionsAsync(string run) => JsonNode.Parse(await http.GetStringAsync($"/runs/{run}/actions", TestContext.Current.CancellationToken))!;
+        string? Why(JsonNode actions, string step, string key) => actions["steps"]!.AsArray().Single(s => s!["step_id"]!.ToString() == step)!["refused"]![key]?.ToString();
+
+        var id = h.Start("m7steer:templates/steer_line", "--param", "wait_ms=60000", "--repo", Repo);
+        await UntilAsync(async () => Harness.StartedSteps(await h.ShowAsync(id)).Contains("prepare"), "prepare did not start");
+        var running = await ActionsAsync(id);
+        Assert.Empty(running["refused"]!.AsObject());
+        Assert.Equal("prepare is running or waiting; a breakpoint is set on a step before it starts", Why(running, "prepare", "breakpoint"));
+        Assert.Null(Why(running, "build", "breakpoint"));
+        Assert.Equal("ship is not an agent step; instructions go into an agent's next prompt", Why(running, "ship", "instruct"));
+
+        Assert.Equal(0, h.Cli("abort", id).Exit);
+        await UntilAsync(async () => (await h.ShowAsync(id))["run"]!["status"]!.ToString() == "aborted", "the run did not end");
+        Assert.Equal("the run has ended (aborted)", (await ActionsAsync(id))["refused"]!["skip"]!.ToString());
+
+        // A run whose workflow no worker polls for.
+        var orphan = "orphan-" + Guid.NewGuid().ToString("N");
+        await h.Client.StartWorkflowAsync(RunWorkflowNames.Workflow, ["no worker reads this"], new WorkflowOptions(orphan, "nobody-" + orphan));
+        (await h.Host.Providers.Required<IRecordStoreProvider>("record_store").AppendAsync(
+            new RecordBatch([new RunRecord(orphan, null, "m7steer:templates/steer_line", "running", "x", [Repo], false, DateTimeOffset.UtcNow, null)]), TestContext.Current.CancellationToken)).Unwrap();
+        try
+        {
+            Assert.StartsWith("the run does not answer; its worker may be down (", (await ActionsAsync(orphan))["refused"]!["skip"]!.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            await h.Client.GetWorkflowHandle(orphan).TerminateAsync("the test is done");
+        }
+    }
+
+    /// <summary>
     /// Go to on a live run (build-console-b2 s1.2): while a scripted agent step runs, a person's instructions for a later step
     /// are kept for its prompt, and a go to past the running step cancels it and the run continues at the target, which reads
     /// both the instruction and who sent the run there. A go to past the protected review is refused.

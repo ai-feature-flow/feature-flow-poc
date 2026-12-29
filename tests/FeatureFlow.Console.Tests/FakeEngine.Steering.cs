@@ -3,6 +3,7 @@ using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Model;
 using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
+using Temporalio.Exceptions;
 
 namespace FeatureFlow.Console.Tests;
 
@@ -45,26 +46,17 @@ public sealed partial class FakeEngine
         if (o.StepId is not null && plan is not null && (step = plan.Value.Plan.StepById(stepId)) is null)
             throw new Refusal($"{stepId} is not a step of plan revision {plan.Value.Revision}");
         var (status, waits) = await StepAsync(runId, stepId);
+        if (RefusalOf(o, step, status, waits) is { } refusal)
+            throw new Refusal(refusal);
         switch (o.Key)
         {
             case "breakpoint":
                 var set = !o.Change.TryGetValue("set", out var value) || value != "false";
-                if (set && (status is "running" || waits.Any(w => w.Kind != "patch_approval")))
-                    throw new Refusal($"{stepId} is running or waiting; a breakpoint is set on a step before it starts");
                 if (set != (await BreakpointsAsync(runId)).Contains(stepId))
                     await TraceAsync(runId, set ? "breakpoint_set" : "breakpoint_cleared", stepId, $"by {o.Actor}");
                 return "applied";
             case "skip":
                 var outcome = o.Change["outcome"];
-                if (step is not null)
-                {
-                    var outcomes = step.Outcomes().Where(x => x.Name != Actions.AttemptsExhausted).Select(x => x.Name).ToList();
-                    if (!outcomes.Contains(outcome))
-                        throw new Refusal($"{stepId}: '{outcome}' is not an outcome of the step ({string.Join(", ", outcomes)})");
-                    if (step.Protected && o.Variants?.Contains(Model.Overrides.SkipProtected) != true)
-                        throw new Refusal($"{stepId} is protected: skipping it needs {Model.Overrides.SkipProtected}");
-                }
-
                 if (status is "running")
                     Confirmed($"skip {stepId}", new([], [stepId]), Impact.Of(o.Change));
                 await TraceAsync(runId, "skip_set", stepId, $"{outcome} by {o.Actor}: {o.Reason}");
@@ -85,16 +77,12 @@ public sealed partial class FakeEngine
                 var attempts = long.Parse(o.Change["attempts"], System.Globalization.CultureInfo.InvariantCulture);
                 if (attempts <= 0)
                     throw new Refusal("grant attempts needs a positive number of attempts");
-                if (step is { ConsumesAttempts: false })
-                    throw new Refusal($"{stepId} uses no attempts");
                 await TraceAsync(runId, "attempts_granted", stepId, $"{attempts} attempt(s){(o.StepId is null ? " to the run ceiling" : "")} by {o.Actor}");
                 return "applied";
             case "go_to" or "replan":
                 var cleanUp = o.Change.TryGetValue("clean_up", out var clean) && clean == "true";
                 if (o.StepId is null)
                     throw new Refusal($"{(o.Key == "go_to" ? "go to" : "re-plan")}: name the step");
-                if (o.Key == "replan" && step?.Agent?.Planning is null)
-                    throw new Refusal($"re-plan: {stepId} is not an agent step with planning authority");
                 if (cleanUp && step?.Form == StepForm.Decision)
                     throw new Refusal($"go to: {stepId} is a decision, which touches no repository; clean_up resets to where a step started, so go to the step after it");
                 var cancelled = new List<string>();
@@ -119,14 +107,55 @@ public sealed partial class FakeEngine
             case "instruct":
                 if (!o.Change.TryGetValue("text", out var text) || string.IsNullOrWhiteSpace(text))
                     throw new Refusal("instruct needs the instructions as text");
-                if (step is not null && step.Form != StepForm.Agent)
-                    throw new Refusal($"{stepId} is not an agent step; instructions go into an agent's next prompt");
-                if (step is { Protected: true } && o.Variants?.Contains(Model.Overrides.InstructProtected) != true)
-                    throw new Refusal($"{stepId} is protected: instructing it needs {Model.Overrides.InstructProtected}");
                 return "applied";
             default:
                 return $"applied: plan revision {await AmendAsync(runId)}";
         }
+    }
+
+    /// <summary>Why the core would refuse an override at a step whatever else it says, or null: what the update and the <c>steering</c> query share.</summary>
+    static string? RefusalOf(OverrideArgs o, Step? step, string status, IReadOnlyList<WaitRecord> waits)
+    {
+        bool Lacks(string variant) => o.Variants?.Contains(variant) != true;
+        return o.Key switch
+        {
+            "breakpoint" when o.Change.GetValueOrDefault("set") != "false" && (status is "running" || waits.Any(w => w.Kind != "patch_approval")) =>
+                $"{o.StepId} is running or waiting; a breakpoint is set on a step before it starts",
+            "skip" when step is not null && !SkipOutcomes(step).Contains(o.Change["outcome"]) =>
+                $"{o.StepId}: '{o.Change["outcome"]}' is not an outcome of the step ({string.Join(", ", SkipOutcomes(step))})",
+            "skip" when step is { Protected: true } && Lacks(Model.Overrides.SkipProtected) => $"{o.StepId} is protected: skipping it needs {Model.Overrides.SkipProtected}",
+            "grant_attempts" when step is { ConsumesAttempts: false } => $"{o.StepId} uses no attempts",
+            "replan" when step?.Agent?.Planning is null => $"re-plan: {o.StepId} is not an agent step with planning authority",
+            "change_role" when step is { Agent: null } => $"{o.StepId} is not an agent step; only an agent step has a role",
+            "instruct" when step is not null && step.Form != StepForm.Agent => $"{o.StepId} is not an agent step; instructions go into an agent's next prompt",
+            "instruct" when step is { Protected: true } && Lacks(Model.Overrides.InstructProtected) => $"{o.StepId} is protected: instructing it needs {Model.Overrides.InstructProtected}",
+            _ => null,
+        };
+    }
+
+    static List<string> SkipOutcomes(Step step) => step.Outcomes().Where(x => x.Name != Actions.AttemptsExhausted).Select(x => x.Name).ToList();
+
+    /// <summary>When set, the run does not answer the <c>steering</c> query, as when no worker runs it.</summary>
+    public bool WorkerDown { get; set; }
+
+    /// <summary>Answers the <c>steering</c> query as the core does (<c>RunCore.Steering</c>), from the run's records.</summary>
+    async Task<RunSteering> SteeringAsync(string runId, IReadOnlyList<string> variants)
+    {
+        if (WorkerDown)
+            throw new RpcException(RpcException.StatusCode.DeadlineExceeded, "Timeout expired", null);
+        var timeline = (await TimelineAsync(runId)).ToLookup(t => t.StepId, StringComparer.Ordinal);
+        var waits = (await OpenWaitsAsync(runId)).ToLookup(w => w.StepId, StringComparer.Ordinal);
+        var breakpoints = await BreakpointsAsync(runId);
+        return new(null, ((await PlanAsync(runId))?.Plan.AllSteps ?? []).Select(step =>
+        {
+            var outcomes = SkipOutcomes(step);
+            var change = new Dictionary<string, string> { ["outcome"] = outcomes[0], ["set"] = breakpoints.Contains(step.Id) ? "false" : "true" };
+            var refused = new Dictionary<string, string>();
+            foreach (var key in RunCore.StepKeys)
+                if (RefusalOf(new OverrideArgs("", key, "", null, step.Id, change, variants), step, StatusOf(timeline[step.Id]), waits[step.Id].ToList()) is { } why)
+                    refused[key] = why;
+            return new StepSteering(step.Id, refused, outcomes);
+        }).ToList());
     }
 
     /// <summary>

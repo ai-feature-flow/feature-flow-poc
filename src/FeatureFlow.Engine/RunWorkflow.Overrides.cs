@@ -34,6 +34,10 @@ public partial class RunWorkflow
     /// <summary>Lock records written since the last record: the run's lock after each library override (the last write is the run's lock).</summary>
     readonly List<LockRecord> lockRecords = [];
 
+    /// <summary>Query <c>steering</c>: what the core would refuse now at each step (<see cref="RunCore.Steering"/>). Pure.</summary>
+    [WorkflowQuery(RunWorkflowNames.Steering)]
+    public RunSteering Steering(IReadOnlyList<string> variants) => core?.Steering(variants) ?? new("the run is starting", []);
+
     [WorkflowUpdateValidator(nameof(OverrideAsync))]
     public void ValidateOverride(OverrideArgs o)
     {
