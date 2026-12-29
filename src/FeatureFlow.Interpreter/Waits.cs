@@ -497,4 +497,37 @@ public sealed partial class RunCore
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_./-]*(:[A-Za-z0-9_./-]+)*$")]
     private static partial System.Text.RegularExpressions.Regex PlainScalar();
+
+    string NewWaitId(string kind) => $"{kind}-{State.NextWaitNumber++}";
+
+    ApplyResult OpenSession(GateSessionOpened s)
+    {
+        var at = State.Waits.FindIndex(w => w.Id == s.WaitId && w.Kind == WaitKind.Gate);
+        if (at < 0)
+            return ApplyResult.Refused($"no gate is open as {s.WaitId}");
+        State.Waits[at] = State.Waits[at] with { Session = true };
+        return ApplyResult.Ok;
+    }
+
+    /// <summary>The open decision a running action raised, if any.</summary>
+    OpenWait? ActionDecisionOf(string stepId) =>
+        State.Waits.FirstOrDefault(w => w.Kind == WaitKind.Gate && w.StepId == stepId && StepById(stepId)?.Form == StepForm.Action);
+
+    /// <summary>Whether a wait is a decision an action raised: its step goes on running while it is open.</summary>
+    bool IsActionDecision(OpenWait wait) => wait.Kind == WaitKind.Gate && StepById(wait.StepId)?.Form == StepForm.Action;
+
+    /// <summary>The type of the decision a step's action raises, at the run's level: its descriptor's <see cref="ActionDescriptor.GateType"/>.</summary>
+    public string? ActionDecisionTypeOf(string stepId) => StepById(stepId)?.Descriptor?.GateType(Plan.Document.Level ?? "run");
+
+    /// <summary>The state of the latest decision a step's execution raised: null when none, <c>open</c>, or the answer given.</summary>
+    public string? ActionDecisionState(string stepId) =>
+        ActionDecisionOf(stepId) is not null ? "open" : State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer;
+
+    /// <summary>Who gave the answer <see cref="ActionDecisionState"/> says, or null while there is none.</summary>
+    string? ActionDecisionActor(string stepId) => State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer is null
+        ? null
+        : State.Closed.LastOrDefault(c => c.Kind == WaitKind.Gate && c.StepId == stepId && c.How == WaitEnds.Answered)?.Actor;
+
+    /// <summary>The choices that answer an action's decision.</summary>
+    static IReadOnlyList<string> ActionChoices(OpenWait wait) => wait.Options ?? ActionDecisions.Choices;
 }

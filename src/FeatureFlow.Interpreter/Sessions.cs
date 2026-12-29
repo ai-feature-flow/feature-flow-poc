@@ -147,15 +147,6 @@ public sealed partial class RunCore
             Trace("check_inputs", stepId, digest);
     }
 
-    ApplyResult OpenSession(GateSessionOpened s)
-    {
-        var at = State.Waits.FindIndex(w => w.Id == s.WaitId && w.Kind == WaitKind.Gate);
-        if (at < 0)
-            return ApplyResult.Refused($"no gate is open as {s.WaitId}");
-        State.Waits[at] = State.Waits[at] with { Session = true };
-        return ApplyResult.Ok;
-    }
-
     /// <summary>
     /// Why an answer to a session's gate is refused, or null. Only a submission (an answer with the exact commit) takes the
     /// outcome that promises the session's files, and its artifacts come from the run's own import, never the request.

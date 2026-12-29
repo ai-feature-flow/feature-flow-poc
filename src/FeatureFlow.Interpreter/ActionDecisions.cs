@@ -45,25 +45,6 @@ public static class ActionDecisions
 /// </summary>
 public sealed partial class RunCore
 {
-    /// <summary>The open decision a running action raised, if any.</summary>
-    OpenWait? ActionDecisionOf(string stepId) =>
-        State.Waits.FirstOrDefault(w => w.Kind == WaitKind.Gate && w.StepId == stepId && StepById(stepId)?.Form == StepForm.Action);
-
-    /// <summary>Whether a wait is a decision an action raised: its step goes on running while it is open.</summary>
-    bool IsActionDecision(OpenWait wait) => wait.Kind == WaitKind.Gate && StepById(wait.StepId)?.Form == StepForm.Action;
-
-    /// <summary>The type of the decision a step's action raises, at the run's level: its descriptor's <see cref="ActionDescriptor.GateType"/>.</summary>
-    public string? ActionDecisionTypeOf(string stepId) => StepById(stepId)?.Descriptor?.GateType(Plan.Document.Level ?? "run");
-
-    /// <summary>The state of the latest decision a step's execution raised: null when none, <c>open</c>, or the answer given.</summary>
-    public string? ActionDecisionState(string stepId) =>
-        ActionDecisionOf(stepId) is not null ? "open" : State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer;
-
-    /// <summary>Who gave the answer <see cref="ActionDecisionState"/> says, or null while there is none.</summary>
-    string? ActionDecisionActor(string stepId) => State.Steps.GetValueOrDefault(stepId)?.Current?.ActionAnswer is null
-        ? null
-        : State.Closed.LastOrDefault(c => c.Kind == WaitKind.Gate && c.StepId == stepId && c.How == WaitEnds.Answered)?.Actor;
-
     /// <summary>
     /// Opens the action's decision. The step's activity has ended, so the same execution is started again at once and goes
     /// on watching while the decision is open (<see cref="WaitingOn"/> does not hold it): no attempt is used.
@@ -89,9 +70,6 @@ public sealed partial class RunCore
         ActionChoices(wait).Contains(a.Outcome)
             ? a.Artifacts is { Count: > 0 } ? $"{a.StepId}: an answer to its decision produces no artifacts" : null
             : $"{a.StepId}: '{a.Outcome}' is not an answer to its decision ({string.Join(", ", ActionChoices(wait))})";
-
-    /// <summary>The choices that answer an action's decision.</summary>
-    static IReadOnlyList<string> ActionChoices(OpenWait wait) => wait.Options ?? ActionDecisions.Choices;
 
     /// <summary>
     /// A person answered the action's decision. Approve or merge anyway: the running watch is stopped and the same execution

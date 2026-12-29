@@ -940,8 +940,6 @@ public sealed partial class RunCore
         Progressed();
     }
 
-    string NewWaitId(string kind) => $"{kind}-{State.NextWaitNumber++}";
-
     void End(RunStatus status, string stepId, string detail)
     {
         State.Status = status;
