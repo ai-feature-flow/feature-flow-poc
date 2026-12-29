@@ -22,7 +22,7 @@ CARRY = "src/FeatureFlow.Interpreter/Carry.cs"
 CHECKS = "src/FeatureFlow.Validation/RunStartChecks.cs"
 API_PROJECT = "src/FeatureFlow.Api/FeatureFlow.Api.csproj"
 API_APP = "src/FeatureFlow.Api/ApiApp.cs"
-RECOVERY = "src/FeatureFlow.Interpreter/Recovery.cs"
+OVERRIDES = "src/FeatureFlow.Interpreter/RunOverrides.cs"
 
 INTEGRATION = "tests/FeatureFlow.Integration.Tests"
 SP1 = (INTEGRATION, "FullyQualifiedName~ContinueAsNewTests")
@@ -78,7 +78,7 @@ CONTROLS = [
     },
     {
         "name": "attempt grants not held to the hard ceiling",
-        "edits": [(RECOVERY, "if (!action.BeyondHardCeiling)", "if (action.Attempts < 0)")],
+        "edits": [(OVERRIDES, "if (!action.BeyondHardCeiling)", "if (action.Attempts < 0)")],
         "tests": [("tests/FeatureFlow.Interpreter.Tests", None)],
         "expect": ["A_grant_above_the_hard_ceiling_needs_an_administrator(attempts: 2, administrator: False, accepted: False)",
                    "A_grant_that_raises_the_run_ceiling_above_its_hard_ceiling_needs_an_administrator"],
