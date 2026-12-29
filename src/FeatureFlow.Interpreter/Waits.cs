@@ -172,9 +172,6 @@ public sealed partial class RunCore
                 a.Skips is { Count: > 0 } ? "skips " + string.Join(", ", a.Skips) : null }
             .Where(x => x is not null));
 
-    /// <summary>Who did something and why: <c>by &lt;actor&gt;</c>, with <c>: &lt;reason&gt;</c> only when the person gave one (LOG 502).</summary>
-    static string By(string actor, string? reason) => string.IsNullOrWhiteSpace(reason) ? $"by {actor}" : $"by {actor}: {reason}";
-
     /// <summary>Why the core would refuse an answer's input now, or null.</summary>
     Refused? InputError(RunInput input) => input switch
     {
@@ -246,9 +243,6 @@ public sealed partial class RunCore
             RemoveWait(question, WaitEnds.StepEnded);
         return State.InFlight.Remove(stepId);
     }
-
-    /// <summary>The identity of a step's execution, by which its activity is idempotent and its agent's questions are held.</summary>
-    public string StepKey(string stepId, int execution) => $"{Run.Id}/{stepId}/{execution}";
 
     /// <summary>
     /// The timers and reminders the open waits need, for a shell starting again after a hand-over: each deadline, and each

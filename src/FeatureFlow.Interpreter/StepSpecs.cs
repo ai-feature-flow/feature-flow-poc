@@ -149,9 +149,6 @@ public sealed partial class RunCore
     /// <summary>Whether an outcome of a step is a success.</summary>
     public bool IsSuccess(string stepId, string outcome) => StepById(stepId)?.Outcomes().FirstOrDefault(o => o.Name == outcome)?.Class == OutcomeClass.Success;
 
-    /// <summary>Executions a step has started: <c>steps.&lt;id&gt;.executions</c>.</summary>
-    public int Executions(string stepId) => State.Steps.GetValueOrDefault(stepId)?.Executions ?? 0;
-
     /// <summary>The steps that have run at least once, by id: where a <c>clean_up</c> reset looks for the step's starting point.</summary>
     public IReadOnlyList<string> StepsRun() => State.Steps.Where(kv => kv.Value.Executions > 0).Select(kv => kv.Key).Order(StringComparer.Ordinal).ToList();
 }

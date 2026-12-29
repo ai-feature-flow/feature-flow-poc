@@ -126,12 +126,6 @@ public sealed partial class RunCore
         DecideJoin(container, state);
     }
 
-    /// <summary>A full step id or a fragment use id in the current plan, as the step a run continues at.</summary>
-    string? FindIn(string id) => FindIn(Plan, byId, id);
-
-    static string? FindIn(Plan plan, IReadOnlyDictionary<string, Step> steps, string id) =>
-        steps.ContainsKey(id) ? id : plan.Instances.FirstOrDefault(i => i.Id == id)?.FirstStepId;
-
     /// <summary>
     /// The one path every patch takes. A person's patch (<c>amend</c>) is not bound by F3 but touches protected content only
     /// when <paramref name="mayTouchProtected"/>, may omit <c>resume_at</c> (the run continues where it was), and changes a

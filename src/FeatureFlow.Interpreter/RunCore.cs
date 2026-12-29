@@ -130,22 +130,6 @@ public sealed partial class RunCore
         }
     }
 
-    internal static Plan? Load(LibrarySet libraries, LibraryReference template, RunInfo run, IReadOnlyList<PatchDocument> patches, DiagnosticBag diagnostics)
-    {
-        var plan = PlanLoader.LoadTemplate(libraries, template, diagnostics, new LoadOptions(run.Parameters, run.Repositories, patches));
-        if (plan is not null)
-            PlanValidator.Validate(plan, libraries, diagnostics);
-        return plan;
-    }
-
-    void SetPlan(Plan plan)
-    {
-        Plan = plan;
-        byId = [];
-        foreach (var step in plan.AllSteps)
-            byId.TryAdd(step.Id, step);
-    }
-
     void Begin()
     {
         if (Plan.Steps.Count == 0)
@@ -153,8 +137,6 @@ public sealed partial class RunCore
         else
             State.Pending.Add(new Entry(Plan.Steps[0].Id, false));
     }
-
-    public Step? StepById(string id) => byId.GetValueOrDefault(id);
 
     /// <summary>
     /// Starts every ready step and returns what the shell must do. When nothing is ready, in flight or waiting
@@ -191,20 +173,6 @@ public sealed partial class RunCore
     void Progressed() => enteredWithoutProgress.Clear();
 
     bool WaitingOn(string stepId) => State.Waits.Any(w => w.StepId == stepId && w.Kind is WaitKind.Gate or WaitKind.Breakpoint && !IsActionDecision(w));
-
-    StepRecord Record(string stepId)
-    {
-        if (!State.Steps.TryGetValue(stepId, out var record))
-            State.Steps[stepId] = record = new StepRecord();
-        return record;
-    }
-
-    void Trace(string kind, string stepId, string? detail = null) => Trace(new TraceEntry(kind, stepId, detail));
-
-    void Trace(TraceEntry entry) => State.Trace.Add(entry);
-
-    /// <summary>An entry that begins an execution of a step: <c>started</c> or <c>resumed</c>.</summary>
-    void TraceExecution(string kind, string stepId, int execution) => Trace(new TraceEntry(kind, stepId, $"execution {execution}") { Execution = execution });
 
     // ---- What the shell reads and notes (docs/02 section 2.1; ShellRuleTests) ----------------------
 
@@ -420,10 +388,6 @@ public sealed partial class RunCore
 
     /// <summary>Whether the step merges (<see cref="ActionDescriptor.CountsRaces"/>): its executions count against races or attempts by how they ended (LOG 61).</summary>
     static bool CountsRaces(Step step) => step.Descriptor?.CountsRaces == true;
-
-    /// <summary>The attempt allowance: the step's limit, else its own document's <c>defaults.limits</c>, else the engine default (LOG 77).</summary>
-    public long Allowance(Step step) =>
-        step.Limits?.Attempts ?? step.Scope.DocumentScope.Document.Defaults.Limits?.Attempts ?? Options.DefaultAttempts;
 
     /// <summary>How many races a merge may lose: the installation's default, held to the organisation's per-step ceiling (LOG 348).</summary>
     public long RaceAllowance => Math.Min(Options.DefaultRaces, Options.StepCeiling ?? long.MaxValue);
@@ -872,27 +836,6 @@ public sealed partial class RunCore
                 throw new EvaluationException($"exit '{exit.Exit}' leaves a fragment run on its own; only templates run");
         }
     }
-
-    /// <summary>The position, in the container's branch list, of the branch a step belongs to.</summary>
-    int? BranchOf(Step step, string containerId)
-    {
-        for (var lane = step.Lane; lane.Length > 0;)
-        {
-            var hash = lane.LastIndexOf('#');
-            var owner = lane[..hash];
-            if (owner == containerId)
-            {
-                var number = int.Parse(lane[(hash + 1)..], System.Globalization.CultureInfo.InvariantCulture);
-                return StepById(containerId)!.Container!.Branches.FindIndex(b => b.Index == number);
-            }
-
-            lane = StepById(owner)?.Lane ?? "";
-        }
-
-        return null;
-    }
-
-    bool InContainer(string stepId, string containerId) => StepById(stepId) is { } step && BranchOf(step, containerId) is not null;
 
     void BranchEnded(Step container, int index, OutcomeClass cls)
     {

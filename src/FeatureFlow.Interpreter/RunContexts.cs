@@ -155,13 +155,4 @@ public sealed partial class RunCore
             .OfType<string>().ToList();
         return parts.Count == 0 ? null : string.Join("\n", parts);
     }
-
-    void AddContext(string kind, string stepId, int execution, string text) => AddContext(new ContextEntry(kind, stepId, execution, text));
-
-    void AddContext(ContextEntry entry)
-    {
-        State.Context.Add(entry with { Text = RunContexts.Bounded(entry.Text, RunContexts.MaxEntryBytes - Encoding.UTF8.GetByteCount(entry.Lead)) });
-        if (State.Context.Count > RunContexts.MaxEntries)
-            State.Context.RemoveRange(0, State.Context.Count - RunContexts.MaxEntries);
-    }
 }
