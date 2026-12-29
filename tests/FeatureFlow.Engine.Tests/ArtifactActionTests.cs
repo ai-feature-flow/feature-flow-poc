@@ -7,7 +7,7 @@ using FeatureFlow.Providers.Testing;
 
 namespace FeatureFlow.Engine.Tests;
 
-/// <summary><c>artifact.compose</c>, <c>artifact.import</c> and <c>artifact.publish</c> (docs/04 section 12) over the in-memory world.</summary>
+/// <summary><c>artifact.import</c> and <c>artifact.publish</c> (docs/04 section 12) over the in-memory world.</summary>
 public sealed class ArtifactActionTests
 {
     static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -28,50 +28,6 @@ public sealed class ArtifactActionTests
     }
 
     static async Task<T> ReadAsync<T>(ActionWorld w, ActionResult r, string name) => JsonSerializer.Deserialize<T>(await w.ReadAsync(r.Report!.Artifacts[name]), Web)!;
-
-    // ---- artifact.compose ----
-
-    [Fact]
-    public async Task An_action_reads_the_artifact_the_workflow_ranked_first_not_the_first_step_by_id()
-    {
-        await using var w = new ActionWorld();
-        var stale = await PutAsync(w, "stale");
-        var newest = await PutAsync(w, "newest");
-        w.Artifacts.Add(new ArtifactEntry("a_repair", "notes", null, stale, Rank: 1));
-        w.Artifacts.Add(new ArtifactEntry("z_fix", "notes", null, newest, Rank: 0));
-
-        var result = await w.RunAsync("artifact.compose", "{ members: [notes] }", "bundle", produces: [new ArtifactSpec(null, "release")]);
-
-        Assert.Equal("composed", Outcome(result));
-        Assert.Equal(newest, Assert.Single((await ReadAsync<ArtifactSet>(w, result, "release")).Members).Ref);
-    }
-
-    [Fact]
-    public async Task Compose_groups_members_at_their_exact_references()
-    {
-        await using var w = new ActionWorld();
-        var requirements = await ProducedAsync(w, "design", "requirements", "schema: 1\n", "std:artifact_types/requirements");
-        var contract = await ProducedAsync(w, "design", "contract", "# Contract\n", "std:artifact_types/contract");
-
-        var result = await w.RunAsync("artifact.compose", "{ members: [requirements, contract] }", "bundle", produces: [new ArtifactSpec(null, "design_set")]);
-
-        Assert.Equal("composed", Outcome(result));
-        var set = await ReadAsync<ArtifactSet>(w, result, "design_set");
-        Assert.Equal("design_set", set.Name);
-        Assert.Equal([("requirements", requirements), ("contract", contract)], set.Members.Select(m => (m.Name, m.Ref)));
-        Assert.Equal("std:artifact_types/requirements", set.Members[0].Type);
-    }
-
-    [Fact]
-    public async Task Compose_with_a_member_no_step_produced_stops_for_a_person()
-    {
-        await using var w = new ActionWorld();
-
-        var result = await w.RunAsync("artifact.compose", "{ members: [missing] }", "bundle", produces: [new ArtifactSpec(null, "set")]);
-
-        Assert.Equal("cannot_answer", result.Kind);
-        Assert.Contains("'missing'", result.Reason, StringComparison.Ordinal);
-    }
 
     // ---- artifact.import ----
 
@@ -152,6 +108,14 @@ public sealed class ArtifactActionTests
 
     const string Files = "[{ artifact: contract, path: architecture.md }]";
 
+    /// <summary>Runs the <c>publish</c> step (again), and reads its record.</summary>
+    static async Task<Publication> PublishedAsync(ActionWorld w)
+    {
+        var result = await w.RunAsync("artifact.publish", $"{{ files: {Files} }}", "publish", produces: Receipt);
+        Assert.Equal("published", Outcome(result));
+        return await ReadAsync<Publication>(w, result, "receipt");
+    }
+
     static PullRequestRef Pr(ActionResult r) => ActionRunAccess.Pr((string)YamlWriter.ReadPlain(r.Report!.Outputs["pull_request"])!);
 
     [Fact]
@@ -170,7 +134,7 @@ public sealed class ArtifactActionTests
         Assert.Equal("# Contract v1\n", w.Forge.ReadFile(w.Repo, record.Commit!, "plans/p1/architecture.md"));
         var pr = (await new InMemoryCodeHost(w.Forge).GetPullRequestAsync(Pr(result), Ct)).Unwrap();
         Assert.Equal(("main", record.Branch, PullRequestStates.Open), (pr.Base, pr.Head, pr.State));
-        Assert.Null(record.Files.Single().Before);
+        Assert.Equal(("plans/p1/architecture.md", "contract"), (record.Files.Single().Path, record.Files.Single().Artifact));
     }
 
     [Fact]
@@ -192,102 +156,90 @@ public sealed class ArtifactActionTests
     }
 
     [Fact]
-    public async Task Republishing_over_an_open_pull_request_supersedes_it_in_place()
+    public async Task An_action_reads_the_artifact_the_workflow_ranked_first_not_the_first_step_by_id()
     {
         await using var w = new ActionWorld();
-        await ProducedAsync(w, "design", "contract", "# Contract v1\n");
-        var first = await w.RunAsync("artifact.publish", $"{{ files: {Files} }}", "publish", produces: Receipt);
-        await ProducedAsync(w, "design", "contract", "# Contract v2\n");
+        w.Artifacts.Add(new ArtifactEntry("a_repair", "contract", null, await PutAsync(w, "stale"), Rank: 1));
+        w.Artifacts.Add(new ArtifactEntry("z_fix", "contract", null, await PutAsync(w, "newest"), Rank: 0));
 
-        var second = await w.RunAsync("artifact.publish", $"{{ files: {Files}, previous: receipt }}", "publish_again", produces: Receipt);
+        var record = await PublishedAsync(w);
 
-        Assert.Equal("published", Outcome(second));
-        var (one, two) = (await ReadAsync<Publication>(w, first, "receipt"), await ReadAsync<Publication>(w, second, "receipt"));
-        Assert.Equal((one.Branch, one.PullRequest), (two.Branch, two.PullRequest));
-        Assert.Equal(one.PullRequest, two.Supersedes);
-        Assert.Equal("# Contract v2\n", w.Forge.ReadFile(w.Repo, "refs/heads/" + two.Branch, "architecture.md"));
+        Assert.Equal("newest", w.Forge.ReadFile(w.Repo, record.Commit!, "architecture.md"));
     }
 
     [Fact]
-    public async Task A_destination_changed_since_a_merged_publication_is_a_conflict_and_nothing_is_written()
+    public async Task Running_the_step_again_updates_its_open_pull_request_on_the_default_branch_as_it_is_now()
     {
         await using var w = new ActionWorld();
         await ProducedAsync(w, "design", "contract", "# Contract v1\n");
-        var first = await w.RunAsync("artifact.publish", $"{{ files: {Files} }}", "publish", produces: Receipt);
-        w.Forge.MergePullRequest(Pr(first));
+        var first = await PublishedAsync(w);
         w.CommitMain("architecture.md", "# Someone else's edit\n");
         await ProducedAsync(w, "design", "contract", "# Contract v2\n");
-        var main = w.Main;
+        await PublishedAsync(w);
+        await ProducedAsync(w, "design", "contract", "# Contract v3\n");
 
-        var second = await w.RunAsync("artifact.publish", $"{{ files: {Files}, previous: receipt }}", "publish_again", produces: Receipt);
+        // The branch holds the second execution's commit, so the third must know every earlier one's.
+        var third = await PublishedAsync(w);
 
-        Assert.Equal("conflict", Outcome(second));
-        var record = await ReadAsync<Publication>(w, second, "receipt");
-        Assert.Null(record.Commit);
-        Assert.Contains("architecture.md", record.Conflicts.Single(), StringComparison.Ordinal);
-        Assert.Null(w.Forge.Resolve(w.Repo, "refs/heads/" + record.Branch));
-        Assert.Equal(main, w.Main);
+        Assert.Equal((first.Branch, first.PullRequest), (third.Branch, third.PullRequest));
+        Assert.Equal(third.Commit, w.Forge.Resolve(w.Repo, "refs/heads/" + third.Branch));
+        Assert.Equal([w.Main], w.Forge.GetCommit(w.Repo, third.Commit!).Parents);
+        Assert.Equal("# Contract v3\n", w.Forge.ReadFile(w.Repo, third.Commit!, "architecture.md"));
     }
 
-    [Fact]
-    public async Task A_destination_unchanged_since_a_merged_publication_is_published_on_a_new_branch()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Running_the_step_again_after_its_pull_request_was_merged_or_closed_opens_another(bool merged)
     {
         await using var w = new ActionWorld();
         await ProducedAsync(w, "design", "contract", "# Contract v1\n");
-        var first = await w.RunAsync("artifact.publish", $"{{ files: {Files} }}", "publish", produces: Receipt);
-        w.Forge.MergePullRequest(Pr(first));
+        var first = await PublishedAsync(w);
+        var pr = ActionRunAccess.Pr(first.PullRequest!);
+        if (merged)
+            w.Forge.MergePullRequest(pr);
+        else
+            (await new InMemoryCodeHost(w.Forge).ClosePullRequestAsync(pr, null, Ct)).Unwrap();
         await ProducedAsync(w, "design", "contract", "# Contract v2\n");
 
-        var second = await w.RunAsync("artifact.publish", $"{{ files: {Files}, previous: receipt }}", "publish_again", produces: Receipt);
+        var second = await PublishedAsync(w);
 
-        Assert.Equal("published", Outcome(second));
-        Assert.NotEqual(Pr(first), Pr(second));
-        Assert.Equal("sha256:", (await ReadAsync<Publication>(w, second, "receipt")).Files.Single().Before![..7]);
+        Assert.NotEqual(first.PullRequest, second.PullRequest);
+        var opened = (await new InMemoryCodeHost(w.Forge).GetPullRequestAsync(ActionRunAccess.Pr(second.PullRequest!), Ct)).Unwrap();
+        Assert.Equal((PullRequestStates.Open, second.Commit), (opened.State, opened.HeadRevision));
     }
 
     [Fact]
-    public async Task A_publication_branch_someone_else_moved_is_a_conflict()
+    public async Task Files_the_default_branch_already_holds_are_published_without_a_pull_request()
     {
         await using var w = new ActionWorld();
-        await ProducedAsync(w, "design", "contract", "# Contract v1\n");
-        var first = await w.RunAsync("artifact.publish", $"{{ files: {Files} }}", "publish", produces: Receipt);
-        var branch = (await ReadAsync<Publication>(w, first, "receipt")).Branch;
-        var moved = w.Forge.Commit(w.Repo, "refs/heads/" + branch, new Dictionary<string, string?> { ["architecture.md"] = "# Hand edit\n" });
-
-        var second = await w.RunAsync("artifact.publish", $"{{ files: {Files}, previous: receipt }}", "publish_again", produces: Receipt);
-
-        Assert.Equal("conflict", Outcome(second));
-        Assert.Equal(moved, w.Forge.Resolve(w.Repo, "refs/heads/" + branch));
-    }
-
-    [Fact]
-    public async Task A_new_publication_branch_already_at_the_earlier_publications_commit_is_a_conflict()
-    {
-        await using var w = new ActionWorld();
-        await ProducedAsync(w, "design", "contract", "# Contract v1\n");
-        var first = await w.RunAsync("artifact.publish", $"{{ files: {Files} }}", "publish", produces: Receipt);
-        var earlier = await ReadAsync<Publication>(w, first, "receipt");
-        // The earlier pull request was closed, so this publication goes on a branch of its own, which must be new.
-        (await new InMemoryCodeHost(w.Forge).ClosePullRequestAsync(Pr(first), null, Ct)).Unwrap();
-        w.Forge.SetReference(w.Repo, $"refs/heads/ff/publish/{w.RunId}/publish_again/1", earlier.Commit);
-        await ProducedAsync(w, "design", "contract", "# Contract v2\n");
-
-        var second = await w.RunAsync("artifact.publish", $"{{ files: {Files}, previous: receipt }}", "publish_again", produces: Receipt);
-
-        Assert.Equal("conflict", Outcome(second));
-    }
-
-    [Fact]
-    public async Task Previous_must_be_a_publications_own_record()
-    {
-        await using var w = new ActionWorld();
+        w.CommitMain("architecture.md", "# Contract\n");
         await ProducedAsync(w, "design", "contract", "# Contract\n");
-        await ProducedAsync(w, "agent", "receipt", "{ \"repository\": \"acme/api\" }");
 
-        var result = await w.RunAsync("artifact.publish", $"{{ files: {Files}, previous: receipt }}", "publish", produces: Receipt);
+        var record = await PublishedAsync(w);
 
-        Assert.Equal("cannot_answer", result.Kind);
-        Assert.Contains("no artifact.publish step", result.Reason, StringComparison.Ordinal);
+        Assert.Equal((null, null, null), (record.Commit, record.PullRequest, record.Conflict));
+        Assert.Null(w.Forge.Resolve(w.Repo, "refs/heads/" + record.Branch));
+    }
+
+    [Fact]
+    public async Task A_branch_holding_a_commit_the_step_did_not_make_is_a_conflict_that_says_why_and_is_left_alone()
+    {
+        await using var w = new ActionWorld();
+        await ProducedAsync(w, "design", "contract", "# Contract v1\n");
+        var first = await PublishedAsync(w);
+        var edited = w.Forge.Commit(w.Repo, "refs/heads/" + first.Branch, new Dictionary<string, string?> { ["architecture.md"] = "# Hand edit\n" });
+        await ProducedAsync(w, "design", "contract", "# Contract v2\n");
+
+        var result = await w.RunAsync("artifact.publish", $"{{ files: {Files} }}", "publish", produces: Receipt);
+
+        Assert.Equal("conflict", Outcome(result));
+        var record = await ReadAsync<Publication>(w, result, "receipt");
+        Assert.Null(record.Commit);
+        Assert.Contains("a commit this step did not make", record.Conflict, StringComparison.Ordinal);
+        // The summary is what a person sees, whether or not the step keeps the record.
+        Assert.Contains(record.Conflict!, result.Report!.Summary, StringComparison.Ordinal);
+        Assert.Equal(edited, w.Forge.Resolve(w.Repo, "refs/heads/" + first.Branch));
     }
 
     [Fact]

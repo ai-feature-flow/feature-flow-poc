@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace Acme.Providers;
 
@@ -38,7 +39,7 @@ public sealed class AcmeValidators(Func<IArtifactStoreProvider?> artifacts) : IV
 
         var max = request.Options.TryGetValue("max_lines", out var m) ? JsonSerializer.Deserialize<int>(m) : 20;
         var issues = new List<ValidationIssue>();
-        foreach (var subject in request.Subjects.SelectMany(s => s.Members ?? [s]).Where(s => !s.Absent))
+        foreach (var subject in request.Subjects.Where(s => !s.Absent))
         {
             var read = await store.GetAsync(subject.Artifact!, cancellationToken);
             if (!read.Ok)
@@ -59,5 +60,12 @@ public static class AcmeProviders
     public static IReadOnlyList<ProviderFactory> Factories { get; } =
     [
         new("validator", "acme", [], c => new AcmeValidators(() => c.Provider("artifact_store") as IArtifactStoreProvider)),
+        new("agent_runtime", AcmeRuntime.KindName, ["model", "executable", "model_access"], c => new AcmeRuntime(
+            new AgentRuntimeOptions(c.RequiredSetting("model"), c.Setting("executable") ?? "acme-agent"),
+            () => c.Provider("sandbox") as ISandboxProvider ?? throw new InvalidOperationException("Acme's runtime needs a sandbox provider"),
+            () => c.Provider("artifact_store") as IArtifactStoreProvider ?? throw new InvalidOperationException("Acme's runtime needs an artifact store")))
+        {
+            ReadTranscript = text => AgentTranscripts.Read(text, new AcmeReader()),
+        },
     ];
 }

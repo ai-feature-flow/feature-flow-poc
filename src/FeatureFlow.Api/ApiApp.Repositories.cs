@@ -54,7 +54,7 @@ public static partial class ApiApp
             var ct = context.RequestAborted;
             var registered = await RegisteredAsync(ct);
             var runs = (await Records.QueryAsync<RunRecord>(Queries.Runs, new Dictionary<string, string>(), ct)).Unwrap()
-                .Where(r => RolesIn(caller, ScopeOf(r.Repositories)).Contains(PeopleRoles.Viewer));
+                .Where(r => RolesIn(caller, ScopeOf(r)).Contains(PeopleRoles.Viewer));
             var named = runs.SelectMany(r => r.Repositories).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Where(name => !registered.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
                 .Select(name => new RepositoryView(name, GitHubHost, GitHubNameOf(name) is { } n ? $"https://github.com/{n}" : null, null, false, null, null));

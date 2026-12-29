@@ -82,3 +82,9 @@ public sealed record FindingLocationView(string Repository, string File, string?
 public sealed record OverrideRequest(string Key, string? Reason = null, string? StepId = null, IReadOnlyDictionary<string, string>? Change = null);
 
 public sealed record OverrideResponse(string OverrideId, string Result);
+
+/// <summary>
+/// <c>POST /runs/{id}/grants</c>: gives a person, by the name their answers are recorded with, a people role on this run
+/// only (<c>viewer</c>, <c>approver</c> or <c>steerer</c>), or withdraws it, with the administrator's reason.
+/// </summary>
+public sealed record GrantRequest(string Person, string Role, string Reason, bool Withdraw = false);

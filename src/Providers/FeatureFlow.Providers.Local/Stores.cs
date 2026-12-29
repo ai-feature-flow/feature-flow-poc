@@ -132,6 +132,7 @@ public sealed class SqliteRecordStore : IRecordStoreProvider
                 UNIQUE (org_id, run_id, finding_id, key));
             CREATE TABLE IF NOT EXISTS overrides (org_id TEXT NOT NULL, run_id TEXT NOT NULL, id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS overrides_run ON overrides (org_id, run_id);
+            CREATE INDEX IF NOT EXISTS overrides_key ON overrides (org_id, json_extract(body, '$.key'), id);
             CREATE TABLE IF NOT EXISTS notifications (org_id TEXT NOT NULL, key TEXT NOT NULL, run_id TEXT NOT NULL, id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL, UNIQUE (org_id, key));
             CREATE INDEX IF NOT EXISTS notifications_run ON notifications (org_id, run_id);
             CREATE TABLE IF NOT EXISTS sessions (org_id TEXT NOT NULL, session_id TEXT NOT NULL, run_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (org_id, session_id));

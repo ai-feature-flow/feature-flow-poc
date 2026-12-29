@@ -6,12 +6,12 @@ namespace FeatureFlow.Providers.Abstractions;
 
 /// <summary>
 /// How artifact records are written and read. Library artifact types (a findings report, a triage) have snake_case keys
-/// (RW12) and may be YAML or JSON, since JSON is YAML; the engine's own shapes (evidence, sets) are JSON with the
+/// (RW12) and may be YAML or JSON, since JSON is YAML; the engine's own shapes (evidence) are JSON with the
 /// engine's camelCase keys, as M5's evidence already is.
 /// </summary>
 public static class ArtifactShapes
 {
-    /// <summary>The engine's shapes: evidence (<see cref="TestEvidence"/> and the rest) and <see cref="ArtifactSet"/>.</summary>
+    /// <summary>The engine's shapes: evidence (<see cref="TestEvidence"/> and the rest).</summary>
     public static readonly JsonSerializerOptions Engine = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     /// <summary>Library shapes: <see cref="FindingsReport"/>, <see cref="Triage"/>.</summary>
@@ -45,12 +45,3 @@ public static class ArtifactShapes
         }
     }
 }
-
-/// <summary>
-/// An artifact set (docs/01 section 5.1), made by <c>artifact.compose</c>: named members at exact references, judged as
-/// one subject by a validator, reviewer or person. Stored as an engine-shape JSON artifact; it copies nothing.
-/// </summary>
-public sealed record ArtifactSet(string Name, IReadOnlyList<ArtifactSetMember> Members);
-
-/// <summary>One member of an <see cref="ArtifactSet"/>: the artifact's name in its run, its declared type, and its reference.</summary>
-public sealed record ArtifactSetMember(string Name, string? Type, string Ref);

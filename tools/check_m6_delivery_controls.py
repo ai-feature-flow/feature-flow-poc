@@ -125,12 +125,6 @@ CONTROLS = [
         "expect": ["Import_refuses_a_commit_that_is_not_a_full_commit_id"],
     },
     {
-        "name": "review: a new publication branch may stand at the earlier publication's commit",
-        "edits": [(ARTIFACTS, "var expectedHead = supersede ? previous!.Commit : null;", "var expectedHead = previous?.Commit;")],
-        "tests": [ENGINE],
-        "expect": ["A_new_publication_branch_already_at_the_earlier_publications_commit_is_a_conflict"],
-    },
-    {
         "name": "review: a deleted issue number ends the GitHub tracker's recent reads",
         "edits": [(ISSUES, 'read.Error.Message.Contains(" 410 ", StringComparison.Ordinal)', 'read.Error.Message.Contains(" 999 ", StringComparison.Ordinal)')],
         "tests": [GITHUB],
@@ -220,36 +214,24 @@ CONTROLS = [
         "expect": ["Import_refuses_a_file_that_does_not_parse_or_is_not_declared_or_escapes_the_repository"],
     },
     {
-        "name": "artifact.publish ignores a destination changed since the earlier publication",
-        "edits": [(ARTIFACTS, "if (now != expected)", "if (now != expected && now == null && expected != null)")],
-        "tests": [ENGINE],
-        "expect": ["A_destination_changed_since_a_merged_publication_is_a_conflict_and_nothing_is_written"],
-    },
-    {
         "name": "artifact.publish overwrites a publication branch someone else moved",
-        "edits": [(ARTIFACTS, "if (branchHead is not null && branchHead != expectedHead && branchHead != mine)",
-                   "if (branchHead is not null && branchHead != expectedHead && branchHead != mine && branchHead.Length < 0)")],
+        "edits": [(ARTIFACTS, "if (branchHead is not null && !await run.RecordedAsync(CommitEvent, branchHead))",
+                   "if (branchHead is not null && branchHead.Length < 0 && !await run.RecordedAsync(CommitEvent, branchHead))")],
         "tests": [ENGINE],
-        "expect": ["A_publication_branch_someone_else_moved_is_a_conflict"],
-    },
-    {
-        "name": "artifact.publish trusts an agent's artifact as the earlier publication",
-        "edits": [(ARTIFACTS, 'var entry = Latest(run, name, "artifact.publish")', "var entry = Latest(run, name)")],
-        "tests": [ENGINE],
-        "expect": ["Previous_must_be_a_publications_own_record"],
+        "expect": ["A_branch_holding_a_commit_the_step_did_not_make_is_a_conflict_that_says_why_and_is_left_alone"],
     },
     {
         "name": "a retried artifact.publish writes a second commit",
-        "edits": [(ARTIFACTS, "if (mine is not null && branchHead == mine)", "if (mine is not null && branchHead == mine && mine.Length < 0)")],
+        "edits": [(ARTIFACTS, "if (branchHead is null || branchHead != commit)", "if (branchHead is null || branchHead != commit || commit.Length > 0)")],
         "tests": [ENGINE],
         "expect": ["A_retried_publication_adopts_its_commit_and_pull_request"],
     },
     {
-        "name": "artifact.publish opens a new pull request instead of superseding an open one",
-        "edits": [(ARTIFACTS, "var supersede = previous is not null && previousPr?.State == PullRequestStates.Open;",
-                   "var supersede = previous is not null && previousPr?.State == PullRequestStates.Open && previous.Branch.Length < 0;")],
+        "name": "artifact.publish opens a new pull request on each execution instead of updating the open one",
+        "edits": [(ARTIFACTS, '$"{run.Call.Step.RunId}/{branch}", run.Ct), "open the pull request")',
+                   '$"{run.Call.Step.RunId}/{branch}/{run.Call.Step.Execution}", run.Ct), "open the pull request")')],
         "tests": [ENGINE],
-        "expect": ["Republishing_over_an_open_pull_request_supersedes_it_in_place"],
+        "expect": ["Running_the_step_again_updates_its_open_pull_request_on_the_default_branch_as_it_is_now"],
     },
     # ---- tracker.update ----
     {

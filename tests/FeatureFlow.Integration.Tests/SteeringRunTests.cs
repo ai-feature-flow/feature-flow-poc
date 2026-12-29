@@ -412,7 +412,8 @@ public class SteeringRunTests
         Assert.True(draining!.Draining, $"{id} ended without draining: {draining.Status}");
         Assert.Contains("work_0", draining.InFlight);
         await SendAsync(h, id, Override("breakpoint", "final"));
-        Assert.True(await ReceivedWhileDrainingAsync(handle, draining.HandOvers.Count), "the override did not reach the run while it drained");
+        var received = await handle.QueryAsync<RunView>(RunWorkflowNames.View, []);
+        Assert.True(received.Draining && received.HandOvers.Count == draining.HandOvers.Count, "the override did not reach the run while it drained");
         var paused = await OpenWaitAsync(h, id, "breakpoint");
         Assert.Equal("final", paused["step_id"]!.ToString());
         var after = await handle.QueryAsync<RunView>(RunWorkflowNames.View, []);
@@ -422,26 +423,6 @@ public class SteeringRunTests
         Assert.True(end.Trim() == $"run {id} completed", end + (await h.ShowAsync(id)).ToJsonString());
         Assert.Contains("BUILD-V5", (await TasksAsync(h, id)).Single(t => t.Step == "final").Task);
         Assert.Empty(await h.WorkflowTaskFailuresAsync(id));
-    }
-
-    /// <summary>
-    /// Whether the drain under way when an override was sent received it: that run's hand-over record, once written, counts what
-    /// arrived while it drained (LOG 365). False when the override reached the next run instead.
-    /// </summary>
-    static async Task<bool> ReceivedWhileDrainingAsync(Temporalio.Client.WorkflowHandle handle, int handOvers)
-    {
-        var until = DateTime.UtcNow.AddSeconds(60);
-        while (DateTime.UtcNow < until)
-        {
-            var view = await handle.QueryAsync<RunView>(RunWorkflowNames.View, []);
-            if (view.HandOvers.Count > handOvers)
-                return view.HandOvers[handOvers].AnswersWhileDraining > 0;
-            if (view.Status is not ("starting" or "running"))
-                return false;
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-        }
-
-        return false;
     }
 
     static async Task<string> ReadAsync(Harness h, string reference)

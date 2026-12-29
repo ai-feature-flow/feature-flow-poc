@@ -9,10 +9,26 @@ public static partial class ApiApp
     sealed partial class Handlers
     {
         /// <summary>A run's scope for people roles (docs/05 section 3.3): its repositories and the team that owns one of them.</summary>
-        RoleScope ScopeOf(IReadOnlyList<string> repositories) => new(Approval.TeamFor(services.Organisation, repositories)?.Name, repositories);
+        RoleScope ScopeOf(IReadOnlyList<string> repositories, string? runId = null) => new(Approval.TeamFor(services.Organisation, repositories)?.Name, repositories, runId);
 
-        /// <summary>The caller's people roles in a scope, read from the current configuration on every request (docs/05 section 8).</summary>
-        IReadOnlyList<string> RolesIn(Caller caller, RoleScope scope) => PeopleRoles.Expand(services.PeopleRoles.RolesFor(caller, scope), services.Organisation.Policy);
+        /// <summary>The scope of a run that exists, where roles granted on it count too.</summary>
+        RoleScope ScopeOf(RunRecord run) => ScopeOf(run.Repositories, run.RunId);
+
+        /// <summary>
+        /// The caller's people roles in a scope, read from the current configuration on every request (docs/05 section 8), with
+        /// those an administrator granted it on the scope's run (docs/05 section 3.4). Every permission check reads them here.
+        /// </summary>
+        IReadOnlyList<string> RolesIn(Caller caller, RoleScope scope) => PeopleRoles.Expand(
+            services.PeopleRoles.RolesFor(caller, scope).Concat(caller.Grants.Where(g => g.RunId == scope.RunId).Select(g => g.Role)), services.Organisation.Policy);
+
+        /// <summary>The caller with the roles granted to it by name on single runs, read now.</summary>
+        async Task<Caller> WithGrantsAsync(Caller caller, CancellationToken ct) => caller with { Grants = await GrantsToAsync(caller.Actor, ct) };
+
+        /// <summary>The roles a person is granted on single runs: the last grant or withdrawal of a role on a run decides.</summary>
+        async Task<IReadOnlyList<RunGrant>> GrantsToAsync(string person, CancellationToken ct) =>
+            (await Records.QueryAsync<OverrideRecord>(Queries.OverridesByKey, new Dictionary<string, string> { ["key"] = GrantRole }, ct)).Unwrap()
+            .Where(o => o.Change["person"] == person)
+            .GroupBy(o => new RunGrant(o.RunId, o.Change["role"])).Where(g => g.Last().Change["set"] == "true").Select(g => g.Key).ToList();
 
         TeamConfig? TeamOf(RoleScope scope) => scope.Team is { } team ? services.Organisation.Teams.GetValueOrDefault(team) : null;
 
@@ -51,7 +67,7 @@ public static partial class ApiApp
         /// </summary>
         AnswerCheck CheckAnswer(Caller caller, RunRecord run, WaitRecord wait, IReadOnlyList<DecisionTypeItem> types, string? choice)
         {
-            var scope = ScopeOf(run.Repositories);
+            var scope = ScopeOf(run);
             var team = TeamOf(scope);
             var approval = Approval.For(wait.DecisionType, services.Organisation.Policy, team, types, wait.Kind);
             var intervention = wait.Kind == "intervention";

@@ -106,7 +106,7 @@ public sealed class ActivityTests
         var (_, stored, _) = await GetAsync(viewer, "runs/r/steps/build/activity");
 
         Assert.Equal([(1, "transcript", (string?)transcript), (2, "live", null)], stored!.Sessions.Select(s => (s.Session, s.Source, s.TranscriptRef)));
-        Assert.Equal(Transcripts.Read(File.ReadAllText(Path.Combine(Repository.Root, "tests", "FeatureFlow.Api.Tests", "data", "copilot-transcript.jsonl")))!.Turns,
+        Assert.Equal(TranscriptTurnsTests.Read(File.ReadAllText(Path.Combine(Repository.Root, "tests", "FeatureFlow.Api.Tests", "data", "copilot-transcript.jsonl")))!.Turns,
             stored.Sessions[0].Turns);
     }
 

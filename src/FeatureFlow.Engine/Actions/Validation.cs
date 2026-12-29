@@ -159,8 +159,7 @@ static class Validating
 
     /// <summary>
     /// A subject as the validator gets it: the artifact the step consumed under the subject's name and source, with its
-    /// declared type; a set (made by <c>artifact.compose</c>) with its members. Absent when it does not exist and is
-    /// optional (LOG 63).
+    /// declared type. Absent when it does not exist and is optional (LOG 63).
     /// </summary>
     static async Task<ValidationSubject> SubjectAsync(ActionRun run, SubjectSpec spec, IReadOnlyDictionary<string, ArtifactRecord> types)
     {
@@ -175,23 +174,16 @@ static class Validating
                 ? new ValidationSubject(spec.Name, null, null, spec.From)
                 : throw ActionStop.CannotAnswer($"subject {key} does not exist, and is not optional");
 
-        string text;
         try
         {
-            text = await run.ReadTextAsync(reference);
+            await run.ReadTextAsync(reference);
         }
         catch (ActionStop stop)
         {
             throw ActionStop.CannotAnswer($"subject {key} ({reference}) cannot be read: {stop.Message}");
         }
 
-        var record = types.GetValueOrDefault(reference);
-        if (record?.Action is not { } producer || ActionRegistry.Current.Get(producer)?.MakesSet != true)
-            return new ValidationSubject(spec.Name, record?.Type, new ArtifactRef(reference), spec.From);
-        var set = System.Text.Json.JsonSerializer.Deserialize<ArtifactSet>(text, ArtifactShapes.Engine)
-                  ?? throw ActionStop.CannotAnswer($"subject {key} is not an artifact set");
-        return new ValidationSubject(spec.Name, record.Type, new ArtifactRef(reference), spec.From,
-            set.Members.Select(m => new ValidationSubject(m.Name, m.Type, new ArtifactRef(m.Ref), spec.From)).ToList());
+        return new ValidationSubject(spec.Name, types.GetValueOrDefault(reference)?.Type, new ArtifactRef(reference), spec.From);
     }
 
     /// <summary>The validator provider instance that offers a validator: the default first, then the others by name.</summary>

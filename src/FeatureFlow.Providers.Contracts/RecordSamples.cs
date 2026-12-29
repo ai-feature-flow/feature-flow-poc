@@ -136,6 +136,11 @@ public static class RecordSamples
             P(("step_key", $"{run}-step")), [R<AgentEventRecord>(run, 3), R<AgentEventRecord>(run, 1)]))],
         [Abstractions.Queries.Overrides] = [Case("a run's in insertion order", (run, other) => ([R<OverrideRecord>(run, 3), R<OverrideRecord>(run, 1), R<OverrideRecord>(other, 1)],
             P(("run_id", run)), [R<OverrideRecord>(run, 3), R<OverrideRecord>(run, 1)]))],
+        [Abstractions.Queries.OverridesByKey] = [Case("every run's with the key in insertion order", (run, other) =>
+        {
+            OverrideRecord Keyed(string r, int n) => (OverrideRecord)R<OverrideRecord>(r, n) with { Key = run + "-key" };
+            return ([Keyed(run, 3), Keyed(other, 1), R<OverrideRecord>(run, 2), Keyed(run, 1)], P(("key", run + "-key")), [Keyed(run, 3), Keyed(other, 1), Keyed(run, 1)]);
+        })],
         [Abstractions.Queries.Artifacts] = [Case("a run's and its descendants' in insertion order", (run, other) =>
             ([.. Tree(run, other), R<ArtifactRecord>(Child(run), 1), R<ArtifactRecord>(run, 3), R<ArtifactRecord>(run, 2), R<ArtifactRecord>(other, 1)],
                 P(("run_id", run)), [R<ArtifactRecord>(Child(run), 1), R<ArtifactRecord>(run, 3), R<ArtifactRecord>(run, 2)]))],

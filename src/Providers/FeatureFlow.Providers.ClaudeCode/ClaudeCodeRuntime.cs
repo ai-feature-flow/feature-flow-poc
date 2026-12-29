@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FeatureFlow.Model.Yaml;
 using FeatureFlow.Providers.Abstractions;
+using FeatureFlow.Providers.Shared;
 
 namespace FeatureFlow.Providers.ClaudeCode;
 
@@ -30,7 +31,10 @@ public sealed class ClaudeCodeRuntime(ClaudeCodeOptions options, Func<ISandboxPr
 
     readonly int? maxRetries = options.MaxRetries;
 
-    protected override string Kind => "claude_code";
+    /// <summary>The provider kind, as configured.</summary>
+    public const string KindName = "claude_code";
+
+    protected override string Kind => KindName;
 
     public override IReadOnlyDictionary<string, IReadOnlyList<string>> ToolClasses { get; } = new Dictionary<string, IReadOnlyList<string>>
     {
@@ -53,7 +57,7 @@ public sealed class ClaudeCodeRuntime(ClaudeCodeOptions options, Func<ISandboxPr
 
     protected override string EngineToolPrefix => "mcp__engine__";
 
-    protected override TranscriptFormat Format => TranscriptFormat.ClaudeCode;
+    protected override TranscriptReader LiveReader() => new ClaudeReader(live: true);
 
     /// <summary>The session id for a step's key: stable, so a new worker resumes the same conversation.</summary>
     public static string SessionId(string stepKey) => StableSessionId(stepKey);
@@ -191,7 +195,7 @@ public static class ClaudeCodeProviders
 
     /// <summary>The runtime's factory. <paramref name="tune"/> lets a test change the fixed defaults (LOG 91).</summary>
     public static ProviderFactory Runtime(Func<ClaudeCodeOptions, ClaudeCodeOptions>? tune = null) =>
-        new("agent_runtime", "claude_code", ["model", "executable", "model_access"], c =>
+        new("agent_runtime", ClaudeCodeRuntime.KindName, ["model", "executable", "model_access"], c =>
         {
             if (c.Instance.Settings["model_access"] is not YMap access || access["mode"].ScalarText() != "proxy")
                 throw new InvalidOperationException($"providers.agent_runtime.instances.{c.Instance.Name} needs model_access with mode proxy (F6)");
@@ -204,5 +208,8 @@ public static class ClaudeCodeProviders
                 tune?.Invoke(options) ?? options,
                 () => c.Provider("sandbox") as ISandboxProvider ?? throw new InvalidOperationException("Claude Code runs in a sandbox: configure a sandbox provider"),
                 () => c.Provider("artifact_store") as IArtifactStoreProvider ?? throw new InvalidOperationException("Claude Code needs an artifact store"));
-        });
+        })
+        {
+            ReadTranscript = text => AgentTranscripts.Read(text, new ClaudeReader()),
+        };
 }

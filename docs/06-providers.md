@@ -242,18 +242,19 @@ interface IAgentRuntimeProvider : IProvider {
   mode was shown on (spike 0); the Copilot Live tests re-check any bump
   (LOG 497, 498).
 - **A runtime whose CLI runs in a sandbox** derives from
-  `SandboxedAgentRuntime` (F12, A5), which holds the session lifecycle: a
+  `SandboxedAgentRuntime` (`Providers.Shared`, section 4; F12, A5), which holds the session lifecycle: a
   session is the CLI started by key in the step's sandbox from settings files
   the engine writes read-only, found again by that key, polled for its activity
   as its output grows, read
   when it ends (the engine-unreachable marker, an API error by its status, a
   lost process, the exit code) and stopped by cancelling it. A runtime supplies
-  its command line, environment, settings files, transcript parser, output format,
+  its command line, environment, settings files, transcript parser, transcript reader,
   the tools it offers for each tool class with the other names its hooks report
   for them (one table), how its CLI is told a call is denied, and how it is
   stopped when the engine is unreachable.
-- **One reader for a runtime's output** (`AgentTranscripts`, LOG 544) reads
-  Copilot CLI's JSON-lines session events and Claude Code's stream-json, for
+- **One reader for a runtime's output** (a `TranscriptReader`, LOG 544), in the
+  runtime's own package: `CopilotReader` for Copilot CLI's JSON-lines session
+  events, `ClaudeReader` for Claude Code's stream-json. It serves
   the API's readable transcript (whole text, as turns) and for live activity (fed
   as the output grows). Each poll, the runtime feeds the output written after its
   cursor; the reader keeps a partial last line for the next chunk and returns the
@@ -265,7 +266,11 @@ interface IAgentRuntimeProvider : IProvider {
   at the start of the output, so the entries are numbered as before and two
   attempts never share a reader. The live reader keeps no turns and only the tail
   of a running shell's output; a session's reader is dropped when its result is
-  collected or it is stopped.
+  collected or it is stopped. For a stored transcript, the runtime's factory
+  gives the API its reader (`ProviderFactory.ReadTranscript`). The API asks each
+  runtime in the host in turn, configured or not, and the first that knows the
+  text reads it; Copilot CLI's knows any text with a dotted event type
+  (`user.message`).
 - **Hooks are read by the runtime** (`IAgentHooks`, LOG 444). Every runtime's
   settings call the same hook command, `ff-sandbox hook <event>`. The step's
   token names its runtime instance; the agent worker asks that instance to read
@@ -398,7 +403,7 @@ the manifest's `ci.job`) on the repository's **default branch**, so the workflow
 repository's secrets are reviewed code, never a file the agent edited. A workflow used as a CI job must:
 
 - be triggered by `workflow_dispatch` and declare an input `commit_sha`; the provider sets it to the revision under
-  test and refuses a workflow without it;
+  test, and GitHub refuses to dispatch a workflow that does not declare it;
 - check that revision out (`actions/checkout` with `ref: ${{ inputs.commit_sha }}`) and build and test only it,
   because the run's own `head_sha` is the default branch's and its results are filed under `commit_sha`;
 - upload its result files (`.trx`, JUnit `.xml`, `.sarif`) as artifacts under 100 MB, the provider's one cap on
@@ -495,8 +500,7 @@ interface IToolsetProvider : IProvider {
 - A role names toolsets and, optionally, a tool allow-list within each. Version 1
   connects no external toolsets: the engine refuses at load a `toolset`
   provider type, a role's `toolsets` and a library item's
-  `requires.toolsets`, each naming its key, as it does `policy.toolsets`
-  (LOG 273, LOG 339). This section describes the design for when
+  `requires.toolsets`, each naming its key (LOG 339). This section describes the design for when
   toolsets are built (section 5).
 - Each call is recorded on the timeline with the step and the tool. A tool that
   writes (creating a ticket) is marked as writing in its descriptor, so a role
@@ -624,6 +628,9 @@ interface ISecretsProvider : IProvider {
   an intervention's `cause` and a patch approval's `patch`; a run record its
   level, parent step, tracker issue with title and link, and start (LOG 528).
   Older records lack them, and nothing is back-filled.
+- `overrides_by_key` answers every run's overrides with one key, in the order
+  appended. The API reads the roles granted on runs (`docs/05` section 3.4) with
+  it on every request, so it has an index in SQLite and Postgres (schema script 6).
 - Secret values are scrubbed at the logging layer.
 
 ### 3.13 Credential broker
@@ -656,8 +663,9 @@ standard providers with its own.
 | Rule | Detail |
 |---|---|
 | Version 1 | Providers are in-process .NET packages, one per provider project, plus `FeatureFlow.Providers.Standard`, whose `StandardProviders.Factories` is every standard provider's factories in one list. A host composes factory lists; configuration selects instances by type and kind (section 1). The engine's three hosts compose `StandardProviders.Factories` and the test doubles' `TestingProviders.Factories` (section 3; composition refuses a double outside `development: true`) |
-| Packages | Every library under `src/` is a package: the core, `Providers.Abstractions`, `Providers.Contracts` (an organisation's provider contract tests), the engine, the API, `Hosting`, `Testing.Workflows` and each provider. Not packed: the hosts, `ff` and `ff-sandbox`. One version for all (0.1.0; `-p:Version=` overrides). Packed to a folder only, never published to a feed: `dotnet pack FeatureFlow.slnx -c Release -o <folder>`; without Node, add `-p:ConsoleBuild=false`, which leaves the console out of the `FeatureFlow.Api` package, so a real distribution packs with Node |
-| Organisation customisation | A **distribution repository**, not a fork: the organisation's own providers, a small host project that composes `StandardProviders.Factories` with its own factories (and `TestingProviders.Factories` if it serves development installations) and builds its worker and API images, and its configuration. `samples/distribution` is a working example: Acme's own validator (`acme_line_limit`), Acme's host, and a workflow test that runs a library step using that validator, built from the packages alone (`docs/09` section 4.2). A fork is needed only for core changes, and is acceptable for bespoke authentication handlers (`docs/00` P13) |
+| Interfaces and base classes | `Providers.Abstractions` holds only the interfaces, their records and constants: no vendor's name and no provider's code, so a provider is added without editing it. The base classes providers may share are in `Providers.Shared`: `SandboxedAgentRuntime` and `TranscriptReader` for an agent runtime, `ShellSandbox` for a container sandbox. A provider that needs none references `Providers.Abstractions` alone; the engine never references `Providers.Shared`. The architecture tests check all of this (`AbstractionsRuleTests`, `ReferenceRules`) |
+| Packages | Every library under `src/` is a package: the core, `Providers.Abstractions`, `Providers.Shared`, `Providers.Contracts` (an organisation's provider contract tests), the engine, the API, `Hosting`, `Testing.Workflows` and each provider. Not packed: the hosts, `ff` and `ff-sandbox`. One version for all (0.1.0; `-p:Version=` overrides). Packed to a folder only, never published to a feed: `dotnet pack FeatureFlow.slnx -c Release -o <folder>`; without Node, add `-p:ConsoleBuild=false`, which leaves the console out of the `FeatureFlow.Api` package, so a real distribution packs with Node |
+| Organisation customisation | A **distribution repository**, not a fork: the organisation's own providers, a small host project that composes `StandardProviders.Factories` with its own factories (and `TestingProviders.Factories` if it serves development installations) and builds its worker and API images, and its configuration. `samples/distribution` is a working example: Acme's own validator (`acme_line_limit`), an agent runtime for an imagined CLI (built and listed, never run), Acme's host, and a workflow test that runs a library step using that validator, built from the packages alone (`docs/09` section 4.2). A fork is needed only for core changes, and is acceptable for bespoke authentication handlers (`docs/00` P13) |
 | Not packaged yet | std, the library: a distribution names it as a `directory` or `git` library source (`docs/08` section 3). The sandbox client a distribution's agent image needs (`ff-sandbox`): with the published images (`docs/12` R4) |
 | Later | A remote provider adapter for providers in other languages or needing isolation |
 
