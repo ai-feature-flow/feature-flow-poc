@@ -268,7 +268,7 @@ public static class ConfigurationReader
 
                 if (!ProviderTypes.Contains(key.Text))
                 {
-                    p.Error($"unknown provider type '{key.Text}'", key.Location);
+                    p.Error($"unknown provider type '{key.Text}'; the types are {string.Join(", ", ProviderTypes)}", key.Location);
                     continue;
                 }
 
@@ -305,8 +305,7 @@ public static class ConfigurationReader
                 // No sign-in has no token and no identity provider: a key for either would have no effect, so it is refused (LOG 457).
                 if (mode == "none")
                     foreach (var key in new[] { "token_ref", "issuer", "audience", "role_claim", "actor_claim" })
-                        if (a.Node(key) is { } unused)
-                            a.Error($"api.auth.{key} has no use with mode none", unused.Location);
+                        a.Refuse(key, $"api.auth.{key} has no use with mode none");
                 var roles = a.StringList("roles");
                 foreach (var role in roles.Where(x => !PeopleRoleNames.Contains(x)))
                     a.Error($"api.auth.roles: '{role}' is not a people role; the roles are {string.Join(", ", PeopleRoleNames)}", a.Map.Location);
@@ -447,7 +446,7 @@ public static class ConfigurationReader
             var requireReview = new List<ReviewRule>();
             if (MapReader.Of(p.Node("planning"), d, "policy.planning") is { } pl)
             {
-                allowed = pl.Has("allowed_roles") ? pl.StringList("allowed_roles") : null;
+                allowed = pl.Node("allowed_roles") is null ? null : pl.StringList("allowed_roles");
                 foreach (var item in LibraryItemReader.Seq(pl.Node("require_review"), d, "policy.planning.require_review"))
                     if (MapReader.Of(item, d, "a policy.planning.require_review entry") is { } rr)
                     {
@@ -500,7 +499,7 @@ public static class ConfigurationReader
                 {
                     var roles = o.StringList(key.Text);
                     if (!FeatureFlow.Model.Overrides.IsKey(key.Text))
-                        o.Error($"policy.overrides.{key.Text}: not a run-time override key; the keys are {string.Join(", ", FeatureFlow.Model.Overrides.DefaultRoles.Keys)}", key.Location);
+                        o.Error($"policy.overrides.{key.Text}: not a run-time override key; the keys are {string.Join(", ", FeatureFlow.Model.Overrides.Configurable)}", key.Location);
                     else if (key.Text is FeatureFlow.Model.Overrides.Answer or FeatureFlow.Model.Overrides.AnswerQuestion)
                         o.Error($"policy.overrides.{key.Text}: who may answer is set by policy.approval, not here", key.Location);
                     else if (roles.Count == 0)
@@ -704,7 +703,7 @@ public static class ConfigurationReader
                     foreach (var (key, _) in a.Map.Entries.Where(e => e.Key.Text is not ("match" or "min_count")))
                     {
                         a.Node(key.Text);
-                        a.Error($"{context}.policy.approval '{match}': a team's rule sets only match and min_count; {key.Text} is the organisation's", key.Location);
+                        a.Error($"{context}.policy.approval '{match}': a team's rule sets only match and min_count; {key.Text} is the organisation's; its keys are match, min_count", key.Location);
                     }
 
                     a.Finish();
@@ -715,7 +714,7 @@ public static class ConfigurationReader
             foreach (var (key, _) in p.Map.Entries.Where(e => e.Key.Text != "approval"))
             {
                 p.Node(key.Text);
-                p.Error($"{context}.policy.{key.Text}: a team's policy holds approval rules only; caps are the organisation's", key.Location);
+                p.Error($"{context}.policy.{key.Text}: a team's policy holds approval rules only; caps are the organisation's; its keys are approval", key.Location);
             }
 
             p.Finish();
@@ -727,13 +726,8 @@ public static class ConfigurationReader
     }
 
     /// <summary>A key that once loaded and did nothing (LOG 339, 487): refused by name, its content unread. A key that never loaded is an unknown key.</summary>
-    internal static void NotInVersion1(MapReader r, string key, string name)
-    {
-        if (!r.Has(key))
-            return;
-        r.Node(key);
-        r.Error($"{name} is not supported in version 1; remove it", r.Map[key]!.Location);
-    }
+    internal static void NotInVersion1(MapReader r, string key, string name) =>
+        r.Refuse(key, $"{name} is not supported in version 1; remove it");
 
     static void Header(MapReader r, string kind)
     {
@@ -748,11 +742,9 @@ public static class ConfigurationReader
     /// <summary>A boolean cap: a bare value (unlocked) or <c>{ value, locked }</c>.</summary>
     static Cap<bool>? BoolCap(MapReader r, string key, DiagnosticBag d)
     {
-        if (!r.Has(key))
-            return null;
-        if (r.Map[key] is YMap)
+        if (r.Node(key) is YMap map)
         {
-            var c = MapReader.Of(r.Node(key), d, key)!;
+            var c = new MapReader(map, d, key);
             var value = c.Bool("value");
             var locked = c.Bool("locked") ?? false;
             c.Finish();

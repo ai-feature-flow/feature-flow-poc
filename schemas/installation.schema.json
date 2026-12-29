@@ -1,0 +1,305 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Feature Flow installation",
+  "type": "object",
+  "properties": {
+    "api_version": {
+      "const": "feature-flow/v1"
+    },
+    "kind": {
+      "const": "installation"
+    },
+    "temporal": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "task_queue": {
+          "type": "string"
+        },
+        "continue_as_new_events": {
+          "type": "integer",
+          "minimum": 100
+        },
+        "payload_codec": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "enum": [
+                "aes_gcm"
+              ]
+            },
+            "key_ref": {
+              "type": "string",
+              "description": "The name of a secret, never its value"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key_ref"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "providers": {
+      "type": "object",
+      "properties": {
+        "sandbox": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "agent_runtime": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "vcs": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "code_host": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "ci": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "tracker": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "findings_source": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "validator": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "notifications": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "artifact_store": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "record_store": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "secrets": {
+          "$ref": "#/definitions/provider_type"
+        },
+        "credential_broker": {
+          "$ref": "#/definitions/provider_type"
+        }
+      },
+      "additionalProperties": false
+    },
+    "api": {
+      "type": "object",
+      "properties": {
+        "auth": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "local_token"
+                },
+                "token_ref": {
+                  "type": "string",
+                  "description": "The name of a secret, never its value"
+                },
+                "actor": {
+                  "type": "string"
+                },
+                "roles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "viewer",
+                      "approver",
+                      "steerer",
+                      "admin"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "mode",
+                "token_ref"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "oidc"
+                },
+                "issuer": {
+                  "type": "string"
+                },
+                "audience": {
+                  "type": "string"
+                },
+                "role_claim": {
+                  "type": "string"
+                },
+                "actor_claim": {
+                  "type": "string"
+                },
+                "token_ref": {
+                  "type": "string",
+                  "description": "The name of a secret, never its value"
+                },
+                "actor": {
+                  "type": "string"
+                },
+                "roles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "viewer",
+                      "approver",
+                      "steerer",
+                      "admin"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "mode",
+                "issuer",
+                "audience"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "none"
+                },
+                "actor": {
+                  "type": "string"
+                },
+                "roles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "viewer",
+                      "approver",
+                      "steerer",
+                      "admin"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "mode"
+              ]
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "limits": {
+          "type": "object",
+          "properties": {
+            "attempts": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "races": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "agent_worker": {
+      "type": "object",
+      "properties": {
+        "listen": {
+          "type": "string"
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "model_base_url": {
+          "type": "string"
+        },
+        "token_key_ref": {
+          "type": "string",
+          "description": "The name of a secret, never its value"
+        },
+        "sandbox_client": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "observability": {
+      "type": "object",
+      "properties": {
+        "otlp_endpoint": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "otlp_endpoint"
+      ]
+    },
+    "development": {
+      "type": "boolean",
+      "description": "Allows the test doubles"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "kind"
+  ],
+  "definitions": {
+    "provider_type": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "string",
+          "description": "The instance used unless a setting names another"
+        },
+        "dry_run": {
+          "type": "string",
+          "description": "The instance a dry run uses"
+        },
+        "instances": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "description": "The provider that serves the instance; default, the instance's name"
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

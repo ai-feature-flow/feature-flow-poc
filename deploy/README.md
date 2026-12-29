@@ -28,6 +28,9 @@ installation and organisation files from `/etc/feature-flow` (`FF_INSTALLATION`,
 without waiting out its grace period. If its Temporal worker fails, a host writes the reason to standard error and
 exits 1, so Kubernetes restarts it. The standard library is in `/opt/feature-flow/library/std`.
 
+These images do not contain the test doubles (`docs/06` section 3). `--build-arg TEST_DOUBLES=true` makes a development
+image that does, for an installation that sets `development: true` and names one.
+
 ## Solo developer
 
 No cluster and no images: the three hosts run as local processes beside Temporal's dev server, with SQLite, the
@@ -46,7 +49,8 @@ dotnet run --project hosts/FeatureFlow.Host.OrchestrationWorker -- --installatio
 
 The installation names `sqlite`, `filesystem`, `file` secrets (with `from_environment` for a subscription token), the
 `docker` sandbox with the sandbox image, and `api.auth.mode: none` (or `local_token`). Stop a host with Ctrl+C or
-SIGTERM.
+SIGTERM. For an installation that names a test double, build the hosts with `TestDoubles=true` in the environment
+(MSBuild reads it as the property), whether by hand or with `ff.sh build`.
 
 ## k3d: a team's cluster on one machine
 
@@ -55,7 +59,7 @@ and deploys Temporal's dev server, Postgres and MinIO, each on its own volume, w
 to its own file (`~/.config/feature-flow/<cluster>.kubeconfig`); your default context is not changed. Run it again to
 apply changed configuration; `deploy/k3d/down.sh` deletes the cluster and its data. Run one `up.sh` per Docker daemon
 at a time: images are tagged `feature-flow-*:dev` in the daemon, so two runs from different checkouts would overwrite
-each other's images.
+each other's images. They are development images, with the test doubles in them: do not deploy them elsewhere.
 
 | Config folder | Runs |
 |---|---|
