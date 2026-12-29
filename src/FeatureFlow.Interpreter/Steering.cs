@@ -90,61 +90,6 @@ public sealed partial class RunCore
         };
     }
 
-    /// <summary>
-    /// Routes an override and applies it, then records it by its id with its result and notes it on the timeline. A library
-    /// override (<see cref="StoresLibrary"/>) was applied by <see cref="LibraryOverridden"/> once the shell stored its content;
-    /// its result is given as <paramref name="stored"/> and recorded without routing again. A duplicate changes nothing.
-    /// </summary>
-    public OverrideOutcome Override(OverrideArgs o, string? stored = null)
-    {
-        string result;
-        var close = false;
-        var running = o.StepId is not null && Running().Contains(o.StepId);
-        if (stored is not null)
-            result = stored;
-        else
-            switch (RouteOverride(o))
-            {
-                case Duplicate d:
-                    return new(null, "duplicate: " + d.Result);
-                case Refused r:
-                    return new(r.Error);
-                case StoresLibrary:
-                    return new($"{o.OverrideId}: a library override's content is stored by the run before it is applied");
-                case Applies { Input: RunAborted aborted }:
-                    close = Bool(o.Change, "close_pull_requests") == true;
-                    Apply(aborted);
-                    result = close ? "aborted; its open pull requests will be closed" : "aborted";
-                    break;
-                case Applies { Input: RunMoved moved }:
-                    var (skipped, stopped) = Move(moved);
-                    result = $"applied: continues at {FindIn(moved.StepId)}; {(skipped.Count == 0 ? "" : $"skipped {string.Join(", ", skipped)}; ")}"
-                             + (stopped.Count == 0 ? "nothing was running" : "cancelled " + string.Join(", ", stopped));
-                    break;
-                case Applies p:
-                    var applied = Apply(p.Input);
-                    if (!applied.Accepted || applied.Patch is { Status: not PatchStatus.Applied })
-                        return new(string.Join("; ", applied.Errors.Concat(applied.Patch?.Diagnostics.Where(d => d.Blocks).Select(d => $"check {d.Check}: {d.Message}") ?? [])));
-                    result = o.Key switch
-                    {
-                        Overrides.Amend or Overrides.ChangeRole => $"applied: plan revision {State.Revision}",
-                        Overrides.Skip when running => "applied: cancelled and skipped",
-                        Overrides.Skip when State.Skips.ContainsKey(o.StepId!) => "applied: skipped when the run reaches it",
-                        Overrides.Skip => "applied: skipped",
-                        _ => "applied",
-                    };
-                    break;
-                default:
-                    throw new InvalidOperationException("unknown route");
-            }
-
-        if (ProtectedTouched(o) is { Count: > 0 } guarded)
-            result += $" (protected: {string.Join(", ", guarded)})";
-        State.Overrides.Add(new AppliedOverride(o.OverrideId, o.Key, result));
-        Trace("override", o.StepId ?? "", $"{o.Key} {By(o.Actor, o.Reason)} -> {result}");
-        return new(null, result, close);
-    }
-
     /// <summary>Why an override would be refused now, or null: its key and arguments, then the core's own check.</summary>
     Refused? OverrideError(OverrideArgs o)
     {
@@ -368,20 +313,6 @@ public sealed partial class RunCore
         return null;
     }
 
-    /// <summary>
-    /// Pauses before a step with a breakpoint (docs/02 section 2.1: after the allowance check, before the step starts), unless
-    /// a person's answer let this entry through. The breakpoint decision keeps the entry's <c>clean_up</c>.
-    /// </summary>
-    bool Paused(Entry entry, Step step)
-    {
-        if (entry.PastBreakpoint || !State.Breakpoints.Contains(step.Id))
-            return false;
-        var wait = AddWait(new OpenWait(NewWaitId("breakpoint"), WaitKind.Breakpoint, step.Id, null, $"a person set a breakpoint before {step.Id}") { CleanUp = entry.CleanUp });
-        Trace("paused", step.Id, wait.Id);
-        Progressed();
-        return true;
-    }
-
     // ---- Skips ------------------------------------------------------------------------------------
 
     /// <summary>The outcomes a person may skip a step with: its own, but not running out of attempts, which only the engine finds.</summary>
@@ -423,20 +354,6 @@ public sealed partial class RunCore
         foreach (var wait in waits)
             CloseWaitFor(wait, WaitEnds.Withdrawn);
         State.Pending.Add(new Entry(s.StepId, false));
-    }
-
-    /// <summary>Ends a step with the outcome a person chose for it, without running it or using an attempt.</summary>
-    void EndSkipped(Step step, string outcome)
-    {
-        var record = Record(step.Id);
-        record.MoveAside();
-        record.Executions++;
-        record.Current = new Execution { Number = record.Executions, Skipped = true };
-        Trace(new TraceEntry("skipped", step.Id, outcome) { Outcome = outcome });
-        foreach (var id in ProtectedInside(step))
-            Trace("passed_over", id, $"{step.Id} was skipped");
-        Progressed();
-        Finish(step, record, outcome);
     }
 
     // ---- Attempt grants: the override and the recovery action share one mechanism ------------------

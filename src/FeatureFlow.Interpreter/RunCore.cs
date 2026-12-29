@@ -1,3 +1,4 @@
+using FeatureFlow.Interpreter.Wire;
 using FeatureFlow.Library;
 using FeatureFlow.Model;
 using FeatureFlow.Model.Plans;
@@ -646,4 +647,370 @@ public sealed partial class RunCore
         outbox.Add(new RaiseIntervention(wait.Id, stepId, outcome, reason));
         Progressed();
     }
+
+    /// <summary>
+    /// Pauses before a step with a breakpoint (docs/02 section 2.1: after the allowance check, before the step starts), unless
+    /// a person's answer let this entry through. The breakpoint decision keeps the entry's <c>clean_up</c>.
+    /// </summary>
+    bool Paused(Entry entry, Step step)
+    {
+        if (entry.PastBreakpoint || !State.Breakpoints.Contains(step.Id))
+            return false;
+        var wait = AddWait(new OpenWait(NewWaitId("breakpoint"), WaitKind.Breakpoint, step.Id, null, $"a person set a breakpoint before {step.Id}") { CleanUp = entry.CleanUp });
+        Trace("paused", step.Id, wait.Id);
+        Progressed();
+        return true;
+    }
+
+    /// <summary>Ends a step with the outcome a person chose for it, without running it or using an attempt.</summary>
+    void EndSkipped(Step step, string outcome)
+    {
+        var record = Record(step.Id);
+        record.MoveAside();
+        record.Executions++;
+        record.Current = new Execution { Number = record.Executions, Skipped = true };
+        Trace(new TraceEntry("skipped", step.Id, outcome) { Outcome = outcome });
+        foreach (var id in ProtectedInside(step))
+            Trace("passed_over", id, $"{step.Id} was skipped");
+        Progressed();
+        Finish(step, record, outcome);
+    }
+
+    /// <summary>
+    /// Routes an answer and applies it: the wait closes as answered, with the answer's key, actor and reason, the timeline says
+    /// who answered and why, and the run context keeps it for the next agent (docs/04 section 3.5). A submission
+    /// (<see cref="Submits"/>) needs the files the shell imported as <paramref name="imported"/>. A duplicate changes nothing.
+    /// </summary>
+    public ApplyResult Answer(AnswerArgs a, IReadOnlyDictionary<string, string>? imported = null)
+    {
+        RunInput input;
+        switch (Route(a))
+        {
+            case Duplicate:
+                return ApplyResult.Ok;
+            case Refused r:
+                return ApplyResult.Refused(r.Error);
+            case Submits when imported is null:
+                return ApplyResult.Refused($"{a.WaitId}: a submission's files are imported by the run before it is answered");
+            case Submits s:
+                input = new DecisionAnswered(s.StepId, a.Outcome!, imported, a.Actor);
+                break;
+            case Applies p:
+                input = p.Input;
+                break;
+            default:
+                throw new InvalidOperationException("unknown route");
+        }
+
+        var wait = State.Waits.First(w => w.Id == a.WaitId);
+        var said = $"{Key(a)} {By(a.Actor, a.Reason)}";
+        // A person's answer and their reason go into the run context for the next agent; a question's answer is its agent's alone.
+        var answered = wait.Kind == WaitKind.Question ? null : $"{Describe(wait).Type} at {wait.StepId}: {said}";
+        var execution = Executions(wait.StepId);
+        var result = Apply(input);
+        if (!result.Accepted)
+            return result;
+        var at = State.Closed.FindLastIndex(c => c.Id == a.WaitId);
+        if (at >= 0)
+            State.Closed[at] = State.Closed[at] with { Key = Key(a), Actor = a.Actor, Reason = a.Reason };
+        if (answered is null)
+            Trace(new TraceEntry("question_answered", wait.StepId, $"{a.WaitId} by {a.Actor}") { WaitId = a.WaitId, Actor = a.Actor });
+        else
+        {
+            Trace("answered", a.WaitId, said);
+            AddContext(ContextKinds.Answer, wait.StepId, execution, answered);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Routes an override and applies it, then records it by its id with its result and notes it on the timeline. A library
+    /// override (<see cref="StoresLibrary"/>) was applied by <see cref="LibraryOverridden"/> once the shell stored its content;
+    /// its result is given as <paramref name="stored"/> and recorded without routing again. A duplicate changes nothing.
+    /// </summary>
+    public OverrideOutcome Override(OverrideArgs o, string? stored = null)
+    {
+        string result;
+        var close = false;
+        var running = o.StepId is not null && Running().Contains(o.StepId);
+        if (stored is not null)
+            result = stored;
+        else
+            switch (RouteOverride(o))
+            {
+                case Duplicate d:
+                    return new(null, "duplicate: " + d.Result);
+                case Refused r:
+                    return new(r.Error);
+                case StoresLibrary:
+                    return new($"{o.OverrideId}: a library override's content is stored by the run before it is applied");
+                case Applies { Input: RunAborted aborted }:
+                    close = Bool(o.Change, "close_pull_requests") == true;
+                    Apply(aborted);
+                    result = close ? "aborted; its open pull requests will be closed" : "aborted";
+                    break;
+                case Applies { Input: RunMoved moved }:
+                    var (skipped, stopped) = Move(moved);
+                    result = $"applied: continues at {FindIn(moved.StepId)}; {(skipped.Count == 0 ? "" : $"skipped {string.Join(", ", skipped)}; ")}"
+                             + (stopped.Count == 0 ? "nothing was running" : "cancelled " + string.Join(", ", stopped));
+                    break;
+                case Applies p:
+                    var applied = Apply(p.Input);
+                    if (!applied.Accepted || applied.Patch is { Status: not PatchStatus.Applied })
+                        return new(string.Join("; ", applied.Errors.Concat(applied.Patch?.Diagnostics.Where(d => d.Blocks).Select(d => $"check {d.Check}: {d.Message}") ?? [])));
+                    result = o.Key switch
+                    {
+                        Overrides.Amend or Overrides.ChangeRole => $"applied: plan revision {State.Revision}",
+                        Overrides.Skip when running => "applied: cancelled and skipped",
+                        Overrides.Skip when State.Skips.ContainsKey(o.StepId!) => "applied: skipped when the run reaches it",
+                        Overrides.Skip => "applied: skipped",
+                        _ => "applied",
+                    };
+                    break;
+                default:
+                    throw new InvalidOperationException("unknown route");
+            }
+
+        if (ProtectedTouched(o) is { Count: > 0 } guarded)
+            result += $" (protected: {string.Join(", ", guarded)})";
+        State.Overrides.Add(new AppliedOverride(o.OverrideId, o.Key, result));
+        Trace("override", o.StepId ?? "", $"{o.Key} {By(o.Actor, o.Reason)} -> {result}");
+        return new(null, result, close);
+    }
+
+    ApplyResult Recover(InterventionAnswered i)
+    {
+        if (RecoveryError(i, out var wait) is { } error)
+            return ApplyResult.Refused(error.Error);
+        var action = i.Action;
+        if (action.Kind is RecoveryKind.GoTo or RecoveryKind.Replan)
+            PassOver([wait!.StepId], FindIn(action.StepId!)!, action.Skips);
+        RemoveWait(wait!, WaitEnds.Answered);
+        Trace("recovered", wait!.StepId, action.Kind switch
+        {
+            RecoveryKind.GoTo or RecoveryKind.Replan => $"{action.Kind.ToString().ToLowerInvariant()} {action.StepId}{(action.CleanUp ? " (clean_up)" : "")}",
+            RecoveryKind.GrantAttempts => $"grant {action.Attempts} attempt(s)",
+            RecoveryKind.End => $"end {action.Status!.Value.Name()}",
+            RecoveryKind.Continue => "continue",
+            _ => "retry",
+        });
+        // At a breakpoint the paused step starts as it was entered, past its breakpoint this once.
+        var resume = wait.Kind == WaitKind.Breakpoint ? new Entry(wait.StepId, wait.CleanUp, PastBreakpoint: true) : new Entry(wait.StepId, false);
+        switch (action.Kind)
+        {
+            case RecoveryKind.Retry or RecoveryKind.Continue:
+                State.Pending.Add(resume);
+                break;
+            case RecoveryKind.GrantAttempts:
+                Grant(StepById(wait.StepId)!.ConsumesAttempts ? wait.StepId : null, action.Attempts);
+                State.Pending.Add(resume);
+                break;
+            case RecoveryKind.GoTo or RecoveryKind.Replan:
+                State.Pending.Add(new Entry(FindIn(action.StepId!)!, action.CleanUp));
+                break;
+            case RecoveryKind.End:
+                End(action.Status!.Value, wait.StepId, "ended by a person at an intervention");
+                break;
+        }
+
+        return ApplyResult.Ok;
+    }
+
+    ApplyResult Abort(RunAborted a)
+    {
+        End(RunStatus.Aborted, "", "aborted: " + a.Reason);
+        return ApplyResult.Ok;
+    }
+
+    ApplyResult CannotAnswer(StepCannotAnswer s)
+    {
+        if (StepById(s.StepId) is null || !State.InFlight.Contains(s.StepId))
+            return ApplyResult.Refused($"{s.StepId} is not running");
+        LeaveInFlight(s.StepId);
+        CloseActionDecision(s.StepId, null);
+        Intervene(s.StepId, null, s.Reason);
+        return ApplyResult.Ok;
+    }
+
+    /// <summary>
+    /// Opens the action's decision. The step's activity has ended, so the same execution is started again at once and goes
+    /// on watching while the decision is open (<see cref="WaitingOn"/> does not hold it): no attempt is used.
+    /// An earlier answer in the execution is spent: the new decision needs its own.
+    /// </summary>
+    ApplyResult RequestActionDecision(ActionDecisionRequested r)
+    {
+        if (StepById(r.StepId) is not { Form: StepForm.Action } step || !State.InFlight.Contains(r.StepId))
+            return ApplyResult.Refused($"{r.StepId} is not a running action");
+        if (ActionDecisionOf(step.Id) is { } open)
+            return ApplyResult.Refused($"{step.Id} already has a decision open ({open.Id})");
+        Record(step.Id).Current!.ActionAnswer = null;
+        var wait = AddWait(new OpenWait(NewWaitId("gate"), WaitKind.Gate, step.Id, null, r.Reason) { Options = r.Choices });
+        LeaveInFlight(step.Id);
+        State.Pending.Insert(0, new Entry(step.Id, false, Resumes: true));
+        Trace("decision_opened", step.Id, $"{wait.Id} ({ActionDecisionTypeOf(step.Id)}): {r.Reason}");
+        Progressed();
+        return ApplyResult.Ok;
+    }
+
+    /// <summary>
+    /// A person answered the action's decision. Approve or merge anyway: the running watch is stopped and the same execution
+    /// started again, now to merge. Reject: the step ends <c>declined</c> and its watch is cancelled (LOG 349); check again
+    /// ends it <c>checks_failed</c> the same way.
+    /// </summary>
+    ApplyResult AnswerActionDecision(Step step, OpenWait wait, DecisionAnswered a)
+    {
+        if (ActionAnswerError(a, wait) is { } error)
+            return ApplyResult.Refused(error);
+        RemoveWait(wait, WaitEnds.Answered);
+        var record = Record(step.Id);
+        var running = LeaveInFlight(step.Id);
+        State.Pending.RemoveAll(e => e.StepId == step.Id && e.Resumes);
+        if (running)
+            outbox.Add(new CancelStep(step.Id));
+        if (a.Outcome is ActionDecisions.Approve or ActionDecisions.MergeAnyway)
+        {
+            record.Current!.ActionAnswer = a.Outcome;
+            State.Pending.Insert(0, new Entry(step.Id, false, Resumes: true));
+            return ApplyResult.Ok;
+        }
+
+        if (CountsRaces(step))
+            record.AttemptsUsed++;
+        Finish(step, record, a.Outcome == ActionDecisions.CheckAgain ? ActionDecisions.ChecksFailed : ActionDecisions.Declined);
+        return ApplyResult.Ok;
+    }
+
+    /// <summary>
+    /// An action ended while its decision was open: the decision closes. Ended with an outcome (a person merged or closed
+    /// the pull request on the code host) it is answered there, not through Feature Flow, and nothing else is raised (LOG 341).
+    /// </summary>
+    void CloseActionDecision(string stepId, string? outcome)
+    {
+        if (ActionDecisionOf(stepId) is not { } wait)
+            return;
+        if (outcome is not null)
+            Trace("answered", wait.Id, $"on the code host, not through Feature Flow: {stepId} ended {outcome} before {ActionDecisionTypeOf(stepId)} was answered");
+        CloseWaitFor(wait, outcome is null ? WaitEnds.StepEnded : WaitEnds.AnsweredOnCodeHost);
+    }
+
+    ApplyResult ProposeOutside(PatchProposed input)
+    {
+        var patch = input.Patch with { ProposedBy = input.By };
+        var proposer = input.By.StepId is { } id ? StepById(id) : null;
+        var result = Propose(patch, proposer, mayTouchProtected: input.MayTouchProtected);
+        if (result.Status == PatchStatus.Applied)
+            Resume(patch, proposer?.Id ?? "");
+        return new ApplyResult(true, [], result);
+    }
+
+    ApplyResult PatchDecision(PatchAnswered answer)
+    {
+        var wait = State.Waits.FirstOrDefault(w => w.Id == answer.WaitId && w.Kind == WaitKind.PatchApproval);
+        if (wait is { LibraryItem: { } item })
+        {
+            // An agent's library override (docs/05 section 6): approved, the shell carries it out with the approver as the actor.
+            RemoveWait(wait, WaitEnds.Answered);
+            Trace(answer.Approve ? "library_override_approved" : "library_override_rejected", wait.StepId, $"{item} by {answer.Actor}");
+            if (answer.Approve)
+                outbox.Add(new OverrideLibrary(wait.Id, item, wait.LibraryContent ?? "", answer.Actor, $"approved proposal of {wait.StepId}"));
+            return ApplyResult.Ok;
+        }
+
+        if (wait?.Patch is not { } patch)
+            return ApplyResult.Refused($"no patch approval is open as {answer.WaitId}");
+        RemoveWait(wait, WaitEnds.Answered);
+        if (!answer.Approve)
+        {
+            Trace("patch_rejected", wait.StepId, "a person rejected it");
+            // A child's patch leaves its run.child step running; a step's own patch lets the step route on.
+            if (!wait.FromChild && StepById(wait.StepId) is { } step)
+                Route(step, State.Steps[step.Id].Current?.Outcome ?? "");
+            return new ApplyResult(true, [], new PatchResult(PatchStatus.Rejected, []));
+        }
+
+        var result = Propose(patch, wait.FromChild ? null : StepById(wait.StepId), approved: true, fromChild: wait.FromChild);
+        if (wait.FromChild)
+        {
+            if (result.Status == PatchStatus.Applied && patch.ResumeAt is { } at && FindIn(at) is { } resume)
+                State.Pending.Add(new Entry(resume, false));
+        }
+        else if (result.Status == PatchStatus.Applied)
+            Resume(patch, wait.StepId);
+        else if (StepById(wait.StepId) is { } proposer)
+            Route(proposer, State.Steps[proposer.Id].Current?.Outcome ?? "");
+        return new ApplyResult(true, [], result);
+    }
+
+    /// <summary>
+    /// A patch a child run sent (docs/03 section 9.4). The child checked its step's authority over the parent's
+    /// plan (<c>planning.targets</c>); here it takes the path of any agent patch, may omit <c>resume_at</c> (the
+    /// parent continues where it was, check 26), and a rejection is recorded. The run.child step keeps running:
+    /// the child's branch counts towards a join only when the child ends.
+    /// </summary>
+    ApplyResult ProposeFromChild(ChildPatchProposed input)
+    {
+        if (StepById(input.ChildStepId) is not { Descriptor.Handling: ActionHandling.ChildRun })
+            return ApplyResult.Refused($"{input.ChildStepId} is not a run.child step of plan revision {State.Revision}");
+        var patch = input.Patch with { ProposedBy = new Proposer("agent", input.ProposerStepId) };
+        var result = Propose(patch, null, fromChild: true, childStepId: input.ChildStepId);
+        if (result.Status == PatchStatus.Applied && patch.ResumeAt is { } at && FindIn(at) is { } resume)
+            State.Pending.Add(new Entry(resume, false));
+        return new ApplyResult(true, [], result);
+    }
+
+    void Resume(PatchDocument patch, string proposerId)
+    {
+        if (patch.ResumeAt is { } at && FindIn(at) is { } step)
+        {
+            if (ReExpanded(patch, step) is { } container)
+                ResumeUnfinished(container, "expanded again");
+            else
+                State.Pending.Add(new Entry(step, false));
+        }
+        else if (proposerId.Length > 0 && StepById(proposerId) is { } proposer)
+            Route(proposer, State.Steps[proposer.Id].Current?.Outcome ?? "");
+    }
+
+    /// <summary>The <c>run.child</c> step that started a running child, or null when no running child has that workflow id.</summary>
+    public string? ChildStep(string workflowId) => State.Children.LastOrDefault(c => c.WorkflowId == workflowId)?.StepId;
+
+    /// <summary>Every child run this run started, running or ended: one per execution of each <c>run.child</c> step (LOG 215).</summary>
+    public IReadOnlyList<string> ChildrenStarted() =>
+        State.Steps.Where(kv => StepById(kv.Key)?.Descriptor?.Handling == ActionHandling.ChildRun).OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .SelectMany(kv => Enumerable.Range(1, kv.Value.Executions).Select(n => $"{Run.Id}.{kv.Key}.{n}")).ToList();
+
+    ApplyResult StartedChild(ChildStarted c)
+    {
+        State.Children.Add(new ChildRun(c.StepId, c.Execution, c.WorkflowId));
+        Trace("child_started", c.StepId, c.WorkflowId);
+        return ApplyResult.Ok;
+    }
+
+    /// <summary>
+    /// A child has ended: it is no longer running, and its step completes with the outcome of the child's status if it still
+    /// runs the execution that started the child. An end the step's contract refuses stops the step for a person.
+    /// </summary>
+    ApplyResult EndedChild(ChildEnded e)
+    {
+        var at = State.Children.FindLastIndex(c => c.WorkflowId == e.WorkflowId);
+        if (at < 0)
+            return ApplyResult.Refused($"{e.WorkflowId} is not a running child of this run");
+        var child = State.Children[at];
+        State.Children.RemoveAt(at);
+        if (!IsCurrent(child.StepId, child.Execution))
+            return ApplyResult.Ok;
+        if (Apply(new StepCompleted(child.StepId, ChildOutcome(e.Status), Artifacts: e.Artifacts)) is { Accepted: false } refused)
+            Apply(new StepCannotAnswer(child.StepId, "the child's end could not be applied: " + string.Join("; ", refused.Errors)));
+        return ApplyResult.Ok;
+    }
+
+    /// <summary>A <c>run.child</c> step's outcome from the child's run status (docs/03 section 9.3).</summary>
+    public static string ChildOutcome(RunStatus status) => status switch
+    {
+        RunStatus.Completed => "completed",
+        RunStatus.Partial => "partial",
+        RunStatus.Rejected => "rejected",
+        _ => "failed",
+    };
 }

@@ -25,36 +25,4 @@ public sealed record ChildSpec(
 /// </summary>
 public sealed partial class RunCore
 {
-    /// <summary>The <c>run.child</c> step that started a running child, or null when no running child has that workflow id.</summary>
-    public string? ChildStep(string workflowId) => State.Children.LastOrDefault(c => c.WorkflowId == workflowId)?.StepId;
-
-    /// <summary>Every child run this run started, running or ended: one per execution of each <c>run.child</c> step (LOG 215).</summary>
-    public IReadOnlyList<string> ChildrenStarted() =>
-        State.Steps.Where(kv => StepById(kv.Key)?.Descriptor?.Handling == ActionHandling.ChildRun).OrderBy(kv => kv.Key, StringComparer.Ordinal)
-            .SelectMany(kv => Enumerable.Range(1, kv.Value.Executions).Select(n => $"{Run.Id}.{kv.Key}.{n}")).ToList();
-
-    ApplyResult StartedChild(ChildStarted c)
-    {
-        State.Children.Add(new ChildRun(c.StepId, c.Execution, c.WorkflowId));
-        Trace("child_started", c.StepId, c.WorkflowId);
-        return ApplyResult.Ok;
-    }
-
-    /// <summary>
-    /// A child has ended: it is no longer running, and its step completes with the outcome of the child's status if it still
-    /// runs the execution that started the child. An end the step's contract refuses stops the step for a person.
-    /// </summary>
-    ApplyResult EndedChild(ChildEnded e)
-    {
-        var at = State.Children.FindLastIndex(c => c.WorkflowId == e.WorkflowId);
-        if (at < 0)
-            return ApplyResult.Refused($"{e.WorkflowId} is not a running child of this run");
-        var child = State.Children[at];
-        State.Children.RemoveAt(at);
-        if (!IsCurrent(child.StepId, child.Execution))
-            return ApplyResult.Ok;
-        if (Apply(new StepCompleted(child.StepId, ChildOutcome(e.Status), Artifacts: e.Artifacts)) is { Accepted: false } refused)
-            Apply(new StepCannotAnswer(child.StepId, "the child's end could not be applied: " + string.Join("; ", refused.Errors)));
-        return ApplyResult.Ok;
-    }
 }
