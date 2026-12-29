@@ -4,6 +4,8 @@
 #
 #   docker build -f deploy/images/host.Dockerfile --build-arg HOST=Api -t feature-flow-api .
 #
+# TEST_DOUBLES=true makes a development image, with the test doubles in it (docs/06 section 3), as deploy/k3d/up.sh does.
+#
 # Nothing secret is baked in: the installation and organisation files and the secrets are mounted at run time and
 # named by FF_INSTALLATION and FF_ORGANISATION. The process runs as the base image's unprivileged user and exits 0
 # on SIGTERM. The standard library ships in /opt/feature-flow/library/std (docs/08 section 6).
@@ -21,12 +23,13 @@ RUN npm run build
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG HOST
 ARG TARGETARCH
+ARG TEST_DOUBLES=false
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
 COPY hosts/ hosts/
 COPY --from=console /src/src/FeatureFlow.Console/dist src/FeatureFlow.Console/dist
-RUN dotnet publish hosts/FeatureFlow.Host.$HOST -c Release -a $TARGETARCH --no-self-contained -p:DebugType=none -p:ConsoleBuild=false -o /out \
+RUN dotnet publish hosts/FeatureFlow.Host.$HOST -c Release -a $TARGETARCH --no-self-contained -p:DebugType=none -p:ConsoleBuild=false -p:TestDoubles=$TEST_DOUBLES -o /out \
     && ln -s FeatureFlow.Host.$HOST /out/feature-flow-host
 # The agent worker copies the sandbox client into each sandbox (LOG 67); sandboxes run on the worker's architecture.
 RUN if [ "$HOST" = AgentWorker ]; then \

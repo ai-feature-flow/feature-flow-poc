@@ -90,9 +90,10 @@ public static partial class StepReader
         var onUncommitted = a.Enum("on_uncommitted", ["commit", "fail"]) ?? "commit";
 
         // A step may not set tools (F10). Reported as check 13, not as an unknown key.
-        var tools = a.Node("tools");
-        a.Node("toolsets");
-        var toolsLocation = tools?.Location ?? (a.Map["toolsets"]?.Location);
+        SourceLocation? toolsLocation = null;
+        foreach (var key in new[] { "toolsets", "tools" })
+            if (a.Has(key))
+                toolsLocation = a.Node(key)!.Location;
         a.Finish();
         return new AgentSpec(role, task, skills, access, context, planning, push, onUncommitted, toolsLocation);
     }
@@ -178,15 +179,15 @@ public static partial class StepReader
 
     static void ReadOutcomes(MapReader r, Step step, DiagnosticBag d)
     {
-        var node = r.Node("outcomes");
-        if (node is null)
-            return;
         if (step.Form is not (StepForm.Agent or StepForm.Decision))
         {
-            r.Error("only agent steps and decisions declare outcomes; actions and joins have fixed outcomes", node.Location);
+            r.Refuse("outcomes", "only agent steps and decisions declare outcomes; actions and joins have fixed outcomes");
             return;
         }
 
+        var node = r.Node("outcomes");
+        if (node is null)
+            return;
         step.OutcomesLocation = node.Location;
         if (MapReader.Of(node, d, "outcomes", step.Id) is not { } m)
             return;
@@ -394,12 +395,13 @@ public static partial class StepReader
 
     static void ReadVerdicts(MapReader r, Step step, DiagnosticBag d)
     {
-        var node = r.Node("verdicts");
-        if (node is null)
-            return;
         if (step.Form is not (StepForm.Agent or StepForm.Decision))
-            r.Error("only agent steps and decisions give verdicts", node.Location);
-        if (MapReader.Of(node, d, "verdicts", step.Id) is not { } m)
+        {
+            r.Refuse("verdicts", "only agent steps and decisions give verdicts");
+            return;
+        }
+
+        if (MapReader.Of(r.Node("verdicts"), d, "verdicts", step.Id) is not { } m)
             return;
         foreach (var (key, value) in m.Map.Entries)
         {
@@ -414,12 +416,13 @@ public static partial class StepReader
 
     static void ReadRatifies(MapReader r, Step step, DiagnosticBag d)
     {
-        var node = r.Node("ratifies");
-        if (node is null)
-            return;
         if (step.Form is not StepForm.Decision)
-            r.Error("only decisions ratify artifacts (docs/03 section 7.4)", node.Location);
-        if (MapReader.Of(node, d, "ratifies", step.Id) is not { } m)
+        {
+            r.Refuse("ratifies", "only decisions ratify artifacts (docs/03 section 7.4)");
+            return;
+        }
+
+        if (MapReader.Of(r.Node("ratifies"), d, "ratifies", step.Id) is not { } m)
             return;
         foreach (var (key, _) in m.Map.Entries)
             step.Ratifies[key.Text] = m.StringList(key.Text);

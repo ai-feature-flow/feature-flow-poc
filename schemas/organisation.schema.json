@@ -1,0 +1,649 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Feature Flow organisation",
+  "type": "object",
+  "properties": {
+    "api_version": {
+      "const": "feature-flow/v1"
+    },
+    "kind": {
+      "const": "organisation"
+    },
+    "name": {
+      "type": "string"
+    },
+    "libraries": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "const": "directory"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "name",
+              "path"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "const": "git"
+              },
+              "name": {
+                "type": "string"
+              },
+              "repository": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "A branch or tag"
+              },
+              "path": {
+                "type": "string",
+                "description": "A folder inside the repository"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "name",
+              "repository"
+            ]
+          }
+        ]
+      }
+    },
+    "policy": {
+      "type": "object",
+      "properties": {
+        "approval": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "match": {
+                "type": "string",
+                "description": "A decision type, or a pattern with *"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "viewer",
+                    "approver",
+                    "steerer",
+                    "admin"
+                  ]
+                }
+              },
+              "min_count": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "from_chat": {
+                "type": "boolean"
+              },
+              "auto": {
+                "$ref": "#/definitions/cap"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "match",
+              "roles"
+            ]
+          }
+        },
+        "admin_includes_approver": {
+          "type": "boolean"
+        },
+        "attempts": {
+          "type": "object",
+          "properties": {
+            "ceiling": {
+              "type": "object",
+              "properties": {
+                "per_step": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_run": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "hard_ceiling": {
+              "type": "object",
+              "properties": {
+                "per_step": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "per_run": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "planning": {
+          "type": "object",
+          "properties": {
+            "allowed_roles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "levels": {
+              "type": "object",
+              "description": "Whether agents plan without a person, for each level; approve when not named",
+              "additionalProperties": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "autonomous"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "merge": {
+          "type": "object",
+          "properties": {
+            "require_checks": {
+              "$ref": "#/definitions/cap"
+            },
+            "require_tested": {
+              "$ref": "#/definitions/cap"
+            },
+            "default_branch": {
+              "type": "object",
+              "properties": {
+                "engine_may_merge": {
+                  "type": "array",
+                  "description": "Repository patterns, such as acme/poc-*",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "require_protection": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "budgets": {
+          "type": "object",
+          "properties": {
+            "max_work_items": {
+              "type": "object",
+              "properties": {
+                "ceiling": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "ceiling"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "overrides": {
+          "type": "object",
+          "properties": {
+            "recover": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "breakpoint": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "skip": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "skip_protected": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "amend": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "amend_protected": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "change_role": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "grant_attempts": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "grant_attempts_beyond": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "override_library": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "override_library_protected": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "abort": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "merge_anyway": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "raise_work_items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "go_to": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "replan": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "instruct": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            },
+            "instruct_protected": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "viewer",
+                  "approver",
+                  "steerer",
+                  "admin"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "roles": {
+      "$ref": "#/definitions/people_roles"
+    },
+    "library_overrides": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "description": "The role, task or prompt used in its place"
+      }
+    },
+    "role_mapping": {
+      "type": "object",
+      "description": "The runtime and model of each library agent role, and of default",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "agent_runtime": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "agent_runtime"
+        ]
+      }
+    },
+    "notifications": {
+      "type": "object",
+      "properties": {
+        "routing": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "channel"
+            ]
+          }
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reminder_interval": {
+          "type": "string",
+          "description": "A duration of at least 1m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "teams": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "repositories": {
+            "type": "array",
+            "description": "Repository patterns, such as acme/payments-*",
+            "items": {
+              "type": "string"
+            }
+          },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "approval": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "match": {
+                      "type": "string"
+                    },
+                    "min_count": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "additionalProperties": false,
+                  "required": [
+                    "match",
+                    "min_count"
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "roles": {
+            "$ref": "#/definitions/people_roles"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "repositories"
+        ]
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "kind",
+    "name"
+  ],
+  "definitions": {
+    "cap": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "boolean"
+            },
+            "locked": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "value"
+          ]
+        }
+      ]
+    },
+    "people_roles": {
+      "type": "object",
+      "properties": {
+        "viewer": {
+          "type": "object",
+          "properties": {
+            "idp_groups": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "idp_groups"
+          ]
+        },
+        "approver": {
+          "type": "object",
+          "properties": {
+            "idp_groups": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "idp_groups"
+          ]
+        },
+        "steerer": {
+          "type": "object",
+          "properties": {
+            "idp_groups": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "idp_groups"
+          ]
+        },
+        "admin": {
+          "type": "object",
+          "properties": {
+            "idp_groups": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "idp_groups"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

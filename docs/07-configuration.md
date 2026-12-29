@@ -22,6 +22,8 @@ Precedence follows `docs/00` section 3: the most specific wins, within
 organisation caps and engine floors. A key set in a layer that may not set it is
 a validation error, never ignored.
 
+Editors can complete and check these files with the schemas in `schemas/` (`docs/09` section 2.4).
+
 Teams are not a fifth layer: team overrides live in the organisation file and
 may tighten organisation values, never relax them. A team may also add holders
 to a people role for its own runs (LOG 217). Teams are optional and frozen for
@@ -95,7 +97,7 @@ the address, namespace and payload codec only) and the `teamcity` CI instance.
 |---|---|
 | `providers.<type>` | `instances` by name; `default` (the instance used unless a setting names another; a lone instance is the default); `dry_run` (section 5). An instance's `provider` names its implementation, default the instance's own name, so `claude: { provider: claude_code }` works |
 | `providers.<type>.instances` | Several instances of one type may coexist (two CI systems, two agent runtimes). Other settings select one by name |
-| `development` | `true` allows the test doubles, the `fake`, `memory`, `scripted` and `recording` providers (L4); composition refuses them otherwise (`docs/06` section 3). Default `false` |
+| `development` | `true` allows the test doubles, the `fake`, `memory`, `scripted` and `recording` providers (L4); composition refuses them otherwise, and only a host built with them has them (`docs/06` section 3). Default `false` |
 | `temporal.task_queue` | The orchestration queue, default `feature-flow-orchestration`; the agent queue is the same name with `-orchestration` replaced by `-agent` (else `-agent` added) |
 | `agent_runtime.*.model_access` | `mode: proxy`, the only mode (a proxy adds the key to model requests). Required for every runtime (F6). `upstream` is the model API (default the Anthropic API) and `auth` how the key is sent: `api_key` (default), `oauth` (a subscription token), or `github` (a GitHub token, sent as `Authorization: Bearer`, for Copilot quota; `upstream` is then the account's Copilot API, and only `copilot_cli` takes it; LOG 496). LOG 91. Each instance's `model_access` configures its own model proxy, and a step's token selects its instance's; an instance with none is not served (404). The proxy's URL is the same for every instance, and the requests it forwards depend only on `auth` (LOG 104, 446; `docs/06` section 3.13) |
 | `agent_runtime.claude_code` | `model` and `executable`. LOG 91. `engine_tools` is removed, and refused as an unknown setting (L5, LOG 448) |

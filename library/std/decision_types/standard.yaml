@@ -7,6 +7,7 @@ decision_types:
   # Gates in std templates
   - name: ticket.spec_approval
     description: Approve a ticket's requirements and acceptance criteria before implementation
+    view: spec
     default_approval: { roles: [approver], min_count: 1, auto: false }
   - name: epic.ticket_plan_approval
     description: Approve an epic's ticket list and the acceptance criteria each ticket owns
@@ -22,6 +23,7 @@ decision_types:
     default_approval: { roles: [approver], min_count: 1, auto: false }
   - name: findings.triage
     description: Triage the findings an agent may not clear alone (escalated, or a declined blocking or demonstrated one), recorded as you
+    view: triage
     default_approval: { roles: [approver], min_count: 1, auto: false }
   - name: delivery.partial_recovery
     description: Choose how to recover when ordered delivery merged some repositories and not others
@@ -45,4 +47,5 @@ decision_types:
     default_approval: { roles: [steerer], min_count: 1, auto: false }
   - name: "*.merge_action"
     description: May the engine merge this commit. Approving makes the engine merge it, into the default branch too. Without the evidence the merge needs, only merge_anyway merges it, which is for an administrator
+    view: merge
     default_approval: { roles: [approver], min_count: 1, auto: false }

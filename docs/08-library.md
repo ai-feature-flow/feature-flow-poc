@@ -23,7 +23,7 @@ author may change.
 | Skills | `skills/` | Reusable guidance an agent reads on demand: one folder per skill with a `SKILL.md` |
 | Roles | `roles/` | Agent roles: write access and tools (`docs/01` section 2.2). Toolsets and requirements are not in version 1: a role's `toolsets` and `requires` are refused at load, naming the key (LOG 339, 487) |
 | Artifact types | `artifact_types/` | Schema (JSON Schema for data; required headings, front matter and identifier patterns for Markdown), the validators to run on production, `evidence: true` for engine-only types, `compatible_with` |
-| Decision types | `decision_types/` | Names and default approval rules (`docs/05` section 4) |
+| Decision types | `decision_types/` | Names, default approval rules and the console view each is shown on (`docs/05` section 4) |
 | Prompts | `prompts/` | Markdown for decisions, pull request bodies, the agent reporting preamble |
 | Status map | `status_map.yaml` | Abstract tracker statuses templates use (`in_progress`, `code_review`, `done`), which tracker provider configuration maps to real ones |
 

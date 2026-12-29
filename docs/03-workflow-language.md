@@ -8,6 +8,8 @@ contracts, parallel work, child runs, patches and fragments. Terms are defined
 in `docs/01-concepts.md`. Each engine action's inputs and outcomes are owned by
 `docs/04-engine-mechanisms.md`; this document names actions only in examples.
 
+Editors can complete and check templates and fragments with the schemas in `schemas/` (`docs/09` section 2.4).
+
 All keys, and the names of steps, artifacts and library content, are snake_case (RW12).
 
 ---

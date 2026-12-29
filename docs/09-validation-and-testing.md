@@ -92,6 +92,30 @@ Run start also produces the effective policy for each merge and decision step
 (`docs/05` section 7). It is information, not a check: anything it would block
 is already a check above.
 
+### 2.4 Schemas for editors
+
+`schemas/` holds a JSON Schema for each file people write: `template`, `fragment`, `installation`, `organisation` and
+`repository` (`feature-flow.yaml`). With one, an editor completes keys and values and marks mistakes while the file is
+written. It covers part of check 1 only: which keys a map takes, which are required, and the kind and form of a value.
+`ff validate` stays the full check.
+
+In this repository, VS Code with the YAML extension uses them as it is (`.vscode/settings.json`). Elsewhere, start the file
+with this line, which editors built on the YAML language server read (VS Code, Neovim, Helix and others); in another editor,
+map the address to the file in its JSON Schema settings:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ai-feature-flow/feature-flow-poc/main/schemas/template.schema.json
+```
+
+An action's name is offered but not limited to the engine's, and its `with` and a provider instance's settings are not
+described, since a host may register its own actions and providers.
+
+The schemas are generated, never edited: `Schemas.cs` in `tests/FeatureFlow.Validation.Tests` builds them, from the loader's
+lists of values where it has one. `SchemaTests` fails when the committed files are not the generated ones, when a map in a
+schema takes other keys or values than the loader does there, or when a file of this repository that should conform does not.
+After a change to the language, the configuration or the engine's actions, write them again with `FF_WRITE_SCHEMAS=1 dotnet
+test tests/FeatureFlow.Validation.Tests --filter "FullyQualifiedName~SchemaTests"`.
+
 ---
 
 ## 3. Rules enforced as the run executes

@@ -1,0 +1,183 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Feature Flow repository manifest",
+  "type": "object",
+  "properties": {
+    "api_version": {
+      "const": "feature-flow/v1"
+    },
+    "kind": {
+      "const": "repository"
+    },
+    "environment": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string",
+          "description": "The image the repository's sandboxes are made from"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "image"
+      ]
+    },
+    "setup": {
+      "type": "object",
+      "properties": {
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "after_changes": {
+      "type": "object",
+      "properties": {
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "test_tiers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "command": {
+            "type": "string"
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "trx",
+                  "junit"
+                ]
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "format",
+              "path"
+            ]
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "sandbox",
+                "local",
+                "ci"
+              ]
+            }
+          },
+          "ci": {
+            "type": "object",
+            "properties": {
+              "job": {
+                "type": "string",
+                "description": "For GitHub Actions, the workflow file"
+              },
+              "instance": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "job"
+            ]
+          },
+          "prerequisites": {
+            "type": "object",
+            "properties": {
+              "env": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "static_analysis": {
+      "type": "object",
+      "properties": {
+        "analyser": {
+          "type": "string",
+          "enum": [
+            "sarif",
+            "sonarcloud",
+            "none"
+          ]
+        },
+        "command": {
+          "type": "string"
+        },
+        "sarif_path": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "analyser"
+      ]
+    },
+    "integration_environment": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string"
+        },
+        "health": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ready_timeout": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "kind"
+  ]
+}

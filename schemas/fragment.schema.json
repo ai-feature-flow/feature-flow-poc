@@ -1,0 +1,4804 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Feature Flow fragment",
+  "type": "object",
+  "properties": {
+    "api_version": {
+      "const": "feature-flow/v1"
+    },
+    "kind": {
+      "const": "fragment"
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The file's name, without .yaml"
+        },
+        "description": {
+          "type": "string"
+        },
+        "deprecated": {
+          "type": "object",
+          "properties": {
+            "replacement": {
+              "type": "string",
+              "description": "A library reference: <library>:fragments/<name>",
+              "pattern": "^[a-z][a-z0-9_]*:fragments/[a-z][a-z0-9_]*$"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "replacement"
+          ]
+        },
+        "branch_pattern": {
+          "type": "string",
+          "description": "How the run's work branches are named, such as ff/{{ run.level }}/{{ params.ticket_id }}"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "string",
+              "number",
+              "boolean",
+              "array",
+              "object",
+              "artifact",
+              "reference"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "default": {},
+          "description": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "type"
+        ]
+      }
+    },
+    "artifact_types": {
+      "type": "array",
+      "description": "The library types the steps may use",
+      "items": {
+        "type": "string",
+        "description": "A library reference: <library>:artifact_types/<name>",
+        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+      }
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "max_work_items": {
+          "type": "integer",
+          "description": "The most descendant runs the run tree may create",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "by_class": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "success": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/definitions/target"
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        },
+                        "failure": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/definitions/target"
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        },
+                        "blocked": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/definitions/target"
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "by_outcome": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/definitions/target"
+                      }
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/limits"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/step"
+      }
+    },
+    "exits": {
+      "type": "object",
+      "description": "Each exit's class, or ~ for an exit the caller must route",
+      "additionalProperties": {
+        "enum": [
+          "success",
+          "failure",
+          "blocked",
+          null
+        ]
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "api_version",
+    "kind",
+    "metadata",
+    "steps",
+    "exits"
+  ],
+  "definitions": {
+    "step": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/agent_step"
+        },
+        {
+          "$ref": "#/definitions/decision_step"
+        },
+        {
+          "$ref": "#/definitions/action_step"
+        },
+        {
+          "$ref": "#/definitions/parallel_step"
+        },
+        {
+          "$ref": "#/definitions/for_each_step"
+        },
+        {
+          "$ref": "#/definitions/use_step"
+        }
+      ]
+    },
+    "target": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "A step id"
+        },
+        {
+          "type": "array",
+          "description": "Guarded targets: the first whose when is true",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A CEL expression; absent on the fallback"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "to": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/definitions/target"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "clean_up": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "to"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A CEL expression; absent on the fallback"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "end": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "completed",
+                          "failed",
+                          "rejected",
+                          "partial"
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "end"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A CEL expression; absent on the fallback"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "escalate": {
+                    "anyOf": [
+                      {
+                        "const": true
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "The decision type raised"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "prompt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A library reference: <library>:prompts/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:prompts/[a-z][a-z0-9_]*$"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "escalate"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A CEL expression; absent on the fallback"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "exit": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "One of the fragment's exits"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "exit"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/target"
+                },
+                {
+                  "$ref": "#/definitions/param"
+                }
+              ]
+            },
+            "clean_up": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "$ref": "#/definitions/param"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "to"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "end": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "completed",
+                    "failed",
+                    "rejected",
+                    "partial"
+                  ]
+                },
+                {
+                  "$ref": "#/definitions/param"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "end"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "escalate": {
+              "anyOf": [
+                {
+                  "const": true
+                },
+                {
+                  "$ref": "#/definitions/param"
+                }
+              ]
+            },
+            "type": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "The decision type raised"
+                },
+                {
+                  "$ref": "#/definitions/param"
+                }
+              ]
+            },
+            "prompt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "A library reference: <library>:prompts/<name>",
+                  "pattern": "^[a-z][a-z0-9_]*:prompts/[a-z][a-z0-9_]*$"
+                },
+                {
+                  "$ref": "#/definitions/param"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "escalate"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "exit": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "One of the fragment's exits"
+                },
+                {
+                  "$ref": "#/definitions/param"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "exit"
+          ]
+        }
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "attempts": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A duration, such as 30m or 4h",
+              "pattern": "^[0-9]+[smhd]$"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "correction_turns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "questions": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "max": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "timeout": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "A duration, such as 30m or 4h",
+                      "pattern": "^[0-9]+[smhd]$"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "races": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "tracker": {
+      "type": "object",
+      "properties": {
+        "on_start": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The status when the step starts"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "on": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The status for each outcome",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "produced": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/definitions/param"
+              }
+            ]
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A library reference: <library>:artifact_types/<name>",
+                "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+              },
+              {
+                "$ref": "#/definitions/param"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "type"
+        ]
+      }
+    },
+    "agent_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Unique in the document, snake_case",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "A library reference: <library>:roles/<name>",
+                      "pattern": "^[a-z][a-z0-9_]*:roles/[a-z][a-z0-9_]*$"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "task": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "A library reference: <library>:tasks/<name>",
+                      "pattern": "^[a-z][a-z0-9_]*:tasks/[a-z][a-z0-9_]*$"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "skills": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "A library reference: <library>:skills/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:skills/[a-z][a-z0-9_]*$"
+                      }
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "write_access": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "May only tighten the role's",
+                      "enum": [
+                        "none",
+                        "branch",
+                        "repository"
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "context": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "Whether the agent is shown earlier steps' summaries",
+                      "enum": [
+                        "full",
+                        "none"
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "planning": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "targets": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "self",
+                                  "parent"
+                                ]
+                              }
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        },
+                        "templates": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "description": "A library reference: <library>:templates/<name>",
+                                "pattern": "^[a-z][a-z0-9_]*:templates/[a-z][a-z0-9_]*$"
+                              }
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "push": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "on_uncommitted": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "commit",
+                        "fail"
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "role",
+                "task"
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "depends_on": {
+          "anyOf": [
+            {
+              "type": "array",
+              "description": "On a branch of a parallel: the names of the branches that must succeed first",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/produced"
+                },
+                {
+                  "type": "object",
+                  "description": "The artifacts of each outcome",
+                  "additionalProperties": {
+                    "$ref": "#/definitions/produced"
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "consumes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "parent",
+                              "root"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "child": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "The step that ran the child"
+                                  },
+                                  {
+                                    "$ref": "#/definitions/param"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "child"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "optional": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "array"
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/limits"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "object"
+              ],
+              "description": "The repository the step works on, or { expr: <cel> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outcomes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Each outcome's class, or ~ for an outcome no default routes",
+              "additionalProperties": {
+                "enum": [
+                  "success",
+                  "failure",
+                  "blocked",
+                  null
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "verdicts": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "What each artifact's outcomes mean",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "accept": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "reject": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "agent"
+      ]
+    },
+    "agent_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "A library reference: <library>:roles/<name>",
+                      "pattern": "^[a-z][a-z0-9_]*:roles/[a-z][a-z0-9_]*$"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "task": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "A library reference: <library>:tasks/<name>",
+                      "pattern": "^[a-z][a-z0-9_]*:tasks/[a-z][a-z0-9_]*$"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "skills": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "A library reference: <library>:skills/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:skills/[a-z][a-z0-9_]*$"
+                      }
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "write_access": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "May only tighten the role's",
+                      "enum": [
+                        "none",
+                        "branch",
+                        "repository"
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "context": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "Whether the agent is shown earlier steps' summaries",
+                      "enum": [
+                        "full",
+                        "none"
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "planning": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "targets": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "self",
+                                  "parent"
+                                ]
+                              }
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        },
+                        "templates": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "description": "A library reference: <library>:templates/<name>",
+                                "pattern": "^[a-z][a-z0-9_]*:templates/[a-z][a-z0-9_]*$"
+                              }
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "push": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "on_uncommitted": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "commit",
+                        "fail"
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "role",
+                "task"
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "depends_on": {
+          "anyOf": [
+            {
+              "type": "array",
+              "description": "On a branch of a parallel: the names of the branches that must succeed first",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/produced"
+                },
+                {
+                  "type": "object",
+                  "description": "The artifacts of each outcome",
+                  "additionalProperties": {
+                    "$ref": "#/definitions/produced"
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "consumes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "parent",
+                              "root"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "child": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "The step that ran the child"
+                                  },
+                                  {
+                                    "$ref": "#/definitions/param"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "child"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "optional": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "array"
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/limits"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "object"
+              ],
+              "description": "The repository the step works on, or { expr: <cel> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outcomes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Each outcome's class, or ~ for an outcome no default routes",
+              "additionalProperties": {
+                "enum": [
+                  "success",
+                  "failure",
+                  "blocked",
+                  null
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "verdicts": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "What each artifact's outcomes mean",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "accept": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "reject": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "agent"
+      ]
+    },
+    "decision_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Unique in the document, snake_case",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "A decision type a library declares"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "prompt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "A library reference: <library>:prompts/<name>",
+                      "pattern": "^[a-z][a-z0-9_]*:prompts/[a-z][a-z0-9_]*$"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "auto": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "The outcome to choose without a person, where policy allows"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "session": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "repository": {
+                          "anyOf": [
+                            {
+                              "type": [
+                                "string",
+                                "object"
+                              ],
+                              "description": "The workspace repository, or { expr: <cel> }"
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        },
+                        "folder": {
+                          "anyOf": [
+                            {
+                              "type": [
+                                "string",
+                                "object"
+                              ],
+                              "description": "The workspace folder, or { expr: <cel> }"
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        },
+                        "files": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "$ref": "#/definitions/param"
+                                      }
+                                    ]
+                                  },
+                                  "name": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "$ref": "#/definitions/param"
+                                      }
+                                    ]
+                                  },
+                                  "type": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "description": "A library reference: <library>:artifact_types/<name>",
+                                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                                      },
+                                      {
+                                        "$ref": "#/definitions/param"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "additionalProperties": false,
+                                "required": [
+                                  "path",
+                                  "name",
+                                  "type"
+                                ]
+                              }
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        },
+                        "checks_from": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "description": "The later steps whose checks the person may run",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "files"
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "depends_on": {
+          "anyOf": [
+            {
+              "type": "array",
+              "description": "On a branch of a parallel: the names of the branches that must succeed first",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/produced"
+                },
+                {
+                  "type": "object",
+                  "description": "The artifacts of each outcome",
+                  "additionalProperties": {
+                    "$ref": "#/definitions/produced"
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "consumes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "parent",
+                              "root"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "child": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "The step that ran the child"
+                                  },
+                                  {
+                                    "$ref": "#/definitions/param"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "child"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "optional": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "array"
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/limits"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "object"
+              ],
+              "description": "The repository the step works on, or { expr: <cel> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outcomes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Each outcome's class, or ~ for an outcome no default routes",
+              "additionalProperties": {
+                "enum": [
+                  "success",
+                  "failure",
+                  "blocked",
+                  null
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "verdicts": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "What each artifact's outcomes mean",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "accept": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "reject": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "ratifies": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The artifacts the outcome that approves the plan ratifies",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "decision"
+      ]
+    },
+    "decision_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "A decision type a library declares"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "prompt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "A library reference: <library>:prompts/<name>",
+                      "pattern": "^[a-z][a-z0-9_]*:prompts/[a-z][a-z0-9_]*$"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "auto": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "The outcome to choose without a person, where policy allows"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "session": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "repository": {
+                          "anyOf": [
+                            {
+                              "type": [
+                                "string",
+                                "object"
+                              ],
+                              "description": "The workspace repository, or { expr: <cel> }"
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        },
+                        "folder": {
+                          "anyOf": [
+                            {
+                              "type": [
+                                "string",
+                                "object"
+                              ],
+                              "description": "The workspace folder, or { expr: <cel> }"
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        },
+                        "files": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "$ref": "#/definitions/param"
+                                      }
+                                    ]
+                                  },
+                                  "name": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "$ref": "#/definitions/param"
+                                      }
+                                    ]
+                                  },
+                                  "type": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "description": "A library reference: <library>:artifact_types/<name>",
+                                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                                      },
+                                      {
+                                        "$ref": "#/definitions/param"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "additionalProperties": false,
+                                "required": [
+                                  "path",
+                                  "name",
+                                  "type"
+                                ]
+                              }
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        },
+                        "checks_from": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "description": "The later steps whose checks the person may run",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "$ref": "#/definitions/param"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "files"
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "type"
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "depends_on": {
+          "anyOf": [
+            {
+              "type": "array",
+              "description": "On a branch of a parallel: the names of the branches that must succeed first",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/produced"
+                },
+                {
+                  "type": "object",
+                  "description": "The artifacts of each outcome",
+                  "additionalProperties": {
+                    "$ref": "#/definitions/produced"
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "consumes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "parent",
+                              "root"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "child": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "The step that ran the child"
+                                  },
+                                  {
+                                    "$ref": "#/definitions/param"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "child"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "optional": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "array"
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/limits"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "object"
+              ],
+              "description": "The repository the step works on, or { expr: <cel> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outcomes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Each outcome's class, or ~ for an outcome no default routes",
+              "additionalProperties": {
+                "enum": [
+                  "success",
+                  "failure",
+                  "blocked",
+                  null
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "verdicts": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "What each artifact's outcomes mean",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "accept": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "reject": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "ratifies": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The artifacts the outcome that approves the plan ratifies",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "decision"
+      ]
+    },
+    "action_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Unique in the document, snake_case",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "action": {
+          "anyOf": [
+            {
+              "type": "string",
+              "examples": [
+                "run.child",
+                "plan.expand",
+                "scm.catch_up",
+                "scm.pull_request",
+                "scm.merge",
+                "scm.revert",
+                "ci.checks",
+                "wait.condition",
+                "test.run",
+                "test.integration",
+                "analysis.run",
+                "artifact.validate",
+                "findings.record",
+                "findings.triage",
+                "repo.inspect",
+                "artifact.import",
+                "artifact.publish",
+                "tracker.update",
+                "delivery.report"
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "depends_on": {
+          "anyOf": [
+            {
+              "type": "array",
+              "description": "On a branch of a parallel: the names of the branches that must succeed first",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/produced"
+                },
+                {
+                  "type": "object",
+                  "description": "The artifacts of each outcome",
+                  "additionalProperties": {
+                    "$ref": "#/definitions/produced"
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "consumes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "parent",
+                              "root"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "child": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "The step that ran the child"
+                                  },
+                                  {
+                                    "$ref": "#/definitions/param"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "child"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "optional": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "array"
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/limits"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "object"
+              ],
+              "description": "The repository the step works on, or { expr: <cel> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "action"
+      ]
+    },
+    "action_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "action": {
+          "anyOf": [
+            {
+              "type": "string",
+              "examples": [
+                "run.child",
+                "plan.expand",
+                "scm.catch_up",
+                "scm.pull_request",
+                "scm.merge",
+                "scm.revert",
+                "ci.checks",
+                "wait.condition",
+                "test.run",
+                "test.integration",
+                "analysis.run",
+                "artifact.validate",
+                "findings.record",
+                "findings.triage",
+                "repo.inspect",
+                "artifact.import",
+                "artifact.publish",
+                "tracker.update",
+                "delivery.report"
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "depends_on": {
+          "anyOf": [
+            {
+              "type": "array",
+              "description": "On a branch of a parallel: the names of the branches that must succeed first",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/produced"
+                },
+                {
+                  "type": "object",
+                  "description": "The artifacts of each outcome",
+                  "additionalProperties": {
+                    "$ref": "#/definitions/produced"
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "consumes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "parent",
+                              "root"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "child": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "The step that ran the child"
+                                  },
+                                  {
+                                    "$ref": "#/definitions/param"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "child"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "optional": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "array"
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/limits"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "object"
+              ],
+              "description": "The repository the step works on, or { expr: <cel> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ]
+    },
+    "parallel_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Unique in the document, snake_case",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "parallel": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "branches": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/definitions/step"
+                      }
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "join": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "all",
+                            "any"
+                          ]
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "max_concurrency": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "depends_on": {
+          "anyOf": [
+            {
+              "type": "array",
+              "description": "On a branch of a parallel: the names of the branches that must succeed first",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/produced"
+                },
+                {
+                  "type": "object",
+                  "description": "The artifacts of each outcome",
+                  "additionalProperties": {
+                    "$ref": "#/definitions/produced"
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "consumes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "parent",
+                              "root"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "child": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "The step that ran the child"
+                                  },
+                                  {
+                                    "$ref": "#/definitions/param"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "child"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "optional": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "array"
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/limits"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "object"
+              ],
+              "description": "The repository the step works on, or { expr: <cel> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "parallel"
+      ]
+    },
+    "parallel_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "parallel": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "branches": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/definitions/step"
+                      }
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "join": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "all",
+                            "any"
+                          ]
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "max_concurrency": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "depends_on": {
+          "anyOf": [
+            {
+              "type": "array",
+              "description": "On a branch of a parallel: the names of the branches that must succeed first",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/produced"
+                },
+                {
+                  "type": "object",
+                  "description": "The artifacts of each outcome",
+                  "additionalProperties": {
+                    "$ref": "#/definitions/produced"
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "consumes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "parent",
+                              "root"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "child": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "The step that ran the child"
+                                  },
+                                  {
+                                    "$ref": "#/definitions/param"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "child"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "optional": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "array"
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/limits"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "object"
+              ],
+              "description": "The repository the step works on, or { expr: <cel> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "parallel"
+      ]
+    },
+    "for_each_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Unique in the document, snake_case",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "for_each": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": [
+                        "array",
+                        "object"
+                      ],
+                      "description": "A list, or { expr: <cel> }"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "mode": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "parallel",
+                        "chain"
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "max_concurrency": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "step": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "$ref": "#/definitions/agent_item"
+                        },
+                        {
+                          "$ref": "#/definitions/decision_item"
+                        },
+                        {
+                          "$ref": "#/definitions/action_item"
+                        },
+                        {
+                          "$ref": "#/definitions/parallel_item"
+                        },
+                        {
+                          "$ref": "#/definitions/for_each_item"
+                        },
+                        {
+                          "$ref": "#/definitions/use_item"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/definitions/step"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "items",
+                "step"
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "depends_on": {
+          "anyOf": [
+            {
+              "type": "array",
+              "description": "On a branch of a parallel: the names of the branches that must succeed first",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/produced"
+                },
+                {
+                  "type": "object",
+                  "description": "The artifacts of each outcome",
+                  "additionalProperties": {
+                    "$ref": "#/definitions/produced"
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "consumes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "parent",
+                              "root"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "child": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "The step that ran the child"
+                                  },
+                                  {
+                                    "$ref": "#/definitions/param"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "child"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "optional": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "array"
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/limits"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "object"
+              ],
+              "description": "The repository the step works on, or { expr: <cel> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "for_each"
+      ]
+    },
+    "for_each_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "for_each": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": [
+                        "array",
+                        "object"
+                      ],
+                      "description": "A list, or { expr: <cel> }"
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "mode": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "parallel",
+                        "chain"
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "max_concurrency": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                },
+                "step": {
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "$ref": "#/definitions/agent_item"
+                        },
+                        {
+                          "$ref": "#/definitions/decision_item"
+                        },
+                        {
+                          "$ref": "#/definitions/action_item"
+                        },
+                        {
+                          "$ref": "#/definitions/parallel_item"
+                        },
+                        {
+                          "$ref": "#/definitions/for_each_item"
+                        },
+                        {
+                          "$ref": "#/definitions/use_item"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/definitions/step"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/definitions/param"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "items",
+                "step"
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each outcome",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "depends_on": {
+          "anyOf": [
+            {
+              "type": "array",
+              "description": "On a branch of a parallel: the names of the branches that must succeed first",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "produces": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/produced"
+                },
+                {
+                  "type": "object",
+                  "description": "The artifacts of each outcome",
+                  "additionalProperties": {
+                    "$ref": "#/definitions/produced"
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "consumes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "from": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "current",
+                              "previous",
+                              "parent",
+                              "root"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "child": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "The step that ran the child"
+                                  },
+                                  {
+                                    "$ref": "#/definitions/param"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "child"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "optional": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "A library reference: <library>:artifact_types/<name>",
+                        "pattern": "^[a-z][a-z0-9_]*:artifact_types/[a-z][a-z0-9_]*$"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "outputs": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "string",
+                          "number",
+                          "boolean",
+                          "array"
+                        ]
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/definitions/param"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/limits"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "repository": {
+          "anyOf": [
+            {
+              "type": [
+                "string",
+                "object"
+              ],
+              "description": "The repository the step works on, or { expr: <cel> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "for_each"
+      ]
+    },
+    "use_step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "Unique in the document, snake_case",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "use": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A library reference: <library>:fragments/<name>",
+              "pattern": "^[a-z][a-z0-9_]*:fragments/[a-z][a-z0-9_]*$"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each exit",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "use"
+      ]
+    },
+    "use_item": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A label for people, and what a sibling branch's depends_on names"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "use": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "A library reference: <library>:fragments/<name>",
+              "pattern": "^[a-z][a-z0-9_]*:fragments/[a-z][a-z0-9_]*$"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "with": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "Inputs: literals, { expr: <cel> } or { from_artifact: <name> }"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "routes": {
+          "anyOf": [
+            {
+              "type": "object",
+              "description": "The target of each exit",
+              "additionalProperties": {
+                "$ref": "#/definitions/target"
+              }
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "protected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/tracker"
+            },
+            {
+              "$ref": "#/definitions/param"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "use"
+      ]
+    },
+    "param": {
+      "type": "object",
+      "properties": {
+        "param": {
+          "type": "string",
+          "description": "The fragment parameter whose value goes here"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "param"
+      ]
+    }
+  }
+}

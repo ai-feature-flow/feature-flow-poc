@@ -2,12 +2,14 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- TestDoubles=true makes a development host, with the test doubles in it (docs/06 section 3). -->
+    <DefineConstants Condition="'$(TestDoubles)' == 'true'">$(DefineConstants);TEST_DOUBLES</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FeatureFlow.Hosting\FeatureFlow.Hosting.csproj" />
     <ProjectReference Include="..\..\src\Providers\FeatureFlow.Providers.Standard\FeatureFlow.Providers.Standard.csproj" />
-    <ProjectReference Include="..\..\src\Providers\FeatureFlow.Providers.Testing\FeatureFlow.Providers.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Providers\FeatureFlow.Providers.Testing\FeatureFlow.Providers.Testing.csproj" Condition="'$(TestDoubles)' == 'true'" />
   </ItemGroup>
 
 </Project>
