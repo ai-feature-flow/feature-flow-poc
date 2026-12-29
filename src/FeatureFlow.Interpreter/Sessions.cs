@@ -25,7 +25,7 @@ public sealed record SessionImport(string ImportAction, string Outcome, string R
 /// Interactive sessions on a decision step's gate (docs/04 section 4.4): the shell opens the session and says so
 /// (<see cref="GateSessionOpened"/>); answers to that gate then follow the session's rules (<see cref="Route"/>).
 /// </summary>
-public sealed partial class RunCore
+internal sealed class Sessions(RunData run, ArtifactLookup lookup, StepSpecs specs)
 {
     /// <summary>
     /// A value a decision's <c>session</c> names (docs/03 section 2.3: its repository or folder), each <c>{ expr: }</c>

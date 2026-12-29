@@ -26,6 +26,7 @@ public sealed partial class RunCore
     readonly Evaluator evaluator;
     readonly StepSpecs specs;
     readonly RunRecords records;
+    readonly Sessions sessions;
     readonly RunOverrides overrides;
 
     RunCore(Plan plan, RunInfo info, RunOptions options, LibrarySet? libraries, LibraryReference? template, IFindingsSource? findings)
@@ -41,6 +42,7 @@ public sealed partial class RunCore
         specs = new StepSpecs(run, waits, lookup, patches, evaluator);
         records = new RunRecords(run, waits, lookup, specs);
         overrides = new RunOverrides(run, waits, position, protectedSteps, patches);
+        sessions = new Sessions(run, lookup, specs);
         run.SetPlan(plan);
         foreach (var step in plan.AllSteps)
             run.State.IdHistory.Add(step.Id);
@@ -53,6 +55,13 @@ public sealed partial class RunCore
     public int Executions(string stepId) => run.Executions(stepId);
     public string StepKey(string stepId, int execution) => run.StepKey(stepId, execution);
     public long Allowance(Step step) => run.Allowance(step);
+    public Step? SessionStep(string waitId) => sessions.SessionStep(waitId);
+    public (string Repository, string Folder) SessionWorkspace(string stepId) => sessions.SessionWorkspace(stepId);
+    public SessionFacts SessionFacts(string stepId) => sessions.SessionFacts(stepId);
+    public SessionImport SessionImport(string stepId) => sessions.SessionImport(stepId);
+    public (string? Target, string? Session, string? Error) CheckTarget(SessionCheckArgs check, bool draining, Func<string, bool> submitting) =>
+        sessions.CheckTarget(check, draining, submitting);
+    public void NoteCheckInputs(string stepId, string? digest) => sessions.NoteCheckInputs(stepId, digest);
     public static readonly IReadOnlyList<string> StepKeys = RunOverrides.StepKeys;
     public const int MaxInstructionBytes = RunOverrides.MaxInstructionBytes;
     public RunSteering Steering(IReadOnlyList<string> variants) => overrides.Steering(variants);

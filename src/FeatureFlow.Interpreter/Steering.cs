@@ -507,7 +507,6 @@ internal sealed class RunOverrides(RunData run, Waits waits, RunPosition positio
         _ => [],
     };
 
-
     /// <summary>
     /// Why an action that would leave protected steps unrun or cancel work is refused, or null: the person has not confirmed
     /// all of its <paramref name="impact"/>, or gave no reason. The impact is worked out now, so if the run has moved on since
