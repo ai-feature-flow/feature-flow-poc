@@ -1,3 +1,4 @@
+using FeatureFlow.Model;
 using FeatureFlow.Model.Plans;
 
 namespace FeatureFlow.Providers.Abstractions;
@@ -61,35 +62,19 @@ public sealed record StepIdentity(string RunId, string Template, string StepId, 
 }
 
 /// <summary>
-/// An agent step's settings, as the workflow resolved them from the plan (docs/04 section 3): the role's write
-/// access and tool classes, the rendered task, the limits, the run's branches, and the artifacts it consumes.
-/// <see cref="Runtime"/> and <see cref="Model"/> follow its role through the run's <c>role_mapping</c>, fixed at its start
-/// (LOG 267); null for the installation's default runtime and that runtime's own model. <see cref="RunContext"/> is what the
-/// run has learned that the agent should read before its task (docs/04 section 3.5), rendered by the core; <see cref="Causes"/>
-/// is why this execution runs again, addressed to the step whatever its context (LOG 513).
+/// What an agent step's activity is given: the step's <see cref="Settings"/> as the core resolved them, and what the workflow
+/// adds from the run, its branches, library lock and tracker issue. <see cref="Mapping"/> is the runtime and model the step's role
+/// has in the run's <c>role_mapping</c>, fixed at its start (LOG 267); null for the installation's default runtime and that
+/// runtime's own model.
 /// </summary>
 public sealed record AgentStepSpec(
-    string WriteAccess,
-    IReadOnlyList<string> Tools,
-    string? TaskText,
-    string? TaskLibrary,
-    IReadOnlyList<string> Skills,
-    int CorrectionTurns,
-    int QuestionsMax,
-    TimeSpan QuestionsTimeout,
-    bool Push,
-    string Level,
+    AgentStepSettings Settings,
     IReadOnlyDictionary<string, string> Branches,
     IReadOnlyDictionary<string, string> ParentBranches,
-    IReadOnlyDictionary<string, string> Consumed,
     string WorkflowId,
     string LockRef,
     string? TrackerIssue = null,
-    string? Runtime = null,
-    string? Model = null,
-    string? RunContext = null,
-    string? Causes = null,
-    PlanningGrant? Planning = null);
+    AgentRoleMapping? Mapping = null);
 
 /// <summary>One step for an activity to carry out. <see cref="Agent"/> is set for an agent step from M4.</summary>
 public sealed record StepCall(StepIdentity Step, string Form, string What, IReadOnlyDictionary<string, string> Inputs, StepContract Contract, bool DryRun,
@@ -171,9 +156,6 @@ public sealed record AgentLimits(TimeSpan? Timeout, int CorrectionTurns, TimeSpa
 {
     /// <summary><c>limits.timeout</c> when a step sets none (docs/04 section 3).</summary>
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(4);
-
-    /// <summary><c>questions.timeout</c> when a step sets none: long enough for a question left overnight (docs/04 section 3.4).</summary>
-    public static readonly TimeSpan DefaultQuestionsTimeout = TimeSpan.FromHours(24);
 }
 
 public sealed record AgentSession(string Id, string Runtime);

@@ -1,3 +1,4 @@
+using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Providers.Contracts;
@@ -42,7 +43,7 @@ public static class RecordSamples
         [typeof(AnswerRecord)] = S(WriteRule.Append, (run, n, v) => new AnswerRecord(run, $"wait-{Name(n)}", run + "-actor", $"answer-{v}", "sent", At.AddMinutes(n), State: DeliveryStates.Sent),
             Queries.Answers, run => P(("run_id", run))),
         [typeof(LockRecord)] = S(WriteRule.Replace, (run, n, v) => new LockRecord(n == 1 ? run : $"{run}-{Name(n)}", $"sha256:lock-{v}", At), Queries.Lock, run => P(("run_id", run))),
-        [typeof(AgentStepRecord)] = S(WriteRule.Replace, (run, n, v) => new AgentStepRecord($"{run}-step-{Name(n)}", run, "wf", "implement", "ticket", null!, v, 3, 60, At),
+        [typeof(AgentStepRecord)] = S(WriteRule.Replace, (run, n, v) => new AgentStepRecord($"{run}-step-{Name(n)}", run, "wf", "implement", "ticket", null!, new AgentStepLimits(v, 3, TimeSpan.FromMinutes(1)), At),
             Queries.AgentStep, run => P(("step_key", $"{run}-step-{Name(1)}"))),
         [typeof(QuestionRecord)] = S(WriteRule.KeepFirstWhileOpen, (run, n, v) => new QuestionRecord($"{run}-step", run, $"{run}-q-{Name(n)}", $"text-{v}", ["yes"],
             v % 2 == 1 ? QuestionRecord.Open : QuestionRecord.Answered, v % 2 == 1 ? null : "yes", At), Queries.Question, run => P(("question_id", $"{run}-q-{Name(1)}"))),

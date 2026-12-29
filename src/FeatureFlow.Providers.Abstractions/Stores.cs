@@ -1,3 +1,5 @@
+using FeatureFlow.Model.Plans;
+
 namespace FeatureFlow.Providers.Abstractions;
 
 /// <summary>A content-addressed artifact: <c>sha256:&lt;hex&gt;</c> (docs/06 section 3.12).</summary>
@@ -233,9 +235,7 @@ public sealed record AgentStepRecord(
     string StepId,
     string Level,
     StepContract Contract,
-    int CorrectionTurns,
-    int QuestionsMax,
-    long QuestionsTimeoutSeconds,
+    AgentStepLimits Limits,
     DateTimeOffset At,
     bool Revoked = false);
 

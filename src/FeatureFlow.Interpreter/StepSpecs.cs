@@ -21,35 +21,11 @@ public sealed record StepContractFacts(
     IReadOnlyList<string> Reported);
 
 /// <summary>
-/// An agent step's settings from the plan (docs/04 section 3): the role's write access and tool classes, the rendered task and
-/// its library, skills, limits, push setting, the run's level, the artifacts it consumes by key (the
-/// findings ledger by its view name), the role's name, which the run's <c>role_mapping</c> maps to a runtime, and the run
-/// context rendered for it (docs/04 section 3.5), null with <c>context: none</c> or when the run has none; and why this
-/// execution runs (<see cref="RunContexts.RenderCauses"/>, LOG 513), null when nothing sent it back, whatever its context.
-/// </summary>
-public sealed record AgentStepFacts(
-    string WriteAccess,
-    IReadOnlyList<string> Tools,
-    string? TaskText,
-    string? TaskLibrary,
-    IReadOnlyList<string> Skills,
-    int CorrectionTurns,
-    int QuestionsMax,
-    TimeSpan? QuestionsTimeout,
-    bool Push,
-    string Level,
-    IReadOnlyDictionary<string, string> Consumed,
-    string? Role,
-    string? RunContext = null,
-    string? Causes = null,
-    PlanningGrant? Planning = null);
-
-/// <summary>
 /// What a step's activity is given, from the plan and the state now: which activity, what it runs (a role or an action), its
 /// inputs evaluated (prompt references rendered), its contract, its timeout, and an agent step's settings.
 /// </summary>
 public sealed record StepSpec(StepActivity Activity, string What, IReadOnlyDictionary<string, object?> Inputs, StepContractFacts Contract, TimeSpan? Timeout,
-    AgentStepFacts? Agent);
+    AgentStepSettings? Agent);
 
 /// <summary>Steps' specifications for the shell's activities (docs/04 sections 2 and 3). Workflow code holds the library (LOG 83), so tasks render here.</summary>
 public sealed partial class RunCore
@@ -93,7 +69,7 @@ public sealed partial class RunCore
         if (atStart && MissingConsumed(stepId) is { } missing)
             return (null, missing);
 
-        AgentStepFacts? agent = null;
+        AgentStepSettings? agent = null;
         if (step.Form == StepForm.Action)
         {
             try
@@ -111,7 +87,7 @@ public sealed partial class RunCore
         {
             try
             {
-                agent = AgentFacts(step);
+                agent = AgentSettings(step);
             }
             catch (EvaluationException e)
             {
@@ -135,7 +111,7 @@ public sealed partial class RunCore
             step.Outputs.Select(o => o.Name).ToList());
     }
 
-    AgentStepFacts AgentFacts(Step step)
+    AgentStepSettings AgentSettings(Step step)
     {
         var agent = step.Agent!;
         var role = agent.Role?.Reference is { } roleRef ? libraries?.Resolve(roleRef)?.Role(roleRef.Name) : null;
@@ -148,15 +124,16 @@ public sealed partial class RunCore
                 consumed[c.Key] = Validation.PlanValidator.FindingsLedger;
             else if (c.Reference is { } reference)
                 consumed.TryAdd(c.Key, reference);
-        return new AgentStepFacts(
+        return new AgentStepSettings(
             agent.WriteAccess ?? role?.WriteAccess ?? "none",
             role?.Tools ?? ["read", "search"],
             taskText,
             taskLibrary,
             agent.Skills.Select(s => s.Reference?.ToString()).OfType<string>().ToList(),
-            (int)(limits?.CorrectionTurns ?? 2),
-            (int)(limits?.QuestionsMax ?? (limits?.QuestionsTimeout is not null ? 3 : 0)),
-            Durations.Parse(limits?.QuestionsTimeout),
+            new AgentStepLimits(
+                (int)(limits?.CorrectionTurns ?? 2),
+                (int)(limits?.QuestionsMax ?? (limits?.QuestionsTimeout is not null ? 3 : 0)),
+                Durations.Parse(limits?.QuestionsTimeout) ?? AgentStepLimits.DefaultQuestionsTimeout),
             agent.Push,
             Plan.Document.Level ?? "run",
             consumed,

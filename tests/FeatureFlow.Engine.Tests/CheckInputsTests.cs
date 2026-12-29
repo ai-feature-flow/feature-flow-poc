@@ -1,5 +1,6 @@
 using FeatureFlow.Engine;
 using FeatureFlow.Engine.Actions;
+using FeatureFlow.Model.Plans;
 using FeatureFlow.Providers.Abstractions;
 
 namespace FeatureFlow.Engine.Tests;
@@ -15,9 +16,10 @@ public class CheckInputsTests
     static StepCall Call(string key = "run-1/review/1", string task = "Review the spec.", string role = "std:roles/reviewer", IReadOnlyList<string>? tools = null,
         string spec = "sha256:aaa") => new(
         new StepIdentity("run-1", "t", "review", 1, key), "agent", role, new Dictionary<string, string> { ["focus"] = "\"api\"" }, Contract, false, null,
-        new AgentStepSpec("none", tools ?? ["read", "search"], task, "std", [], 2, 0, TimeSpan.FromMinutes(5), false, "project",
-            new Dictionary<string, string> { ["acme/api"] = "ff/project/x" }, new Dictionary<string, string>(), new Dictionary<string, string> { ["spec"] = spec },
-            "wf", "lock"));
+        new AgentStepSpec(
+            new AgentStepSettings("none", tools ?? ["read", "search"], task, "std", [], new AgentStepLimits(2, 0, TimeSpan.FromMinutes(5)), false, "project",
+                new Dictionary<string, string> { ["spec"] = spec }, "reviewer"),
+            new Dictionary<string, string> { ["acme/api"] = "ff/project/x" }, new Dictionary<string, string>(), "wf", "lock"));
 
     static readonly ActionScope Scope = new(["acme/api"], "acme/api", "ff/project/x", null, [new ArtifactEntry("define", "requirements", "std:artifact_types/requirements", "sha256:r1")],
         [], [], new Dictionary<string, string> { ["requirements"] = "sha256:r1" });
