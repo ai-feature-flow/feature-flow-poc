@@ -18,7 +18,7 @@ public static partial class ApiApp
         app.MapGet("/runs/{id}/artifacts", (HttpContext c, string id) => api.Guard(c, caller => api.ListArtifactsAsync(c, caller, id)))
             .Described<ArtifactList>("listArtifacts", 200, 404);
         app.MapGet("/runs/{id}/artifacts/{reference}", (HttpContext c, string id, string reference) => api.Guard(c, caller => api.ArtifactAsync(c, caller, id, reference)))
-            .WithName("getArtifact").Produces<Stream>(200, "application/octet-stream").Produces<ErrorResponse>(401).Produces<ErrorResponse>(404);
+            .WithName("getArtifact").Tagged().Produces<Stream>(200, "application/octet-stream").Produces<ErrorResponse>(401).Produces<ErrorResponse>(404);
         app.MapGet("/runs/{id}/artifacts/{reference}/document",
                 (HttpContext c, string id, string reference) => api.Guard(c, caller => api.ArtifactDocumentAsync(c, caller, id, reference)))
             .Described<ArtifactDocument>("getArtifactDocument", 200, 404, 415);

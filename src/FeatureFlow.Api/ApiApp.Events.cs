@@ -28,7 +28,7 @@ public static partial class ApiApp
         app.Lifetime.ApplicationStarted.Register(feed.Start);
         app.Lifetime.ApplicationStopping.Register(feed.Stop);
         app.MapGet("/events", (Delegate)((HttpContext c) => api.Guard(c, caller => api.EventsAsync(c, caller))))
-            .WithName("getEvents").Produces<ChangeEvent>(200, "text/event-stream").Produces<ErrorResponse>(401);
+            .WithName("getEvents").Tagged().Produces<ChangeEvent>(200, "text/event-stream").Produces<ErrorResponse>(401);
     }
 
     sealed partial class Handlers

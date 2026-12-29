@@ -3,6 +3,8 @@ using FeatureFlow.Api.Contracts;
 using FeatureFlow.Interpreter.Wire;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace FeatureFlow.Api;
 
@@ -24,9 +26,19 @@ static class ApiHttp
     /// </summary>
     public static RouteHandlerBuilder Described<TResponse>(this RouteHandlerBuilder route, string operationId, int status, params int[] refusals)
     {
-        route.WithName(operationId).Produces<TResponse>(status);
+        route.WithName(operationId).Tagged().Produces<TResponse>(status);
         foreach (var refusal in refusals.Prepend(StatusCodes.Status401Unauthorized).Distinct())
             route.Produces<ErrorResponse>(refusal);
+        return route;
+    }
+
+    /// <summary>
+    /// Tags a route with the host's name in the OpenAPI document, as every route is; untagged, it would be given the name of
+    /// the class that maps it.
+    /// </summary>
+    public static RouteHandlerBuilder Tagged(this RouteHandlerBuilder route)
+    {
+        route.Add(b => b.Metadata.Add(new TagsAttribute(b.ApplicationServices.GetRequiredService<IHostEnvironment>().ApplicationName)));
         return route;
     }
 
