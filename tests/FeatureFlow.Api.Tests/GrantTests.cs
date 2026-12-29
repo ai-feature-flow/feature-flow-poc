@@ -169,7 +169,10 @@ public sealed class GrantTests
         await GrantAsync(world, "bob", "viewer", withdraw: true);
         await world.WaitAsync(Run, "gate-2", "gate", "ticket.spec_approval");
         await world.Feed.PollAsync(Ct);
-        // The next frame is that of a second grant, not the withdrawal's or the wait's.
+        // The next frame is a heartbeat, not the withdrawal's or the wait's. It also shows that the stream has handled both:
+        // it reads the grants as it handles a change, so a second grant made before that would let them through.
+        world.Time.Advance(TimeSpan.FromSeconds(15));
+        Assert.Equal(": ping", (await stream.NextAsync()).Raw);
         await GrantAsync(world, "bob", "viewer");
         await world.WaitAsync(Run, "gate-3", "gate", "ticket.spec_approval");
         await world.Feed.PollAsync(Ct);
