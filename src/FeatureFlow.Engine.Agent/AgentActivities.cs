@@ -1,4 +1,5 @@
 using FeatureFlow.Providers.Abstractions;
+using Microsoft.Extensions.Logging;
 using Temporalio.Activities;
 using Temporalio.Exceptions;
 using static FeatureFlow.Engine.Agent.AgentStep;
@@ -32,10 +33,12 @@ public sealed class StepCannotAnswerException(string message) : Exception(messag
 /// Prepare: create the sandbox, or re-attach to it by the step's key; check out the work branch from the hidden
 /// reference if an earlier attempt pushed there, else from the branch; create the output folder, the home
 /// directory and the inputs manifest. Start the runtime with the step's token, or re-attach to its
-/// session. Supervise: heartbeat, and push new commits to the hidden reference about every
+/// session. Supervise: push new commits to the hidden reference about every
 /// <see cref="AgentWorkerOptions.CommitInterval"/>. Collect: the report the engine tools recorded, else the file
 /// fallback, checked against the contract with correction turns. Finish: commit leftovers, push, move the work
-/// branch once, copy the artifacts out, dispose of the sandbox.
+/// branch once, copy the artifacts out, dispose of the sandbox. It heartbeats throughout, so Temporal starts the step
+/// again only when its worker is gone: any part may take longer than the heartbeat timeout, and each call in it has a
+/// time limit of its own.
 /// </para>
 /// <para>
 /// Everything a later attempt needs is in the record store, the remote, or the sandbox, never in this worker's
@@ -47,6 +50,9 @@ public sealed class AgentActivities(ProviderSet providers, StepTokens tokens, Ag
 {
     public const string ActivityName = "RunAgentStep";
 
+    /// <summary>How often a running step heartbeats. Temporal's client sends fewer: about four in five of the heartbeat timeout apart.</summary>
+    static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(1);
+
     readonly SemaphoreSlim clientGate = new(1, 1);
     ArtifactRef? clientArtifact;
 
@@ -54,6 +60,7 @@ public sealed class AgentActivities(ProviderSet providers, StepTokens tokens, Ag
     public async Task<StepOutcome> RunAgentStepAsync(StepCall call)
     {
         var context = ActivityExecutionContext.Current;
+        await using var heartbeat = new Timer(_ => context.Heartbeat(), null, TimeSpan.Zero, HeartbeatInterval);
         // The step's role picks the runtime instance, else the run's default; in a dry run the dry_run instance stands in, so a
         // mapped role never acts through a real runtime. Its name, as resolved, names the step's hook reading and model proxy in its token.
         var instance = providers.NameForRun("agent_runtime", call.Agent?.Mapping?.AgentRuntime, call.DryRun);
@@ -127,29 +134,39 @@ public sealed class AgentActivities(ProviderSet providers, StepTokens tokens, Ag
             var collected = await CollectAsync(new StepSession(step, task, runtime, options, checkout, workspace.PushCommitsAsync),
                 new StepCollection(step, checkout.Copy.Sandbox));
             var outcome = await new StepPublishing(step, checkout, workspace.PushCommitsAsync).PublishAsync(collected);
-            await workspace.CloseAsync();
-            await RecordStepAsync(step, revoked: true);
+            await EndAsync(step, workspace.CloseAsync);
             return outcome;
         }
-        catch (OperationCanceledException) when (step.Token.IsCancellationRequested && workspace.Sandbox is not null
+        catch (OperationCanceledException) when (step.Token.IsCancellationRequested
                                                  && step.Context.CancelReason is ActivityCancelReason.CancelRequested or ActivityCancelReason.GoneFromServer)
         {
             // The step was cancelled (a decided join, an abort): stop the agent, keep its commits on the hidden
             // reference for a later attempt, and remove the sandbox. The workflow waits for this to finish.
             // A worker shutting down is not a cancellation of the step: the sandbox is left for the next worker.
             // A run that has gone (it ended without waiting) will not resume the step either.
-            await workspace.CancelAsync(sandbox => StepSession.StopAsync(step, task, runtime, sandbox));
-            await RecordStepAsync(step, revoked: true);
+            await EndAsync(step, () => workspace.CancelAsync(sandbox => StepSession.StopAsync(step, task, runtime, sandbox)));
             throw;
         }
         catch (Exception e) when (e is StepWorkException or StepCannotAnswerException)
         {
             // The attempt has ended: its commits stay on the hidden reference, its sandbox goes, its token is revoked.
-            if (workspace.Sandbox is not null)
-                await workspace.KeepCommitsAndDisposeAsync();
-            await RecordStepAsync(step, revoked: true);
+            await EndAsync(step, () => workspace.Sandbox is null ? Task.CompletedTask : workspace.KeepCommitsAndDisposeAsync());
             throw;
         }
+    }
+
+    /// <summary>
+    /// Ends the attempt: releases its sandbox and revokes the step's token. A step's attempts share both, so an attempt
+    /// that a newer one has superseded leaves them to it. It is looked at again after the release, which takes a while.
+    /// </summary>
+    static async Task EndAsync(AgentStep step, Func<Task> release)
+    {
+        if (!await step.IsSupersededAsync())
+            await release();
+        if (!await step.IsSupersededAsync())
+            await RecordStepAsync(step, revoked: true);
+        else
+            step.Context.Logger.LogInformation("An attempt of {Step} ended after a newer one took over; the sandbox and token are left to that one", step.Key);
     }
 
     /// <summary>Runs the session until it leaves a report the engine takes, continuing it with each correction.</summary>
@@ -165,10 +182,10 @@ public sealed class AgentActivities(ProviderSet providers, StepTokens tokens, Ag
         }
     }
 
-    /// <summary>Records the attempt. A step's token stops working when its attempt ends (the endpoint refuses a revoked step).</summary>
+    /// <summary>Records the attempt as the step's latest. A step's token stops working when its attempt ends (the endpoint refuses a revoked step).</summary>
     static Task RecordStepAsync(AgentStep step, bool revoked) => step.RecordAsync(new RecordBatch(AgentSteps:
     [
         new AgentStepRecord(step.Key, step.Call.Step.RunId, step.Spec.WorkflowId, step.Call.Step.StepId, step.Settings.Level, step.Call.Contract,
-            step.Settings.Limits, DateTimeOffset.UtcNow, Revoked: revoked),
+            step.Settings.Limits, DateTimeOffset.UtcNow, revoked, step.Attempt),
     ]));
 }

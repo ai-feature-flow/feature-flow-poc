@@ -111,8 +111,9 @@ internal sealed class StepWorkspace(AgentStep step, Func<CancellationToken, Task
 
         if (attached.Error!.Reason != "not_found")
             Must(attached, "attach to the sandbox");
+        // Not cancelled half way, which could leave a sandbox this attempt does not know of.
         sandbox = Must(await sandboxes.CreateAsync(new SandboxSpec(key, paths.Home, new Dictionary<string, string>(),
-            [paths.Checkout, paths.Output, "/ff/inputs", "/ff/state", "/ff/tmp"], manifest?.Image), ct), "create the sandbox");
+            [paths.Checkout, paths.Output, "/ff/inputs", "/ff/state", "/ff/tmp"], manifest?.Image), CancellationToken.None), "create the sandbox");
         copy = copy with { Sandbox = sandbox };
         // Root-owned and read-only. It runs as the agent's user, so its marker and log in /ff/state are hints the
         // agent could write: the engine decides "engine unreachable" from its own records.
@@ -297,9 +298,21 @@ internal sealed class StepWorkspace(AgentStep step, Func<CancellationToken, Task
     public async Task CancelAsync(Func<SandboxHandle, Task> stopAgent)
     {
         // The step is cancelled already, so nothing here uses its token; and whatever fails, the sandbox is removed.
+        if (sandbox is null)
+        {
+            // Cancelled before it had a sandbox: an earlier attempt, whose worker died, may have left one.
+            if (await sandboxes.AttachAsync(key, CancellationToken.None) is { Ok: true } left)
+            {
+                sandbox = left.Value!;
+                await RemoveCancelledAsync();
+            }
+
+            return;
+        }
+
         try
         {
-            await stopAgent(sandbox!);
+            await stopAgent(sandbox);
             var head = await vcs.GetRevisionAsync(copy, CancellationToken.None);
             if (step.Writes && head.Ok && head.Value != lastPushed)
             {
@@ -310,13 +323,18 @@ internal sealed class StepWorkspace(AgentStep step, Func<CancellationToken, Task
         }
         finally
         {
-            var removed = await sandboxes.DisposeAsync(sandbox!, CancellationToken.None);
-            if (!removed.Ok)
-                step.Context.Logger.LogWarning("Could not remove the sandbox {Sandbox} of the cancelled step {Step}: {Reason}: {Message}",
-                    sandbox!.Id, key, removed.Error!.Reason, removed.Error.Message);
-            await step.EventAsync("cancelled",
-                removed.Ok ? "the step was cancelled; its sandbox was removed" : "the step was cancelled; its sandbox could not be removed");
+            await RemoveCancelledAsync();
         }
+    }
+
+    async Task RemoveCancelledAsync()
+    {
+        var removed = await sandboxes.DisposeAsync(sandbox!, CancellationToken.None);
+        if (!removed.Ok)
+            step.Context.Logger.LogWarning("Could not remove the sandbox {Sandbox} of the cancelled step {Step}: {Reason}: {Message}",
+                sandbox!.Id, key, removed.Error!.Reason, removed.Error.Message);
+        await step.EventAsync("cancelled",
+            removed.Ok ? "the step was cancelled; its sandbox was removed" : "the step was cancelled; its sandbox could not be removed");
     }
 
     /// <summary>

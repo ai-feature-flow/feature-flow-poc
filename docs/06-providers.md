@@ -54,7 +54,7 @@ The engine's decorator sets a timeout per call by provider type (LOG 304):
 |---|---|
 | Tracker, code host, notifications, findings source, secrets, credential broker, record store | 30 s |
 | VCS, CI, artifact store | 5 min |
-| Sandbox, agent runtime, validator | None: the step or heartbeats bound them |
+| Sandbox, agent runtime, validator | None: the provider's own limits (5 minutes for each Docker command) and the step's timeout bound them; heartbeats show only that the worker lives |
 
 ---
 

@@ -235,12 +235,14 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
                 End = SessionEnd.Failed,
                 Detail = $"the session claimed the engine was unreachable, but the engine took a call from it at {contact:O}",
             };
-        if (result.End == SessionEnd.Failed && await RefusedModelRequestsAsync() is { } refused)
+        var requests = result.End is SessionEnd.Failed or SessionEnd.ModelRefused ? await ModelRequestsAsync() : [];
+        if (result.End == SessionEnd.Failed && requests.Count > 0 && requests.All(Refused))
             // A runtime may print a refusal as text it does not parse: the engine's own model records decide.
             result = result with
             {
                 End = SessionEnd.ModelRefused,
-                Detail = refused + (result.Detail is { Length: > 0 } said ? $"; the runtime said: {Trim(said)}" : ""),
+                Detail = $"the model's upstream refused all {requests.Count} of the session's requests ({requests[^1]})"
+                    + (result.Detail is { Length: > 0 } said ? $"; the runtime said: {Trim(said)}" : ""),
             };
         await step.EventAsync("session", $"{number} ended {result.End}", new() { Session = number, End = result.End });
         if (result.Transcript is { } transcript)
@@ -254,7 +256,9 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
         if (Resumable(result.End))
             throw new ApplicationFailureException($"the session stopped resumably: {result.Detail}", errorType: "infrastructure");
         if (result.End == SessionEnd.ModelRefused)
-            throw new StepCannotAnswerException($"the model refused the step's requests, a configuration fault: {result.Detail}");
+            throw new StepCannotAnswerException(requests.Any(Refused)
+                ? $"the model refused the step's requests, a configuration fault: {result.Detail}"
+                : $"the engine refused the step's own token: {result.Detail}");
         return result;
     }
 
@@ -283,20 +287,22 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
     }
 
     /// <summary>
-    /// The model requests the proxy recorded since the last session ended, when there is at least one and the model's
-    /// upstream answered every one 401 or 403; otherwise null. The proxy's own refusals are 404, 502 and 503,
-    /// so a 401 or 403 is the upstream's. A 429 is a limit, not a configuration fault, and any accepted request means
-    /// the key works.
+    /// The status of each model request the proxy took since the last session ended. The proxy's own refusals among them
+    /// are 404, 502 and 503, so a 401 or 403 is the upstream's. A request whose step token it does not accept is answered
+    /// 401 and not recorded.
     /// </summary>
-    async Task<string?> RefusedModelRequestsAsync()
+    async Task<List<int?>> ModelRequestsAsync()
     {
         var all = await step.EventsAsync();
         var since = all.Select((e, i) => (e, i)).LastOrDefault(x => x.e is { Kind: "session", Data.End: not null }).i;
-        var requests = all.Skip(since).Where(e => e.Kind == "model").Select(e => e.Data?.Status).ToList();
-        return requests.Count > 0 && requests.All(status => status is 401 or 403)
-            ? $"the model's upstream refused all {requests.Count} of the session's requests ({requests[^1]})"
-            : null;
+        return all.Skip(since).Where(e => e.Kind == "model").Select(e => e.Data?.Status).ToList();
     }
+
+    /// <summary>
+    /// Whether the upstream refused the model's key. A 429 is a limit, not a configuration fault, and any accepted request
+    /// means the key works.
+    /// </summary>
+    static bool Refused(int? status) => status is 401 or 403;
 
     const string Interrupted = "Your previous session was interrupted. Carry on with the task from where you were.";
 
@@ -342,7 +348,7 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
     }
 
     /// <summary>
-    /// Heartbeats, records the session's activity and pushes new commits to the hidden reference until the session
+    /// Records the session's activity and pushes new commits to the hidden reference until the session
     /// ends. Activity is appended at most every <see cref="AgentWorkerOptions.ActivityFlush"/> and when
     /// the session ends; entries past <see cref="ActivityCap"/> are one <c>truncated</c> entry. A new worker reads the
     /// output again from its start, and its entries keep their numbers, so the store keeps each once.
@@ -373,7 +379,6 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
 
         while (true)
         {
-            step.Context.Heartbeat();
             var progress = Must(await runtime.GetProgressAsync(session, ct), "read the session's progress");
             foreach (var entry in progress.Activity)
                 if (entry.Sequence <= ActivityCap)

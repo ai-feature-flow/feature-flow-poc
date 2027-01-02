@@ -39,7 +39,7 @@ public sealed class ModelRefusalTests : IAsyncDisposable
     }
 
     /// <summary>A runtime whose session makes model requests the proxy records with these statuses, then exits with an error of its own.</summary>
-    sealed class FailingRuntime(SqliteRecordStore records, IReadOnlyList<int> statuses) : IAgentRuntimeProvider
+    sealed class FailingRuntime(SqliteRecordStore records, IReadOnlyList<int> statuses, AgentResult result) : IAgentRuntimeProvider
     {
         public ProviderDescription Describe() => new("agent_runtime", "failing", "test");
 
@@ -60,7 +60,7 @@ public sealed class ModelRefusalTests : IAsyncDisposable
             Task.FromResult(ProviderResult<AgentProgress>.Success(new AgentProgress(true, 1)));
 
         public Task<ProviderResult<AgentResult>> GetResultAsync(AgentSession session, CancellationToken cancellationToken) =>
-            Task.FromResult(ProviderResult<AgentResult>.Success(new AgentResult(null, SessionEnd.Failed, "copilot exited 1: ")));
+            Task.FromResult(ProviderResult<AgentResult>.Success(result));
 
         public Task<ProviderResult<Unit>> StopAsync(AgentSession session, CancellationToken cancellationToken) => Task.FromResult(ProviderResult<Unit>.Success(default));
     }
@@ -81,7 +81,9 @@ public sealed class ModelRefusalTests : IAsyncDisposable
 
     static IReadOnlyDictionary<string, IProvider> One(IProvider provider) => new Dictionary<string, IProvider> { ["one"] = provider };
 
-    async Task<StepOutcome> RunAsync(params int[] statuses)
+    Task<StepOutcome> RunAsync(params int[] statuses) => RunAsync(new AgentResult(null, SessionEnd.Failed, "copilot exited 1: "), statuses);
+
+    async Task<StepOutcome> RunAsync(AgentResult result, params int[] statuses)
     {
         var client = Path.Combine(folder, "ff-sandbox");
         await File.WriteAllTextAsync(client, "a stand-in for the sandbox client", TestContext.Current.CancellationToken);
@@ -89,7 +91,7 @@ public sealed class ModelRefusalTests : IAsyncDisposable
         {
             ["vcs"] = One(new InMemoryVcs(forge)),
             ["sandbox"] = One(sandbox),
-            ["agent_runtime"] = One(new FailingRuntime(records, statuses)),
+            ["agent_runtime"] = One(new FailingRuntime(records, statuses, result)),
             ["artifact_store"] = One(store),
             ["record_store"] = One(records),
             ["code_host"] = One(new InMemoryCodeHost(forge)),
@@ -125,5 +127,20 @@ public sealed class ModelRefusalTests : IAsyncDisposable
 
         Assert.Equal(StepOutcome.WorkFailed, outcome.Kind);
         Assert.Contains("the agent ended without reporting (failed: copilot exited 1: )", outcome.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The proxy records every request it forwards, and answers a token it does not know 401 itself: a refusal with no
+    /// refused request recorded is the engine's own, whose cause is not the model's key.
+    /// </summary>
+    [Theory]
+    [InlineData(new int[0], "the engine refused the step's own token: the model answered 401: unknown step token")]
+    [InlineData(new[] { 200, 200 }, "the engine refused the step's own token: the model answered 401: unknown step token")]
+    [InlineData(new[] { 200, 401 }, "the model refused the step's requests, a configuration fault: the model answered 401: unknown step token")]
+    public async Task A_refusal_the_proxy_did_not_forward_is_the_engines_and_no_configuration_fault(int[] statuses, string reason)
+    {
+        var outcome = await RunAsync(new AgentResult(null, SessionEnd.ModelRefused, "the model answered 401: unknown step token"), statuses);
+
+        Assert.Equal((StepOutcome.CannotAnswer, reason), (outcome.Kind, outcome.Reason));
     }
 }

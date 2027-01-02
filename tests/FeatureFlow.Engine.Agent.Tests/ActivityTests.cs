@@ -52,6 +52,9 @@ public sealed class ActivityTests : IAsyncDisposable
         /// <summary>Called when a batch records that a session started.</summary>
         public Action? SessionStarted { get; set; }
 
+        /// <summary>Called with the kind of each event recorded.</summary>
+        public Action<string>? EventRecorded { get; set; }
+
         public bool RefuseQueries { get; set; }
 
         public IReadOnlyList<RecordBatch> Batches
@@ -81,6 +84,8 @@ public sealed class ActivityTests : IAsyncDisposable
 
             if (batch.AgentEvents?.Any(e => e is { Kind: "session", Detail: "1 started" }) == true)
                 SessionStarted?.Invoke();
+            foreach (var e in batch.AgentEvents ?? [])
+                EventRecorded?.Invoke(e.Kind);
             return inner.AppendAsync(batch, cancellationToken);
         }
 
@@ -132,8 +137,13 @@ public sealed class ActivityTests : IAsyncDisposable
 
     static IReadOnlyDictionary<string, IProvider> One(IProvider provider) => new Dictionary<string, IProvider> { ["one"] = provider };
 
-    async Task RunAsync(string runtime, IReadOnlyList<string> chunks, TimeSpan flush, ActivityEnvironment? environment = null)
+    async Task<StepOutcome> RunAsync(string runtime, IReadOnlyList<string> chunks, TimeSpan flush, ActivityEnvironment? environment = null, string? setup = null)
     {
+        if (setup is not null)
+            forge.Commit(repo, "refs/heads/main", new Dictionary<string, string?>
+            {
+                ["feature-flow.yaml"] = $"api_version: feature-flow/v1\nkind: repository\nsetup: {{ commands: [\"{setup}\"] }}\n",
+            }, "manifest");
         sandbox.On(new SandboxRule(runtime == "claude_code" ? "--output-format.? .?stream-json" : "--output-format.? .?json", Chunks: chunks));
         var client = Path.Combine(folder, "ff-sandbox");
         await File.WriteAllTextAsync(client, "a stand-in for the sandbox client", TestContext.Current.CancellationToken);
@@ -158,8 +168,7 @@ public sealed class ActivityTests : IAsyncDisposable
             new Dictionary<string, string> { [repo.FullName] = "ff/ticket/t1" }, new Dictionary<string, string>(), "wf", "no-lock");
         var call = new StepCall(new StepIdentity("run-1", "ticket_delivery", "implement", 1, Key), "agent", "std:roles/implementer",
             new Dictionary<string, string>(), contract, false, TimeSpan.FromMinutes(5), spec);
-        // No report: the step's outcome is not what these tests are about.
-        await (environment ?? new ActivityEnvironment()).RunAsync(() => activities.RunAgentStepAsync(call));
+        return await (environment ?? new ActivityEnvironment()).RunAsync(() => activities.RunAgentStepAsync(call));
     }
 
     async Task<IReadOnlyList<ActivityRecord>> ActivityAsync() =>
@@ -216,6 +225,81 @@ public sealed class ActivityTests : IAsyncDisposable
         Assert.Equal(!storeDown, ended is OperationCanceledException);
         Assert.Equal("not_found", (await sandbox.AttachAsync(Key, TestContext.Current.CancellationToken)).Error?.Reason);
         Assert.Contains(records.Batches.SelectMany(b => b.AgentEvents ?? []), e => e is { Kind: "cancelled", Detail: "the step was cancelled; its sandbox was removed" });
+    }
+
+    /// <summary>Temporal starts a step again when its worker is silent, so a long preparation is not silent.</summary>
+    [Fact]
+    public async Task A_step_heartbeats_while_its_sandbox_is_prepared()
+    {
+        var (beats, whilePreparing) = (0, 0);
+        var environment = new ActivityEnvironment { Heartbeater = _ => Interlocked.Increment(ref beats) };
+        records.SessionStarted = () => whilePreparing = Volatile.Read(ref beats);
+        // The setup command runs for about three seconds: one chunk is shown every 100 ms.
+        sandbox.On(new SandboxRule("slow-setup", Chunks: Enumerable.Repeat("", 30).ToList()));
+
+        await RunAsync("claude_code", Output("claude_code"), TimeSpan.Zero, environment, setup: "slow-setup");
+
+        Assert.True(whilePreparing >= 2, $"{whilePreparing} heartbeats before the session started");
+    }
+
+    /// <summary>
+    /// An attempt Temporal gave up on, though its worker lives, shares its sandbox and token with the attempt that took
+    /// over: however it ends, it leaves both alone. With no newer attempt, its run has gone, and both go.
+    /// </summary>
+    [Theory]
+    [InlineData("gone", true)]
+    [InlineData("gone", false)]
+    [InlineData("failed", true)]
+    [InlineData("failed", false)]
+    [InlineData("completed", true)]
+    [InlineData("completed", false)]
+    public async Task Only_the_latest_attempt_removes_the_steps_sandbox_and_revokes_its_token(string end, bool superseded)
+    {
+        var environment = new ActivityEnvironment();
+        records.SessionStarted = () =>
+        {
+            if (superseded)
+                Append(new RecordBatch(AgentSteps: [StepRecord() with { Attempt = "newer" }]));
+            if (end == "completed")
+                Append(new RecordBatch(Reports: [new ReportRecord(Key, 1, true,
+                    new StepReport("done", new Dictionary<string, string>(), new Dictionary<string, string>(), "Did it."), [], DateTimeOffset.UtcNow)]));
+            if (end == "gone")
+                environment.Cancel(ActivityCancelReason.GoneFromServer);
+        };
+
+        var run = RunAsync("claude_code", Output("claude_code", messages: end == "gone" ? 1000 : 0), TimeSpan.Zero, environment);
+        if (end == "gone")
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        else
+            Assert.Equal(end == "failed" ? StepOutcome.WorkFailed : StepOutcome.Reported, (await run).Kind);
+
+        Assert.Equal(superseded, (await sandbox.AttachAsync(Key, TestContext.Current.CancellationToken)).Ok);
+        Assert.Equal(!superseded, StepRecord().Revoked);
+
+        void Append(RecordBatch batch) => records.AppendAsync(batch, CancellationToken.None).GetAwaiter().GetResult().Unwrap();
+
+        AgentStepRecord StepRecord() => records.QueryAsync<AgentStepRecord>(Queries.AgentStep, new Dictionary<string, string> { ["step_key"] = Key },
+            CancellationToken.None).GetAwaiter().GetResult().Unwrap().Single();
+    }
+
+    /// <summary>A step cancelled while it prepares leaves no sandbox, its own or an earlier attempt's.</summary>
+    [Theory]
+    [InlineData("start")]
+    [InlineData("manifest")]
+    [InlineData("sandbox")]
+    public async Task A_step_cancelled_while_it_prepares_leaves_no_sandbox(string at)
+    {
+        (await sandbox.CreateAsync(new SandboxSpec(Key, "/home", new Dictionary<string, string>(), []), TestContext.Current.CancellationToken)).Unwrap();
+        var environment = new ActivityEnvironment();
+        records.EventRecorded = kind =>
+        {
+            if (kind == at)
+                environment.Cancel(ActivityCancelReason.CancelRequested);
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync("claude_code", Output("claude_code", messages: 1000), TimeSpan.Zero, environment, "setup"));
+
+        Assert.Equal(0, sandbox.Counts.Live);
     }
 
     /// <summary>The step's events, which its page shows, say what its sandbox could reach.</summary>

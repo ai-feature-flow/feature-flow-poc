@@ -24,6 +24,9 @@ internal sealed class AgentStep(StepCall call, ProviderSet providers, ISandboxPr
 
     public string Key => call.Step.IdempotencyKey;
 
+    /// <summary>This activity attempt, apart from every other of the step, which share its key.</summary>
+    public string Attempt { get; } = Guid.NewGuid().ToString("N");
+
     public AgentPaths Paths => AgentPaths.Default;
 
     /// <summary>The repository the step works in, and the run's work branch there.</summary>
@@ -68,6 +71,15 @@ internal sealed class AgentStep(StepCall call, ProviderSet providers, ISandboxPr
 
     public async Task<IReadOnlyList<ReportRecord>> ReportsAsync() =>
         Must(await Records.QueryAsync<ReportRecord>(Queries.Reports, new Dictionary<string, string> { ["step_key"] = Key }, Token));
+
+    /// <summary>
+    /// Whether a newer attempt has recorded itself as the step's latest: Temporal gave up on this one, though its worker
+    /// lives. An attempt asked to cancel is never superseded, since Temporal asks only the one it is waiting for.
+    /// </summary>
+    public async Task<bool> IsSupersededAsync() =>
+        context.CancelReason != ActivityCancelReason.CancelRequested
+        && Must(await Records.QueryAsync<AgentStepRecord>(Queries.AgentStep, new Dictionary<string, string> { ["step_key"] = Key }, CancellationToken.None))
+            .FirstOrDefault() is { } latest && latest.Attempt != Attempt;
 
     public async Task RecordAsync(RecordBatch batch) => Must(await Records.AppendAsync(batch, CancellationToken.None));
 
