@@ -36,7 +36,7 @@ artifact_types:
 
 steps:
   - id: tests
-    name: Run the tests
+    name: Tests
     description: >-
       The engine runs the repository's tests on the change. A failure goes to an agent to
       fix.
@@ -51,7 +51,7 @@ steps:
       baseline_failed: { escalate: true, prompt: std:prompts/baseline_failed }
 
   - id: analysis
-    name: Run the analysis
+    name: Analysis
     description: >-
       The engine runs the static analysis the repository declares on the change. A new issue
       goes to an agent to fix.

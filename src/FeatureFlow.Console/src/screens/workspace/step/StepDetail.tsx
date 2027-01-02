@@ -27,6 +27,7 @@ function statusOf(status: string): string {
   if (status.startsWith("done(")) return `Done: ${status.slice(5, -1)}`;
   if (status.startsWith("waiting(")) return `Waiting: ${status.slice(8, -1).replaceAll("_", " ")}`;
   if (status === "exhausted") return "Attempts exhausted";
+  if (status === "pending") return "Not run";
   return status.charAt(0).toUpperCase() + status.slice(1).replaceAll("_", " ");
 }
 
@@ -154,7 +155,8 @@ export function StepDetail({ node }: { node: StepNode }) {
         <div class="ff-glance">
           <div>
             <div class="ff-k">Status</div>
-            <div class={`ff-v ff-state-${node.state}`}>{statusOf(step.status)}</div>
+            <div class={`ff-v ff-state-${node.state}`}>{node.state === "skipped" ? "Skipped" : statusOf(step.status)}</div>
+            {node.state === "skipped" && <div class="ff-sub">{step.nothing_to_do}</div>}
             {step.breakpoint && <div class="ff-sub">breakpoint set</div>}
             {step.skipped_with && <div class="ff-sub">skipped with {step.skipped_with}</div>}
           </div>

@@ -13,8 +13,8 @@ type Group = Schema<"PlanGroupView">;
 type Wait = Schema<"WaitView">;
 type TreeNode = Schema<"RunTreeNode">;
 
-/** Where a row stands: done, running, waiting on the caller, waiting on someone else, in trouble, not started, or not planned yet. */
-export type State = "done" | "running" | "needs" | "waits" | "problem" | "pending" | "ghost";
+/** Where a row stands: done, skipped (it had nothing to do), running, waiting on the caller, waiting on someone else, in trouble, not started, or not planned yet. */
+export type State = "done" | "skipped" | "running" | "needs" | "waits" | "problem" | "pending" | "ghost";
 
 interface Base {
   /** Unique in the tree: the row's identity for selection, folding and scrolling. */
@@ -98,6 +98,7 @@ function stepState(step: Step, wait: Wait | null): State {
   if (s.startsWith("waiting(")) return "waits";
   if (s === "running" || s === "retrying") return "running";
   if (s === "exhausted" || s === "escalated" || s === "interrupted" || s === "cancelled") return "problem";
+  if (step.nothing_to_do) return "skipped";
   if (s.startsWith("done(") || s === "passed_over" || step.skipped_with) return "done";
   return "pending";
 }
@@ -120,21 +121,27 @@ export function descendants(node: Node): Node[] {
   return all;
 }
 
-/** What rows hold together, the most urgent first; all done is done, nothing started is pending. */
+/** Whether a row is, or holds, a step that was under way when its run ended, and so never finished. */
+const cutOff = (node: Node): boolean => (node.kind === "step" ? node.state === "pending" && node.step.status !== "pending" : node.kind === "group" && node.children.some(cutOff));
+
+/**
+ * What rows hold together, the most urgent first. Once nothing in them runs or waits they are done if any is: what is then
+ * pending is a route the run did not take, since a run starts the next step as it ends one.
+ */
 function rolled(rows: readonly Node[]): State {
   const states = new Set(rows.map(r => r.state));
   for (const s of ["needs", "problem", "running", "waits"] as const) if (states.has(s)) return s;
   if (states.size === 0) return "pending";
   if ([...states].every(s => s === "ghost")) return "ghost";
-  if ([...states].every(s => s === "done" || s === "ghost")) return "done";
-  return states.has("done") ? "running" : "pending";
+  if (rows.some(cutOff)) return "pending";
+  return states.has("done") ? "done" : states.has("skipped") ? "skipped" : "pending";
 }
 
-const words = { done: "done", running: "running", needs: "needs you", waits: "waiting", problem: "in trouble", pending: "not started" } as const;
+const words = { done: "done", skipped: "skipped", running: "running", needs: "needs you", waits: "waiting", problem: "in trouble", pending: "not started" } as const;
 
 /** "4 tickets: 1 done, 1 running, 1 needs you": how many, then how many are in each state some are in (all alike: just how many). */
 function rollUp(noun: string, states: readonly State[]): string {
-  const counted = (["done", "running", "needs", "waits", "problem", "pending"] as const)
+  const counted = (["done", "skipped", "running", "needs", "waits", "problem", "pending"] as const)
     .map(s => [s, states.filter(x => x === s).length] as const)
     .filter(([, n]) => n > 0);
   const head = `${states.length} ${noun}`;
@@ -221,14 +228,17 @@ function runNode(source: TreeNode, parent: Node | null, depth: number): RunNode 
           key: stepRow(runId, id),
           runId,
           label: titleOf(step),
-          note: label ?? (step.form === "decision" ? "you" : step.form === "agent" ? step.what : ""),
+          note:
+            state === "skipped"
+              ? [label, `Skipped: ${step.nothing_to_do}`].filter(Boolean).join(" · ")
+              : (label ?? (step.form === "decision" ? "you" : step.form === "agent" ? step.what : "")),
           state,
           children: [],
           parent: under,
           depth: d,
           step,
           wait,
-          problem: state === "problem" || step.status === "retrying" || (spent(step) && state !== "done"),
+          problem: state === "problem" || step.status === "retrying" || (spent(step) && state !== "done" && state !== "skipped"),
         };
         return [row];
       }

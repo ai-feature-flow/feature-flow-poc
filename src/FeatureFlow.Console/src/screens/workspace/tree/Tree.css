@@ -58,7 +58,7 @@ html[data-theme="dark"] .ff-row-needs:not(.ff-row-selected) .ff-st-needs { color
 .ff-st-done { color: var(--ok); }
 .ff-st-running { color: var(--accent); }
 .ff-st-needs { color: var(--warn); }
-.ff-st-waits { color: var(--muted); }
+.ff-st-waits, .ff-st-skipped { color: var(--muted); }
 .ff-st-problem { color: var(--bad); }
 .ff-st-pending, .ff-st-ghost { color: var(--dim); }
 

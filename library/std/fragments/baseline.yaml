@@ -31,7 +31,7 @@ steps:
       conflict: { escalate: true }
 
   - id: tests
-    name: Tests before the work
+    name: Tests
     description: >-
       The engine runs the tests on the branch as it stands, so a later failure can be told
       from one that was already there.
@@ -44,7 +44,7 @@ steps:
       baseline_failed: { escalate: true, prompt: std:prompts/baseline_failed }
 
   - id: analysis
-    name: Analysis before the work
+    name: Analysis
     description: >-
       The engine runs the static analysis the repository declares on the branch as it
       stands, so later issues can be told from old ones.

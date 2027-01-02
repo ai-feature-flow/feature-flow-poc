@@ -522,6 +522,7 @@ public sealed partial class RunCore
         CloseActionDecision(step.Id, c.Outcome);
         foreach (var (name, value) in outputs)
             record.Current!.Outputs[name] = value;
+        record.Current!.NothingToDo = c.NothingToDo;
         lookup.Hold(step, record, c.Artifacts);
         if (CountsRaces(step))
         {
@@ -637,7 +638,7 @@ public sealed partial class RunCore
         record.Current!.Outcome = outcome;
         if (specs.IsSuccess(step.Id, outcome))
             record.LastSuccess = record.Executions;
-        run.Trace(new TraceEntry("completed", step.Id, outcome) { Outcome = outcome });
+        run.Trace(new TraceEntry("completed", step.Id, outcome) { Outcome = outcome, NothingToDo = record.Current.NothingToDo });
     }
 
     /// <summary>How much of an agent's summary an escalation's text carries.</summary>

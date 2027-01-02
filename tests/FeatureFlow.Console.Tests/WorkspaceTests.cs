@@ -115,7 +115,7 @@ public sealed class WorkspaceTests(BrowserFixture browser) : BrowserTest(browser
     }
 
     [Theory]
-    [InlineData("verify.tests", "Run the tests", "Engine", "The engine runs the repository's tests on the change.")]
+    [InlineData("verify.tests", "Tests", "Engine", "The engine runs the repository's tests on the change.")]
     [InlineData("implement", "Implement the ticket", "Agent", "An agent makes the change the approved plan describes")]
     [InlineData("approve_spec", "Approve the plan", "Decision", "A person approves the ticket's requirements and acceptance criteria")]
     public async Task A_steps_page_says_who_does_it_and_what_it_does(string step, string name, string kind, string description)

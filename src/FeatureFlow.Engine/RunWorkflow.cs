@@ -672,7 +672,7 @@ public partial class RunWorkflow
 
         var result = core!.Apply(new StepCompleted(stepId, report.Outcome,
             report.Outputs.ToDictionary(kv => kv.Key, kv => YamlWriter.ReadPlain(kv.Value)),
-            report.Artifacts, patch, report.PatchToParent, report.Summary));
+            report.Artifacts, patch, report.PatchToParent, report.Summary, report.NothingToDo));
         if (result.Accepted && report.LibraryOverride is { } proposal)
             ProposeLibraryOverride(stepId, proposal);
         if (!result.Accepted)
@@ -965,7 +965,7 @@ public partial class RunWorkflow
             await TrackAsync(update);
         var now = Workflow.UtcNow;
         var timeline = core!.TakeTimeline().Select(t => new TimelineRecord(input.RunId, ++timelineSequence, t.Kind, t.StepId, t.Detail, now,
-            t.Execution, t.Outcome, t.WaitId, t.Actor, t.Reminder)).ToList();
+            t.Execution, t.Outcome, t.WaitId, t.Actor, t.Reminder, t.NothingToDo)).ToList();
         trackedThrough = 0;
 
         var (shown, closedQuestions) = core.TakeWaitChanges();

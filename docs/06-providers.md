@@ -170,7 +170,7 @@ abbreviated: every method also takes a cancellation token, and `..X` stands for
   machinery (LOG 292) and pass `SandboxContract`, which checks the network.
 
 **The base sandbox image.** The engine ships one base image, `src/Providers/FeatureFlow.Providers.Docker/sandbox.Dockerfile`
-(Debian with Node, Claude Code and Copilot CLI 1.0.107, pinned; LOG 497). An installation's sandbox `image` is it or an image built
+(Debian with Node, Python 3, Claude Code and Copilot CLI 1.0.107, pinned; LOG 497). An installation's sandbox `image` is it or an image built
 on it. A repository that needs a toolchain (a .NET SDK, a JDK) names its own image in `environment.image`,
 built `FROM` the installation's image, and the installation lists it in `allowed_images` (LOG 441). The
 engine neither builds nor pushes images: Docker pulls an absent image at creation, a Kubernetes node as it
@@ -182,6 +182,7 @@ schedules the pod. What the engine requires of an image (LOG 443):
 | The agent's user (the sandbox's `user` setting, default `node`, uid 1000), unprivileged; root reachable by the engine's exec | Commands run as the agent's user under `setpriv`; copies, read-only paths and the network rules are root's |
 | `iptables` and `ip6tables` (Docker), `tini` (Kubernetes) | Docker closes the network from inside the container, and a sandbox without them is removed at creation; the pod runs `tini -- sleep infinity` |
 | `claude` and `copilot` on `PATH`, at versions the runtimes support | Only for agent steps run by those runtimes; tests and analysis do not use them |
+| `python3`, the distribution's, without pip or packages | The engine does not run it: agents script with it by habit, and lose a turn where it is missing |
 | No `ENTRYPOINT` that does not run its arguments, and nothing at start that needs the network | Docker starts the container as `sleep infinity` with its own init; the network is closed before anything else runs |
 | Nothing relied on in `/ff`, the home directory, `USER`, `WORKDIR` or `ENV HOME` | The engine creates `/ff` and the home per step (DR19), sets `HOME`, and runs each command as a named user in a named folder |
 
@@ -565,7 +566,7 @@ interface ISecretsProvider : IProvider {
   latest revision of a logical artifact) are records, not blobs.
 - A record's text (`Detail`, `Result`, `Prompt`) is for people. What code needs
   from it is in a field of its own: a timeline entry's execution, outcome, wait,
-  actor and reminder number; an answer's or override's `State`
+  actor, reminder number and why there was nothing to do; an answer's or override's `State`
   (`DeliveryStates`: `sent`, `pending`, `delivered`, `refused`); an agent
   event's `Data`. So rewording a text changes nothing. A record written before
   a field existed has none: its text is shown and never read for the value.

@@ -118,6 +118,37 @@ public class RestartTests
     }
 
     [Fact]
+    public void A_step_with_nothing_to_do_takes_its_outcomes_route_and_keeps_its_reason_in_a_run_restarted_after_it()
+    {
+        List<string> Path(string? reason, out RunCore core)
+        {
+            core = Lib.Start("line");
+            new Driver(core)
+            {
+                Respond = (id, _) => id switch
+                {
+                    "build" => new StepCompleted(id, "passed", NothingToDo: reason),
+                    "review" => null,
+                    _ => Succeed(id),
+                },
+            }.Run();
+            return Driver.Path(core).ToList();
+        }
+
+        var ordinary = Path(null, out _);
+        Assert.Equal(ordinary, Path("no analyser set up", out var skipped));
+        Assert.Equal(["design", "build", "review"], ordinary);
+        // Recorded as completed with a reason, never as a person's skip.
+        var ended = Assert.Single(skipped.State.Trace, t => t is { StepId: "build", Kind: "completed" });
+        Assert.Equal(("passed", "no analyser set up"), (ended.Outcome, ended.NothingToDo));
+        Assert.DoesNotContain(skipped.State.Trace, t => t.Kind == "skipped");
+
+        skipped.Apply(new RunAborted("wrong"));
+        var kept = Restarted("line", skipped, "review").State.Trace.Where(t => t.Kind == "kept");
+        Assert.Equal([("design", null), ("build", "no analyser set up")], kept.Select(t => (t.StepId, t.NothingToDo)));
+    }
+
+    [Fact]
     public void An_aborted_run_goes_on_and_a_re_run_begins_at_the_first_step()
     {
         var core = Lib.Start("line");

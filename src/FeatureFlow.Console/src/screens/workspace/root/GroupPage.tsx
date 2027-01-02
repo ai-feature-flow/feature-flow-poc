@@ -3,6 +3,7 @@ import { pathOf } from "../tree/model";
 
 const words: Record<Node["state"], string> = {
   done: "done",
+  skipped: "skipped",
   running: "running",
   needs: "needs you",
   waits: "waiting",

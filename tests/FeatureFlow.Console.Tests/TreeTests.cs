@@ -240,6 +240,32 @@ public sealed class TreeTests(BrowserFixture browser) : BrowserTest(browser)
     }
 
     [Fact]
+    public async Task A_step_with_nothing_to_do_says_skipped_and_why_in_the_tree_and_on_its_page_and_its_finished_group_is_ticked()
+    {
+        var tree = await Engine.ProjectTreeAsync();
+        var run = tree.Tickets[0];
+        await Engine.TraceAsync(run, "started", "baseline.analysis", "execution 2");
+        await Engine.TraceAsync(run, "completed", "baseline.analysis", "passed", nothingToDo: "no analyser set up");
+
+        await OpenAsync($"#/runs/{P(tree.Root)}/steps/{P(run)}/baseline.analysis");
+
+        var row = Step(run, "baseline.analysis");
+        await Expect(row).ToHaveAttributeAsync("data-state", "skipped");
+        await Expect(row).ToContainTextAsync("Skipped: no analyser set up");
+        await Expect(row).Not.ToContainTextAsync("✓");
+        var status = Page.Locator(".ff-glance > div").First;
+        await Expect(status).ToContainTextAsync("Skipped");
+        await Expect(status).ToContainTextAsync("no analyser set up");
+        // Its name, its kind and what it does stay beside the reason.
+        await Expect(row).ToContainTextAsync("Analysis");
+        await Expect(Page.Locator(".ff-about")).ToContainTextAsync(new System.Text.RegularExpressions.Regex("^Engine The engine runs the static analysis"));
+        // catch_up, never started in this fixture, is a step the run went past: it does not keep the group running.
+        var baseline = Tree.Locator($".ff-row-group[data-run='{run}']").Filter(new() { HasText = "baseline" }).First;
+        await Expect(baseline).ToHaveAttributeAsync("data-state", "done");
+        await Expect(baseline).ToContainTextAsync("✓");
+    }
+
+    [Fact]
     public async Task Follow_current_moves_the_selection_to_the_latest_change_and_can_be_turned_off()
     {
         var tree = await Engine.ProjectTreeAsync();

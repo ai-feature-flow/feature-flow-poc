@@ -83,6 +83,13 @@ public class ForgeTicketTests
         Assert.Contains(trace, d => d.StartsWith("requirement_support (std): valid", StringComparison.Ordinal));
         Assert.Contains(trace, d => d.StartsWith("verification_satisfaction (std): valid", StringComparison.Ordinal));
         Assert.Empty(await h.WorkflowTaskFailuresAsync(id));
+
+        // The steps that had nothing to do took their routes above, and the timeline says why; the others' work is not marked.
+        var timeline = (await records.QueryAsync<TimelineRecord>(Queries.Timeline, new Dictionary<string, string> { ["run_id"] = id, ["after"] = "0" },
+            TestContext.Current.CancellationToken)).Unwrap();
+        string? Reason(string step) => timeline.Last(t => t.StepId == step && t.Kind == "completed").NothingToDo;
+        Assert.Equal(("already up to date with main", "already up to date with main"), (Reason("baseline.catch_up"), Reason("deliver.catch_up")));
+        Assert.Equal((null, null, null), (Reason("verify.tests"), Reason("verify.analysis"), Reason("deliver.merge")));
     }
 
     /// <summary>

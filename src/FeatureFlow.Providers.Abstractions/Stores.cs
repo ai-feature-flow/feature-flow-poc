@@ -145,7 +145,8 @@ public sealed record OpenWaitRecord(WaitRecord Wait, RunRecord Run);
 /// One entry of a run's timeline, numbered in the order the run recorded it. <see cref="Detail"/> is for people; code reads
 /// the fields after it, each null where the kind has none and on an entry recorded before them: the execution a
 /// <c>started</c> or <c>resumed</c> entry begins, the outcome of a <c>completed</c>, <c>skip_set</c> or <c>skipped</c> one, the
-/// wait and person of a <c>question_answered</c> one, and the number of a <c>reminded</c> one.
+/// wait and person of a <c>question_answered</c> one, and the number of a <c>reminded</c> one. <see cref="NothingToDo"/> is why the
+/// engine action a <c>completed</c> or <c>kept</c> entry ends had nothing to do, null when it did its work.
 /// </summary>
 public sealed record TimelineRecord(
     string RunId,
@@ -158,7 +159,8 @@ public sealed record TimelineRecord(
     string? Outcome = null,
     string? WaitId = null,
     string? Actor = null,
-    int? Reminder = null);
+    int? Reminder = null,
+    string? NothingToDo = null);
 
 /// <summary>How far a person's answer or override got (<see cref="AnswerRecord.State"/>, <see cref="OverrideRecord.State"/>).</summary>
 public static class DeliveryStates

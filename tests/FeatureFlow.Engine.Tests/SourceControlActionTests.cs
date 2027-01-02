@@ -27,6 +27,7 @@ public sealed class SourceControlActionTests
 
         Assert.Equal("updated", Outcome(result));
         Assert.True(Output<bool>(result, "changed"));
+        Assert.Null(result.Report!.NothingToDo);
         Assert.True(w.Forge.Contains(w.Repo, w.Work!, parent));
     }
 
@@ -40,6 +41,7 @@ public sealed class SourceControlActionTests
 
         Assert.Equal("updated", Outcome(result));
         Assert.False(Output<bool>(result, "changed"));
+        Assert.Equal("already up to date with main", result.Report!.NothingToDo);
         Assert.Equal(head, w.Work);
     }
 

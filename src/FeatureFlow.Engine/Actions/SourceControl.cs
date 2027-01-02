@@ -40,7 +40,8 @@ static class SourceControl
             run.Events.Add(caught.Changed
                 ? $"caught {run.Scope.WorkBranch} up with {parent} at {Revisions.Short(caught.ParentRevision)}: now {Revisions.Short(caught.WorkRevision)}"
                 : $"{run.Scope.WorkBranch} already contains {parent} at {Revisions.Short(caught.ParentRevision)}");
-            return run.Report("updated", new Dictionary<string, object?> { ["changed"] = caught.Changed });
+            return run.Report("updated", new Dictionary<string, object?> { ["changed"] = caught.Changed },
+                nothingToDo: caught.Changed ? null : $"already up to date with {parent}");
         }
     }
 

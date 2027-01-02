@@ -52,9 +52,10 @@ public sealed record PlanGroupView(string Id, string? Parent, GroupKind Kind, st
 /// A step of the plan: its id and container, its form, what it does, its outcomes, whether it is protected, its status
 /// from the run, whether a breakpoint is set on it, and the outcome it was skipped with; the group or step it sits in,
 /// how often it ran, its attempts used, allowed and granted, the child run it started, when its status last changed, on a
-/// proposed plan how it differs, its <c>with</c> and <c>limits</c> as written in the plan (block YAML; null where the
-/// step gives none), which an amend's <c>set</c> replaces whole, and its name and description as written (null where it
-/// has none).
+/// proposed plan how it differs, and its <c>with</c> and <c>limits</c> as written in the plan (block YAML; null where the
+/// step gives none), which an amend's <c>set</c> replaces whole. <c>NothingToDo</c> is why the step, an engine action that has
+/// ended, had nothing to do; null when it did its work. A step a person skipped has <c>SkippedWith</c> instead.
+/// <c>Name</c> and <c>Description</c> are as written in the workflow; null where it gives none.
 /// </summary>
 public sealed record PlanStepView(
     string Id,
@@ -76,6 +77,7 @@ public sealed record PlanStepView(
     PlanChange? Change = null,
     string? With = null,
     string? Limits = null,
+    string? NothingToDo = null,
     string? Name = null,
     string? Description = null);
 

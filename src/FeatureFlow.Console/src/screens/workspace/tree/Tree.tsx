@@ -21,7 +21,7 @@ function pinnedAt(shown: readonly Node[], top: number, height: number): Node[] {
   return first ? ancestors(first).slice(-sticky) : [];
 }
 
-const symbols = { done: "✓", running: "●", needs: "!", waits: "…", problem: "✗", pending: "○", ghost: "·" } as const;
+const symbols = { done: "✓", skipped: "–", running: "●", needs: "!", waits: "…", problem: "✗", pending: "○", ghost: "·" } as const;
 
 /** The badge class of a run's level; any other level is plain. */
 const levels: readonly string[] = ["project", "epic", "ticket"];
@@ -233,7 +233,11 @@ export function Tree({ root, rows, selected, onSelect, follow, onFollow }: TreeP
           <span class="ff-name" title={step?.step.id}>
             {node.label}
           </span>
-          {node.note && <span class="ff-sum">{node.note}</span>}
+          {node.note && (
+            <span class="ff-sum" title={node.note}>
+              {node.note}
+            </span>
+          )}
         </span>
         <span class="ff-cnt">
           {step && step.step.attempts_allowed != null && (

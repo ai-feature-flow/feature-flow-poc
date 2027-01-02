@@ -385,19 +385,21 @@ public sealed class TestingActionTests
     {
         await using var w = AnalysisWorld(ActionWorld.Sarif(("IDE0001", "note", "src/A.cs", "fp-1")));
 
-        Assert.Equal("passed", Outcome(await w.RunAsync("analysis.run", null, "a")));                                   // a note is below warning
+        var clean = await w.RunAsync("analysis.run", null, "a");
+        Assert.Equal(("passed", null), (Outcome(clean), clean.Report!.NothingToDo));                                    // a note is below warning
         Assert.Equal("failed", Outcome(await w.RunAsync("analysis.run", "{ min_level: note }", "b")));
         Assert.Equal("passed", Outcome(await w.RunAsync("analysis.run", "{ min_level: note, fail_on: never }", "c")));
     }
 
     [Fact]
-    public async Task No_analyser_declared_passes_with_a_note()
+    public async Task No_analyser_declared_passes_with_nothing_to_do()
     {
         await using var w = new ActionWorld(new Dictionary<string, string> { ["feature-flow.yaml"] = "api_version: feature-flow/v1\nkind: repository\n" });
 
         var result = await w.RunAsync("analysis.run");
 
         Assert.Equal("passed", Outcome(result));
+        Assert.Equal("no analyser set up", result.Report!.NothingToDo);
         Assert.Contains(result.Events, e => e.Contains("declares no static analyser", StringComparison.Ordinal));
     }
 

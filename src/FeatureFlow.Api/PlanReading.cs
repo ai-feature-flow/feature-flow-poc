@@ -128,6 +128,7 @@ sealed class PlanReading(ApiServices services)
     {
         var statuses = Statuses(state.Timeline, state.OpenWaits);
         var (breakpoints, skips) = Steering(state.Timeline);
+        var nothingToDo = NothingToDo(state.Timeline);
         var counters = state.StepStates.GroupBy(s => s.StepId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
         var childRuns = state.Children.Where(c => c.ParentStepId is not null).OrderBy(c => c.StartedAt ?? c.UpdatedAt)
             .GroupBy(c => c.ParentStepId!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Last().RunId, StringComparer.Ordinal);
@@ -147,7 +148,7 @@ sealed class PlanReading(ApiServices services)
                 GroupIdOf(s.Scope), c?.Executions ?? 0, c?.AttemptsUsed, c?.AttemptsAllowed, c?.AttemptsGranted ?? 0, childRuns.GetValueOrDefault(s.Id),
                 changedAt.TryGetValue(s.Id, out var at) ? at : null, change,
                 s.Source?["with"] is { } with ? RunCore.BlockYaml(with) : null, s.Source?["limits"] is { } limits ? RunCore.BlockYaml(limits) : null,
-                s.Name, s.Description);
+                nothingToDo.GetValueOrDefault(s.Id), s.Name, s.Description);
         }
 
         var plan = loaded.Plan;
@@ -365,19 +366,34 @@ sealed class PlanReading(ApiServices services)
     {
         var statuses = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var t in timeline.Where(t => t.StepId.Length > 0))
-            if (t.Kind switch
-                {
-                    "started" or "resumed" => "running",
-                    "completed" or "kept" => $"done({t.Outcome ?? "completed"})",
-                    "auto_resolved" => "done(auto)",
-                    "retried" or "attempt_failed" => "retrying",
-                    "interrupted" or "escalated" or "cancelled" or "exhausted" or "passed_over" => t.Kind,
-                    _ => null,
-                } is { } status)
+            if (StatusOf(t) is { } status)
                 statuses[t.StepId] = status;
         foreach (var w in waits.Where(w => w.StepId.Length > 0))
             statuses[w.StepId] = $"waiting({w.Kind})";
         return statuses;
+    }
+
+    /// <summary>The status a timeline entry gives its step, or null for one that changes none.</summary>
+    static string? StatusOf(TimelineRecord t) => t.Kind switch
+    {
+        "started" or "resumed" => "running",
+        "completed" or "kept" => $"done({t.Outcome ?? "completed"})",
+        "auto_resolved" => "done(auto)",
+        "retried" or "attempt_failed" => "retrying",
+        "interrupted" or "escalated" or "cancelled" or "exhausted" or "passed_over" => t.Kind,
+        _ => null,
+    };
+
+    /// <summary>Why each step whose latest status is an end with nothing to do had nothing to do.</summary>
+    static Dictionary<string, string> NothingToDo(IEnumerable<TimelineRecord> timeline)
+    {
+        var reasons = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var t in timeline.Where(t => t.StepId.Length > 0 && StatusOf(t) is not null))
+            if (t.NothingToDo is { } reason)
+                reasons[t.StepId] = reason;
+            else
+                reasons.Remove(t.StepId);
+        return reasons;
     }
 
     /// <summary>

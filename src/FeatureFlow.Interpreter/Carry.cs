@@ -39,6 +39,8 @@ public sealed record CarriedExecution(int Number, string? Outcome, IReadOnlyDict
 {
     public bool Skipped { get; init; }
 
+    public string? NothingToDo { get; init; }
+
     public string? ActionAnswer { get; init; }
 
     public string? AnsweredBy { get; init; }
@@ -140,7 +142,7 @@ public sealed record CarriedCore(
             : new CarriedExecution(e.Number, e.Outcome,
                 new SortedDictionary<string, string>(e.Outputs.ToDictionary(kv => kv.Key, kv => YamlWriter.WritePlain(kv.Value)), StringComparer.Ordinal),
                 new SortedDictionary<string, string>(e.Artifacts, StringComparer.Ordinal))
-                { Skipped = e.Skipped, ActionAnswer = e.ActionAnswer, AnsweredBy = e.AnsweredBy, ArtifactsAt = e.ArtifactsAt };
+                { Skipped = e.Skipped, NothingToDo = e.NothingToDo, ActionAnswer = e.ActionAnswer, AnsweredBy = e.AnsweredBy, ArtifactsAt = e.ArtifactsAt };
         var s = run.State;
         return new CarriedCore(
             CarriedRunInfo.From(run.Info),
@@ -273,7 +275,7 @@ public sealed record CarriedCore(
                 return null;
             var execution = new Execution
             {
-                Number = e.Number, Outcome = e.Outcome, Skipped = e.Skipped,
+                Number = e.Number, Outcome = e.Outcome, Skipped = e.Skipped, NothingToDo = e.NothingToDo,
                 ActionAnswer = e.ActionAnswer, AnsweredBy = e.AnsweredBy, ArtifactsAt = e.ArtifactsAt
             };
             foreach (var (name, value) in e.Outputs)
