@@ -176,7 +176,8 @@ static class Artifacts
                 run.Events.Add($"{string.Join(", ", sources.Select(s => s.Path))} already hold this content on {baseBranch}: nothing to publish" +
                                (branchHead is null ? "" : $"; {branch}, and its pull request if one is open, are left as they were"));
                 return run.Report("published", new Dictionary<string, object?> { ["pull_request"] = "", ["commit"] = "" },
-                    await run.PutJsonAsync(new Publication(repo.FullName, baseBranch, branch, null, null, published)));
+                    await run.PutJsonAsync(new Publication(repo.FullName, baseBranch, branch, null, null, published)),
+                    $"{baseBranch} already holds these files");
             }
 
             var bundle = ActionRun.Must(await run.Vcs.FetchCommitsAsync(session.Copy, baseHead, run.Ct), "take the publication's commit");

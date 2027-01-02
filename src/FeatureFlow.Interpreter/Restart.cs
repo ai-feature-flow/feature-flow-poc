@@ -88,8 +88,8 @@ public sealed partial class RunCore
         foreach (var step in run.Plan.AllSteps)
         {
             before &= step.Id != target.Id;
-            if ((before || Kept(step)) && !keeping.Contains(step.Id) && run.State.Steps.GetValueOrDefault(step.Id)?.Current?.Outcome is { } outcome)
-                run.Trace(new TraceEntry("kept", step.Id, outcome) { Outcome = outcome });
+            if ((before || Kept(step)) && !keeping.Contains(step.Id) && run.State.Steps.GetValueOrDefault(step.Id)?.Current is { Outcome: { } outcome } kept)
+                run.Trace(new TraceEntry("kept", step.Id, outcome) { Outcome = outcome, NothingToDo = kept.NothingToDo });
         }
 
         if (!unfinished)

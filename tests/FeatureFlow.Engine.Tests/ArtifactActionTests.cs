@@ -235,8 +235,10 @@ public sealed class ArtifactActionTests
         w.CommitMain("architecture.md", "# Contract\n");
         await ProducedAsync(w, "design", "contract", "# Contract\n");
 
-        var record = await PublishedAsync(w);
+        var result = await w.RunAsync("artifact.publish", $"{{ files: {Files} }}", "publish", produces: Receipt);
 
+        Assert.Equal(("published", "main already holds these files"), (Outcome(result), result.Report!.NothingToDo));
+        var record = await ReadAsync<Publication>(w, result, "receipt");
         Assert.Equal((null, null, null), (record.Commit, record.PullRequest, record.Conflict));
         Assert.Null(w.Forge.Resolve(w.Repo, "refs/heads/" + record.Branch));
     }

@@ -9,6 +9,9 @@ public sealed class Execution
     /// <summary>A person skipped the step: it ended with <see cref="Outcome"/> without running.</summary>
     public bool Skipped { get; set; }
 
+    /// <summary>Why the engine action had nothing to do, or null: it ran, and ended with <see cref="Outcome"/>.</summary>
+    public string? NothingToDo { get; set; }
+
     /// <summary>
     /// An engine action's answered decision in this execution (<see cref="ActionDecisions.Approve"/> or
     /// <see cref="ActionDecisions.MergeAnyway"/>), or null.

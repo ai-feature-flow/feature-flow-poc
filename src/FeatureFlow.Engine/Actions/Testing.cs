@@ -198,7 +198,7 @@ static class Testing
     /// <summary>
     /// <c>analysis.run</c>: runs the manifest's SARIF analyser in a sandbox and compares its issues at or
     /// above <c>min_level</c> with the baseline's by fingerprint. <c>fail_on</c>: <c>new_issues</c> (default),
-    /// <c>any_issues</c> or <c>never</c>. A baseline run records and passes. No analyser declared: <c>passed</c>, with a note.
+    /// <c>any_issues</c> or <c>never</c>. A baseline run records and passes. No analyser declared: <c>passed</c>, with nothing to do.
     /// </summary>
     public static async Task<ActionResult> AnalysisAsync(ActionRun run)
     {
@@ -210,7 +210,8 @@ static class Testing
         if (analysis is null || analysis.Analyser == "none")
         {
             run.Events.Add($"{repo.FullName} declares no static analyser; nothing to run");
-            return run.Report("passed", evidence: await run.PutJsonAsync(new AnalysisEvidence(repo.FullName, head, "none", baseline, true, [], [])));
+            return run.Report("passed", evidence: await run.PutJsonAsync(new AnalysisEvidence(repo.FullName, head, "none", baseline, true, [], [])),
+                nothingToDo: "no analyser set up");
         }
 
         if (analysis.Analyser != "sarif")

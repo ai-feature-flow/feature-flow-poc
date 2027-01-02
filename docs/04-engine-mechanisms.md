@@ -26,6 +26,7 @@ the standard library's templates set it.
 | Waiting | No step waits on human or external time inside a provider call. Human waits are durable workflow waits; external waits poll inside one long-running, heartbeating activity, or wake on an inbound event and then confirm by reading (`docs/02`) |
 | Cost | Every step records tokens, model and compute time |
 | Audit | Every step records its start, each attempt, each resume, and its outcome in the run timeline |
+| Nothing to do | An action that finds nothing to do ends with its usual outcome, so the route is the same, and records why beside it; the console shows the step as skipped, with the reason. These can: `analysis.run` (no analyser set up), `ci.checks` (no CI, or no check on the commit), `scm.catch_up` (the work branch already contains the parent) and `artifact.publish` (the default branch already holds the files). A step a person skips (`docs/05` section 5) is something else: it never runs |
 
 ---
 
@@ -687,8 +688,8 @@ of `sarif`, `sonarcloud` or `none`; for `sarif`, the `command` and
 Inputs: `baseline`; `fail_on` (`new_issues`, the default, `any_issues`, or
 `never`); `min_level` (the lowest severity that counts, default `warning`).
 Outcomes `passed`, `failed`.
-Produces **analysis results evidence**. No analyser declared: `passed`, with a
-note.
+Produces **analysis results evidence**. No analyser declared: `passed`, with
+nothing to do (section 1).
 
 ---
 

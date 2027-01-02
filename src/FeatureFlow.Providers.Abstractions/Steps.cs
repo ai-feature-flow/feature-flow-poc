@@ -49,6 +49,12 @@ public sealed record StepReport(
     /// the new content. It never applies at once; it becomes a patch approval for a person.
     /// </summary>
     public IReadOnlyDictionary<string, string>? LibraryOverride { get; init; }
+
+    /// <summary>
+    /// Why an engine action had nothing to do, such as "no analyser set up", for people; null when it did its work. The outcome
+    /// routes as ever. A step a person skipped is something else: it never ran.
+    /// </summary>
+    public string? NothingToDo { get; init; }
 }
 
 /// <summary>Who the step is: enough for a provider to find its work and for a fake to find its script.</summary>

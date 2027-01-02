@@ -3536,6 +3536,12 @@
               "null",
               "string"
             ]
+          },
+          "nothing_to_do": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

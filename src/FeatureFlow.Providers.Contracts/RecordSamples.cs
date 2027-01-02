@@ -45,7 +45,7 @@ public static class RecordSamples
             new WaitRecord(run, $"wait-{Name(n)}", "gate", "approve", "t", $"prompt-{v}", ["approved"],
             v % 2 == 1, At.AddMinutes(v)), Queries.Waits, run => P(("run_id", run))),
         [typeof(TimelineRecord)] = S(WriteRule.KeepFirst, (run, n, v) =>
-            new TimelineRecord(run, n, "step_started", "implement", $"detail-{v}", At, v, $"outcome-{v}", "wait-1", "a-person", v),
+            new TimelineRecord(run, n, "step_started", "implement", $"detail-{v}", At, v, $"outcome-{v}", "wait-1", "a-person", v, $"reason-{v}"),
             Queries.Timeline, run => P(("run_id", run))),
         [typeof(AnswerRecord)] = S(WriteRule.Append, (run, n, v) => new AnswerRecord(run, $"wait-{Name(n)}", run + "-actor", $"answer-{v}", "sent",
             At.AddMinutes(n), State: DeliveryStates.Sent),

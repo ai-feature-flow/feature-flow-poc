@@ -537,8 +537,11 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
         return list;
     }
 
-    /// <summary>A report with an outcome, outputs (plain values), and the evidence as every artifact the outcome promises.</summary>
-    public ActionResult Report(string outcome, IReadOnlyDictionary<string, object?>? outputs = null, string? evidence = null)
+    /// <summary>
+    /// A report with an outcome, outputs (plain values), the evidence as every artifact the outcome promises, and why there was
+    /// nothing to do (<see cref="StepReport.NothingToDo"/>), if there was not.
+    /// </summary>
+    public ActionResult Report(string outcome, IReadOnlyDictionary<string, object?>? outputs = null, string? evidence = null, string? nothingToDo = null)
     {
         IndexIfUndeclared(outcome, evidence);
         var artifacts = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -550,7 +553,7 @@ sealed class ActionRun(EngineActions owner, StepCall call, ActionScope scope, Ac
         var values = new Dictionary<string, string>(call.Contract.ZeroOutputs, StringComparer.Ordinal);
         foreach (var (key, value) in outputs ?? new Dictionary<string, object?>())
             values[key] = YamlWriter.WritePlain(value);
-        return ActionResult.Reported(new StepReport(outcome, values, artifacts, SummaryOf(outcome)), Events);
+        return ActionResult.Reported(new StepReport(outcome, values, artifacts, SummaryOf(outcome)) { NothingToDo = nothingToDo }, Events);
     }
 
     /// <summary>

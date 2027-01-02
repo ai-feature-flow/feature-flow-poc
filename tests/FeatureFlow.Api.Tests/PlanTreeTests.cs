@@ -119,6 +119,32 @@ public sealed class PlanTreeTests : IAsyncDisposable
         Assert.Equal(($"{run}.b", $"{run}.c", (string?)null), (steps["tickets.children_0"].ChildRunId, steps["tickets.children_1"].ChildRunId, steps["design"].ChildRunId));
     }
 
+    [Fact]
+    public async Task A_step_with_nothing_to_do_says_why_until_it_runs_again_and_a_persons_skip_is_not_one()
+    {
+        var run = await world.StartAsync("std:templates/ticket_delivery", "ticket", Ticket, Api);
+        await world.IndexAsync(run, "std:templates/ticket_delivery", Api, Ticket);
+        var at = new DateTimeOffset(2027, 1, 3, 1, 0, 0, TimeSpan.Zero);
+        await world.AppendAsync(new RecordBatch(Timeline:
+            [
+                new TimelineRecord(run, 1, "started", "baseline.analysis", "execution 1", at, Execution: 1),
+                new TimelineRecord(run, 2, "completed", "baseline.analysis", "passed", at, Outcome: "passed", NothingToDo: "no analyser set up"),
+                new TimelineRecord(run, 3, "skipped", "verify.analysis", "passed", at, Outcome: "passed"),
+                new TimelineRecord(run, 4, "completed", "verify.analysis", "passed", at, Outcome: "passed"),
+            ]));
+
+        async Task<PlanStepView> StepAsync(string id) => (await world.GetAsync<PlanView>($"runs/{run}/plan")).Steps.Single(s => s.Id == id);
+
+        var analysis = await StepAsync("baseline.analysis");
+        Assert.Equal(("done(passed)", "no analyser set up", null), (analysis.Status, analysis.NothingToDo, analysis.SkippedWith));
+        var passedOver = await StepAsync("verify.analysis");
+        Assert.Equal((null, "passed"), (passedOver.NothingToDo, passedOver.SkippedWith));
+
+        await world.AppendAsync(new RecordBatch(Timeline: [new TimelineRecord(run, 5, "started", "baseline.analysis", "execution 2", at, Execution: 2)]));
+        analysis = await StepAsync("baseline.analysis");
+        Assert.Equal(("running", null), (analysis.Status, analysis.NothingToDo));
+    }
+
     const string Lint = """
         { api_version: feature-flow/v1, kind: patch, base_revision: 1, changes: [{ op: insert, after: implement, step: { id: lint, action: analysis.run } }] }
         """;

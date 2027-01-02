@@ -52,7 +52,8 @@ public sealed record PlanGroupView(string Id, string? Parent, GroupKind Kind, st
 /// from the run, whether a breakpoint is set on it, and the outcome it was skipped with; the group or step it sits in,
 /// how often it ran, its attempts used, allowed and granted, the child run it started, when its status last changed, on a
 /// proposed plan how it differs, and its <c>with</c> and <c>limits</c> as written in the plan (block YAML; null where the
-/// step gives none), which an amend's <c>set</c> replaces whole.
+/// step gives none), which an amend's <c>set</c> replaces whole. <c>NothingToDo</c> is why the step, an engine action that has
+/// ended, had nothing to do; null when it did its work. A step a person skipped has <c>SkippedWith</c> instead.
 /// </summary>
 public sealed record PlanStepView(
     string Id,
@@ -73,7 +74,8 @@ public sealed record PlanStepView(
     DateTimeOffset? ChangedAt = null,
     PlanChange? Change = null,
     string? With = null,
-    string? Limits = null);
+    string? Limits = null,
+    string? NothingToDo = null);
 
 /// <summary>
 /// <c>GET /runs/{id}/actions</c>: which overrides the caller may not use now, by key (<c>breakpoint</c>, <c>skip</c>,

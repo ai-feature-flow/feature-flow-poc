@@ -29,6 +29,7 @@ public sealed class WaitingActionTests
         var result = await w.RunAsync("ci.checks", null, "checks", waits: 1);
 
         Assert.Equal("passed", Outcome(result));
+        Assert.Equal("no CI set up", result.Report!.NothingToDo);
     }
 
     [Fact]
@@ -159,6 +160,7 @@ public sealed class WaitingActionTests
         // After the grace with no check, it passes and says CI produced none.
         var none = await w.RunAsync("ci.checks", "{ grace: 0s }", "checks3", waits: 1);
         Assert.Equal("passed", Outcome(none));
+        Assert.Equal("no check ran on this commit", none.Report!.NothingToDo);
         Assert.Contains(none.Events!, e => e.Contains("has CI configured, but no check appeared", StringComparison.Ordinal));
         // An early check that is not CI does not end the grace (review F1): a later CI check may still appear.
         w.Forge.ReportCheck(w.Repo, w.Work!, new CheckRun("licence", CheckStates.Completed, Conclusions.Success, null));
