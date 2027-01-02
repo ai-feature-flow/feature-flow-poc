@@ -68,6 +68,9 @@
 .ff-kv .ff-k { color: var(--muted); font-weight: 700; font-size: 13px; }
 .ff-tabpanel { padding: 16px 20px; }
 
+/* An agent's summary, or what it is doing now, at the top of Overview. */
+.ff-agent { margin-bottom: 16px; overflow-wrap: anywhere; }
+.ff-agent p { margin: 0 0 6px; }
 .ff-act { position: relative; }
 .ff-act-pick { display: inline-flex; gap: 6px; align-items: center; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
 .ff-act-pick select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border2); border-radius: 6px; padding: 2px 6px; }

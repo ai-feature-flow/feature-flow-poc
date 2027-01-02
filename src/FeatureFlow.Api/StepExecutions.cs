@@ -75,4 +75,26 @@ static class StepExecutions
         events.LastOrDefault(e => e.Kind is PatchStaged or PatchWithdrawn) is { Kind: PatchStaged, Data.Patch: { } s } last
             ? new StagedPatchView(execution, s.Target, s.Revision, s.Patch, last.At)
             : null;
+
+    /// <summary>
+    /// What an execution's agent is doing now, from its events and recorded activity; null before its session starts, and
+    /// for a step with no agent. A failed model request is not the agent being active: it retries them on its own.
+    /// </summary>
+    public static AgentNowView? AgentNowOf(IReadOnlyList<AgentEventRecord> events, IReadOnlyList<ActivityRecord> activity)
+    {
+        var requests = events.Where(e => e.Data?.Status is not null).ToList();
+        var session = events.LastOrDefault(e => e.Data?.Session is not null)?.Data!.Session ?? activity.Select(a => (int?)a.Session).Max();
+        if (session is null && requests.Count == 0)
+            return null;
+        var current = activity.Where(a => a.Session == session).ToList();
+        var turns = current.Any(a => a.Kind == ActivityKinds.Truncated) ? [] : ActivityTurns.Of(current);
+        var active = activity.Select(a => a.At)
+            .Concat(events.Where(e => e.Data is { Session: not null } or { Status: < 400 } || e.Kind.StartsWith("hook_", StringComparison.Ordinal))
+                .Select(e => e.At))
+            .ToList();
+        // A request the proxy does not forward has neither succeeded nor failed.
+        var failed = requests.AsEnumerable().Reverse().TakeWhile(e => e.Data!.Status >= 400).Select(e => e.Data!.ModelError).OfType<string>().ToList();
+        return new AgentNowView(turns.LastOrDefault(t => t.Tool is { Output: null }) ?? turns.LastOrDefault(),
+            active.Count == 0 ? null : active.Max(), failed.Count, failed.FirstOrDefault());
+    }
 }

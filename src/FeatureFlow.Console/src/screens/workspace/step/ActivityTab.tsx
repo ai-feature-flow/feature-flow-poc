@@ -4,6 +4,7 @@ import { runKey, stepKey, useLive } from "../../../api/live";
 import { ArtifactLink } from "../../../app/viewer";
 import { ErrorBox } from "../../../ui/ErrorBox";
 import { TurnList } from "../../viewer/Transcript";
+import { ExecutionPicker } from "./ExecutionPicker";
 
 type Activity = Schema<"StepActivity">;
 type Session = Schema<"ActivitySession">;
@@ -41,22 +42,7 @@ export function ActivityTab({ runId, stepId, running }: { runId: string; stepId:
   return (
     <>
       {activity.error && <ErrorBox error={activity.error} />}
-      {data.executions.length > 1 && (
-        <label class="ff-act-pick">
-          Execution{" "}
-          <select value={data.execution} onChange={e => {
-            const chosen = Number(e.currentTarget.value);
-            setPicked(chosen === latest ? null : chosen);
-          }}>
-            {data.executions.map(n => (
-              <option key={n} value={n}>
-                {n}
-                {n === latest ? " (latest)" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <ExecutionPicker executions={data.executions} shown={data.execution} onPick={setPicked} />
       {data.sessions.length === 0 ? (
         <p class="ff-muted">{data.executions.length === 0 ? "The step has no agent activity." : "No activity recorded yet."}</p>
       ) : (

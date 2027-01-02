@@ -76,6 +76,7 @@ public sealed class ContractRoundTripTests
             [], [Finding], ["plan.plan"],
             [new StepEventView(At, StepEventSource.Agent, "patch_staged", 1, "staged against revision 1", "ada", "F-0123456789")],
             new StagedPatchView(1, "self", 1, "{\"changes\":[]}", At),
+            new AgentNowView(new TranscriptTurn(TranscriptTurnKind.Tool, At, "Planning", new TranscriptTool("bash", "List", "{}", "README.md"), false), At, 2, "the model answered 429"),
             [new InstructionView("o-1", "ada", "Keep the export to CSV", At)]),
         new ReviewReport("run-1", "Ticket INV-1", [new PullRequestLink("acme/api", 201, "https://github.com/acme/api/pull/201", "open")],
             [new ReviewPassView(1, "verify.review.review", At, At.AddMinutes(3),

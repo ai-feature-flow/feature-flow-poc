@@ -231,6 +231,65 @@ public sealed class StepDetailTests : IAsyncDisposable
         Assert.Equal(HttpStatusCode.Conflict, (await GetAsync<PlanView>($"runs/{run}/plan?staged=verify.tests")).Status);
     }
 
+    static ActivityRecord Did(string run, int sequence, string kind, int minute, string? callId = null, string? text = null, int session = 1, int execution = 1) =>
+        new(run, "implement", execution, session, sequence, kind, callId, callId is null ? null : "Bash", text, null, false, T0.AddMinutes(minute));
+
+    static AgentEventRecord Request(string run, int status, int minute, string? error) =>
+        new($"{run}/implement/1", "model", $"POST /v1/messages {status}", T0.AddMinutes(minute), new() { Status = status, ModelError = error });
+
+    async Task<AgentNowView?> AgentNowAsync(string run, RecordBatch more)
+    {
+        await world.AppendAsync(more);
+        return (await GetAsync<StepDetail>($"runs/{run}/steps/implement")).Body!.AgentNow;
+    }
+
+    [Fact]
+    public async Task A_running_agents_current_turn_and_when_it_was_last_active_show_until_its_execution_ends()
+    {
+        var run = await TicketAsync();
+
+        Assert.Null(await AgentNowAsync(run, new RecordBatch(Timeline: [Entry(run, "started", "implement", "execution 1", 1)])));
+
+        var started = await AgentNowAsync(run, new RecordBatch(AgentEvents:
+            [new AgentEventRecord($"{run}/implement/1", "session", "1 started", T0.AddMinutes(2), new() { Session = 1 })]));
+        Assert.Equal(new AgentNowView(null, T0.AddMinutes(2), 0, null), started);
+
+        // The tool call it waits on, though another finished after it started.
+        var tool = await AgentNowAsync(run, new RecordBatch(Activity:
+        [
+            Did(run, 1, ActivityKinds.ToolStarted, 3, "c1", "Run the tests"), Did(run, 2, ActivityKinds.ToolStarted, 3, "c2", "List"),
+            Did(run, 3, ActivityKinds.ToolFinished, 4, "c2"),
+        ]));
+        Assert.Equal(("Run the tests", T0.AddMinutes(4)), (tool!.Turn!.Tool!.Summary, tool.ActiveAt));
+
+        var said = await AgentNowAsync(run, new RecordBatch(Activity: [Did(run, 4, ActivityKinds.ToolFinished, 5, "c1"), Did(run, 5, ActivityKinds.Message, 6, text: "Done")]));
+        Assert.Equal(("Done", T0.AddMinutes(6)), (said!.Turn!.Text, said.ActiveAt));
+
+        // Past the cap its activity is not recorded: its hook calls still say that it is active.
+        var capped = await AgentNowAsync(run, new RecordBatch(Activity: [Did(run, int.MaxValue, ActivityKinds.Truncated, 7)],
+            AgentEvents: [new AgentEventRecord($"{run}/implement/1", "hook_pre_tool_use", "Bash allow", T0.AddMinutes(9))]));
+        Assert.Equal(new AgentNowView(null, T0.AddMinutes(9), 0, null), capped);
+
+        Assert.Null(await AgentNowAsync(run, new RecordBatch(Timeline: [Entry(run, "completed", "implement", "implemented", 10)])));
+    }
+
+    [Fact]
+    public async Task Model_requests_failing_in_a_row_are_counted_with_the_latest_error_until_one_succeeds()
+    {
+        var run = await TicketAsync();
+        var failing = await AgentNowAsync(run, new RecordBatch(Timeline: [Entry(run, "started", "implement", "execution 1", 1)], AgentEvents:
+        [
+            Request(run, 500, 2, "before"), Request(run, 200, 3, null), Request(run, 429, 4, "too many"),
+            // Not forwarded by the proxy: neither a failure nor a success.
+            Request(run, 404, 5, null),
+            new AgentEventRecord($"{run}/implement/1", "model_token_refused", "", T0.AddMinutes(6), new() { Status = 401, ModelError = "refused" }),
+        ]));
+
+        // Its retries are not it being active.
+        Assert.Equal(new AgentNowView(null, T0.AddMinutes(3), 2, "refused"), failing);
+        Assert.Equal(new AgentNowView(null, T0.AddMinutes(7), 0, null), await AgentNowAsync(run, new RecordBatch(AgentEvents: [Request(run, 200, 7, null)])));
+    }
+
     [Fact]
     public async Task What_a_records_text_says_changes_nothing_that_is_read_from_it()
     {

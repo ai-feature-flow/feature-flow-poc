@@ -126,10 +126,15 @@ public static partial class AgentEndpoint
 
         app.Map("/model/{**path}", async (HttpContext http, string? path) =>
         {
-            if (s.Tokens.Check(ModelToken(http)) is not { } claims || !await ActiveAsync(s, claims))
+            var claims = s.Tokens.Check(ModelToken(http));
+            if (claims is null || !await ActiveAsync(s, claims))
             {
                 http.Response.StatusCode = 401;
                 await http.Response.WriteAsync("""{"type":"error","error":{"type":"authentication_error","message":"unknown step token"}}""");
+                // A token the engine signed names its step, so the step's page can say that its requests are refused.
+                if (claims is not null)
+                    await AppendAsync(s, new RecordBatch(AgentEvents: [new AgentEventRecord(claims.StepKey, ModelTokenRefusedEvent, TokenRefused,
+                        DateTimeOffset.UtcNow, new() { Status = 401, ModelError = TokenRefused })]));
                 return;
             }
 
@@ -142,9 +147,10 @@ public static partial class AgentEndpoint
                 return;
             }
 
-            var (status, input, output, model, unreachable) = await proxy.ForwardAsync(http, path ?? "", http.RequestAborted);
+            var (status, input, output, model, unreachable, error) = await proxy.ForwardAsync(http, path ?? "", http.RequestAborted);
             await AppendAsync(s, new RecordBatch(AgentEvents: [new AgentEventRecord(claims.StepKey, "model",
-                $"{http.Request.Method} /{path} {status} in={input} out={output} model={model ?? "none"}", DateTimeOffset.UtcNow, new() { Status = status })]));
+                $"{http.Request.Method} /{path} {status} in={input} out={output} model={model ?? "none"}", DateTimeOffset.UtcNow,
+                new() { Status = status, ModelError = error })]));
             if (unreachable is not null)
                 await ModelUnreachableAsync(s, claims, unreachable, CancellationToken.None);
         });
@@ -166,6 +172,14 @@ public static partial class AgentEndpoint
     }
 
     public const string ModelUnreachableEvent = "model_unreachable";
+
+    /// <summary>
+    /// A model request whose step token the engine refused. Its own kind, not <c>model</c>: those are the requests the model's
+    /// upstream may have refused, by which a session's end is judged.
+    /// </summary>
+    public const string ModelTokenRefusedEvent = "model_token_refused";
+
+    const string TokenRefused = "the engine refused the step's own token";
 
     static string? Bearer(HttpContext http) =>
         http.Request.Headers.Authorization.FirstOrDefault() is { } value && value.StartsWith("Bearer ", StringComparison.Ordinal)

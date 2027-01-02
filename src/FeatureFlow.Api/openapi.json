@@ -2192,6 +2192,44 @@
           }
         }
       },
+      "AgentNowView": {
+        "required": [
+          "turn",
+          "active_at",
+          "failed_model_requests",
+          "model_error"
+        ],
+        "type": "object",
+        "properties": {
+          "turn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TranscriptTurn"
+              }
+            ]
+          },
+          "active_at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "failed_model_requests": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "model_error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "AgentSessionView": {
         "required": [
           "session",
@@ -4961,6 +4999,7 @@
           "finding_steps",
           "events",
           "staged_patch",
+          "agent_now",
           "instructions"
         ],
         "type": "object",
@@ -5008,6 +5047,16 @@
               },
               {
                 "$ref": "#/components/schemas/StagedPatchView"
+              }
+            ]
+          },
+          "agent_now": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AgentNowView"
               }
             ]
           },

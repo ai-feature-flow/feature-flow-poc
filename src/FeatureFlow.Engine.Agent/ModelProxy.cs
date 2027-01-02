@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace FeatureFlow.Engine.Agent;
 
@@ -64,18 +65,19 @@ public sealed partial class ModelProxy(ModelProxyOptions options, HttpMessageHan
         Allowed(auth).Contains($"{method} {path}") ? new Uri(upstream, path + (query.StartsWith('?') && !query.Contains('#') ? query : "")) : null;
 
     /// <summary>
-    /// Forwards one request whose step token the endpoint has checked. Returns the usage seen, for the step's record, and why
-    /// the model could not be reached when it could not.
+    /// Forwards one request whose step token the endpoint has checked. Returns the usage seen, for the step's record, why
+    /// the model could not be reached when it could not, and why the request failed when it did. A request that is not
+    /// forwarded is not the model's failure: a runtime may probe a path the model API does not have.
     /// </summary>
-    public async Task<(int Status, long InputTokens, long OutputTokens, string? Model, string? Unreachable)> ForwardAsync(HttpContext context, string path,
-        CancellationToken cancellationToken)
+    public async Task<(int Status, long InputTokens, long OutputTokens, string? Model, string? Unreachable, string? Error)> ForwardAsync(HttpContext context,
+        string path, CancellationToken cancellationToken)
     {
         if (Target(options.Upstream, options.Auth, context.Request.Method, path, context.Request.QueryString.Value ?? "") is not { } target)
         {
             context.Response.StatusCode = 404;
             await context.Response.WriteAsync(
                 """{"type":"error","error":{"type":"not_found_error","message":"the model proxy does not forward this request"}}""", cancellationToken);
-            return (404, 0, 0, null, null);
+            return (404, 0, 0, null, null, null);
         }
 
         var credential = await options.Credential(cancellationToken);
@@ -84,7 +86,7 @@ public sealed partial class ModelProxy(ModelProxyOptions options, HttpMessageHan
             context.Response.StatusCode = 503;
             await context.Response.WriteAsync(
                 """{"type":"error","error":{"type":"api_error","message":"the model proxy has no credential configured"}}""", cancellationToken);
-            return (503, 0, 0, null, null);
+            return (503, 0, 0, null, null, "the model proxy has no credential configured");
         }
 
         using var request = new HttpRequestMessage(new HttpMethod(context.Request.Method), target);
@@ -130,7 +132,7 @@ public sealed partial class ModelProxy(ModelProxyOptions options, HttpMessageHan
                 type = "error",
                 error = new { type = "api_error", message = $"the model proxy could not reach the model: {cause}" },
             }), cancellationToken);
-            return (502, 0, 0, model, cause);
+            return (502, 0, 0, model, cause, $"the model could not be reached: {cause}");
         }
 
         using (response)
@@ -153,7 +155,9 @@ public sealed partial class ModelProxy(ModelProxyOptions options, HttpMessageHan
             }
 
             var text = System.Text.Encoding.UTF8.GetString(seen.ToArray());
-            return ((int)response.StatusCode, Max(InputTokens(), text), Max(OutputTokens(), text), model, null);
+            var status = (int)response.StatusCode;
+            return (status, Max(InputTokens(), text), Max(OutputTokens(), text), model, null,
+                status < 400 ? null : $"the model answered {status} {ReasonPhrases.GetReasonPhrase(status)}".TrimEnd());
         }
     }
 

@@ -65,7 +65,7 @@ public static class RecordSamples
             new AgentEventRecord($"{run}-step", $"kind-{Name(n)}", $"detail-{v}", At, new AgentEventData
             {
                 Repository = "acme/api", Revision = $"revision-{v}", Reference = "ref", Url = "https://ci/1", Session = v, End = "completed",
-                Status = 200, File = "a.cs", QuestionId = "q",
+                Status = 200, ModelError = "overloaded", File = "a.cs", QuestionId = "q",
                 Patch = new StagedPatch("self", "changes: []", v),
             }),
             Queries.AgentEvents, run => P(("step_key", $"{run}-step"))),

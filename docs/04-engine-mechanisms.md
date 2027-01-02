@@ -202,8 +202,10 @@ the engine's records show every model request of that session answered 401 or
 403 by the model's upstream, whatever the runtime printed (LOG 499). When a
 session ends refused and those records show no such answer, the engine itself
 refused the step's token: the step still stops for a person, but says so rather
-than naming a configuration fault. Commands in the sandbox are started and
-polled, never awaited, so a long test run survives a worker restart.
+than naming a configuration fault. Each request refused so is recorded as
+`model_token_refused`, apart from the `model` events that judge the session's
+end, so the step's page shows it while it happens. Commands in the sandbox are
+started and polled, never awaited, so a long test run survives a worker restart.
 
 ### 3.3 The agent reporting contract
 

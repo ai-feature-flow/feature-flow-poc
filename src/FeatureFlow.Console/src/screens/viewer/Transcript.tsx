@@ -67,7 +67,7 @@ function Arguments({ json }: { json: string }) {
 }
 
 /** The first line of `text`, its heading marks dropped and cut short, for a folded turn's summary. */
-function firstLine(text: string | null | undefined, size = 100) {
+export function firstLine(text: string | null | undefined, size = 100) {
   const line = ((text ?? "").trim().split("\n")[0] ?? "").replace(/^#+\s+/, "");
   return line.length > size ? `${line.slice(0, size)}…` : line;
 }

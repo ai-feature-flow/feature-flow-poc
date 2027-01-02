@@ -301,6 +301,9 @@ public sealed record AgentEventData
     /// <summary>The HTTP status a model request was answered with.</summary>
     public int? Status { get; init; }
 
+    /// <summary>Why a model request failed, for people; null for one that did not, and for one the proxy does not forward.</summary>
+    public string? ModelError { get; init; }
+
     /// <summary>The file a tool call opened.</summary>
     public string? File { get; init; }
 
