@@ -289,7 +289,7 @@ internal sealed class StepSession(AgentStep step, AgentTask task, IAgentRuntimeP
     /// <summary>
     /// The status of each model request the proxy took since the last session ended. The proxy's own refusals among them
     /// are 404, 502 and 503, so a 401 or 403 is the upstream's. A request whose step token it does not accept is answered
-    /// 401 and not recorded.
+    /// 401 and recorded as <see cref="AgentEndpoint.ModelTokenRefusedEvent"/>, not among them.
     /// </summary>
     async Task<List<int?>> ModelRequestsAsync()
     {

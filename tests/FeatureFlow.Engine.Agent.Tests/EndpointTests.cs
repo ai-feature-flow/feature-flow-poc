@@ -219,7 +219,7 @@ public sealed class EndpointTests : IDisposable
         });
         var proxy = new ModelProxy(new ModelProxyOptions(new Uri("https://model.example/"), auth, _ => Task.FromResult<string?>("real-credential")), upstream);
         var context = Request("Bearer step-token");
-        var (status, input, output, model, _) = await proxy.ForwardAsync(context, "v1/messages", Ct);
+        var (status, input, output, model, _, _) = await proxy.ForwardAsync(context, "v1/messages", Ct);
 
         var sent = Assert.Single(upstream.Seen);
         Assert.Equal("https://model.example/v1/messages", sent.RequestUri!.ToString());
@@ -276,7 +276,7 @@ public sealed class EndpointTests : IDisposable
         }), upstream);
         var context = Request("Bearer step-token");
         context.Request.Method = method;
-        var (status, _, _, _, _) = await proxy.ForwardAsync(context, path, Ct);
+        var (status, _, _, _, _, _) = await proxy.ForwardAsync(context, path, Ct);
 
         Assert.Equal(404, status);
         Assert.Empty(upstream.Seen);
@@ -329,7 +329,7 @@ public sealed class EndpointTests : IDisposable
         var context = Request("Bearer step-token");
         context.Request.Method = method;
         context.Request.Body = new MemoryStream(method == "POST" ? Encoding.UTF8.GetBytes("""{"model":"gpt-5"}""") : []);
-        var (status, input, output, model, _) = await proxy.ForwardAsync(context, path, Ct);
+        var (status, input, output, model, _, _) = await proxy.ForwardAsync(context, path, Ct);
 
         var sent = Assert.Single(upstream.Seen);
         Assert.Equal((method, $"https://api.business.githubcopilot.example/{path}"), (sent.Method.Method, sent.RequestUri!.ToString()));
@@ -375,16 +375,68 @@ public sealed class EndpointTests : IDisposable
         Assert.Equal(2, upstream.Seen.Count);
     }
 
+    /// <summary>
+    /// The step's page reads why a model request failed from its event: what the model answered, or that the engine refused the
+    /// step's own token, which is not a <c>model</c> event, since those judge how the session ended. A token the engine did not
+    /// sign names no step, and a request the proxy does not forward is no failure of the model.
+    /// </summary>
+    [Fact]
+    public async Task A_failed_model_request_is_recorded_with_why_and_one_with_a_revoked_token_apart()
+    {
+        await StepAsync();
+        var answers = new Queue<HttpStatusCode>([HttpStatusCode.OK, HttpStatusCode.TooManyRequests]);
+        var upstream = new Upstream(_ => new HttpResponseMessage(answers.Dequeue()) { Content = new StringContent("{}") });
+        var proxied = services with
+        {
+            Proxies = new Dictionary<string, ModelProxy>
+            {
+                ["claude"] = new(new ModelProxyOptions(new Uri("https://model.example/"), "api_key", _ => Task.FromResult<string?>("k")), upstream),
+            },
+        };
+        await using var app = AgentEndpoint.Build(proxied, "http://127.0.0.1:0");
+        await app.StartAsync(Ct);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+        var token = proxied.Tokens.Issue(Claims with { ExpiresAt = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds() });
+
+        async Task<HttpStatusCode> Send(string path, string bearer)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent("""{"model":"m"}""", Encoding.UTF8, "application/json") };
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", bearer);
+            using var response = await client.SendAsync(request, Ct);
+            return response.StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, await Send("/model/v1/messages", token));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Send("/model/v1/messages", token));
+        Assert.Equal(HttpStatusCode.NotFound, await Send("/model/probe", token));
+        await RevokeAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, await Send("/model/v1/messages", token));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Send("/model/v1/messages", token + "x"));
+        // The event follows the answer.
+        await app.StopAsync(Ct);
+
+        var events = (await store.QueryAsync<AgentEventRecord>(Queries.AgentEvents, new Dictionary<string, string> { ["step_key"] = Claims.StepKey }, Ct)).Unwrap();
+        Assert.Equal(
+            [
+                ("model", 200, (string?)null), ("model", 429, "the model answered 429 Too Many Requests"), ("model", 404, null),
+                (AgentEndpoint.ModelTokenRefusedEvent, 401, "the engine refused the step's own token"),
+            ],
+            events.Select(e => (e.Kind, e.Data!.Status!.Value, e.Data.ModelError)));
+    }
+
+    async Task RevokeAsync() =>
+        (await store.AppendAsync(new RecordBatch(AgentSteps:
+        [
+            new AgentStepRecord(Claims.StepKey, "run-1", "run-1", "implement", "ticket", ReportAndHookTests.Contract, new AgentStepLimits(2, 2, TimeSpan.FromHours(1)), DateTimeOffset.UtcNow, Revoked: true),
+        ]), Ct)).Unwrap();
+
     /// <summary>Review finding 11: when the step's attempt ends, its token stops working.</summary>
     [Fact]
     public async Task A_revoked_step_s_token_is_refused()
     {
         await StepAsync();
         Assert.True(await AgentEndpoint.ActiveAsync(services, Claims));
-        (await store.AppendAsync(new RecordBatch(AgentSteps:
-        [
-            new AgentStepRecord(Claims.StepKey, "run-1", "run-1", "implement", "ticket", ReportAndHookTests.Contract, new AgentStepLimits(2, 2, TimeSpan.FromHours(1)), DateTimeOffset.UtcNow, Revoked: true),
-        ]), Ct)).Unwrap();
+        await RevokeAsync();
         Assert.False(await AgentEndpoint.ActiveAsync(services, Claims));
         Assert.False(await AgentEndpoint.ActiveAsync(services, Claims with { StepKey = "run-1/other/1" }));
     }
@@ -406,7 +458,7 @@ public sealed class EndpointTests : IDisposable
             new System.Security.Authentication.AuthenticationException("The remote certificate is invalid: UntrustedRoot")));
         var proxy = new ModelProxy(new ModelProxyOptions(new Uri("https://model.example/"), "api_key", _ => Task.FromResult<string?>("real-credential")), upstream);
         var context = Request("Bearer step-token");
-        var (status, _, _, _, unreachable) = await proxy.ForwardAsync(context, "v1/messages", Ct);
+        var (status, _, _, _, unreachable, error) = await proxy.ForwardAsync(context, "v1/messages", Ct);
         Assert.Equal(502, status);
         context.Response.Body.Position = 0;
         var body = System.Text.Json.Nodes.JsonNode.Parse(await new StreamReader(context.Response.Body).ReadToEndAsync(Ct))!;
@@ -414,6 +466,7 @@ public sealed class EndpointTests : IDisposable
             body["error"]!["message"]!.GetValue<string>());
         Assert.DoesNotContain("real-credential", body.ToJsonString());
         Assert.Equal("The SSL connection could not be established. The remote certificate is invalid: UntrustedRoot", unreachable);
+        Assert.Equal($"the model could not be reached: {unreachable}", error);
     }
 
     [Fact]

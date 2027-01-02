@@ -8,6 +8,7 @@ import { Tabs } from "../../../ui/Tabs";
 import { useDecision } from "../../decision/DecisionPopup";
 import { StepActions } from "../../steer/StepActions";
 import { ActivityTab } from "./ActivityTab";
+import { AgentReport } from "./AgentReport";
 import { EventsTab } from "./EventsTab";
 import { FindingsTab } from "./FindingsTab";
 import { StagedPatch } from "./StagedPatch";
@@ -41,9 +42,9 @@ function headingOf(wait: Schema<"WaitView">): string {
 /**
  * A step selected in the tree (design-v2 s4.4; mock-up 02): its path, a red Needs you card when it waits on you (why first,
  * then Review and answer), a Running now card while it runs, the patch its agent has staged, four boxes at a glance, and
- * tabs: Overview (its executions, inputs, outputs, routes and prompt), Activity (its agent sessions' turns, live while it
- * runs; open first for a running agent step), Artifacts, Findings (its findings, and a link to the run's ledger) and Events
- * (every source merged). Steer and Edit step are here, never on tree rows.
+ * tabs: Overview (what its agent is doing or said it did, its executions, inputs, outputs, routes and prompt), Activity
+ * (its agent sessions' turns, live while it runs; open first for a running agent step), Artifacts, Findings
+ * (its findings, and a link to the run's ledger) and Events (every source merged). Steer and Edit step are here, never on tree rows.
  *
  * The step's own read is `GET /runs/{id}/steps/{step}` (A3), read again on the run's changes (a finding event is one, so a
  * finding recorded while the page is open shows without a reload) and on `step_changed` for the step, which its agent's
@@ -192,7 +193,10 @@ export function StepDetail({ node }: { node: StepNode }) {
         <div class="ff-tabpanel" role="tabpanel">
           {own.error && <ErrorBox error={own.error} />}
           {tab === "overview" ? (
-            <Overview step={step} wait={wait} executions={executions} artifacts={mine} targetOf={targetOf} runId={runId} />
+            <>
+              {step.form === "agent" && <AgentReport executions={executions} now={own.data?.agent_now} />}
+              <Overview step={step} wait={wait} executions={executions} artifacts={mine} targetOf={targetOf} runId={runId} />
+            </>
           ) : tab === "activity" ? (
             <ActivityTab runId={runId} stepId={step.id} running={node.state === "running"} />
           ) : tab === "findings" ? (

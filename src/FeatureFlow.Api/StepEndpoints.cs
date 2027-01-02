@@ -31,7 +31,7 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
     /// questions (by step key <c>&lt;run&gt;/&lt;step&gt;/&lt;n&gt;</c>); its waits, open first; its findings and
     /// finding steps (<see cref="FindingStepsOf"/>); its events merged oldest first from the timeline, its agent
     /// events, the overrides on it, the answers to its waits and the finding events of its finding steps; the patch its
-    /// agent has staged while the latest execution runs; and the <c>instruct</c> overrides the run applied that its
+    /// agent has staged and what it is doing now, while the latest execution runs; and the <c>instruct</c> overrides the run applied that its
     /// next prompt still reads (<see cref="StepExecutions.ExecutionsOver"/>). A step the run has neither recorded nor
     /// planned is 404.
     /// </summary>
@@ -114,7 +114,14 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
         events.AddRange(findingEvents);
 
         var latest = executions.LastOrDefault();
-        var staged = latest is { StartedAt: not null, EndedAt: null } ? StepExecutions.StagedOf(latest.Number, agentEvents[latest.Number]) : null;
+        StagedPatchView? staged = null;
+        AgentNowView? agentNow = null;
+        if (latest is { StartedAt: not null, EndedAt: null })
+        {
+            staged = StepExecutions.StagedOf(latest.Number, agentEvents[latest.Number]);
+            agentNow = StepExecutions.AgentNowOf(agentEvents[latest.Number], await ActivityAsync(id, step, latest.Number, ct));
+        }
+
         var (lastSuccess, executionAt) = StepExecutions.ExecutionsOver(timeline, step, planned);
         var instructions = overrides
             .Where(o => o.Key is Overrides.Instruct or Overrides.InstructProtected && o.State == DeliveryStates.Delivered
@@ -122,7 +129,7 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
             .Select(o => new InstructionView(o.OverrideId, o.Actor, o.Change["text"], o.At)).ToList();
 
         return Results.Json(new StepDetail(id, step, executions, waits, findings, [.. findingSteps.Order(StringComparer.Ordinal)],
-            [.. events.OrderBy(e => e.At)], staged, instructions), Json);
+            [.. events.OrderBy(e => e.At)], staged, agentNow, instructions), Json);
     }
 
     /// <summary>
@@ -172,9 +179,7 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
             return Results.Json(new StepActivity(0, [], []), Json);
         var shown = execution ?? executions[^1];
 
-        var p = new Dictionary<string, string> { ["run_id"] = id, ["step_id"] = step,
-            ["execution"] = shown.ToString(System.Globalization.CultureInfo.InvariantCulture) };
-        var records = (await services.Records.QueryAsync<ActivityRecord>(Queries.Activity, p, ct)).Unwrap().Where(a => a.Execution == shown).ToList();
+        var records = await ActivityAsync(id, step, shown, ct);
         var ofExecution = artifacts.Where(a => a.Execution == shown).ToList();
         var sessions = ofExecution.Select(a => SessionOf(a, ArtifactNames.PromptType) ?? SessionOf(a, ArtifactNames.TranscriptType)).OfType<int>()
             .Concat(records.Select(a => a.Session)).Distinct().Order();
@@ -190,6 +195,13 @@ sealed class StepEndpoints(ApiServices services, RunAccess access, PlanReading p
         }
 
         return Results.Json(new StepActivity(shown, executions, views), Json);
+    }
+
+    /// <summary>The activity recorded for one execution of a step.</summary>
+    async Task<List<ActivityRecord>> ActivityAsync(string id, string step, int execution, CancellationToken ct)
+    {
+        var p = new Dictionary<string, string> { ["run_id"] = id, ["step_id"] = step, ["execution"] = execution.ToString(CultureInfo.InvariantCulture) };
+        return (await services.Records.QueryAsync<ActivityRecord>(Queries.Activity, p, ct)).Unwrap().Where(a => a.Execution == execution).ToList();
     }
 
     /// <summary>Whether the run has a timeline entry for the step, or its plan has the step.</summary>

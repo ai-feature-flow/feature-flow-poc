@@ -5,7 +5,8 @@ namespace FeatureFlow.Api.Contracts;
 /// its artifacts, agent sessions, reports and questions; its waits as <c>GET /runs/{id}</c> gives them, open first; its
 /// findings, in ledger order, and <see cref="FindingSteps"/>, the step and the steps that record its findings (a
 /// <c>step_changed</c> for any of them concerns the page); its events, oldest first; the patch its agent has staged,
-/// only while the latest execution runs; and the instructions people gave for its next attempt that are still pending.
+/// and what its agent is doing now, both only while the latest execution runs; and the instructions people gave for its
+/// next attempt that are still pending.
 /// </summary>
 public sealed record StepDetail(
     string RunId,
@@ -16,6 +17,7 @@ public sealed record StepDetail(
     IReadOnlyList<string> FindingSteps,
     IReadOnlyList<StepEventView> Events,
     StagedPatchView? StagedPatch,
+    AgentNowView? AgentNow,
     IReadOnlyList<InstructionView> Instructions);
 
 /// <summary>
@@ -78,6 +80,13 @@ public sealed record StepEventView(
 /// <c>parent</c>), the plan revision it was checked against, the patch document's text, and when it was staged.
 /// </summary>
 public sealed record StagedPatchView(int Execution, string Target, int Revision, string Patch, DateTimeOffset At);
+
+/// <summary>
+/// What a running step's agent is doing: <see cref="Turn"/>, the tool call it waits on, else its latest turn (null before its
+/// first, and once the session's recorded activity reached its cap); when it was last active; and the model requests that have
+/// failed in a row since one succeeded, with why the latest did (0 and null while requests succeed).
+/// </summary>
+public sealed record AgentNowView(TranscriptTurn? Turn, DateTimeOffset? ActiveAt, int FailedModelRequests, string? ModelError);
 
 /// <summary>A person's instructions for the step's next attempt (the <c>instruct</c> override): the override, who gave them, the text and when.</summary>
 public sealed record InstructionView(string OverrideId, string Actor, string Text, DateTimeOffset At);

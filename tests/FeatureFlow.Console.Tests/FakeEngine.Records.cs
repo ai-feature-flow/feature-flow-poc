@@ -117,6 +117,19 @@ public sealed partial class FakeEngine
         public static ActivityEntry Truncated() => new(ActivityKinds.Truncated);
     }
 
+    /// <summary>A report call of the step's agent, as the agent endpoint records it: accepted with <paramref name="summary"/>, or refused.</summary>
+    public Task ReportAsync(string runId, string stepId, int execution, int sequence, string summary, bool accepted = true) =>
+        AppendAsync(new RecordBatch(Reports: [new ReportRecord($"{runId}/{stepId}/{execution}", sequence, accepted,
+            accepted ? new StepReport("planned", new Dictionary<string, string>(), new Dictionary<string, string>(), summary) : null,
+            accepted ? [] : ["outputs are missing"], Now())]));
+
+    /// <summary>A model request of the step's agent, as the proxy records it: failed with <paramref name="error"/>, or answered.</summary>
+    public Task ModelRequestAsync(string runId, string stepId, int execution, string? error = null)
+    {
+        var status = error is null ? 200 : 429;
+        return AgentEventAsync(runId, stepId, execution, "model", $"POST /v1/messages {status} in=0 out=0 model=m", new() { Status = status, ModelError = error });
+    }
+
     readonly Dictionary<(string, string, int, int), int> activitySequences = [];
 
     /// <summary>
