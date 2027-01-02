@@ -77,6 +77,16 @@ public sealed class DockerSandboxContractTests : SandboxContract
         Directory.Delete(folder, recursive: true);
     }
 
+    /// <summary>Agents reach for Python by habit, so the base image has it (docs/06 section 3.1).</summary>
+    [Fact]
+    public async Task The_agents_user_can_run_python()
+    {
+        var (exit, output) = await RunAsync("python3 --version");
+
+        Assert.True(exit == 0, output);
+        Assert.StartsWith("Python 3.", output, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Review R2, F1: a container that runs without its rules (restarted by Docker, or started by an attach that failed
     /// before closing its network) is closed again by the next attach.
