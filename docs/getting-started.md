@@ -59,8 +59,8 @@ The command does three things:
 1. Builds the solution in Release (`dotnet build FeatureFlow.slnx -c Release`), including the web console.
 2. Publishes the sandbox client, a single Linux file `ff-sandbox` for Docker's architecture, into `sandbox-client/` in
    the install folder. Each sandbox gets a copy.
-3. Builds the sandbox image `feature-flow-sandbox:local`: Node, git, Claude Code and Copilot CLI, with an unprivileged
-   user. The first build downloads the .NET and npm packages and the base image, so it is slow.
+3. Builds the sandbox image `feature-flow-sandbox:local`: Node, Python, git, Claude Code and Copilot CLI, with an
+   unprivileged user. The first build downloads the .NET and npm packages and the base image, so it is slow.
 
 ## 4. Credentials
 
