@@ -236,6 +236,8 @@ public sealed record LockRecord(string RunId, string LockRef, DateTimeOffset At)
 /// <summary>
 /// An agent step attempt, written by the agent step activity before the agent starts, keyed by the step's
 /// idempotency key: its contract and limits, which the <c>report</c> and <c>ask_human</c> tools enforce.
+/// <paramref name="Attempt"/> names the activity attempt that wrote it, the step's latest: an earlier one whose worker
+/// still lives finds itself superseded.
 /// </summary>
 public sealed record AgentStepRecord(
     string StepKey,
@@ -246,7 +248,8 @@ public sealed record AgentStepRecord(
     StepContract Contract,
     AgentStepLimits Limits,
     DateTimeOffset At,
-    bool Revoked = false);
+    bool Revoked = false,
+    string? Attempt = null);
 
 /// <summary>A call of the <c>report</c> tool: accepted, or rejected with its errors. Appended, numbered per step.</summary>
 public sealed record ReportRecord(string StepKey, int Sequence, bool Accepted, StepReport? Report, IReadOnlyList<string> Errors, DateTimeOffset At);

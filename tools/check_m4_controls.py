@@ -243,6 +243,18 @@ CONTROLS = [
         "tests": [("tests/FeatureFlow.Hosting.Tests", None)],
         "expect": ["Engine_tools_is_refused_on_either_built_in_runtime"],
     },
+    {
+        "name": "a step is silent while it prepares, so Temporal starts it again",
+        "edits": [(ACTIVITY, "TimeSpan.Zero, HeartbeatInterval);", "Timeout.InfiniteTimeSpan, HeartbeatInterval);")],
+        "tests": [(AGENT, "FullyQualifiedName~ActivityTests")],
+        "expect": ["A_step_heartbeats_while_its_sandbox_is_prepared"],
+    },
+    {
+        "name": "a superseded attempt removes the newer one's sandbox and revokes its token",
+        "edits": [("src/FeatureFlow.Engine.Agent/AgentStep.cs", "latest.Attempt != Attempt;", "latest.Attempt == \"control\";")],
+        "tests": [(AGENT, "FullyQualifiedName~ActivityTests")],
+        "expect": [("Only_the_latest_attempt_removes_the_steps_sandbox_and_revokes_its_token", 3)],
+    },
     # Added after the re-check of the review (docs/build/m4-results.md section 10).
     {
         "name": "re-check N1a: an engine-unreachable stop is believed without the engine's own evidence",

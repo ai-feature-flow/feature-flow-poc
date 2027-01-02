@@ -114,6 +114,10 @@ reports.
 
 ### 3.1 Lifecycle of an attempt
 
+The worker heartbeats from the first of these to the last, so a slow part, such
+as a long `setup` command, never makes Temporal start the step again. Only a
+worker that is gone does, after the 30 second heartbeat timeout.
+
 1. **Prepare.** Create or re-attach the sandbox from the repository manifest's
    `environment.image` (LOG 440);
    check out the work branch (read-only if the role has no write access); run
@@ -131,7 +135,7 @@ reports.
    why the step runs again and the run context (section 3.5), store it and
    index it as `prompt:<n>` (n the session's number), and start the agent
    runtime in the sandbox with the role's tools.
-3. **Supervise.** Heartbeat. About every 30 seconds, ask the VCS provider
+3. **Supervise.** About every 30 seconds, ask the VCS provider
    whether the working copy has new commits; if so, push them to the hidden
    work-in-progress reference. Serve hook calls, the engine tools (section 3.3)
    and questions. Record the session's live activity (below).
@@ -182,6 +186,12 @@ tagged with the run, step, execution and session:
 | The sandbox | The new worker re-attaches by key. Uncommitted files are kept. The runtime reloads the conversation from the recorded session reference. Nothing comes from the old worker's memory (Spike 3 found that dependency) |
 | Nothing | A new sandbox, checked out at the hidden reference's last commit. A fresh session, told that the previous attempt was interrupted |
 
+An activity attempt that Temporal gave up on while its worker still lived (a
+machine that slept, say) shares the step's sandbox and token with the attempt
+that took over. Each attempt records itself as the step's latest when it starts,
+and one that is no longer the latest neither stops the agent, removes the
+sandbox nor revokes the token.
+
 A resume is free if the agent made progress since the last one (`docs/01`
 section 4): a tool call or a pushed commit. After 5 stops in a row without
 progress, or 20 in all, the step stops for a person (LOG 98). Only a transient
@@ -189,9 +199,11 @@ model error, a lost process or an unreachable engine stops a session resumably;
 a 401 or 403 from the model stops the step for a person. A session that ends
 with an error of the runtime's own is also taken as the model's refusal when
 the engine's records show every model request of that session answered 401 or
-403 by the model's upstream, whatever the runtime printed (LOG 499). Commands in the
-sandbox are started and polled, never awaited, so a long test run survives a
-worker restart.
+403 by the model's upstream, whatever the runtime printed (LOG 499). When a
+session ends refused and those records show no such answer, the engine itself
+refused the step's token: the step still stops for a person, but says so rather
+than naming a configuration fault. Commands in the sandbox are started and
+polled, never awaited, so a long test run survives a worker restart.
 
 ### 3.3 The agent reporting contract
 
