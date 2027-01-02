@@ -34,6 +34,10 @@ artifact_types:
 # allowance and not by these steps' ordinary 3 attempts.
 steps:
   - id: open_pr
+    name: Open the pull request
+    description: >-
+      The engine opens the pull request for the work branch, or updates the one that is
+      already open.
     action: scm.pull_request
     repository: { expr: "params.repository" }
     with:
@@ -45,6 +49,10 @@ steps:
         - to: checks
 
   - id: external_review
+    name: Record the external review
+    description: >-
+      The engine records the findings of an external reviewer, when the workflow names one.
+      A blocking finding sends the change back to be verified.
     action: findings.record
     repository: { expr: "params.repository" }
     with: { source: { expr: "params.external_findings" }, reopen_on: code_change }
@@ -56,6 +64,9 @@ steps:
       unavailable: checks       # the external reviewer could not review: proceed without it
 
   - id: checks
+    name: Wait for the checks
+    description: >-
+      The engine waits for the pull request's checks to finish and records their results.
     action: ci.checks
     repository: { expr: "params.repository" }
     produces:                   # on both outcomes: a failure's checks and logs go to repair
@@ -67,6 +78,10 @@ steps:
       failed: repair
 
   - id: repair
+    name: Fix the failed checks
+    description: >-
+      An agent changes the code to fix the pull request's failed checks, working from their
+      logs. The change is then verified again.
     agent:
       role: std:roles/fixer
       task: std:tasks/repair_failures
@@ -87,6 +102,10 @@ steps:
       blocked: { escalate: true }
 
   - id: catch_up
+    name: Update branch
+    description: >-
+      The engine brings the work branch up to date with the branch it will merge into, which
+      may have moved since the work started.
     action: scm.catch_up
     repository: { expr: "params.repository" }
     limits: { attempts: 12 }
@@ -98,6 +117,9 @@ steps:
       conflict: resolve_conflict
 
   - id: retest
+    name: Test the updated branch
+    description: >-
+      The engine runs the tests again, because updating the branch changed it.
     action: test.run
     repository: { expr: "params.repository" }
     with: { tier_tags: { expr: "params.tier_tags" } }
@@ -109,6 +131,10 @@ steps:
       baseline_failed: { escalate: true }
 
   - id: resolve_conflict
+    name: Resolve the conflict
+    description: >-
+      An agent resolves the conflict between the work branch and its parent, keeping what
+      both sides intended. The result is then verified again.
     agent:
       role: std:roles/conflict_resolver
       task: std:tasks/resolve_conflict
@@ -117,6 +143,10 @@ steps:
     routes: { resolved: { exit: reverify }, blocked: { escalate: true } }
 
   - id: merge
+    name: Merge
+    description: >-
+      The engine merges the pull request into the parent branch. Where the policy requires
+      it, a person approves the merge first.
     action: scm.merge
     repository: { expr: "params.repository" }
     with:

@@ -1,4 +1,6 @@
 using FeatureFlow.Model;
+using FeatureFlow.Model.Plans;
+using FeatureFlow.Model.Yaml;
 
 namespace FeatureFlow.Validation.Tests;
 
@@ -35,6 +37,52 @@ public class StdLibraryTests
 
         Assert.False(result.HasErrors, Std.Describe(result));
         Assert.Single(result.Plans);
+    }
+
+    /// <summary>
+    /// Every step has a plain name and a description, as written: fragment uses, a <c>for_each</c>'s own step and the step
+    /// <c>plan.expand</c> makes included.
+    /// </summary>
+    [Fact]
+    public void Every_std_step_has_a_name_and_a_description()
+    {
+        var library = Library.Library.Open(Std.Root, new DiagnosticBag())!;
+        var steps = ((string[])["templates", "fragments"])
+            .SelectMany(type => library.Names(type).SelectMany(name => Steps(library.Yaml(type, name)!))).ToList();
+
+        Assert.Contains(steps, s => s["action"].ScalarText() == "run.child");
+        Assert.Empty(steps.Where(s => string.IsNullOrWhiteSpace(s["name"].ScalarText()) || string.IsNullOrWhiteSpace(s["description"].ScalarText()))
+            .Select(s => $"{s.Location}: {s["id"].ScalarText()}"));
+
+        static IEnumerable<YMap> Steps(YNode node) => node switch
+        {
+            YMap m => (StepReader.FormKeys.Any(m.Has) ? [m] : Array.Empty<YMap>()).Concat(m.Entries.SelectMany(e => Steps(e.Value))),
+            YSeq q => q.Items.SelectMany(Steps),
+            _ => [],
+        };
+    }
+
+    [Fact]
+    public void A_steps_description_is_kept_as_written_in_the_plan_and_must_be_text()
+    {
+        static string Template(string description) => $$"""
+            api_version: feature-flow/v1
+            kind: template
+            metadata: { name: probe, level: ticket }
+            steps:
+              - id: tests
+                name: Run the tests
+                description: {{description}}
+                action: test.run
+                routes: { failed: { end: failed }, baseline_failed: { end: failed } }
+            """;
+
+        var (_, plan, d) = Std.Probe(Template("\"Runs {{ every }} test: twice.\""));
+        Assert.DoesNotContain(d, x => x.Blocks);
+        Assert.Equal(("Run the tests", "Runs {{ every }} test: twice."), (plan.Steps[0].Name, plan.Steps[0].Description));
+
+        var refused = Std.Probe(Template("[a, list]")).Diagnostics;
+        Assert.Contains(refused, x => x.Blocks && x.Message.Contains("description must be a string", StringComparison.Ordinal));
     }
 
     /// <summary>A version constraint in a reference is refused at load, naming it, rather than accepted and never checked (LOG 487).</summary>

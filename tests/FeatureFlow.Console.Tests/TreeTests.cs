@@ -77,7 +77,7 @@ public sealed class TreeTests(BrowserFixture browser) : BrowserTest(browser)
         await Tree.Locator($".ff-row-group[data-run='{epic}']").Filter(new() { HasText = "tickets" }).GetByRole(AriaRole.Button, new() { Name = "Open tickets" }).ClickAsync();
 
         var ghost = Tree.Locator($".ff-row-ghost[data-run='{epic}']");
-        await Expect(ghost).ToHaveTextAsync($"·not planned yet: tickets appear once {epic} plans them");
+        await Expect(ghost).ToHaveTextAsync($"·not planned yet: Tickets appear once {epic} plans them");
         await Expect(ghost.Locator(".ff-lbl")).ToHaveCSSAsync("font-style", "italic");
         // A placeholder is not a step: a click selects nothing.
         await ghost.ClickAsync();

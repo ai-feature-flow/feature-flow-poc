@@ -21,12 +21,20 @@ artifact_types:
 
 steps:
   - id: catch_up
+    name: Update branch
+    description: >-
+      The engine brings the work branch up to date with the branch it will merge into. A new
+      branch has nothing to bring in.
     action: scm.catch_up
     routes:
       updated: tests
       conflict: { escalate: true }
 
   - id: tests
+    name: Tests before the work
+    description: >-
+      The engine runs the tests on the branch as it stands, so a later failure can be told
+      from one that was already there.
     action: test.run
     with: { tier_tags: { expr: "params.tier_tags" }, baseline: true }
     produces: [{ name: baseline_test_results, type: std:artifact_types/test_results }]
@@ -36,6 +44,10 @@ steps:
       baseline_failed: { escalate: true, prompt: std:prompts/baseline_failed }
 
   - id: analysis
+    name: Analysis before the work
+    description: >-
+      The engine runs the static analysis the repository declares on the branch as it
+      stands, so later issues can be told from old ones.
     action: analysis.run
     with: { baseline: true }
     produces: [{ name: baseline_analysis_results, type: std:artifact_types/analysis_results }]

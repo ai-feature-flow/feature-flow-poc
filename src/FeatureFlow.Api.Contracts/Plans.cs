@@ -43,16 +43,18 @@ public enum PlanChange
 
 /// <summary>
 /// A group of steps: its id (a fragment's use id, or <c>&lt;container&gt;#&lt;index&gt;</c>), the group or step it sits
-/// in, its kind, its label and, for a branch, its item.
+/// in, its kind, its label (a fragment use's name, where it has one), for a branch its item, and for a fragment's use its
+/// description, as written.
 /// </summary>
-public sealed record PlanGroupView(string Id, string? Parent, GroupKind Kind, string Label, string? Item);
+public sealed record PlanGroupView(string Id, string? Parent, GroupKind Kind, string Label, string? Item, string? Description = null);
 
 /// <summary>
 /// A step of the plan: its id and container, its form, what it does, its outcomes, whether it is protected, its status
 /// from the run, whether a breakpoint is set on it, and the outcome it was skipped with; the group or step it sits in,
 /// how often it ran, its attempts used, allowed and granted, the child run it started, when its status last changed, on a
-/// proposed plan how it differs, and its <c>with</c> and <c>limits</c> as written in the plan (block YAML; null where the
-/// step gives none), which an amend's <c>set</c> replaces whole.
+/// proposed plan how it differs, its <c>with</c> and <c>limits</c> as written in the plan (block YAML; null where the
+/// step gives none), which an amend's <c>set</c> replaces whole, and its name and description as written (null where it
+/// has none).
 /// </summary>
 public sealed record PlanStepView(
     string Id,
@@ -73,7 +75,9 @@ public sealed record PlanStepView(
     DateTimeOffset? ChangedAt = null,
     PlanChange? Change = null,
     string? With = null,
-    string? Limits = null);
+    string? Limits = null,
+    string? Name = null,
+    string? Description = null);
 
 /// <summary>
 /// <c>GET /runs/{id}/actions</c>: which overrides the caller may not use now, by key (<c>breakpoint</c>, <c>skip</c>,

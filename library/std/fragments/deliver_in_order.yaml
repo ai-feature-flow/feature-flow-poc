@@ -23,10 +23,16 @@ artifact_types:
 
 steps:
   - id: deliver
+    name: Merge each repository
+    description: >-
+      Merges the repositories one after another, in the order given.
     for_each:
       items: { expr: "params.repositories" }
       mode: chain
       step:
+        name: Deliver
+        description: >-
+          Opens one repository's pull request, waits for its checks and merges it.
         use: std:fragments/merge_into_parent
         with:
           repository: { expr: "item" }
@@ -38,6 +44,9 @@ steps:
       any_failed: report
 
   - id: report
+    name: Report what merged
+    description: >-
+      The engine records which repositories merged and which did not.
     action: delivery.report
     with: { repositories: { expr: "params.repositories" } }
     routes:
@@ -45,6 +54,10 @@ steps:
       partial: recover
 
   - id: recover
+    name: Decide how to recover
+    description: >-
+      Only some repositories merged. A person chooses to try the rest again, to fix forward,
+      or to revert the ones that merged.
     decision:
       type: delivery.partial_recovery
       prompt: std:prompts/partial_delivery
@@ -55,10 +68,16 @@ steps:
       revert: revert_merges
 
   - id: revert_merges
+    name: Revert the merges
+    description: >-
+      Reverts what was merged in each repository.
     for_each:
       items: { expr: "params.repositories" }
       mode: parallel
       step:
+        name: Revert the merge
+        description: >-
+          The engine reverts what the run merged in one repository.
         action: scm.revert
         repository: { expr: "item" }
         produces: [{ name: revert_record, type: std:artifact_types/revert_record }]

@@ -28,6 +28,10 @@ artifact_types:
 
 steps:
   - id: plan
+    name: Write the plan
+    description: >-
+      An agent writes the requirements and the delivery plan: the acceptance criteria and
+      how each one is tested. It changes no code.
     agent:
       role: std:roles/planner
       task: std:tasks/plan_ticket
@@ -52,6 +56,10 @@ steps:
     routes: { blocked: { escalate: true } }
 
   - id: validate
+    name: Check the plan
+    description: >-
+      The engine checks that the requirements, the acceptance criteria and their tests fit
+      together. If not, the plan goes back to the planner.
     action: artifact.validate
     with: { validation: { expr: "params.level_validators" } }
     consumes:

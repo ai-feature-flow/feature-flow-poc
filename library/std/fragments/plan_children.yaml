@@ -34,6 +34,10 @@ artifact_types:
 
 steps:
   - id: plan
+    name: Divide the work
+    description: >-
+      An agent divides the work into units and gives each one the requirements it owns. It
+      changes no code.
     agent:
       role: std:roles/planner
       task: { param: planner_task }
@@ -54,6 +58,10 @@ steps:
     routes: { blocked: { escalate: true } }
 
   - id: validate
+    name: Check the work list
+    description: >-
+      The engine checks that every requirement has a unit that owns it and that the
+      requirements above are all covered. If not, the plan goes back to the planner.
     action: artifact.validate
     with:
       validation:
@@ -73,6 +81,10 @@ steps:
       invalid: plan
 
   - id: approve
+    name: Approve the work list
+    description: >-
+      A person approves the units of work and the requirements each one owns before any of
+      them starts. A rejection goes back to the planner.
     decision:
       type: { param: approval_type }
       prompt: std:prompts/children_approval
@@ -82,6 +94,9 @@ steps:
     routes: { rejected: plan }
 
   - id: expand
+    name: Add the runs to the plan
+    description: >-
+      The engine turns each approved unit of work into a run of its own.
     action: plan.expand
     with:
       from: work_list
@@ -89,6 +104,7 @@ steps:
       target: children
       step:
         name: "$.name"
+        description: Delivers one unit of the work in a run of its own.
         depends_on: "$.depends_on?"            # it starts once these have completed, so have merged (docs/03 section 8.1)
         action: run.child
         with:
@@ -99,6 +115,9 @@ steps:
     consumes: [{ name: work_list }]
 
   - id: children
+    name: Run each unit
+    description: >-
+      Runs the units side by side, each once the ones it depends on have merged.
     parallel:
       branches: []                # filled by expand
       join: all

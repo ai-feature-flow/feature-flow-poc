@@ -24,6 +24,7 @@
 /* The middle's pieces, shared by the run page and the step detail. */
 .ff-stack { display: grid; gap: 20px; }
 .ff-crumbs { font-size: 13px; color: var(--muted); }
+.ff-about { margin: 0; }
 .ff-runhdr h1 { margin: 0; font-size: 24px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .ff-right-end { margin-left: auto; display: flex; gap: 10px; align-items: center; white-space: nowrap; }
 .ff-runhdr .ff-btn, .ff-pane-head .ff-btn { font-size: 14px; }

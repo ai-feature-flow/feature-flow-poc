@@ -191,6 +191,7 @@ public static class Schemas
         keys.AddRange(
         [
             ("name", Text("A label for people, and what a sibling branch's depends_on names")),
+            ("description", Text("What the step does, in a sentence or two, for the people who follow the run")),
             (form + "!", Form(form)),
             ("with", Of("object", "Inputs: literals, { expr: <cel> }")),
             ("routes", Map(Defined("target"), form == "use" ? "The target of each exit" : "The target of each outcome")),

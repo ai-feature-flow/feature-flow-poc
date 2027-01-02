@@ -38,14 +38,14 @@ public sealed class WorkspaceTests(BrowserFixture browser) : BrowserTest(browser
         await Expect(titles.Nth(0)).ToHaveTextAsync("Your planning session for acme/api#100 Billing");
         await Expect(titles.Nth(2)).ToHaveTextAsync("Approve the plan for INV-1 Ticket INV-1");
         await Expect(titles.Nth(7)).ToHaveTextAsync("Paused before verify.tests");
-        await Expect(needs.Locator(".ff-crumbs").Nth(2)).ToHaveTextAsync("Billing › epics › invoices › tickets › Ticket INV-1 › approve spec");
+        await Expect(needs.Locator(".ff-crumbs").Nth(2)).ToHaveTextAsync("Billing › Epics › invoices › Tickets › Ticket INV-1 › Approve the plan");
         await Expect(needs.Locator(".ff-needlist-item").Nth(5).GetByRole(AriaRole.Button)).ToHaveTextAsync("Answer");
 
         var progress = Middle.GetByRole(AriaRole.Region, new() { Name = "Progress" }).Locator("tbody tr");
         await Expect(progress).ToHaveCountAsync(6);
         await Expect(progress.Nth(0)).ToContainTextAsync("invoices");
         await Expect(progress.Nth(1)).ToContainTextAsync("Ticket INV-1");
-        await Expect(progress.Nth(1)).ToContainTextAsync("approve spec");
+        await Expect(progress.Nth(1)).ToContainTextAsync("Approve the plan");
         await Expect(progress.Nth(1)).ToContainTextAsync("needs you");
         await Expect(progress.Nth(1).Locator("td").First).ToHaveClassAsync("ff-board-indent");
         await Expect(progress.Nth(0).Locator("td").First).Not.ToHaveClassAsync("ff-board-indent");
@@ -62,8 +62,8 @@ public sealed class WorkspaceTests(BrowserFixture browser) : BrowserTest(browser
         await Expect(Selected).ToHaveAttributeAsync("data-run", tree.SpecApproval.RunId);
         await Expect(Selected).ToHaveAttributeAsync("data-step", "approve_spec");
         await Expect(Selected).ToBeInViewportAsync();
-        await Expect(Middle.Locator(".ff-crumbs")).ToHaveTextAsync("Billing › epics › invoices › tickets › Ticket INV-1");
-        await Expect(Middle.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync("approve spec");
+        await Expect(Middle.Locator(".ff-crumbs")).ToHaveTextAsync("Billing › Epics › invoices › Tickets › Ticket INV-1");
+        await Expect(Middle.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync("Approve the plan");
         // The address names the step, so a reload keeps it; no navigation happened (an open popup would stay open).
         Assert.EndsWith($"#/runs/{P(tree.Root)}/steps/{P(tree.SpecApproval.RunId)}/approve_spec", Page.Url);
         await Page.ReloadAsync();
@@ -81,7 +81,7 @@ public sealed class WorkspaceTests(BrowserFixture browser) : BrowserTest(browser
         var card = Middle.GetByRole(AriaRole.Region, new() { Name = "Needs you" });
         await Expect(card.GetByRole(AriaRole.Heading)).ToHaveTextAsync("Needs you: verify.fix.verify_fix has used all its attempts");
         await Expect(card.Locator(".ff-why")).ToContainTextAsync("Why. attempts exhausted (F-1 declined, as before). It last said: “F-1 declined, as before”. Sent back 3 times");
-        await Expect(card.Locator(".ff-why")).ToContainTextAsync("record fixes (invalid): verify_fix proposed state declined for F-1");
+        await Expect(card.Locator(".ff-why")).ToContainTextAsync("Record the checked fixes (invalid): verify_fix proposed state declined for F-1");
         await Expect(Middle.GetByRole(AriaRole.Region, new() { Name = "Running now" })).ToHaveCountAsync(0);
 
         var step = Middle.GetByRole(AriaRole.Region, new() { Name = "Step verify.fix.verify_fix" });
@@ -114,6 +114,33 @@ public sealed class WorkspaceTests(BrowserFixture browser) : BrowserTest(browser
         await Expect(heading).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^implement needs you"));
     }
 
+    [Theory]
+    [InlineData("verify.tests", "Run the tests", "Engine", "The engine runs the repository's tests on the change.")]
+    [InlineData("implement", "Implement the ticket", "Agent", "An agent makes the change the approved plan describes")]
+    [InlineData("approve_spec", "Approve the plan", "Decision", "A person approves the ticket's requirements and acceptance criteria")]
+    public async Task A_steps_page_says_who_does_it_and_what_it_does(string step, string name, string kind, string description)
+    {
+        var tree = await Engine.ProjectTreeAsync();
+        await OpenAsync($"#/runs/{P(tree.Root)}/steps/{P(tree.Tickets[0])}/{step}");
+
+        await Expect(Middle.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync(name);
+        var about = Middle.Locator(".ff-about");
+        await Expect(about.Locator(".ff-badge")).ToHaveTextAsync(kind);
+        await Expect(about).ToContainTextAsync(description);
+    }
+
+    [Fact]
+    public async Task A_groups_page_says_what_its_steps_do_together()
+    {
+        var tree = await Engine.ProjectTreeAsync();
+        await OpenAsync($"#/runs/{P(tree.Root)}/steps/{P(tree.Tickets[0])}/approve_spec");
+
+        await Page.Locator($".ff-tree [data-run='{tree.Tickets[0]}']").GetByText("Deliver", new() { Exact = true }).ClickAsync();
+
+        await Expect(Middle.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync("Deliver");
+        await Expect(Middle.Locator(".ff-about")).ToContainTextAsync("Opens the pull request, waits for its checks");
+    }
+
     [Fact]
     public async Task A_running_step_shows_running_now_and_its_executions()
     {
@@ -122,7 +149,7 @@ public sealed class WorkspaceTests(BrowserFixture browser) : BrowserTest(browser
         await Engine.TraceAsync(tree.Tickets[1], "started", "verify.analysis");
         await OpenAsync($"#/runs/{P(tree.Root)}/steps/{P(tree.Tickets[1])}/verify.analysis");
 
-        await Expect(Middle.GetByRole(AriaRole.Region, new() { Name = "Running now" })).ToContainTextAsync("Action analysis.run, execution 1");
+        await Expect(Middle.GetByRole(AriaRole.Region, new() { Name = "Running now" })).ToContainTextAsync("Engine analysis.run, execution 1");
         await Expect(Middle.GetByRole(AriaRole.Region, new() { Name = "Needs you" })).ToHaveCountAsync(0);
         var executions = Middle.GetByRole(AriaRole.Table, new() { Name = "Executions" }).Locator("tbody tr");
         await Expect(executions).ToHaveCountAsync(1);

@@ -21,11 +21,18 @@ artifact_types:
 
 steps:
   - id: review
+    name: Review from each angle
+    description: >-
+      Runs one independent reviewer for each review angle, side by side.
     for_each:
       items: { expr: "params.angles" }
       mode: parallel
       step:
         - id: assess
+          name: Review the change
+          description: >-
+            An agent reviews the change from one angle and reports what it finds. It changes
+            no code.
           agent:
             role: std:roles/reviewer
             task: std:tasks/review_change
@@ -50,6 +57,10 @@ steps:
               - to: record
 
         - id: record
+          name: Record the findings
+          description: >-
+            The engine adds the reviewer's findings to the run's list: new ones, ones raised
+            before, and fixed ones that are back.
           action: findings.record
           with: { source: findings_report, reopen_on: { expr: "params.reopen_on" } }
           consumes: [{ name: findings_report }]

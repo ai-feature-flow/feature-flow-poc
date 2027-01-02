@@ -116,7 +116,8 @@ sealed partial class StepExpander(LibrarySet libraries, DiagnosticBag d, LoadOpt
 
         var isProtected = r.Bool("protected") ?? false;
         var tracker = StepReader.ReadTracker(r.Node("tracker"), d, fullId);
-        r.String("name");
+        var name = r.String("name");
+        var description = r.String("description");
         r.Finish();
         if (reference is null || reference.Reference is null)
             return;
@@ -173,7 +174,7 @@ sealed partial class StepExpander(LibrarySet libraries, DiagnosticBag d, LoadOpt
         read.Info.Defaults = DocumentReader.ReadDefaults(read.Defaults, fragmentScope, d);
         CollectDefaultGuards(read.Info.Defaults);
         CollectDocumentExpressions(read.Info, fragmentScope);
-        var instance = new FragmentInstance(fullId, reference, fragmentScope, isProtected, tracker, r.Map.Location);
+        var instance = new FragmentInstance(fullId, reference, fragmentScope, isProtected, tracker, r.Map.Location, name, description);
         plan.Instances.Add(instance);
 
         var first = lane.Count;
