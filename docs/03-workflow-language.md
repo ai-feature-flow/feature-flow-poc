@@ -70,7 +70,8 @@ its form (`docs/01` section 2.1). A list entry may instead be `parallel`,
 | Field | Forms | Meaning |
 |---|---|---|
 | `id` | All | snake_case, unique in the run, never reused for a different step. Must not contain a `.` (reserved for fragment ids) |
-| `name` | All | Label for humans, and what a sibling branch's `depends_on` names (section 8.1). Optional |
+| `name` | All | Label for humans, and what a sibling branch's `depends_on` names (section 8.1). Optional; the console shows the id where there is none |
+| `description` | All | What the step does, in a sentence or two, for the people who follow the run. Text, kept as written: the plan, the API and the console's step page show it unchanged, and nothing in the engine reads it. Optional; every step in std has one. Who does the step (the engine, an agent or a person) is not written here: the console takes it from the form |
 | `depends_on` | A branch of a `parallel` | Names of the sibling branches that must succeed before it starts (section 8.1) |
 | `agent` / `decision` / `action` | One of them | The form, and its form-specific settings (sections 2.2 to 2.4) |
 | `with` | All | Inputs. For an agent step, the bindings its task is rendered with; for an action, the action's inputs; for a decision, its prompt bindings. Values are literals or expressions (section 5) |

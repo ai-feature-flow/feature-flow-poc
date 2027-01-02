@@ -148,7 +148,7 @@ sealed class PlanReading(ApiServices services)
                 GroupIdOf(s.Scope), c?.Executions ?? 0, c?.AttemptsUsed, c?.AttemptsAllowed, c?.AttemptsGranted ?? 0, childRuns.GetValueOrDefault(s.Id),
                 changedAt.TryGetValue(s.Id, out var at) ? at : null, change,
                 s.Source?["with"] is { } with ? RunCore.BlockYaml(with) : null, s.Source?["limits"] is { } limits ? RunCore.BlockYaml(limits) : null,
-                nothingToDo.GetValueOrDefault(s.Id));
+                nothingToDo.GetValueOrDefault(s.Id), s.Name, s.Description);
         }
 
         var plan = loaded.Plan;
@@ -203,7 +203,7 @@ sealed class PlanReading(ApiServices services)
     };
 
     /// <summary>
-    /// The plan's groups, each after the group it sits in: one per fragment use (labelled with its id as used), and one per
+    /// The plan's groups, each after the group it sits in: one per fragment use (labelled with its name, else its id as used), and one per
     /// branch of a <c>for_each</c> or <c>parallel</c> (labelled with its item, else its only step, else its number), whose
     /// parent is its container step.
     /// </summary>
@@ -226,7 +226,9 @@ sealed class PlanReading(ApiServices services)
             {
                 var parent = Add(scope.Parent!);
                 var prefix = scope.Parent!.Prefix;
-                groups.Add(new PlanGroupView(id, parent, GroupKind.Fragment, id.StartsWith(prefix, StringComparison.Ordinal) ? id[prefix.Length..] : id, null));
+                var use = plan.Instances.FirstOrDefault(i => i.Id == id);
+                groups.Add(new PlanGroupView(id, parent, GroupKind.Fragment,
+                    use?.Name ?? (id.StartsWith(prefix, StringComparison.Ordinal) ? id[prefix.Length..] : id), null, use?.Description));
             }
             else
             {

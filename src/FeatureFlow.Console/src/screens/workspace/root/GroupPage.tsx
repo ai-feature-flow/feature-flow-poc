@@ -12,7 +12,7 @@ const words: Record<Node["state"], string> = {
   ghost: "not planned yet",
 };
 
-/** A group selected in the tree (a fragment's use or a branch): its path, what it holds, and each row in it with its state. */
+/** A group selected in the tree (a fragment's use or a branch): its path, what it does, what it holds, and each row in it with its state. */
 export function GroupPage({ node }: { node: GroupNode }) {
   return (
     <div class="ff-stack">
@@ -20,6 +20,7 @@ export function GroupPage({ node }: { node: GroupNode }) {
       <div class="ff-runhdr">
         <h1>{node.label}</h1>
       </div>
+      {node.group.description && <p class="ff-about">{node.group.description}</p>}
       <section class="ff-box ff-detail" aria-label="In this group">
         <header class="ff-pane-head">
           <h2>{node.note || "Nothing in it yet"}</h2>

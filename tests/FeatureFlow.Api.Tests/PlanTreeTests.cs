@@ -48,15 +48,36 @@ public sealed class PlanTreeTests : IAsyncDisposable
         var plan = await world.GetAsync<PlanView>($"runs/{run}/plan");
 
         Assert.Equal(["baseline", "plan", "verify", "verify.review"], plan.Groups!.Take(4).Select(g => g.Id));
-        Assert.Equal(((string?)null, GroupKind.Fragment, "verify", (string?)null), Group(plan, "verify"));
-        Assert.Equal(("verify", GroupKind.Fragment, "review", (string?)null), Group(plan, "verify.review"));
+        Assert.Equal(((string?)null, GroupKind.Fragment, "Verify", (string?)null), Group(plan, "verify"));
+        Assert.Equal(("verify", GroupKind.Fragment, "Review", (string?)null), Group(plan, "verify.review"));
         Assert.Equal(("verify.review.review", GroupKind.Branch, "tests", "tests"), Group(plan, "verify.review.review#1"));
-        Assert.Equal(("verify", GroupKind.Fragment, "fix", (string?)null), Group(plan, "verify.fix"));
+        Assert.Equal(("verify", GroupKind.Fragment, "Fix loop", (string?)null), Group(plan, "verify.fix"));
         Assert.Equal(
             [null, "plan", "verify.review", "verify.review.review#1", "verify.review.review#1", "verify.fix", "deliver"],
             ((string[])["approve_spec", "plan.plan", "verify.review.review", "verify.review.review_1.assess", "verify.review.review_1.record", "verify.fix.triage", "deliver.merge"])
             .Select(s => ParentOf(plan, s)));
         AssertNested(plan);
+    }
+
+    [Fact]
+    public async Task A_step_and_a_fragments_use_come_with_their_name_and_description_as_written()
+    {
+        var run = await world.StartAsync("std:templates/ticket_delivery", "ticket", Ticket, Api);
+        await world.IndexAsync(run, "std:templates/ticket_delivery", Api, Ticket, patches:
+        [
+            """
+            { api_version: feature-flow/v1, kind: patch, base_revision: 1, changes: [
+              { op: insert, after: implement, step: { id: lint, name: Lint, description: "Checks the style: nothing else.", action: analysis.run } },
+              { op: insert, after: lint, step: { id: plain, action: analysis.run } }] }
+            """,
+        ]);
+
+        var plan = await world.GetAsync<PlanView>($"runs/{run}/plan");
+
+        (string?, string?) Of(string id) => Assert.Single(plan.Steps, s => s.Id == id) is var s ? (s.Name, s.Description) : default;
+        Assert.Equal(("Lint", "Checks the style: nothing else."), Of("lint"));
+        Assert.Equal((null, null), Of("plain"));
+        Assert.StartsWith("Opens the pull request", Assert.Single(plan.Groups!, g => g.Id == "deliver").Description);
     }
 
     [Fact]
@@ -76,7 +97,7 @@ public sealed class PlanTreeTests : IAsyncDisposable
         Assert.Equal("epics.children#1", ParentOf(plan, "epics.children_1"));
         // deliver_in_order's chain uses merge_into_parent for each repository: the fragment's use sits in its branch.
         Assert.Equal(("deliver.deliver", GroupKind.Branch, "acme/ui", "acme/ui"), Group(plan, "deliver.deliver#1"));
-        Assert.Equal(("deliver.deliver#1", GroupKind.Fragment, "deliver_1", (string?)null), Group(plan, "deliver.deliver_1"));
+        Assert.Equal(("deliver.deliver#1", GroupKind.Fragment, "Deliver", (string?)null), Group(plan, "deliver.deliver_1"));
         Assert.Equal("deliver.deliver_1", ParentOf(plan, "deliver.deliver_1.merge"));
         AssertNested(plan);
     }

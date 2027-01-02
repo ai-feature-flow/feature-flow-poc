@@ -41,6 +41,9 @@ defaults:
 
 steps:
   - id: define
+    name: Write the requirements
+    description: >-
+      A person writes the project's requirements and architecture in an interactive session.
     decision:
       type: project.requirements_session
       prompt: std:prompts/project_session
@@ -60,6 +63,10 @@ steps:
       abandoned: { end: rejected }
 
   - id: check_requirements
+    name: Check the requirements
+    description: >-
+      The engine checks that every requirement supports another or gives its reason. If not,
+      they go back to the session.
     action: artifact.validate
     with:
       validation:
@@ -75,6 +82,10 @@ steps:
       invalid: define
 
   - id: approve
+    name: Approve the requirements
+    description: >-
+      A person approves the project's requirements and architecture. A rejection reopens the
+      session.
     decision:
       type: project.requirements_approval
       prompt: std:prompts/requirements_approval
@@ -85,6 +96,9 @@ steps:
       rejected: define
 
   - id: epics
+    name: Epics
+    description: >-
+      Divides the project into epics, has a person approve them, and runs each one.
     use: std:fragments/plan_children
     with:
       planner_task: std:tasks/plan_project_epics
@@ -100,6 +114,10 @@ steps:
         - to: tests
 
   - id: integration
+    name: Test the repositories together
+    description: >-
+      The engine runs the integration tests across the project's repositories. It runs only
+      when the epic plan asks for it.
     action: test.integration
     with: { repositories: { expr: "run.repositories" } }
     produces: [{ name: integration_results, type: std:artifact_types/test_results }]
@@ -107,10 +125,17 @@ steps:
       passed: tests
 
   - id: tests                     # each repository's project head, with its epics merged: the head deliver merges (LOG 197)
+    name: Test every repository
+    description: >-
+      Runs the tests on each repository's project branch, with its epics merged.
     for_each:
       items: { expr: "run.repositories" }
       mode: parallel
       step:
+        name: Run the tests
+        description: >-
+          The engine runs the tests on one repository's project branch, with its epics
+          merged.
         action: test.run
         repository: { expr: "item" }
         produces: [{ name: test_results, type: std:artifact_types/test_results }]
@@ -119,6 +144,9 @@ steps:
       any_failed: { escalate: true }
 
   - id: trace
+    name: Trace
+    description: >-
+      Checks that every requirement of the project is covered by passing tests.
     use: std:fragments/trace
     with: { requirements: requirements }
     protected: true
@@ -126,6 +154,9 @@ steps:
       traced: deliver
 
   - id: deliver
+    name: Deliver
+    description: >-
+      Merges each repository into its default branch, one after another.
     use: std:fragments/deliver_in_order
     with:
       repositories: { expr: "run.repositories" }

@@ -417,6 +417,10 @@
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
         },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
+        },
         "agent": {
           "type": "object",
           "properties": {
@@ -635,6 +639,10 @@
         "name": {
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
         },
         "agent": {
           "type": "object",
@@ -858,6 +866,10 @@
         "name": {
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
         },
         "decision": {
           "type": "object",
@@ -1092,6 +1104,10 @@
         "name": {
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
         },
         "decision": {
           "type": "object",
@@ -1331,6 +1347,10 @@
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
         },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
+        },
         "action": {
           "type": "string",
           "examples": [
@@ -1489,6 +1509,10 @@
         "name": {
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
         },
         "action": {
           "type": "string",
@@ -1652,6 +1676,10 @@
         "name": {
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
         },
         "parallel": {
           "type": "object",
@@ -1818,6 +1846,10 @@
         "name": {
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
         },
         "parallel": {
           "type": "object",
@@ -1988,6 +2020,10 @@
         "name": {
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
         },
         "for_each": {
           "type": "object",
@@ -2179,6 +2215,10 @@
         "name": {
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
         },
         "for_each": {
           "type": "object",
@@ -2375,6 +2415,10 @@
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
         },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
+        },
         "use": {
           "type": "string",
           "description": "A library reference: <library>:fragments/<name>",
@@ -2410,6 +2454,10 @@
         "name": {
           "type": "string",
           "description": "A label for people, and what a sibling branch's depends_on names"
+        },
+        "description": {
+          "type": "string",
+          "description": "What the step does, in a sentence or two, for the people who follow the run"
         },
         "use": {
           "type": "string",

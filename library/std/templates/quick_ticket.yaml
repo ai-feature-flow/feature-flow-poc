@@ -30,9 +30,17 @@ defaults:
 
 steps:
   - id: baseline
+    name: Baseline
+    description: >-
+      Brings the work branch up to date, then runs the tests and the analysis before any
+      work starts, so a later failure can be told from one that was already there.
     use: std:fragments/baseline
 
   - id: implement
+    name: Implement the ticket
+    description: >-
+      An agent makes the change the ticket asks for, with its tests, and commits it to the
+      work branch.
     agent:
       role: std:roles/implementer
       task: std:tasks/implement_quick_ticket
@@ -42,6 +50,10 @@ steps:
     tracker: { on_start: in_progress }
 
   - id: verify
+    name: Verify
+    description: >-
+      Runs the tests and the analysis on the change and has it reviewed. What they find is
+      fixed and checked again before the ticket goes on.
     use: std:fragments/verify_and_review
     with:
       spec_refs: []               # no plan: the reviewer judges against the ticket, staged for every agent
@@ -52,6 +64,9 @@ steps:
       ready: deliver
 
   - id: deliver
+    name: Deliver
+    description: >-
+      Opens the pull request, waits for its checks and merges it into the parent branch.
     use: std:fragments/merge_into_parent
     with:
       squash: true

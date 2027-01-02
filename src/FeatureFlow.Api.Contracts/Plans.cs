@@ -43,9 +43,10 @@ public enum PlanChange
 
 /// <summary>
 /// A group of steps: its id (a fragment's use id, or <c>&lt;container&gt;#&lt;index&gt;</c>), the group or step it sits
-/// in, its kind, its label and, for a branch, its item.
+/// in, its kind, its label (a fragment use's name, where it has one), for a branch its item, and for a fragment's use its
+/// description, as written.
 /// </summary>
-public sealed record PlanGroupView(string Id, string? Parent, GroupKind Kind, string Label, string? Item);
+public sealed record PlanGroupView(string Id, string? Parent, GroupKind Kind, string Label, string? Item, string? Description = null);
 
 /// <summary>
 /// A step of the plan: its id and container, its form, what it does, its outcomes, whether it is protected, its status
@@ -54,6 +55,7 @@ public sealed record PlanGroupView(string Id, string? Parent, GroupKind Kind, st
 /// proposed plan how it differs, and its <c>with</c> and <c>limits</c> as written in the plan (block YAML; null where the
 /// step gives none), which an amend's <c>set</c> replaces whole. <c>NothingToDo</c> is why the step, an engine action that has
 /// ended, had nothing to do; null when it did its work. A step a person skipped has <c>SkippedWith</c> instead.
+/// <c>Name</c> and <c>Description</c> are as written in the workflow; null where it gives none.
 /// </summary>
 public sealed record PlanStepView(
     string Id,
@@ -75,7 +77,9 @@ public sealed record PlanStepView(
     PlanChange? Change = null,
     string? With = null,
     string? Limits = null,
-    string? NothingToDo = null);
+    string? NothingToDo = null,
+    string? Name = null,
+    string? Description = null);
 
 /// <summary>
 /// <c>GET /runs/{id}/actions</c>: which overrides the caller may not use now, by key (<c>breakpoint</c>, <c>skip</c>,

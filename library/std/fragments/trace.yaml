@@ -19,6 +19,10 @@ artifact_types:
 
 steps:
   - id: trace
+    name: Trace requirements to tests
+    description: >-
+      The engine follows each requirement through the work that covers it to passing tests.
+      A gap stops the run before anything merges, and a person decides.
     action: artifact.validate
     with:
       validation:

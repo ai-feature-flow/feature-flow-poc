@@ -3,6 +3,7 @@ import { api, read, type Schema } from "../../../api/client";
 import { runKey, stepKey, useLive } from "../../../api/live";
 import { ArtifactLink, type ArtifactTarget } from "../../../app/viewer";
 import { Age } from "../../../ui/Age";
+import { Badge } from "../../../ui/Badge";
 import { ErrorBox } from "../../../ui/ErrorBox";
 import { Tabs } from "../../../ui/Tabs";
 import { useDecision } from "../../decision/DecisionPopup";
@@ -11,7 +12,7 @@ import { ActivityTab } from "./ActivityTab";
 import { EventsTab } from "./EventsTab";
 import { FindingsTab } from "./FindingsTab";
 import { StagedPatch } from "./StagedPatch";
-import { ancestors, pathOf, runOf, shown, statusWaits, type StepNode } from "../tree/model";
+import { ancestors, kindOf, pathOf, runOf, shown, statusWaits, stepTitle, type StepNode } from "../tree/model";
 
 type Artifact = Schema<"ArtifactView">;
 type Execution = Schema<"StepExecutionView">;
@@ -30,8 +31,6 @@ function statusOf(status: string): string {
   return status.charAt(0).toUpperCase() + status.slice(1).replaceAll("_", " ");
 }
 
-const forms: Record<string, string> = { agent: "Agent", action: "Action", decision: "Decision" };
-
 /** The Needs you card's heading (mock-up 02): "Needs you: " and the wait's title, without the prefix when the title says it already. */
 function headingOf(wait: Schema<"WaitView">): string {
   const title = wait.title ?? wait.prompt;
@@ -40,7 +39,8 @@ function headingOf(wait: Schema<"WaitView">): string {
 }
 
 /**
- * A step selected in the tree (design-v2 s4.4; mock-up 02): its path, a red Needs you card when it waits on you (why first,
+ * A step selected in the tree (design-v2 s4.4; mock-up 02): its path, who does it (the engine,
+ * an agent or a person's decision) and what it does, a red Needs you card when it waits on you (why first,
  * then Review and answer), a Running now card while it runs, the patch its agent has staged, four boxes at a glance, and
  * tabs: Overview (its executions, inputs, outputs, routes and prompt), Activity (its agent sessions' turns, live while it
  * runs; open first for a running agent step), Artifacts, Findings (its findings, and a link to the run's ledger) and Events
@@ -77,6 +77,9 @@ export function StepDetail({ node }: { node: StepNode }) {
       <div class="ff-runhdr">
         <h1>{node.label}</h1>
       </div>
+      <p class="ff-about">
+        <Badge>{kindOf(step)}</Badge> {step.description}
+      </p>
 
       {wait && decision && (
         <section class="ff-box ff-needs" aria-label="Needs you">
@@ -88,7 +91,7 @@ export function StepDetail({ node }: { node: StepNode }) {
           </div>
           <div class="ff-pane-body">
             <div class="ff-why">
-              <b>Why.</b> <Why wait={wait} />
+              <b>Why.</b> <Why wait={wait} plan={run.plan} />
             </div>
             {wait.can_answer && (
               <p>
@@ -119,7 +122,7 @@ export function StepDetail({ node }: { node: StepNode }) {
             <h2>Running now</h2>
           </header>
           <div class="ff-pane-body">
-            {forms[step.form] ?? step.form} {step.what}
+            {kindOf(step)} {step.what}
             {lastRun ? (
               <>
                 , execution {lastRun.number}
@@ -145,7 +148,7 @@ export function StepDetail({ node }: { node: StepNode }) {
         <header class="ff-pane-head">
           <h2>{node.label}</h2>
           <span class="ff-muted">
-            <span class="ff-run-id">{runId}</span> · {step.id} · {step.form} · {step.what}
+            <span class="ff-run-id">{runId}</span> · {step.id} · {step.what}
           </span>
           <span class="ff-right-end">{run.plan && <StepActions key={runId} runId={runId} plan={run.plan} step={step} />}</span>
         </header>
@@ -171,10 +174,10 @@ export function StepDetail({ node }: { node: StepNode }) {
           <div>
             <div class="ff-k">Last outcome</div>
             <div class="ff-v">{lastRun?.outcome ?? "–"}</div>
-            {lastRun?.then && <div class="ff-sub">then {shown(lastRun.then)}</div>}
+            {lastRun?.then && <div class="ff-sub">then {stepTitle(run.plan, lastRun.then)}</div>}
           </div>
           <div>
-            <div class="ff-k">{forms[step.form] ?? "Form"}</div>
+            <div class="ff-k">{kindOf(step)}</div>
             <div class="ff-v">{step.what}</div>
             {step.protected && <div class="ff-sub">protected</div>}
           </div>
@@ -238,7 +241,7 @@ function Instructions({ instructions }: { instructions: readonly Schema<"Instruc
 }
 
 /** Why a step waits, from the wait: an intervention's cause (what it said, what sent it back, whether a retry is likely to repeat), else its summary. */
-function Why({ wait }: { wait: Schema<"WaitView"> }) {
+function Why({ wait, plan }: { wait: Schema<"WaitView">; plan: Schema<"PlanView"> | null }) {
   const cause = wait.cause;
   if (!cause) return <span class="ff-text">{wait.summary ?? wait.prompt}</span>;
   const back = cause.sent_back.slice(-3);
@@ -247,7 +250,7 @@ function Why({ wait }: { wait: Schema<"WaitView"> }) {
       {cause.reason}
       {cause.said && `. It last said: “${cause.said}”`}
       {back.length > 0 && `. Sent back ${cause.sent_back.length} ${cause.sent_back.length === 1 ? "time" : "times"}`}
-      {back.map(b => `\n${b.by_step ? shown(b.by_step) : "sent back"}${b.outcome ? ` (${b.outcome})` : ""}: ${b.text}`).join("")}
+      {back.map(b => `\n${b.by_step ? stepTitle(plan, b.by_step) : "sent back"}${b.outcome ? ` (${b.outcome})` : ""}: ${b.text}`).join("")}
       {cause.likely_to_repeat && "\nRetrying will likely repeat this unless something changes."}
     </span>
   );

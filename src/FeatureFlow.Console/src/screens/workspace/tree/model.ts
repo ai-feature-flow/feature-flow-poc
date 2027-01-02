@@ -73,6 +73,18 @@ export const isActive = (run: Run): boolean => run.status === "starting" || run.
 /** An id as shown: its last part, with spaces for underscores ("verify.fix.verify_fix" is "verify fix"). */
 export const shown = (id: string): string => id.slice(id.lastIndexOf(".") + 1).replaceAll("_", " ");
 
+/** A step's name for people: the one its workflow gives it, else its id as shown. */
+export const titleOf = (step: Step): string => step.name ?? shown(step.id);
+
+/** The name of the step `id` of `plan`, else the id as shown. */
+export function stepTitle(plan: Plan | null, id: string): string {
+  const step = plan?.steps.find(s => s.id === id);
+  return step ? titleOf(step) : shown(id);
+}
+
+/** Who does a step, from its form: an agent, a person (a decision), or the engine, for every other form. */
+export const kindOf = (step: Step): string => (step.form === "agent" ? "Agent" : step.form === "decision" ? "Decision" : "Engine");
+
 /** A run's name: its tracker issue's title, else the issue's key, else its id. */
 export const nameOf = (run: Run): string => run.title ?? run.tracker_issue?.key ?? run.run_id;
 
@@ -215,7 +227,7 @@ function runNode(source: TreeNode, parent: Node | null, depth: number): RunNode 
           kind: "step",
           key: stepRow(runId, id),
           runId,
-          label: shown(id),
+          label: titleOf(step),
           note:
             state === "skipped"
               ? [label, `Skipped: ${step.nothing_to_do}`].filter(Boolean).join(" · ")

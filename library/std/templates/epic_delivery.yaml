@@ -38,9 +38,16 @@ defaults:
 
 steps:
   - id: baseline
+    name: Baseline
+    description: >-
+      Brings the work branch up to date, then runs the tests and the analysis before any
+      work starts, so a later failure can be told from one that was already there.
     use: std:fragments/baseline
 
   - id: design
+    name: Design the epic
+    description: >-
+      An agent writes the epic's technical design and its requirements. It changes no code.
     agent:
       role: std:roles/designer
       task: std:tasks/design_epic
@@ -62,6 +69,11 @@ steps:
     tracker: { on_start: in_progress }
 
   - id: validate_design
+    name: Check the design
+    description: >-
+      The engine checks that the design keeps every requirement the epic was given and that
+      every requirement supports another or gives its reason. If not, it goes back to the
+      designer.
     action: artifact.validate
     with:
       validation:
@@ -83,6 +95,9 @@ steps:
       invalid: design
 
   - id: tickets
+    name: Tickets
+    description: >-
+      Divides the epic into tickets, has a person approve them, and runs each one.
     use: std:fragments/plan_children
     with:
       planner_task: std:tasks/plan_epic_tickets
@@ -95,6 +110,10 @@ steps:
       completed: verify
 
   - id: verify
+    name: Verify
+    description: >-
+      Runs the tests and the analysis on the tickets' combined work and has it reviewed.
+      What they find is fixed and checked again.
     use: std:fragments/verify_and_review
     with:
       spec_refs: { expr: "[steps.design.artifacts.contract, steps.design.artifacts.requirements]" }
@@ -105,6 +124,9 @@ steps:
       ready: trace
 
   - id: trace
+    name: Trace
+    description: >-
+      Checks that every requirement of the epic is covered by passing tests.
     use: std:fragments/trace
     with: { requirements: requirements }
     protected: true
@@ -112,6 +134,10 @@ steps:
       traced: deliver
 
   - id: deliver
+    name: Deliver
+    description: >-
+      Opens the epic's pull request, waits for its checks and merges it into the parent
+      branch.
     use: std:fragments/merge_into_parent
     with:
       squash: false

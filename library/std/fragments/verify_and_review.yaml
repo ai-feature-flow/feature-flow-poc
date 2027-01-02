@@ -36,6 +36,10 @@ artifact_types:
 
 steps:
   - id: tests
+    name: Tests
+    description: >-
+      The engine runs the repository's tests on the change. A failure goes to an agent to
+      fix.
     action: test.run
     with: { tier_tags: { expr: "params.tier_tags" } }
     produces:                                   # on both outcomes: a failure's results go to repair (LOG 517)
@@ -47,6 +51,10 @@ steps:
       baseline_failed: { escalate: true, prompt: std:prompts/baseline_failed }
 
   - id: analysis
+    name: Analysis
+    description: >-
+      The engine runs the static analysis the repository declares on the change. A new issue
+      goes to an agent to fix.
     action: analysis.run
     with: { fail_on: new_issues }
     produces:
@@ -57,6 +65,9 @@ steps:
       failed: repair
 
   - id: review
+    name: Review
+    description: >-
+      Independent reviewers check the change, and the engine records what they find.
     use: std:fragments/standard_review
     with:
       spec_refs: { expr: "params.spec_refs" }
@@ -73,6 +84,10 @@ steps:
         - to: fix
 
   - id: fix
+    name: Fix loop
+    description: >-
+      Decides what to do about each open finding, fixes the ones to fix, and checks the
+      fixes.
     use: std:fragments/fix_loop
     with:
       tier_tags: { expr: "params.tier_tags" }
@@ -87,6 +102,10 @@ steps:
       escalated: { exit: escalated }
 
   - id: satisfaction
+    name: Check the criteria
+    description: >-
+      The engine checks that every acceptance criterion in the plan has passing tests. A
+      workflow that writes no plan leaves this out.
     action: artifact.validate
     with:
       validation:
@@ -104,6 +123,10 @@ steps:
       invalid: repair
 
   - id: repair
+    name: Fix the failures
+    description: >-
+      An agent changes the code to fix what the tests, the analysis or the acceptance
+      criteria check found. It runs only when one of them fails.
     agent:
       role: std:roles/fixer
       task: std:tasks/repair_failures

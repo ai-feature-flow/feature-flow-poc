@@ -77,7 +77,7 @@ public sealed class TreeTests(BrowserFixture browser) : BrowserTest(browser)
         await Tree.Locator($".ff-row-group[data-run='{epic}']").Filter(new() { HasText = "tickets" }).GetByRole(AriaRole.Button, new() { Name = "Open tickets" }).ClickAsync();
 
         var ghost = Tree.Locator($".ff-row-ghost[data-run='{epic}']");
-        await Expect(ghost).ToHaveTextAsync($"·not planned yet: tickets appear once {epic} plans them");
+        await Expect(ghost).ToHaveTextAsync($"·not planned yet: Tickets appear once {epic} plans them");
         await Expect(ghost.Locator(".ff-lbl")).ToHaveCSSAsync("font-style", "italic");
         // A placeholder is not a step: a click selects nothing.
         await ghost.ClickAsync();
@@ -256,6 +256,9 @@ public sealed class TreeTests(BrowserFixture browser) : BrowserTest(browser)
         var status = Page.Locator(".ff-glance > div").First;
         await Expect(status).ToContainTextAsync("Skipped");
         await Expect(status).ToContainTextAsync("no analyser set up");
+        // Its name, its kind and what it does stay beside the reason.
+        await Expect(row).ToContainTextAsync("Analysis");
+        await Expect(Page.Locator(".ff-about")).ToContainTextAsync(new System.Text.RegularExpressions.Regex("^Engine The engine runs the static analysis"));
         // catch_up, never started in this fixture, is a step the run went past: it does not keep the group running.
         var baseline = Tree.Locator($".ff-row-group[data-run='{run}']").Filter(new() { HasText = "baseline" }).First;
         await Expect(baseline).ToHaveAttributeAsync("data-state", "done");

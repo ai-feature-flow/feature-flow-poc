@@ -189,6 +189,9 @@ public sealed class Step
 
     public string? Name { get; set; }
 
+    /// <summary>What the step does, for people: shown on its page, and read by nothing in the engine.</summary>
+    public string? Description { get; set; }
+
     /// <summary>On a branch of a <c>parallel</c>: the names of the sibling branches that must succeed before it starts.</summary>
     public IReadOnlyList<string> DependsOn { get; set; } = [];
 
@@ -275,7 +278,8 @@ public sealed class Step
 }
 
 /// <summary>A <c>use</c> of a fragment, kept for the readable form and for declarative tracker updates.</summary>
-public sealed record FragmentInstance(string Id, ItemRef Fragment, Scope Scope, bool Protected, TrackerSpec? Tracker, SourceLocation Location)
+public sealed record FragmentInstance(string Id, ItemRef Fragment, Scope Scope, bool Protected, TrackerSpec? Tracker, SourceLocation Location,
+    string? Name = null, string? Description = null)
 {
     public string? FirstStepId { get; set; }
 }

@@ -32,6 +32,10 @@ artifact_types:
 
 steps:
   - id: triage
+    name: Decide what to fix
+    description: >-
+      An agent decides, for each open finding, whether to fix it, decline it or pass it to a
+      person. It changes no code.
     agent:
       role: std:roles/triager
       task: std:tasks/triage_findings
@@ -42,6 +46,10 @@ steps:
     outcomes: { triaged: success, blocked: blocked }
 
   - id: apply_triage
+    name: Record the triage
+    description: >-
+      The engine records the agent's decisions on the findings and picks the next step: the
+      fixer, a person, or out of the loop when nothing is left open.
     action: findings.triage
     with: { from: triage, states: [open, declined, escalated] }   # only the verifier, after a fix, may set fixed
     consumes: [{ name: triage }]
@@ -55,6 +63,10 @@ steps:
       invalid: triage                             # names a finding the ledger does not hold: back to its producer
 
   - id: person_triage                   # what the agent alone may not clear (LOG 168), a person triages (LOG 248)
+    name: Triage by a person
+    description: >-
+      A person decides the findings the agent may not settle alone: the ones it passed on,
+      and the blocking or demonstrated ones it declined.
     decision:
       type: findings.triage
       prompt: std:prompts/findings_triage
@@ -66,6 +78,10 @@ steps:
       escalate: { exit: escalated }
 
   - id: apply_person_triage
+    name: Record person's triage
+    description: >-
+      The engine records the person's decisions on the findings and picks the next step: the
+      fixer, or out of the loop.
     action: findings.triage
     with:                                         # any state, recorded as the person (F8)
       from: person_triage
@@ -82,6 +98,10 @@ steps:
       invalid: person_triage                      # names a finding the ledger does not hold: back to the person
 
   - id: fix
+    name: Fix the findings
+    description: >-
+      An agent, the fixer, changes the code itself to fix the findings left open, and adds
+      tests for them. The implementer does not run again.
     agent:
       role: std:roles/fixer
       task: std:tasks/fix_findings
@@ -109,6 +129,10 @@ steps:
         - to: verify_fix
 
   - id: verify_fix
+    name: Check the fixes
+    description: >-
+      A reviewing agent checks each fix against its finding. A finding that is not fixed
+      goes back to the fixer.
     agent:
       role: std:roles/reviewer
       task: std:tasks/verify_fix
@@ -126,6 +150,9 @@ steps:
     routes: { not_fixed: fix }
 
   - id: record_fixes
+    name: Record the checked fixes
+    description: >-
+      The engine records on each finding whether the reviewing agent found it fixed.
     action: findings.triage
     with: { from: fix_verification, states: [fixed, open] }   # never escalated or declined, so a person is reached only before a fixer (LOG 518)
     consumes: [{ name: fix_verification }]
@@ -134,6 +161,9 @@ steps:
       invalid: verify_fix
 
   - id: retest                          # tests_added counts only tests the engine saw pass at the fixed head
+    name: Run the tests on the fixes
+    description: >-
+      The engine runs the tests on the fixed code. A failure goes back to the fixer.
     action: test.run
     with: { tier_tags: { expr: "params.tier_tags" } }
     produces:                           # not test_results: verify.repair reads that. On both outcomes: a failure's results go back to the fixer
@@ -144,6 +174,10 @@ steps:
       baseline_failed: { exit: escalated }
 
   - id: tests_added
+    name: Check each fix has a test
+    description: >-
+      The engine checks that each fixed finding has at least one new or changed test, unless
+      the triage says why none applies. If one is missing, it goes back to the fixer.
     action: artifact.validate
     with:
       validation:
