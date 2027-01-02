@@ -172,7 +172,7 @@ public abstract record RunInput;
 /// <summary>
 /// A step ended with an outcome. <see cref="Patch"/> is a patch the step proposed, or the patch
 /// <c>plan.expand</c> built (<see cref="PlanExpansion"/>). <see cref="Summary"/> is an agent's report summary, kept in the run
-/// context.
+/// context. <see cref="NothingToDo"/> is why an engine action had nothing to do, recorded with the outcome, which routes as ever.
 /// </summary>
 public sealed record StepCompleted(
     string StepId,
@@ -181,7 +181,8 @@ public sealed record StepCompleted(
     IReadOnlyDictionary<string, string>? Artifacts = null,
     PatchDocument? Patch = null,
     bool PatchToParent = false,
-    string? Summary = null) : RunInput;
+    string? Summary = null,
+    string? NothingToDo = null) : RunInput;
 
 public enum ErrorClass
 {
@@ -454,6 +455,7 @@ public sealed record TraceEntry(string Kind, string StepId, string? Detail = nul
     public string? WaitId { get; init; }
     public string? Actor { get; init; }
     public int? Reminder { get; init; }
+    public string? NothingToDo { get; init; }
 
     public override string ToString() => Detail is null ? $"{Kind} {StepId}" : $"{Kind} {StepId}: {Detail}";
 }

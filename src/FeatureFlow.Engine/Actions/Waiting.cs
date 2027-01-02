@@ -68,7 +68,8 @@ static class Waiting
             : $"checks on {Revisions.Short(head)}: {string.Join(", ", status.Checks.Select(c => $"{c.Name} {c.Conclusion}"))}");
         var evidence = await run.PutJsonAsync(new CheckEvidence(repo.FullName, head, pr is null ? null : ActionRun.Format(pr), failed.Count == 0, skipped,
             status.Checks, failed.Count == 0 ? null : await ReadLogsAsync(run, repo, failed)));
-        return run.Report(failed.Count == 0 ? "passed" : "failed", new Dictionary<string, object?> { ["skipped"] = (long)skipped }, evidence);
+        return run.Report(failed.Count == 0 ? "passed" : "failed", new Dictionary<string, object?> { ["skipped"] = (long)skipped }, evidence,
+            status.Checks.Count > 0 ? null : hasCi ? "no check ran on this commit" : "no CI set up");
     }
 
     /// <summary>How much of a failed check's log its evidence keeps: the last lines, each cut to a length a tool can show.</summary>

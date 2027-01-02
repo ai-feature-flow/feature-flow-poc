@@ -12,6 +12,7 @@ const levels: readonly string[] = ["project", "epic", "ticket"];
 
 const stateWords: Record<State, string> = {
   done: "done",
+  skipped: "skipped",
   running: "running",
   needs: "needs you",
   waits: "waiting",
@@ -53,8 +54,8 @@ function Bar({ run }: { run: RunNode }) {
   const steps = own(run).filter(n => n.kind === "step");
   const share = (states: readonly State[]) => `${(100 * steps.filter(s => states.includes(s.state)).length) / Math.max(1, steps.length)}%`;
   return (
-    <div class="ff-bar" role="img" aria-label={`${steps.filter(s => s.state === "done").length} of ${steps.length} steps done`}>
-      <i class="ff-bar-done" style={{ width: share(["done"]) }} />
+    <div class="ff-bar" role="img" aria-label={`${steps.filter(s => s.state === "done" || s.state === "skipped").length} of ${steps.length} steps done`}>
+      <i class="ff-bar-done" style={{ width: share(["done", "skipped"]) }} />
       <i class="ff-bar-running" style={{ width: share(["running", "waits"]) }} />
       <i class="ff-bar-needs" style={{ width: share(["needs", "problem"]) }} />
     </div>
